@@ -126,15 +126,24 @@ internal class WorkspaceStore(private val file: File) {
 
     private val historyFile = File(file.parentFile, "layout-history.json")
     private val history by lazy {
-        runCatching { JSONObject(historyFile.readText()) }
-            .getOrElse { JSONObject().put("entries", JSONArray()).put("index", -1) }
+        readLayoutFile(historyFile).also{
+            if(!it.has("entries"))it.put("entries",JSONArray()).put("index",-1)
+        }
     }
-    private val layoutKeys = listOf("active_layout", "layouts", "layout_origin", "desktop_home",
-        "cursor_map_reference", "fixed_magnifiers", "system_panels", "reference_placement")
-
     private val savedLayoutsFile = File(file.parentFile, "saved-layouts.json")
-    private val savedLayouts by lazy {
-        runCatching { JSONObject(savedLayoutsFile.readText()) }.getOrElse { JSONObject() }
+    private val savedLayouts by lazy { readLayoutFile(savedLayoutsFile) }
+
+    private fun readLayoutFile(source:File):JSONObject {
+        if(source.exists()){
+            val existing=runCatching{JSONObject(source.readText())}.getOrNull()
+            if(existing?.optInt("schema_version",1)==2)return existing
+            val stem=source.nameWithoutExtension
+            val archive=generateSequence(0){it+1}.map{suffix->
+                File(source.parentFile,if(suffix==0)"$stem.v1.json" else "$stem.v1.$suffix.json")
+            }.first{!it.exists()}
+            java.nio.file.Files.move(source.toPath(),archive.toPath())
+        }
+        return JSONObject().put("schema_version",2)
     }
 
     fun layoutPreviews(): List<FloatArray?> = synchronized(lock) {
@@ -147,26 +156,16 @@ internal class WorkspaceStore(private val file: File) {
 
     fun saveLayoutSlot(slot: Int, workspace: WorkspaceFile, preview: FloatArray) = synchronized(lock) {
         if (workspace.layouts[workspace.activeLayout].isNullOrEmpty() || preview.isEmpty()) return
-        savedLayouts.put(slot.toString(), JSONObject().put("layout", layoutSnapshot(encode(workspace)))
+        savedLayouts.put(slot.toString(), JSONObject().put("layout", encodeLayoutSnapshot(withViewer(workspace)))
             .put("map", JSONArray(preview.toList())))
         write(savedLayoutsFile, savedLayouts)
     }
 
     fun restoreLayoutSlot(slot: Int, workspace: WorkspaceFile): WorkspaceFile? = synchronized(lock) {
         val saved = savedLayouts.optJSONObject(slot.toString())?.optJSONObject("layout") ?: return null
-        val restored = applyLayout(workspace, saved)
+        val restored = decodeLayoutSnapshot(saved,withViewer(workspace)) ?: return null
         recordLayout(restored, "restore saved layout ${slot+1}")
         restored
-    }
-
-    private fun applyLayout(workspace: WorkspaceFile, snapshot: JSONObject): WorkspaceFile {
-        val saved = decode(snapshot)
-        val seat = workspace.layoutOrigin?.let{from->
-            saved.layoutOrigin?.let{to->workspace.layoutSeat.rebase(from,to,workspace.farthestDistanceM,viewerUnitsPerMeter)}
-        } ?: workspace.layoutSeat
-        return workspace.copy(activeLayout = saved.activeLayout, layouts = saved.layouts,
-            layoutOrigin = saved.layoutOrigin, layoutSeat = seat, desktopHome = saved.desktopHome, cursorMapReference = saved.cursorMapReference,
-            fixedMagnifiers = saved.fixedMagnifiers, systemPanels = saved.systemPanels, referencePlacement = saved.referencePlacement)
     }
 
     fun save(workspace: WorkspaceFile) = synchronized(lock) {
@@ -175,11 +174,11 @@ internal class WorkspaceStore(private val file: File) {
 
     fun recordLayout(workspace: WorkspaceFile, reason: String) = synchronized(lock) {
         val state = withViewer(workspace)
-        val snapshot = layoutSnapshot(encode(state))
+        val snapshot = encodeLayoutSnapshot(state)
         val entries = history.getJSONArray("entries")
         val index = history.getInt("index")
         val current = entries.optJSONObject(index)?.getJSONObject("layout")
-        if (current != null && layoutKeys.all { current.opt(it)?.toString() == snapshot.opt(it)?.toString() }) return
+        if (current != null && sameLayoutSnapshot(current,snapshot)) return
         val next = JSONArray()
         for (i in maxOf(0, index - 38)..index) next.put(entries.getJSONObject(i))
         next.put(JSONObject().put("time_ms", System.currentTimeMillis()).put("action", reason).put("layout", snapshot))
@@ -194,43 +193,17 @@ internal class WorkspaceStore(private val file: File) {
     fun hasPlacementChange(workspace: WorkspaceFile): Boolean = synchronized(lock) {
         val current = history.getJSONArray("entries").optJSONObject(history.getInt("index"))
             ?.getJSONObject("layout") ?: return true
-        val encoded = encode(workspace)
-        layoutKeys.any { it != "cursor_map_reference" && current.opt(it)?.toString() != encoded.opt(it)?.toString() }
+        !sameLayoutSnapshot(current,encodeLayoutSnapshot(withViewer(workspace)))
     }
 
     fun stepLayout(workspace: WorkspaceFile, delta: Int): WorkspaceFile? = synchronized(lock) {
         val entries = history.getJSONArray("entries")
         val index = history.getInt("index") + delta
         val entry = entries.optJSONObject(index) ?: return null
-        val restored = applyLayout(workspace, entry.getJSONObject("layout"))
+        val restored = decodeLayoutSnapshot(entry.getJSONObject("layout"),withViewer(workspace)) ?: return null
         write(file, encodeWorkspace(withViewer(restored)))
         updateHistory(entries, index, if (delta < 0) "undo" else "redo")
         restored
-    }
-
-    // Apply the same XR tracking-space recovery to every undo/redo entry.
-    fun rebaseLayoutHistory(prior: Pose, priorUnits: Float, viewer: Pose, units: Float) = synchronized(lock) {
-        fun rebase(entry: JSONObject) {
-            val saved = decode(entry.getJSONObject("layout"))
-            val restored = saved.copy(viewerReference = prior, referenceUnitsPerMeter = priorUnits)
-                .restoreViewer(viewer, units)
-            entry.put("layout", layoutSnapshot(encode(restored)))
-        }
-        if (historyFile.exists()) {
-            val entries = history.getJSONArray("entries")
-            for (i in 0 until entries.length()) rebase(entries.getJSONObject(i))
-            write(historyFile, history)
-        }
-        if (savedLayoutsFile.exists()) {
-            savedLayouts.keys().forEach { rebase(savedLayouts.getJSONObject(it)) }
-            write(savedLayoutsFile, savedLayouts)
-        }
-    }
-
-    private fun layoutSnapshot(encoded: JSONObject) = JSONObject().also { snapshot ->
-        for (key in layoutKeys + listOf("anchor_uuid")) {
-            encoded.opt(key)?.let { snapshot.put(key, it) }
-        }
     }
 
     private fun updateHistory(entries: JSONArray, index: Int, reason: String) {

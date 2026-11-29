@@ -263,6 +263,8 @@ fun main() {
     check(seated.layoutSeat==angularStart.layoutSeat)
     val originalRecords=angularStart.toLayoutRecords()
     val seatedRecords=seated.toLayoutRecords()
+    check(originalRecords.samePlacement(seatedRecords))
+    check(!originalRecords.samePlacement(seatedRecords.copy(control=seatedRecords.control.copy(width=seatedRecords.control.width+.01f))))
     fun checkSameRecord(before:LayoutRecord,after:LayoutRecord){
         check(before.id==after.id && before.depthFraction==after.depthFraction)
         check(before.eyeOffset.indices.all{near(before.eyeOffset[it],after.eyeOffset[it])})

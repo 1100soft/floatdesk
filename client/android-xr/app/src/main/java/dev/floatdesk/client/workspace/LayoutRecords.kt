@@ -93,3 +93,16 @@ internal fun WorkspaceFile.withLayoutRecords(records:LayoutRecords):WorkspaceFil
         referencePlacement=referencePlacement?.let{row->records.reference?.let{support(row,it)} ?: row},
     )
 }
+
+/** Scene transforms round positions on conversion back to records. */
+internal fun LayoutRecords.samePlacement(other:LayoutRecords):Boolean {
+    fun close(a:Float,b:Float)=kotlin.math.abs(a-b)<.00001f
+    fun close(a:List<Float>,b:List<Float>)=a.size==b.size && a.indices.all{close(a[it],b[it])}
+    fun same(a:LayoutRecord,b:LayoutRecord)=a.id==b.id && a.depthFraction==b.depthFraction &&
+        close(a.eyeOffset,b.eyeOffset) && close(a.rotation,b.rotation) && close(a.width,b.width) && close(a.height,b.height)
+    fun same(a:List<LayoutRecord>,b:List<LayoutRecord>)=a.size==b.size && a.indices.all{same(a[it],b[it])}
+    return close(seat.offset,other.seat.offset) && close(seat.rotation,other.seat.rotation) &&
+        desktops.keys==other.desktops.keys && desktops.all{(name,rows)->same(rows,other.desktops.getValue(name))} &&
+        same(control,other.control) && same(magnifiers,other.magnifiers) && same(panels,other.panels) &&
+        (if(reference==null || other.reference==null)reference==other.reference else same(reference,other.reference))
+}

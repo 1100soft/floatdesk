@@ -70,7 +70,6 @@ import dev.floatdesk.client.workspace.monitorPlaced
 import dev.floatdesk.client.workspace.rebaseLayoutOrigin
 import dev.floatdesk.client.workspace.resetDesktopAroundSeat
 import dev.floatdesk.client.workspace.seatOrigin
-import dev.floatdesk.client.workspace.workspaceSeat
 import dev.floatdesk.client.workspace.rebaseSupportingPlacement
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -564,15 +563,9 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     }
                 }
                 PalmAction.RESET_SUPPORT -> {
-                    val view=magnifierViewer.get() ?: displayHead.get()
-                    if(view!=null && !manipulating && !magnifierMoving){
-                        val fixed=fixedWindows.get()
-                        val panels=systemWindows.get().filter{pane->workspace.systemPanels.any{it.id==pane.layoutFootprint?.id}}
-                        val aspects=(fixed.map{(id,pane)->id to pane}+panels.mapNotNull{pane->pane.layoutFootprint?.id?.let{it to pane}})
-                            .filter{(_,pane)->pane.sourceWidth>0 && pane.sourceHeight>0}.associate{(id,pane)->id to pane.sourceWidth.toFloat()/pane.sourceHeight}
-                        val shown=fixed.map{it.first}.toSet()+aspects.keys+listOfNotNull(workspace.referencePlacement?.id?.takeIf{workspace.desktopReference})
+                    if(!manipulating && !magnifierMoving){
                         val reset=try{
-                            workspace.seatSupportObjects(view,handTracking.unitsPerMeter,workspace.supportSeats(shown,aspects),resize=true)
+                            workspace.resetSupportObjects(handTracking.unitsPerMeter)
                         }catch(failure:IllegalArgumentException){
                             Log.w("Floatdesk","Support reset rejected invalid geometry",failure)
                             null
@@ -862,12 +855,9 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 val trigger=pendingOriginSeat ?: if(recovery!=null)"tracking_loss" else null
                 if(trigger!=null && !workspace.layouts[workspace.activeLayout].isNullOrEmpty()){
                     val oldUnits=workspace.referenceUnitsPerMeter ?: unitsPerMeter
-                    val oldSeat=workspace.workspaceSeat(oldUnits)
                     val before=workspace.layoutOrigin
                     workspace=workspace.seatOrigin(reference,unitsPerMeter,oldUnits).copy(
                         viewerReference=reference,referenceUnitsPerMeter=unitsPerMeter)
-                    if(oldSeat!=null && workspace.anchorUuid==null)
-                        store.rebaseLayoutHistory(oldSeat,oldUnits,reference,unitsPerMeter)
                     if(workspace.cursorMapReference==null)workspace=workspace.copy(cursorMapReference=reference)
                     store.viewerReference=reference
                     store.viewerUnitsPerMeter=unitsPerMeter

@@ -131,6 +131,7 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
     fun mirrors(values:List<VideoMirror>){if(!closed)handler.post{if(!closed)guard{
         check(EGL14.eglMakeCurrent(display,pbuffer,pbuffer,context))
         val previous=mirrors
+        if(values.any{!it.surface.isValid})Log.w("Floatdesk","video mirror skipped: surface invalid (${values.count{!it.surface.isValid}} of ${values.size})")
         mirrors=values.filter{it.surface.isValid}.map{value->Mirror(value,previous.firstOrNull{it.value.surface===value.surface}?.egl ?: EGL14.eglCreateWindowSurface(display,config,value.surface,intArrayOf(EGL14.EGL_NONE),0))}
         previous.filter{old->mirrors.none{it.egl===old.egl}}.forEach{EGL14.eglDestroySurface(display,it.egl)}
         requestDraw()

@@ -28,6 +28,9 @@ Priorities: **P0** blocks everything else. **P1** addresses crash stability. **P
 | T2.2 | P2 | Decompose `WorkspaceRuntime.kt` into a wake and lifecycle coordinator, input arbitration, and the pane registry from T1.3. | `FloatdeskApp` mainly wires components together, no client file exceeds about 1,000 lines, and arbitration has a JVM check. |
 | T2.3 | P2 | Scripted headset matrix. | `scripts/headset-matrix.py` runs the adb-automatable scenarios, prompts for the manual ones and writes a dated result file. |
 | T2.4 | P2 | Protocol forward compatibility. Decoders in Rust and `net/Protocol.kt` ignore unknown trailing bytes after the fields they know, while still validating known fields. | Tests cover old-to-new and new-to-old decoding for each extended packet kind. |
+| T1.4 | P1 | Serialize native surface transactions app-wide. See the details below. Added by the architect review on 2026-11-27. | At most one surface is between allocation and presentation at a time, across panes and the desktop. Ten consecutive Reset support presses and three Mountlet child open/close cycles run without an abort on the headset. |
+| T1.5 | P1, first | Origin-relative layout model. Every object, including the desktop, is stored relative to the origin frame, and the origin is re-seated in front of the viewer on start, wake and tracking loss. This replaces the earlier "authored versus derived" task. See the details below. Revised on 2026-11-29. | The JVM invariants listed below pass. On the headset, restart, three wakes, a low-light tracking loss and a slot restore all leave every object in the same place relative to the origin, with the origin in front of the wearer. Reset support gives the same result from any head position. |
+| T1.6 | P1 | Measure, then bound, retired native surfaces. Retired surfaces are unparented and never disposed, so they accumulate. See the details below. Added on 2026-11-27. | The journal reports live and retired surface counts. A one-hour soak shows a bounded count after the chosen pooling or delayed-release policy. |
 | T3.1 | P3 | Extract X11 window grouping into a pure policy over a window-property snapshot, with one fixture test per named exception. Wait until the in-flight `windows.rs` work lands. | Thunderbird Compose, Brave popup, detached ChatGPT, separated modal child and standalone password-manager fixtures pass. |
 | T3.2 | P3 | Soak summary. Log native allocation counts, FPS, CPU, memory and thermal state once a minute, and have the matrix script summarize them. | A one-hour run produces a trend table. |
 | T3.3 | P3 | Readability. Wrap very long lines (some exceed 700 characters) only in code you extract or rewrite. Do not reformat the whole repository. | Extracted files read cleanly, with no unrelated churn. |
@@ -77,6 +80,126 @@ Only the surface owner publishes and withdraws a record. It publishes after firs
 
 Before removing them, list every remaining fallback to authored or provisional geometry and its replacement in the change description. Add JVM checks for two cases: a pending or decorative surface never produces a cutout, and a withdrawn record removes the cutout on the next desktop submission.
 
+### T1.4 Serialized native surface transactions
+
+All journaled SplitEngine aborts so far followed a burst of surface creation. They hit 200 to 300 ms after a new curved surface was created and its producer attached, before it presented. One Reset support press retired four support surfaces in one frame and recreated them about 1.4 times larger, and the abort came during that rebuild. A child pane aborted 210 ms after creation. A Filament command-buffer overflow followed a session with many child-pane creations. Panes already wait 32 ms for texture initialization, so that interval alone does not make creation safe.
+
+Required design:
+- A single scheduler owns native surface creation, retirement and canvas replacement for every pane and the desktop. It can extend `DeskConnection.tryNativeMeshUpdate` or sit beside it.
+- At most one surface may be in Allocating, TextureInit or Attached-but-not-presented at a time. The next transaction starts only after the previous one presents, or after a timeout, and a settle interval. Both values are named constants that the journal records.
+- A batch such as Reset support, a mode switch or wake queues one transaction per surface. It must not retire or create several surfaces in the same frame.
+- Corner and system-control `Quad` shape replacements also go through the gate. Pose updates stay ungated.
+- Bound the large mesh bytes submitted per frame through the gate, because of the Filament overflow.
+
+Panes appearing one after another is an accepted timing change. It replaces a crash, and the regression requirements already ask for paced creation. The journal must show the queue (`op=queued`, `op=started`, `op=settled`) so a later abort can be correlated.
+
+### T1.5 Origin-relative layout model
+
+The user decided this on 2026-11-29: every object's position and scale is defined relative to the origin and its frame, and preserved through every event outside layout mode, including restarts, wakes, tracking loss and loading a saved layout.
+
+**Why the current code cannot meet this.**
+- **Mixed reference frames.** The desktop, the origin, `desktopHome`, `cursorMapReference` and the control panel are absolute poses in the scene root. Fixed magnifiers, shell panels and the reference are stored relative to the origin and divided by `unitsPerMeter` (`saveFixedMagnifier`, `rebaseSupportingPlacement`).
+- **The head pose is saved continuously.** `store.viewerReference` is set to the current head pose on every tracked frame (`WorkspaceRuntime.kt`, the tracking loop), and `WorkspaceStore.save` writes it out.
+  - On cold start, wake and XR origin change, `restoreViewer` rebuilds the arrangement relative to the head pose at the last save, which is often the moment the headset came off.
+  - Cold start then calls `centerDesktop`, which moves the whole arrangement so that the desktop, not the origin, lands in front of the head. Wake does not re-center at all.
+  - `TrackingRecovery` applies the same head-relative rebuild after discontinuities, which low light triggers falsely.
+- **Head-relative creation that gets saved.**
+  - A shell panel whose key (`panel:<output>:<edge>`, derived from live geometry) has no record is placed relative to the head and saved at once.
+  - Non-panel system windows use an unsaved, head-relative cache (`systemPlacements`).
+  - The reference pane defaults to a head-relative position.
+- **Saved layouts and history store absolute root poses,** including where the origin was in the world. `rebaseLayoutHistory` applies `restoreViewer` but not the `centerDesktop` and repair steps that are applied to the live workspace. So each cold start shifts the slots away from the workspace.
+- **Reset support is unreliable.**
+  - It seats only panes currently `shown`.
+  - It places and sizes them relative to the live head position (`seatSupportObjects(view, ...)`).
+  - Panes on a retained canvas ignore the new size, and a size large enough to replace the canvas reaches the T1.4 crash route.
+- **Derived state persists in authored records** (`viewCenterU`/`viewCenterV` in `MonitorPlacement`, and the default-size refit in Reset desktop), and about 25 `store.save` sites, including `ON_PAUSE`/`ON_STOP`, write whatever is in memory.
+
+**Target model.**
+- **Origin frame.** At run time the origin has a world pose, but that pose is never persisted. Persisted state is the layout in the origin frame plus settings.
+- **Records.** Every object (desktop screens, fixed magnifiers, shell panels, the reference and the control panel) is one record: an ID, a pose relative to the origin, and a size. The pose and size are unitless, as defined under "Depth normalization" below. `unitsPerMeter` is the tracking-space scale and is applied only at the scene boundary. Only layout edits and the explicit creation of a new object write records.
+- **Seat.** One persisted pose: where the viewer sits relative to the origin, in the same unitless frame. By default the origin is straight ahead along the viewer's line of sight at the farthest viewing distance (`u = 1`), with the origin's axes matching the head's. Moving the origin in layout mode rebases the records and the seat so that nothing moves in the world, which keeps the existing `rebaseLayoutOrigin` semantics and extends them to the desktop.
+- **Re-seat.** One function, `seatOrigin(head)`, sets the origin's world pose so that the seat coincides with the head. It uses the head's full orientation, including roll, and never references gravity or the world's vertical axis (user decision, 2026-11-29; see "Orientation independence" below). It runs on:
+  - the first reliable head pose after a cold start
+  - every wake
+  - every XR activity-origin change
+  - every confirmed tracking loss
+  - Reset desktop
+
+  Each run is logged with its trigger. Nothing else moves the origin outside layout mode except Follow, whose runtime origin pose is never saved.
+- **Derived state.** Facing rotation, spherical projection, focus framing and view center, aperture fit, follow and layout preview are computed each frame from the records, the origin pose and the head. They are never written to a record.
+- **Transient windows.** Menus, previews and child panes are placed relative to their owner's rendered pane and never saved. A shell panel without a record gets a default seat in the origin frame, never relative to the head. That creation is the only automatic record write. Panel keys must not fall back to a different key while output information is briefly missing.
+- **Saved layouts and history.** Each slot or entry stores the records and the seat only. Restoring one replaces the records and leaves the origin's world pose unchanged, so nothing needs rebasing. Remove `restoreViewer`, `rebaseLayoutHistory`, the per-frame `viewerReference` update, the startup `centerDesktop` and the room-anchor path (`AnchorController`, `anchorUuid`), which the user dropped on 2026-11-29.
+- **Reset support.** It computes default seats around the desktop from the seat pose, not the live head, for every support record whether shown or hidden, and commits them as records. Panes then re-derive their geometry from the changed records. A size change that needs a new canvas goes through the T1.4 scheduler.
+- **Reset desktop.** It re-seats and clears derived focus framing. It does not change any authored size. Restoring the default desktop size becomes an explicit layout action.
+- **Depth normalization** (user direction, 2026-11-29). Records cannot store meters. The viewing-distance setting is a range, nearest and farthest, and `ViewLayers` spaces the desktop, magnifiers, panels and diagnostics evenly in diopters between them. Changing the range must redistribute every object across the new range while keeping its direction from the eye and its apparent size. One shared depth cannot do that: stretching the default 0.90–1.20 m range to a 2.00 m farthest distance leaves the nearest layer at 0.90 m (ratio 1), moves the magnifier layer from 1.11 m to 1.53 m (ratio 1.38) and the desktop from 1.20 m to 2.00 m (ratio 1.67).
+  - Depth is a unitless diopter fraction `u`, 0 at the nearest distance and 1 at the farthest. The policy layers are the fixed values 0, 0.25, 0.5, 0.75 and 1. Resolve with the existing layer formula: `d = 1 / (1/nearest + u * (1/farthest - 1/nearest))`.
+  - Lateral position and size use that object's own `d`, measured from the eye: `offset = (position - eye) / d` and `size / d`. Rendering is `eye + offset * d'` and `size * d'`. Dividing by the object's own distance instead would collapse every object on a ray to the same vector and drop its layer.
+  - The seat's offset from the origin uses the same fraction of the farthest distance. The palm menu stays at its fixed 0.40 m, because that distance is arm's length and is not a layer.
+- **Placement journal.** Every record write and every re-seat logs one line under tag `FloatdeskLayout`: the reason, the trigger, the record ID and the before and after values. It uses the same bounded approach as `NativeJournal`.
+
+**Orientation independence.** This is a defining principle of the app (user direction, 2026-11-29). The wearer may be upright, reclining, lying on their back or side, or in any other posture, and may change posture between sessions. No placement, layout or orientation code may use gravity, the world's vertical axis or the tracking space's axes as a reference. "Horizontal", "vertical", "up" and "level" always mean the origin frame's axes, or the head's axes for head-relative UI.
+
+Known violation: layout Align (`axisAlignedRotation` in `LayoutAdjustment.kt`) snaps rotation to quarter turns around the world vertical axis and zeroes pitch and roll. Because the desktop's pose is in world space, Align stands it upright relative to gravity. Under T1.5 Align must snap rotation relative to the origin frame's axes.
+
+Audit every `(0,1,0)` or `rotateVector(..., 0f, 1f, 0f)` in placement code as part of T1.5. The uses reviewed so far are local or arbitrary bases and do not depend on gravity:
+- mesh-local tangents in `MonitorMesh`
+- head-local HUD patches in `ViewedRegion`
+- hand-derived scroll axes in `MouseGestures`
+- the fallback basis in `foregroundCutout`
+- `facingMagnifierRotation`, which takes "up" from the origin rotation
+
+**Migration.** Bump `schema_version` to 2. Convert the live workspace once: express the desktop and control panel relative to the saved `layout_origin`, keep the support records as they are, convert both to the unitless depth frame above, and use the default seat. Ignore `viewer_reference`, `reference_units_per_meter` and `anchor_uuid` from then on. Move `saved-layouts.json` and `layout-history.json` aside as `*.v1.json` and do not load them (user decision, 2026-11-29: discard the old slots). Keep every other saved key and default.
+
+**JVM invariants.**
+- Save, then load, gives identical records.
+- A cold start, wake, origin change or tracking-loss sequence leaves records unchanged and moves every rendered object by one rigid transform.
+- Re-seat puts the seat exactly at the head pose. This holds for an upright head, a head pitched 60°, a head rolled 90° (lying on one side) and a head facing straight up (lying on the back), and the rendered layout relative to the head is identical in all four.
+- A session that ends upright and starts lying down shows every object at the same place relative to the head.
+- Align, Face, Snap, Auto and Reset support give the same records whatever the world orientation of the origin.
+- Restoring a slot leaves the origin's world pose unchanged.
+- Focus, fit and follow leave records unchanged.
+- Reset support gives the same records from two different head poses, and includes hidden objects.
+- A shell panel with a missing output name does not create a record relative to the head.
+- Changing nearest, farthest, or both leaves every record's `u` and eye-relative offset unchanged. Resolved directions from the eye and apparent sizes match the previous range. The nearest-only, farthest-only and proportional cases are all covered. The palm menu stays at 0.40 m.
+
+**Headset verification.**
+- Cold start and three wakes: each time, the origin is in front of the wearer and the 2D map is unchanged.
+- End a session sitting upright, then start one reclined and one lying on one side: the arrangement appears in front of the wearer each time, aligned to the head.
+- Briefly covering the tracking cameras: no object moves relative to the others.
+- Save, move objects, then restore a slot: the layout returns around the current origin.
+- Ten Reset support presses from different head positions: identical results.
+- Change the nearest distance, the farthest distance, and both: every object keeps its direction from the eye and its apparent size, and the layers stay in order. The palm menu stays at arm's length.
+
+### T1.6 Retired native surfaces
+
+`MagnifierResources.detachSurface` retires a surface by detaching it and unparenting it, then drops the reference without `dispose()`. Disposing while SceneCore may still hold the material was a crash route, so this is deliberate. But every child canvas growth and pane close leaves a native surface behind. First add live and retired counts to the journal and the T3.2 soak summary. Then choose a policy using the soak data, either a reuse pool keyed by canvas size and projection, or a delayed `dispose()` through the T1.4 scheduler after several presented frames. Do not dispose immediately.
+
+## Architect review, 2026-11-27 (evening)
+
+Reviewed `40c5078`, `e7b6dd1` and the uncommitted work. `python3 scripts/verify.py` passes 34 of 34 on the current tree.
+
+**Follows the architecture:**
+- `NativeJournal` records before each native call, keeps slot, X11 IDs and generation separate in `NativeTag`, and stays bounded. It has already attributed four crashes.
+- `NativeSurfaceLifecycle` matches the T1.2 design: platform-free, refusals journaled, and `retire()` ordered as producer, then input, then geometry.
+- In `WindowMagnifierPanel`, the `check(...)` calls around lifecycle requests throw inside the pane coroutine. Its `catch(e:Exception)` closes the pane and reports an error, so a refusal ends that pane attempt rather than the process. This is acceptable. New code should prefer an explicit early return with the refusal already journaled.
+- The tolerant protocol decoders and the `decode_layout` bounds fix are correct and tested.
+- Grouping exceptions (Thunderbird Compose, Brave popups, Blender secondary windows, far children) are each a pure link function in `windows.rs` with its own test. That already has the shape T3.1 asked for. T3.1 now only needs a single ordered policy entry point.
+- `FarChildGap` (client) and `FAR_CHILD_GAP` (host) are the same rule in two languages. They must change together.
+
+**Decisions on the findings file:**
+- **Desktop timing (T1.2 steps 2 and 3).** Neither option yet. Panes abort despite the 32 ms interval, so adding it to the desktop (option 2) is unlikely to help, and option 1 adds no protection. Do T1.4 first, with the desktop's curved creation in the same scheduler. Then migrate the desktop onto `NativeSurfaceLifecycle`, keeping its texture-size-then-producer order as an explicit desktop allocation step. Revisit option 2 only if a journaled cold-start or mode-switch abort shows the desktop's own creation as the last operation.
+- **Quads outside the gate.** They go through the gate, as part of T1.4.
+- **T1.3 authored fallbacks.** Approved in principle by the submitted-geometry contract. A popup on an owner that has not presented waits for the owner's record. Do it after T1.4, so the first-frame change is observed on a stable build.
+- **`MonitorSystemControls.close()` generation order.** Fix it so the dispose line carries the generation it disposes. This is a one-line change, and it makes create and dispose pairs matchable.
+
+**Open issues the user deferred:** these are not plan tasks. Do not fix them without the user's direction.
+- Mountlet and out-of-parent context-menu children never present, because of the exact-size gate in `WindowCapturePool`.
+- Blender Preferences has no title bar in its capture.
+- The vertical panel is the wrong size after the first Reset support press. Its crash half is T1.4.
+- Two-hand layout grab sticks.
+
+**Revised order** (updated on 2026-11-29): T1.5 (origin-relative layout model), T1.4, T1.6 (measurement only), T1.3, T1.2 steps 2 and 3, T2.1/T2.2, then P3. T1.5 goes first at the user's priority, and because it removes most Reset support presses and the surface replacements they trigger. T1.4 remains P1 because child-pane creation also aborts.
+
 ## Non-goals
 
 Do not migrate the engine or language, retune gestures, reformat the repository, reintroduce removed features, or change accepted visuals, input behavior or stream quality as part of this plan.
@@ -93,10 +216,22 @@ docs/architect-handoff.md and docs/xr-crash-routes.md. The regression
 requirements are the behavior contract; nothing in this work may change
 accepted visuals, input behavior or stream quality.
 
-Work through the tasks in docs/stability-plan.md strictly in order: T0.1,
-T0.2, T1.1, T1.2, T1.3, then the P2 tasks. Do one task, or one migration step
-within T1.2, per change. Do not start the next task until the current one
-passes its checks and you have reported it.
+T0.1, T0.2, T1.1, T1.2 step 1, T2.3 and T2.4 are done. Follow the revised
+order in the "Architect review" section of docs/stability-plan.md: T1.5
+(origin-relative layout model), T1.4, T1.6 (measurement only), T1.3, T1.2
+steps 2 and 3, T2.1/T2.2, then P3. T1.5 is large: land it in steps
+(records and migration, re-seat, slots and history, Reset support, Align in
+the origin frame, removal of the old viewer and anchor paths), each with its
+JVM invariants. Orientation independence is a defining principle: never use
+gravity or the world's vertical axis, and re-seat from the head's full
+orientation, roll included. Test re-seating with the head pitched, rolled
+90 degrees and facing straight up. Records are unitless: depth is a diopter
+fraction of the nearest-to-farthest range, and lateral position and size are
+divided by that object's layer distance from the eye. A range change must
+keep direction and apparent size, and the palm menu stays at 0.40 m.
+Do one task, or one migration step, per change. Do not start the next task
+until the current one passes its checks and you have reported it. Do not work
+on the issues the user deferred (listed in that section) unless asked.
 
 Before each task:
 - Run `git status` and `git log --oneline -5`. Other agents work in this tree.
@@ -121,6 +256,13 @@ Constraints:
   cannot show.
 - Gradle runs offline and JUnit is not cached. Extend the existing Python and
   Kotlin compiler check harness unless the user approves adding dependencies.
+- Journal every new native operation through NativeJournal before the call.
+  New native creation, retirement or canvas replacement goes through the
+  T1.4 scheduler once it exists.
+- Never run `adb logcat -c`; it destroys crash evidence. Read crashes with
+  scripts/xr-crash-report.py. Never use `git stash` in this shared tree.
+- Run the Android build with GRADLE_USER_HOME=$HOME/.gradle outside the
+  sandbox, and the integration group outside the sandbox.
 
 Verification for every change:
 - `python3 scripts/verify.py` must pass. Add `--group android` when you change
@@ -160,4 +302,6 @@ intended behavior.
 | T2.2 | Not started. It depends on T1.3, because the pane registry is one of the extracted components. |
 | T2.3 | Done 2026-11-27, wearer run pending. `scripts/headset-matrix.py` runs device detection following the adb rule, cold start and sleep/wake (through `check-xr-wake.py`). It prompts for ten wearer scenarios, checks the crash buffer after every scenario, calls `xr-crash-report.py` on a new crash, and writes `.agent-artifacts/headset-matrix/matrix-<stamp>.{json,md}`. Smoke-tested against the sleeping headset with `--auto-only --only workspace-close`. |
 | T2.4 | Done 2026-11-27. The Rust and Kotlin decoders accept unknown trailing bytes after the fields they validate, and `MonitorStatus` skips unknown extension tags. This also fixed `decode_layout`, which checked for 11 bytes but read 13, so a short entry panicked instead of being rejected. The tests are `compatibility_tests` in `control.rs` and new cases in `jvm-monitor_management`. Default verify passes 34 of 34, Android passes, and integration passes 8 of 8 outside the sandbox. |
-| T3.x | Not started. |
+| T1.4, T1.6 | Added by the architect review on 2026-11-27. Not started. |
+| T1.5 | Redefined on 2026-11-29 as the origin-relative layout model, and moved first. Depth is a diopter fraction of the viewing-distance range, not meters. Not started. |
+| T3.x | Not started. T3.1 is partly satisfied (see the architect review). |

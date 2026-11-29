@@ -3,6 +3,7 @@ package dev.floatdesk.client.workspace
 import dev.floatdesk.client.viewHalfAngles
 import dev.floatdesk.client.focusViewHalfAngles
 import dev.floatdesk.client.viewerInMonitor
+import dev.floatdesk.client.quaternionBetween
 
 /** UI panel compositing plus ordered physical planes; all values are in meters. */
 internal object ViewLayers {
@@ -119,6 +120,19 @@ internal fun WorkspaceFile.moveLayoutOrigin(target:Pose):WorkspaceFile {
     val transform=originTransform(origin,target)
     val moved=layouts.mapValues{(_,screens)->screens.map{it.copy(pose=transform(it.pose))}.toMutableList()}.toMutableMap()
     return copy(layoutOrigin=target,desktopHome=desktopHome?.let(transform),cursorMapReference=cursorMapReference?.let(transform),layouts=moved,control=control.copy(pose=transform(control.pose)))
+}
+
+/** Center the origin's sightline by rotating the entire arrangement about its seat. */
+internal fun WorkspaceFile.resetDesktopAroundSeat(viewer:Pose,units:Float):WorkspaceFile {
+    if(!units.isFinite() || units<=0f)return this
+    val seatPosition=layoutSeat.position(farthestDistanceM)
+    val seatRotation=layoutSeat.rotation.toFloatArray()
+    val originInSeat=viewerInMonitor(FloatArray(3),seatPosition,seatRotation)
+    val forward=floatArrayOf(0f,0f,-1f)
+    val seatToHead=quaternionBetween(originInSeat,forward)
+    val targetSeat=viewer.copy(rotation=composeLayoutRotation(viewer.rotation,seatToHead))
+    val localSeat=Pose(FloatArray(3){seatPosition[it]*units},seatRotation)
+    return moveLayoutOrigin(originTransform(localSeat,targetSeat)(Pose()))
 }
 
 /** Recenter the visible desktop while keeping the arrangement rigid. */

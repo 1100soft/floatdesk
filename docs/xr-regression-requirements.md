@@ -34,8 +34,8 @@ The app must work in any body orientation (user direction, 29 November 2026). Th
 - Origin-relative placement (user direction, 29 November 2026; design in stability plan T1.5):
   - Every object's position and scale, including the desktop's, is defined relative to the origin and its frame. Depth is a unitless fraction of the viewing-distance range, spaced in diopters, and lateral position and size are divided by that object's layer distance from the eye. Changing the nearest or farthest distance redistributes objects across the new range and keeps their direction from the eye and their apparent size. The palm menu stays at 0.40 m. Placement is preserved through every event outside layout mode: app restart, headset wake, tracking loss, low-light tracking and loading a saved layout.
   - On cold start, on every wake and after a confirmed tracking loss, the origin is re-seated in front of the wearer. It uses the head's full orientation, including roll, and never gravity (see the defining principle above).
-  - Layout Align snaps to the origin frame's axes. Today it snaps to world vertical, which stands the desktop upright relative to gravity, and that must change.
-  - Reset desktop re-seats in the same way and does not change any authored size.
+  - Layout Align and the alignment phase of Auto use the same orientation. They face each pane toward the viewer using the origin’s axes projected onto the pane’s tangent plane.
+  - Reset desktop moves the saved seat to the viewer and rotates the whole arrangement around that point until the origin is on the viewer’s forward ray. Preserve authored sizes, radial distances and the projected layout in the transported frame. Clear desktop focus framing.
   - Loading a saved layout restores the objects around the current origin, not the origin's old world position.
   - Reset support objects gives the same result regardless of head position, and includes hidden objects.
   - Saved layouts from before this change are discarded.

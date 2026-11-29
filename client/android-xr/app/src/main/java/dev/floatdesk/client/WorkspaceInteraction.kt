@@ -43,10 +43,8 @@ import androidx.xr.scenecore.scene
 import dev.floatdesk.client.net.CursorView
 import dev.floatdesk.client.net.MonitorHello
 import dev.floatdesk.client.workspace.MonitorPlacement
-import dev.floatdesk.client.workspace.PanelPlacement
 import dev.floatdesk.client.workspace.Pose
 import dev.floatdesk.client.workspace.WorkspaceFile
-import dev.floatdesk.client.workspace.WorkspaceStore
 import dev.floatdesk.client.workspace.fitDesktopInView
 import dev.floatdesk.client.workspace.moveLayoutOrigin
 import dev.floatdesk.client.workspace.restoreDefaultDesktopSize
@@ -63,14 +61,6 @@ internal fun layoutFor(workspace: WorkspaceFile, monitors: List<MonitorHello>): 
 
 internal fun WorkspaceFile.monitorAt(index: Int): MonitorPlacement? {
     return layouts[activeLayout]?.getOrNull(index)
-}
-
-internal fun WorkspaceFile.reset(monitors: List<MonitorHello>, store: WorkspaceStore,viewer:Pose,angles:FloatArray,units:Float): WorkspaceFile {
-    if (monitors.isEmpty()) return this
-    val target=Pose(transformPoint(viewer,floatArrayOf(0f,0f,-farthestDistanceM*units)),viewer.rotation.copyOf())
-    val next=moveLayoutOrigin(target).restoreDesktopFraming(monitors,viewer,angles,units)
-    store.save(next)
-    return next
 }
 
 internal fun WorkspaceFile.restoreDesktopFraming(monitors:List<MonitorHello>,viewer:Pose,angles:FloatArray,units:Float):WorkspaceFile {

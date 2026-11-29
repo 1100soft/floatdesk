@@ -150,6 +150,8 @@ Audit every `(0,1,0)` or `rotateVector(..., 0f, 1f, 0f)` in placement code as pa
 
 **Migration.** Bump `schema_version` to 2. Convert the live workspace once: express the desktop and control panel relative to the saved `layout_origin`, keep the support records as they are, convert both to the unitless depth frame above, and use the default seat. Ignore `viewer_reference`, `reference_units_per_meter` and `anchor_uuid` from then on. Move `saved-layouts.json` and `layout-history.json` aside as `*.v1.json` and do not load them (user decision, 2026-11-29: discard the old slots). Keep every other saved key and default.
 
+**Implementation status, 2026-11-29.** The live workspace has a schema 2 record codec and a v1 migration. The runtime still reads placement through its existing pose types, so the file carries the legacy pose fields during the transition. The focused JVM check covers migration from a rotated origin, tracking-unit conversion and apparent-size and direction invariants for the three range changes. The default verification suite passed 34 of 34, Android build and lint passed, and a standalone JVM test using Android’s JSON implementation verified a one-time migration and exact record serialization. Manual origin moves and Reset origin now rebase the seat with the authored objects, with a JVM check for preserved scene poses across translation and rotation. Wearer verification, re-seating and the separate slot and history migration are pending.
+
 **JVM invariants.**
 - Save, then load, gives identical records.
 - A cold start, wake, origin change or tracking-loss sequence leaves records unchanged and moves every rendered object by one rigid transform.

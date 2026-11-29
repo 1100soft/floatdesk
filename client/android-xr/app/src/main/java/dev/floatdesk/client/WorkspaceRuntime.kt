@@ -297,6 +297,12 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
     val grips = handTracking.points
     val displayHead=remember { AtomicReference<Pose?>(null) }
     val viewHalfAngles=remember {AtomicReference(floatArrayOf(Math.toRadians(35.0).toFloat(),Math.toRadians(30.0).toFloat()))}
+    fun rebaseOrigin(target:Pose,units:Float) {
+        val prior=workspace.layoutOrigin ?: return
+        systemPlacements.replaceAll{_,record->rebaseSupportingPlacement(record,prior,target,units)}
+        workspace=workspace.rebaseLayoutOrigin(target,units)
+    }
+
     fun recordPlacement(reason:String) {
         if(!store.hasPlacementChange(workspace))return
         val view=magnifierViewer.get() ?: displayHead.get()
@@ -515,9 +521,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     val prior=workspace.layoutOrigin
                     if(desktop!=null && prior!=null){
                         val origin=prior.copy(position=desktop.position.copyOf())
-                        val units=handTracking.unitsPerMeter
-                        systemPlacements.replaceAll{_,record->rebaseSupportingPlacement(record,prior,origin,units)}
-                        workspace=workspace.rebaseLayoutOrigin(origin,units)
+                        rebaseOrigin(origin,handTracking.unitsPerMeter)
                         store.recordLayout(workspace,"reset origin")
                     }
                 }
@@ -1104,8 +1108,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     ?.let{origin->
                         val prior=workspace.layoutOrigin
                         if(prior!=null && distance(prior.position,origin.position)>.001f*unitsPerMeter){
-                            systemPlacements.replaceAll{_,record->rebaseSupportingPlacement(record,prior,origin,unitsPerMeter)}
-                            workspace=workspace.rebaseLayoutOrigin(origin,unitsPerMeter)
+                            rebaseOrigin(origin,unitsPerMeter)
                         }
                     }
                 if(!originGrab.active){updateManipulation(false,movingOrigin=true);store.save(workspace)}

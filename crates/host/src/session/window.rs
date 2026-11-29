@@ -204,10 +204,17 @@ pub(super) fn start(
                         if root_capture || shell_preview {
                             popups.clear();
                         }
+                        crate::platform::x11::windows::detach_far_popups(
+                            id,
+                            (source_x, source_y, source_width, source_height),
+                            &mut popups,
+                        );
+                        let attached: Vec<_> =
+                            popups.iter().filter(|p| !p.detached).cloned().collect();
                         let (source_x, source_y, source_width, source_height) =
                             crate::platform::x11::windows::capture_bounds(
                                 (source_x, source_y, source_width, source_height),
-                                &popups,
+                                &attached,
                             );
                         let target = request["fps"]
                             .as_u64()
@@ -325,9 +332,9 @@ pub(super) fn start(
                             )?
                         } else {
                             popup_captures.retain(|key: &(u32, u32, u32), _| {
-                                popups.iter().any(|p| (p.id, p.width, p.height) == *key)
+                                attached.iter().any(|p| (p.id, p.width, p.height) == *key)
                             });
-                            for popup in &popups {
+                            for popup in &attached {
                                 let key = (popup.id, popup.width, popup.height);
                                 if let std::collections::hash_map::Entry::Vacant(slot) =
                                     popup_captures.entry(key)
@@ -342,7 +349,7 @@ pub(super) fn start(
                             // Fill only the extra popup canvas with the current desktop,
                             // then overlay unobscured owner/menu pixmaps. This prevents
                             // black margins from erasing the shared in-place desktop patch.
-                            if !popups.is_empty() && popup_background.is_none() {
+                            if !attached.is_empty() && popup_background.is_none() {
                                 popup_background = Some(X11Capture::workspace(
                                     MonitorRect {
                                         index: 0,
@@ -356,7 +363,7 @@ pub(super) fn start(
                                 )?);
                             }
                             let mut layers = Vec::new();
-                            if !popups.is_empty() {
+                            if !attached.is_empty() {
                                 if let Some(background) = popup_background.as_ref() {
                                     layers.push((
                                         background,
@@ -388,7 +395,7 @@ pub(super) fn start(
                                 pw,
                                 ph,
                             ));
-                            for popup in &popups {
+                            for popup in &attached {
                                 if let Some(c) =
                                     popup_captures.get(&(popup.id, popup.width, popup.height))
                                 {
@@ -412,7 +419,7 @@ pub(super) fn start(
                             }
                             match base.atlas_layers(&layers, 0) {
                                 Ok(image) => image,
-                                Err(error) if !popups.is_empty() => {
+                                Err(error) if !attached.is_empty() => {
                                     // A child can be destroyed between the catalogue and the
                                     // composite request. Keep the owner stream alive and rebuild
                                     // the child captures on the next frame.
@@ -440,7 +447,7 @@ pub(super) fn start(
                             let region = if root_capture {
                                 Some((source_x, source_y, source_width, source_height))
                             } else {
-                                popups
+                                attached
                                     .iter()
                                     .rev()
                                     .find(|p| contains(p.x, p.y, p.width, p.height))

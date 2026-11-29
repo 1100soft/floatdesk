@@ -5,7 +5,7 @@ import dev.floatdesk.client.FocusRect
 import dev.floatdesk.client.FocusHover
 import dev.floatdesk.client.FocusTarget
 
-internal data class DesktopWindow(val id:Long,val x:Int,val y:Int,val width:Int,val height:Int,val panel:Boolean=false,val transientFor:Long?=null,val modal:Boolean=false)
+internal data class DesktopWindow(val id:Long,val x:Int,val y:Int,val width:Int,val height:Int,val panel:Boolean=false,val transientFor:Long?=null,val modal:Boolean=false,val detached:Boolean=false)
 
 /** A child separated from its parent by more than this share of the parent's extent opens at the magnifier center. */
 internal const val FarChildGap=.1f

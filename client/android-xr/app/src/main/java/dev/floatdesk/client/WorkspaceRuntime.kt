@@ -1845,11 +1845,13 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         }
         val renderedPopups=mutableListOf<MagnifiedWindow>()
         if(session!=null && magnifierRoot!=null && fixedViewer!=null && sceneActive && !displayControlsOpen){
-            val owners=renderedFixed+renderedSystem.map{"system:${it.id}" to it}
+            val owners=(renderedFixed+renderedSystem.map{"system:${it.id}" to it}).sortedBy{(_,pane)->pane.layerDistanceM}.toMutableList()
             val assignedPopups=mutableSetOf<Long>()
-            for((ownerKey,requestedOwner) in owners.sortedBy{(_,pane)->pane.layerDistanceM}) key("popup-owner",ownerKey){
+            var ownerIndex=0
+            while(ownerIndex<owners.size){val (ownerKey,requestedOwner)=owners[ownerIndex++];key("popup-owner",ownerKey){
                 val owner=(when{
                     ownerKey.startsWith("system:")->systemRuntime[requestedOwner.id]
+                    ownerKey.startsWith("detached:")->null
                     else->fixedRuntime[ownerKey]
                 })?.takeIf{it.id==requestedOwner.id} ?: requestedOwner
                 val popups=childPaneOrder(owner.id,connection.windowCaptures.popups(owner.id))
@@ -1869,25 +1871,26 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     val parent=visibleParents[parentId]
                     val source=if(parentId==owner.id)connection.windowCaptures.source(parentId)
                         else connection.windowCaptures.region(parentId)
-                    val far=popup!=null && source!=null && !ownerKey.startsWith("system:") && popup.farFrom(source)
+                    val far=popup!=null && source!=null && !ownerKey.startsWith("system:") && (popup.detached || popup.farFrom(source))
                     val pane=if(parent!=null && source!=null && popup!=null)
                         foregroundMagnifierPopup(parent,stickyMagnifier(parent,source,popup,fixedViewer,
                             siblingIndices.getValue(popup.id),viewHalfAngles=viewHalfAngles.get().takeIf{far},center=owner.takeIf{far}),fixedViewer,handTracking.desktopSphereRadius)
                     else null
-                    LaunchedEffect(popup?.id,far){if(popup!=null)Log.i("Floatdesk","child pane owner=${owner.id} child=${popup.id} parent=$parentId far=$far slot=$slot")}
+                    LaunchedEffect(popup?.id,far){if(popup!=null)Log.i("Floatdesk","child pane owner=${owner.id} child=${popup.id} parent=$parentId far=$far detached=${popup.detached} slot=$slot")}
                     val name="popup:$ownerKey:$slot"
                     DisposableEffect(name,popup?.id){popupReady[name]=false;onDispose{popupReady.remove(name);popupRuntime.remove(name)}}
                     val actual=popupRuntime[name]?.takeIf{it.id==pane?.id}
                     if(actual!=null && popupReady[name]==true){
                         renderedPopups.add(actual)
                         visibleParents[actual.id]=actual
+                        if(popup?.detached==true && owners.none{it.first=="detached:${popup.id}"})owners.add("detached:${popup.id}" to actual)
                     }
                     WindowMagnifierPanel(session,magnifierRoot,pane,connection,false,magnifierViewer,{handTracking.unitsPerMeter},handTracking,
                         {popupReady[name]=true},{message->popupReady[name]=false;Log.w("Floatdesk",message)},
                         {side,uv->magnifierHands.update(name,side,if(pane!=null)uv?.let{magnifierContentPoint(actual ?: pane,it)}else null,pane?.id,now=SystemClock.uptimeMillis())},
-                        {shown,_->popupRuntime[name]=shown},{},topologyKey="menu:${popup?.id}",projectionMode=workspace.sphericalWarp,onHidden={popupReady[name]=false},captureId=owner.id,regionId=popup?.id,allowManipulation=false,showFrame=false,transientSurface=true,projectFrame=false,placementViewer=fixedViewer)
+                        {shown,_->popupRuntime[name]=shown},{},topologyKey="menu:${popup?.id}",projectionMode=workspace.sphericalWarp,onHidden={popupReady[name]=false},captureId=if(popup?.detached==true)popup.id else owner.id,regionId=popup?.id?.takeUnless{popup.detached},allowManipulation=false,showFrame=false,transientSurface=true,projectFrame=false,placementViewer=fixedViewer)
                 }
-            }
+            }}
         }
         SideEffect{popupWindows.set(renderedPopups)}
         SideEffect{systemWindows.set(renderedSystem)}

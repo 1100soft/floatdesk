@@ -49,16 +49,32 @@ Each item below exists because the alternative failed on the headset. Do not rev
 - Treat replacing a video surface, material, mesh or collider as a transaction. Detach the video producer and input first, then retire the geometry. SplitEngine `unknown material` aborts and custom-mesh setter faults have followed every shortcut here.
 - Reuse surfaces across hide/show, ordinary pose updates and source changes. Curved panes keep a retained spherical canvas and move a transparent aperture inside it. Allocate a new immutable canvas only for a material size increase, authored resize or projection change.
 - All native mesh submissions, including desktop curved-surface creation, go through `DeskConnection.tryNativeMeshUpdate`. It paces submissions across decoders and pauses them under thermal limits. `nativeVideoMesh` validates arrays and uploads independent triangles on purpose, because the indexed SDK path faulted.
+- Every native create, shape, texture size, visibility, producer, collider and release call is recorded through `NativeJournal` (log tag `FloatdeskNative`) before it runs. A native abort kills the process, so only lines already in logcat survive. A new native call without a journal line is a review failure.
+- Magnifier and companion panes go through `NativeSurfaceLifecycle` (`NativeVideoSurface.kt`): allocate, texture settle, attach, present, hide, retire. Retirement detaches the producer, then input, then geometry. The desktop does not use it yet (see the stability plan).
+- Surface creation bursts are the leading crash route. Every journaled SplitEngine abort so far came 200 to 300 ms after new curved surfaces were created and their producers attached, before they presented. Never create, retire or replace several surfaces in the same frame. The target design is one transaction in flight app-wide (stability plan T1.4).
+- Retired surfaces are unparented and never disposed, because disposing while SceneCore may hold the material crashed. They currently accumulate (stability plan T1.6). Do not add an immediate `dispose()` to fix that.
 - `NativeNodeState` caches app-owned submissions. Invalidate it around native system manipulation.
 - Curved support-pane input uses a retained triangle collider derived from the submitted video geometry. Attaching input directly to the custom video surface regressed hand aiming.
 
 **Identity and ownership**
 - Keys have different lifetimes: a layout slot or pane key (`menu:`, `popup:`, `system:` prefixes in `WorkspaceRuntime`), an X11 window ID, a captured region and a native surface. Never use one as another. A live child stays on the same native slot when siblings change. Depth comes from stacking order, not slot index.
-- Window grouping is explicit only. Use X11 transient ownership, plus the named exceptions in the requirements (Thunderbird Compose, Brave extension popups, separated modal children). Never group by app class, PID, overlap or recency.
+- Window grouping is explicit only. Use X11 transient ownership, plus the named exceptions in the requirements: Thunderbird Compose, Brave extension popups, and Blender secondary windows joining the only main Blender window. Each exception is a pure link function in `platform/x11/windows.rs` with its own test, and a new exception must follow that pattern. Never group by app class, PID, overlap or recency alone.
+- Every magnifier selection resolves to the owner, and a child is never magnified on its own. A child beyond `FarChildGap` (client `net/WorkspaceInfo.kt`) or `FAR_CHILD_GAP` (host `windows.rs`) is streamed from its own capture, flagged `detached`, and opens centered on the magnifier. The two constants are one rule and must change together.
 - The cursor topology is an axis-aligned 2D workspace map, independent of head pose and curvature. Hand Mouse sends host root pixels taken from the captured source region. The host (`cursor_map.rs`) owns the real cursor's position and logical space, and reports its owner key. The headset draws a separate cyan marker on that owner's submitted pane, while the cursor sprite in the video is a mirrored image.
 
 **Placement and persistence**
-- Authored placement is persisted. Derived poses (focus, wake, head tracking, aperture fit) are never persisted. Only explicit layout edits write the workspace.
+- Target model, decided on 2026-11-29 (stability plan T1.5):
+  - Every object, including the desktop, is a record holding a pose and size relative to the origin frame, in meters. Only layout edits write records.
+  - The origin's world pose is runtime-only. One function, `seatOrigin`, places it from a persisted seat pose on cold start, wake, XR origin change, confirmed tracking loss and Reset desktop. It follows heading and pitch, with no roll.
+  - Facing, projection, focus framing, fit and follow are derived each frame and never written back.
+  - Saved layouts and history hold the records and the seat only, and restoring one leaves the origin where it is.
+- Current code does not meet this yet:
+  - The desktop is saved in absolute root space while support objects are origin-relative.
+  - `store.viewerReference` takes the head pose every frame, and `restoreViewer` rebuilds the arrangement relative to the last saved head pose.
+  - Shell panels, previews and the reference default are placed relative to the head.
+  - Slots store absolute poses.
+
+  Until T1.5 lands, do not add derived fields to `WorkspaceFile`, new `store.save` sites for derived changes, or any head-relative placement that gets saved. Do not extend `restoreViewer`, `rebaseLayoutHistory` or the anchor path, because they are being removed.
 - Persistence is `org.json` with `opt*` defaults and atomic temp-file writes. Add fields with defaults and never rename saved keys. `gaze_to_focus` intentionally backs the Gaze to magnify control, and `aim_to_magnify` is separate.
 - The control protocol stays at `VERSION 1`. New fields are appended as length-checked trailing extensions (see the `MonitorStatus` decoder in `crates/protocol/src/control.rs`). Since 2026-11-27 both decoders (Rust and `net/Protocol.kt`) validate the fields they know and ignore any trailing bytes after them. `Cursor` is the exception, because its tail is pixel data, and `Workspace` is JSON. `MonitorStatus` extensions are tagged: tag 1 is the primary mask, roles and names, and an unknown tag is skipped. Builds from before that date still reject tails, so a new field reaches an older peer only once both sides run the tolerant decoders. Cover every extension in `compatibility_tests` in `control.rs` and in `checks/monitor_management.py`.
 
@@ -78,6 +94,10 @@ Each item below exists because the alternative failed on the headset. Do not rev
 - "A pane reporting ready means its geometry is final." Readiness, first presentation and the cutout update are separate steps, and the cutout is deferred deliberately (`deferNativeMeshUpdates`).
 - "One crash fix covers the signature." The same SplitEngine abort has occurred on cold start, wake, child spawn and resize. Record each recurrence as the crash-route inventory describes.
 - "An X11 window ID identifies a pane." IDs change. Layout slots and pane keys persist.
+- "Support objects are saved relative to the desktop" (README) or "everything is in one frame." Support records are origin-relative, while the desktop and control panel are absolute root poses. Read `saveFixedMagnifier` and `restoreViewer` before touching placement.
+- "Reset support is a layout repair." It currently depends on the live head pose and on which panes happen to be visible, so its result varies from press to press.
+- "The 32 ms texture-initialization wait makes surface creation safe." Panes have it and still abort when several are created together.
+- "The journal will be there after a crash." The logcat main buffer rotates, and one Filament overflow lost its journal tail that way. Run `scripts/xr-crash-report.py` promptly after a crash. `adb logcat -c` erases the evidence, so never run it.
 - "Removed features are missing features." Eye Mouse, floating magnifiers, whole-image one-hand grab and per-output streams were removed on purpose.
 - "Renaming a Kotlin declaration is safe if it compiles." Many JVM checks splice production source by string markers (for example `marker(w,'internal data class Pose')`) or assert on source text. A missing marker now fails with the check name and the marker text. Run the checks after moving or renaming code.
 
@@ -93,7 +113,9 @@ Each item below exists because the alternative failed on the headset. Do not rev
 ## Review checklist
 
 - Does any path substitute authored or provisional geometry where submitted geometry is required?
-- Is any native surface, material or collider replaced or disposed while a producer, collider or the renderer can still reference it? Does every new mesh submission go through the gate?
+- Is any native surface, material or collider replaced or disposed while a producer, collider or the renderer can still reference it? Does every new mesh submission go through the gate, and is every new native call journaled?
+- Can the change create, retire or replace more than one native surface in the same frame (batch actions such as Reset support, mode switches or wake)?
+- Can the change write a derived pose to the workspace file, or place a saved object relative to the head instead of the origin?
 - Are paint, input and readiness keyed to the same pane and frame? Are X11 IDs, slots and surfaces kept distinct?
 - Are persisted keys and protocol fields backward compatible?
 - Do flat and curved, startup and mode switch, and normal and enlarged desktops all take the same path?
@@ -104,7 +126,8 @@ Each item below exists because the alternative failed on the headset. Do not rev
 
 - `python3 scripts/verify.py` runs the Rust (fmt, tests, clippy `-D warnings`), Python (ruff) and JVM groups sequentially with bounded memory. Add `--group android` for the debug build and lint, and `--group integration` for the host release build and private-X checks. Use `--only jvm-<name>` to select individual checks. The input, placement and geometry subset is `--group jvm --only jvm-focus_interaction --only jvm-gestures --only jvm-workspace_regressions`.
 - JVM checks compile extracted production code with platform substitutes. They cannot validate SceneCore rendering, native hit coordinates, tracking or the compositor.
-- Headset work uses `~/Android/Sdk/platform-tools/adb` outside the sandbox. The device matrix is in the architect handoff (priority 3) and the crash-route inventory. Capture bounded crash-buffer stacks rather than recurring capture dumps.
+- Headset work uses `~/Android/Sdk/platform-tools/adb` outside the sandbox. Run `scripts/headset-matrix.py` for the device matrix. It records wearer scenarios as `not-run` unless the wearer answers, and calls `scripts/xr-crash-report.py` on a new crash. Reports go to `.agent-artifacts/crash-reports/`, and each crash belongs in the crash-route inventory with its report path.
+- Environment: run the Android build with `GRADLE_USER_HOME=$HOME/.gradle` outside the sandbox, because the sandbox points Gradle at an empty cache. Run the integration group outside the sandbox, because its checks signal child processes. Never use `git stash`, because other agents work in this tree.
 
 ## Architect handoff state
 
@@ -112,17 +135,30 @@ This section is for whoever holds the architect role next. Update it at the end 
 
 **Role.** Keep this file, the architect handoff and the regression requirements consistent with the code and the user's latest direction. Triage crashes into the crash-route inventory. Steer refactors toward the handoff priorities in small, behavior-preserving steps. Feature agents implement. The architect records contracts, reviews them against this file, and does not silently rewrite their work.
 
-**State as of 2026-11-27 (end of the stability-plan implementation session).** HEAD is still `40c5078`. Nothing is committed: the working tree holds this session's uncommitted changes, which are listed in [the stability findings](docs/stability-findings-2026-11-27.md) for review. T0.1 is done. T1.1 (native lifecycle journal, `scripts/xr-crash-report.py`) and T1.2 step 1 (`NativeSurfaceLifecycle` for magnifier and companion panes) are code complete and still need headset observation. T1.2 steps 2 and 3 (desktop and support surfaces) are blocked on a decision, because the curved desktop is resized immediately after creation and gets its decoder in the same frame, with no texture-initialization interval. T1.3 is inventoried but not implemented. T2.1 is partial (missing markers now fail clearly, but the markers remain). T2.3 (`scripts/headset-matrix.py`) and T2.4 (tolerant decoders, plus a fix for a `decode_layout` slice panic) are done. `python3 scripts/verify.py` passes 34 of 34, `--group android` passes, and `--group integration` passes 8 of 8 when run outside the sandbox (inside it, `kill` of child processes is denied). Headset observation was limited: the device was asleep and unworn, so the build only launched and the journal reached logcat. An earlier `adb logcat -c` in this session cleared the crash buffer, so crashes from before about 19:00 on 2026-11-27 are lost.
+**State as of 2026-11-27 evening (architect review).** HEAD is `e7b6dd1` (Checkpoint a relatively stable native lifecycle and layout seating). It contains the stability work and the layout changes: layout mode no longer has separate one-hand and two-hand switches, and the one-hand drag removes the line-of-sight component. Uncommitted work by another agent adds the far-child rule (`FarChildGap`/`FAR_CHILD_GAP`, `detached` capture metadata), Blender secondary-window grouping, owner resolution for uncatalogued menus, and matching doc entries. `python3 scripts/verify.py` passes 34 of 34 on this tree. The Android build and headset were not run in this review. The implementer's evidence and wearer steps are in [the stability findings](docs/stability-findings-2026-11-27.md). The architect's verdicts and decisions are in the "Architect review" section of the stability plan.
 
-**Open priorities.** The [stability plan](docs/stability-plan.md) is the ordered task list, with priorities, completion criteria, evidence and the prompt for the implementing agent. In summary:
-- P0: done. The baseline is green and the in-flight work has landed. Recheck `git status` before each later task.
-- P1: a native lifecycle journal for crash attribution, one native video surface owner with an enforced state machine, and one submitted-surface registry that replaces `displayedPanes` and the readiness maps in `WorkspaceRuntime` (`fixedReady`, `popupReady`, `systemReady`, `referenceReady`).
-- P2: a check harness without string markers, decomposition of `WorkspaceRuntime.kt`, a scripted headset matrix, and protocol forward compatibility.
-- P3: an X11 grouping policy with fixtures, soak summaries, readability limited to touched code, and archiving the history docs.
+**What the headset has shown since the journal landed.**
+- Four SplitEngine aborts were attributed. All four followed curved surface creation with the producer attached before presentation, and the worst case was one Reset support press rebuilding four panes in one frame.
+- One Filament overflow followed many child-pane creations, but its journal tail had rotated out of logcat.
+- Objects drift relative to the origin outside layout mode.
+- Several regressions the user deferred are listed in the plan's review section.
 
-Keep the plan's status table current. Live Mountlet child and menu-cascade stress for the SplitEngine abort remains open and belongs in the headset matrix.
+**Open priorities.** The [stability plan](docs/stability-plan.md) is the ordered task list. The next order (revised on 2026-11-29) is:
+1. T1.5: the origin-relative layout model, landed in steps.
+2. T1.4: serialize native surface transactions app-wide.
+3. T1.6: count retired surfaces, then bound them.
+4. T1.3: the submitted-surface registry.
+5. T1.2 steps 2 and 3: the desktop on `NativeSurfaceLifecycle`, inside the T1.4 scheduler.
+6. T2.1/T2.2: the check harness and the `WorkspaceRuntime` decomposition.
+
+Keep the plan's status table current. T1.4 is complete only when ten consecutive Reset support presses and three Mountlet child open/close cycles pass on the headset.
 
 **Decision log.** Newest first. Each entry gives the date, the decision and why.
+- 2026-11-29: The user directed that all placement be origin-relative and preserved outside layout mode (T1.5, now first). The user's choices: the origin re-seats on cold start, every wake and confirmed tracking loss; re-seating follows heading and pitch without roll; old saved slots are discarded; the room-anchor path is removed. The reasons: placement mixed two reference frames, the head pose was saved continuously, several paths created saved objects relative to the head, and slots stored stale world poses. Those causes explain the drift, the uncentered origin after restart or wake, broken slots and the unreliable Reset support.
+- 2026-11-27 evening: Native surface creation, retirement and replacement will be serialized app-wide, with at most one surface unpresented at a time (T1.4). This comes before migrating the desktop, because every journaled abort followed a creation burst and panes abort despite the 32 ms interval. The desktop's extra texture-init wait (findings option 2) is deferred until a journaled abort implicates the desktop's own creation. Corner and system-control quads go through the gate.
+- 2026-11-27 evening: Authored and derived workspace state get separate types so that saves cannot persist derived poses (T1.5), because the user has reported objects drifting and the convention was unenforced.
+- 2026-11-27 evening: Retired surfaces stay undisposed until soak data picks a pooling or delayed-release policy (T1.6). Immediate disposal was a crash route, but the current orphaning grows without bound.
+- 2026-11-27 evening: The T1.3 authored-geometry fallbacks will be removed after T1.4. A popup waits for its owner's submitted record.
 - 2026-11-27: Control decoders ignore unknown trailing bytes after validated fields, and `MonitorStatus` skips extension tags other than 1. A new field must not make an older peer drop the whole packet. Version stays 1.
 - 2026-11-27: The desktop is not migrated onto `NativeSurfaceLifecycle` without user approval and the headset. Enforcing a texture-initialization interval changes cold-start and mode-switch timing, which is accepted behavior.
 - 2026-11-27: The native journal records before each native call, logs visibility only on change and summarizes repeated shape submissions once a second. A crash must be attributable without a per-frame log flood.

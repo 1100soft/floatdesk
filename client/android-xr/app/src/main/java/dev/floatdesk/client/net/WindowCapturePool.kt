@@ -35,7 +35,7 @@ internal class WindowCapturePool @JvmOverloads constructor(private val connectio
         return capturedBounds[id] ?: live
     }
     private val EmptyWindowCrop=VideoCrop(0f,0f,0f,0f,1f)
-    private class Member(var mirror:VideoMirror,val ready:()->Unit,val error:(String)->Unit,val output:WindowDestination?=null,val regionId:Long?=null,val previewBounds:DesktopWindow?=null,val expectedRegionSize:Pair<Int,Int>?=null){var crop:VideoCrop?=null;@Volatile var ink=VideoAim();val shown=AtomicBoolean()}
+    private class Member(var mirror:VideoMirror,val ready:()->Unit,val error:(String)->Unit,val output:WindowDestination?=null,val regionId:Long?=null,val previewBounds:DesktopWindow?=null,val expectedRegionSize:Pair<Int,Int>?=null){var crop:VideoCrop?=null;@Volatile var ink=VideoAim();val shown=AtomicBoolean();var missLogged=false;var layoutMissLogged=false}
     private data class CaptureLayout(val meta:JSONObject,val owner:DesktopWindow,val regions:List<DesktopWindow>)
     private inner class Source(val id:Long){
         val members=ConcurrentHashMap<Any,Member>()
@@ -65,7 +65,7 @@ internal class WindowCapturePool @JvmOverloads constructor(private val connectio
                 val regions=if(rows==null)emptyList()else (0 until rows.length()).map{i->
                     val p=rows.getJSONObject(i)
                     DesktopWindow(p.getLong("id"),p.getInt("x"),p.getInt("y"),p.getInt("width"),p.getInt("height"),
-                        transientFor=p.optLong("transient_for").takeIf{it>0})
+                        transientFor=p.optLong("transient_for").takeIf{it>0},detached=p.optBoolean("detached"))
                 }
                 frames[pts]=CaptureLayout(meta,owner,regions)
                 while(frames.size>64)frames.pollFirstEntry()
@@ -87,12 +87,16 @@ internal class WindowCapturePool @JvmOverloads constructor(private val connectio
             val layout=frames[pts]
             val meta=layout?.meta
             if(output==null)member.crop=EmptyWindowCrop
+            if(layout==null && member.regionId!=null && !member.layoutMissLogged){member.layoutMissLogged=true
+                android.util.Log.w("Floatdesk","child crop has no frame metadata capture=$id region=${member.regionId} pts=$pts known=${frames.firstEntry()?.key}..${frames.lastEntry()?.key}")}
             if(layout!=null && meta!=null){
                 val x=meta.optInt("sourceX",info?.x ?: 0);val y=meta.optInt("sourceY",info?.y ?: 0)
                 val sw=meta.optInt("sourceWidth",width);val sh=meta.optInt("sourceHeight",height)
                 val region=if(member.regionId==null)layout.owner.takeIf{member.previewBounds==null || member.previewBounds==it}
                     else layout.regions.firstOrNull{it.id==member.regionId &&
                         (member.expectedRegionSize==null || member.expectedRegionSize==(it.width to it.height))}
+                if(region==null && member.regionId!=null && !member.missLogged){member.missLogged=true
+                    android.util.Log.w("Floatdesk","child crop missing capture=$id region=${member.regionId} expected=${member.expectedRegionSize} available=${layout.regions.map{"${it.id}:${it.width}x${it.height}"}}")}
                 member.crop=if(output!=null)null else (region?.let{VideoCrop((it.x-x).toFloat()/sw,(it.y-y).toFloat()/sh,(it.x+it.width-x).toFloat()/sw,(it.y+it.height-y).toFloat()/sh,it.width.toFloat()/it.height)} ?: EmptyWindowCrop)
             }
             if(meta!=null)video.sourceAspect=meta.optInt("sourceWidth",width).toFloat()/meta.optInt("sourceHeight",height).coerceAtLeast(1)

@@ -19,6 +19,9 @@ pub struct FocusWindow {
     pub transient_for: Option<u32>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub modal: bool,
+    /// A far child streams from its own capture instead of its owner's atlas.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub detached: bool,
 }
 fn atom(link: &X11Link, name: &[u8]) -> Result<u32> {
     Ok(link
@@ -81,6 +84,36 @@ fn brave_extension_links(windows: &[(FocusWindow, u32, bool)]) -> Vec<(u32, u32)
         .collect()
 }
 
+/// Blender titles its main window "... Blender <version>" and sets no WM_TRANSIENT_FOR on
+/// Preferences and other secondary windows.
+fn blender_main_title(title: &[u8]) -> bool {
+    let title = String::from_utf8_lossy(title);
+    title.rsplit_once("Blender ").is_some_and(|(_, version)| {
+        let mut parts = version.trim().split('.');
+        parts
+            .next()
+            .is_some_and(|major| !major.is_empty() && major.bytes().all(|b| b.is_ascii_digit()))
+            && parts
+                .next()
+                .is_some_and(|minor| !minor.is_empty() && minor.bytes().all(|b| b.is_ascii_digit()))
+    })
+}
+
+/// Link each secondary Blender window to the only main Blender window of the same process.
+fn blender_secondary_links(windows: &[(u32, u32, bool)]) -> Vec<(u32, u32)> {
+    windows
+        .iter()
+        .filter(|(_, _, main)| !main)
+        .filter_map(|(id, pid, _)| {
+            let mut owners = windows
+                .iter()
+                .filter(|(_, owner_pid, main)| *main && owner_pid == pid);
+            let owner = owners.next()?.0;
+            owners.next().is_none().then_some((*id, owner))
+        })
+        .collect()
+}
+
 pub fn catalogue() -> Result<(bool, Vec<FocusWindow>)> {
     let link = X11Link::open()?;
     let supported = values(
@@ -115,6 +148,7 @@ pub fn catalogue() -> Result<(bool, Vec<FocusWindow>)> {
     let mut thunderbird_roles = Vec::new();
     let pid_atom = atom(&link, b"_NET_WM_PID")?;
     let mut brave_roles = Vec::new();
+    let mut blender_windows = Vec::new();
     let mut windows = Vec::new();
     for id in values(&link, link.root, stacking, AtomEnum::WINDOW)?
         .into_iter()
@@ -168,6 +202,7 @@ pub fn catalogue() -> Result<(bool, Vec<FocusWindow>)> {
                 height: u32::from(g.height),
                 panel: false,
                 modal: states.contains(&modal),
+                detached: false,
                 transient_for: values(&link, id, transient, AtomEnum::WINDOW)?
                     .first()
                     .copied()
@@ -228,6 +263,22 @@ pub fn catalogue() -> Result<(bool, Vec<FocusWindow>)> {
                         }
                     }
                 }
+                if class == b"Blender" && window.transient_for.is_none() {
+                    if let Some(pid) = values(&link, id, pid_atom, AtomEnum::CARDINAL)
+                        .ok()
+                        .and_then(|ids| ids.first().copied())
+                        .filter(|id| *id != 0)
+                    {
+                        let title = link
+                            .conn
+                            .get_property(false, id, AtomEnum::WM_NAME, AtomEnum::ANY, 0, 256)
+                            .ok()
+                            .and_then(|cookie| cookie.reply().ok())
+                            .map(|reply| reply.value)
+                            .unwrap_or_default();
+                        blender_windows.push((id, pid, blender_main_title(&title)));
+                    }
+                }
             }
             windows.push(window);
         }
@@ -235,6 +286,7 @@ pub fn catalogue() -> Result<(bool, Vec<FocusWindow>)> {
     for (child, owner) in thunderbird_compose_links(&thunderbird_roles)
         .into_iter()
         .chain(brave_extension_links(&brave_roles))
+        .chain(blender_secondary_links(&blender_windows))
     {
         if let Some(row) = windows.iter_mut().find(|row| row.id == child) {
             row.transient_for.get_or_insert(owner);
@@ -260,6 +312,57 @@ pub fn capture_bounds(base: (i32, i32, u32, u32), popups: &[FocusWindow]) -> (i3
         (right - i64::from(left)) as u32,
         (bottom - i64::from(top)) as u32,
     )
+}
+
+/// A child separated from its parent by more than this share of the parent's extent is far.
+/// The headset applies the same rule (`FarChildGap`).
+pub const FAR_CHILD_GAP: f64 = 0.1;
+
+fn far_from(child: &FocusWindow, parent: (i32, i32, u32, u32)) -> bool {
+    let (px, py, pw, ph) = (
+        i64::from(parent.0),
+        i64::from(parent.1),
+        i64::from(parent.2),
+        i64::from(parent.3),
+    );
+    let (cx, cy, cw, ch) = (
+        i64::from(child.x),
+        i64::from(child.y),
+        i64::from(child.width),
+        i64::from(child.height),
+    );
+    let gap_x = (px - cx - cw).max(cx - px - pw).max(0);
+    let gap_y = (py - cy - ch).max(cy - py - ph).max(0);
+    gap_x as f64 > pw as f64 * FAR_CHILD_GAP || gap_y as f64 > ph as f64 * FAR_CHILD_GAP
+}
+
+/// Mark far children as detached and drop their descendants, which their own capture reports.
+/// A distant child would otherwise stretch the owner's atlas and shrink both images.
+pub fn detach_far_popups(owner: u32, bounds: (i32, i32, u32, u32), popups: &mut Vec<FocusWindow>) {
+    let ids: std::collections::HashSet<u32> = popups.iter().map(|p| p.id).collect();
+    let parent_of = |p: &FocusWindow| {
+        p.transient_for
+            .filter(|id| *id != owner && ids.contains(id))
+    };
+    let mut result: Vec<FocusWindow> = Vec::new();
+    let mut parents = std::collections::VecDeque::from([(None, bounds)]);
+    while let Some((parent, rect)) = parents.pop_front() {
+        for popup in popups.iter().filter(|p| parent_of(p) == parent) {
+            if result.iter().any(|r| r.id == popup.id) {
+                continue;
+            }
+            let mut child = popup.clone();
+            child.detached = far_from(popup, rect);
+            if !child.detached {
+                parents.push_back((
+                    Some(child.id),
+                    (child.x, child.y, child.width, child.height),
+                ));
+            }
+            result.push(child);
+        }
+    }
+    *popups = result;
 }
 
 /// Capture explicitly owned companion windows using the same atlas as transient menus.
@@ -414,6 +517,7 @@ pub fn window_popups(link: &X11Link, client: u32) -> Result<Vec<FocusWindow>> {
                 panel: false,
                 transient_for: capture_parent,
                 modal: false,
+                detached: false,
             }))
         })();
         if let Ok(Some(window)) = item {
@@ -582,6 +686,7 @@ pub fn system_catalogue() -> Result<Vec<FocusWindow>> {
                 panel: kinds.contains(&dock),
                 transient_for: None,
                 modal: false,
+                detached: false,
             }))
         })();
         if let Ok(Some(row)) = row {
@@ -1228,6 +1333,52 @@ mod tests {
     use super::*;
 
     #[test]
+    fn blender_secondary_windows_join_the_only_main_window() {
+        assert!(blender_main_title(
+            "(Unsaved) \u{2014} Blender 5.3.0".as_bytes()
+        ));
+        assert!(!blender_main_title(b"Preferences"));
+        assert!(!blender_main_title(b"Blender Render"));
+        let windows = [(1, 10, true), (2, 10, false), (3, 11, false)];
+        assert_eq!(blender_secondary_links(&windows), vec![(2, 1)]);
+        let two_mains = [(1, 10, true), (4, 10, true), (2, 10, false)];
+        assert!(blender_secondary_links(&two_mains).is_empty());
+    }
+
+    #[test]
+    fn far_children_leave_the_owner_atlas_with_their_descendants() {
+        let child = |id, x, y, width, height, parent| FocusWindow {
+            id,
+            x,
+            y,
+            width,
+            height,
+            panel: false,
+            transient_for: Some(parent),
+            modal: false,
+            detached: false,
+        };
+        let owner = (4236, 586, 838, 492);
+        let mut popups = vec![
+            child(5, 4300, 700, 200, 120, 4),
+            child(4, 89, 36, 640, 480, 1),
+            child(2, 4500, 600, 300, 400, 1),
+            child(3, 4790, 650, 200, 200, 2),
+            child(6, 4236, 1140, 200, 100, 1),
+            child(7, 4236, 1060, 200, 100, 1),
+        ];
+        detach_far_popups(1, owner, &mut popups);
+        let flags: Vec<_> = popups.iter().map(|p| (p.id, p.detached)).collect();
+        assert_eq!(
+            flags,
+            vec![(4, true), (2, false), (6, true), (7, false), (3, false)]
+        );
+        let mut cycle = vec![child(8, 0, 0, 10, 10, 9), child(9, 0, 0, 10, 10, 8)];
+        detach_far_popups(1, owner, &mut cycle);
+        assert!(cycle.is_empty());
+    }
+
+    #[test]
     fn brave_popup_requires_an_unambiguous_containing_window() {
         let row = |id, x, y, width, height| FocusWindow {
             id,
@@ -1238,6 +1389,7 @@ mod tests {
             panel: false,
             transient_for: None,
             modal: false,
+            detached: false,
         };
         let mut windows = vec![
             (row(1, 0, 0, 854, 533), 5, false),

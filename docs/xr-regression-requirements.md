@@ -2,6 +2,10 @@
 
 This records the latest intent from the long headset test session. Later directions supersede earlier experiments. The user has repeatedly asked to preserve working behavior when changing nearby code.
 
+## Defining principle: orientation independence
+
+The app must work in any body orientation (user direction, 29 November 2026). The wearer may sit upright, recline, lie on their back or side, or take any other position, and may change position between sessions. Never use gravity, the world's vertical axis or the tracking space's axes as a reference for placement, alignment or orientation. "Horizontal", "vertical", "up" and "level" mean the origin frame's axes, or the head's axes for head-relative UI. If the last session ended sitting up and the next one starts lying down, the objects must still appear in front of the wearer, in the same arrangement relative to the head.
+
 ## Desktop, projection and depth order
 
 - Keep the desktop visible on startup and after Reset, resize, mode switches, reconnection, Workspace close and headset/host sleep. Start with the view centered. Recover corrupt saved transforms without deleting valid settings or supporting placements. Normalize composed rotations and reject invalid geometry before native submission. Check video output and scene placement independently. Reacquire Full Space until both XR lifecycle and spatial UI are available. A remounted scene must retry root discovery if a surface is reported before parenting.
@@ -29,7 +33,8 @@ This records the latest intent from the long headset test session. Later directi
 - Outside layout mode, no object changes its position relative to the layout origin (user direction, 27 November 2026). Reset desktop must bring every object back to its authored position relative to the origin. Not yet met: objects drift over time and Reset desktop does not restore them. Suspected routes are derived poses that the pause save persists (the whole in-memory workspace is saved on pause) and Reset re-fitting the desktop's size and framing after moving the origin.
 - Origin-relative placement (user direction, 29 November 2026; design in stability plan T1.5):
   - Every object's position and scale, including the desktop's, is defined relative to the origin and its frame. It is preserved through every event outside layout mode: app restart, headset wake, tracking loss, low-light tracking and loading a saved layout.
-  - On cold start, on every wake and after a confirmed tracking loss, the origin is re-seated in front of the wearer. It follows the head's heading and pitch, with roll removed.
+  - On cold start, on every wake and after a confirmed tracking loss, the origin is re-seated in front of the wearer. It uses the head's full orientation, including roll, and never gravity (see the defining principle above).
+  - Layout Align snaps to the origin frame's axes. Today it snaps to world vertical, which stands the desktop upright relative to gravity, and that must change.
   - Reset desktop re-seats in the same way and does not change any authored size.
   - Loading a saved layout restores the objects around the current origin, not the origin's old world position.
   - Reset support objects gives the same result regardless of head position, and includes hidden objects.

@@ -12,6 +12,10 @@ Read before changing behavior:
 
 `README.md` is current for host setup and commands, but parts of its feature descriptions are older. `CHANGES.md`, `docs/multi-monitor.md`, `docs/refactor-review-2026-11-16.md` and the reliability notes are history. They describe features that have since changed or been removed, such as floating magnifiers, Eye Mouse and per-output streams. Do not restore behavior from them without checking the regression requirements.
 
+## Defining principle: orientation independence
+
+The wearer may be upright, reclining, lying on their back or side, or in any other position, and may change position between sessions. Nothing in placement, layout or orientation may reference gravity, the world's vertical axis or the tracking space's axes. "Horizontal", "vertical", "up" and "level" always mean the origin frame's axes, or the head's axes for head-relative UI. A session that ends sitting up and starts lying down must still show everything in front of the wearer. Treat any world-up vector, yaw-only rotation or "upright" correction in placement code as a bug.
+
 ## System map
 
 ```text
@@ -65,7 +69,7 @@ Each item below exists because the alternative failed on the headset. Do not rev
 **Placement and persistence**
 - Target model, decided on 2026-11-29 (stability plan T1.5):
   - Every object, including the desktop, is a record holding a pose and size relative to the origin frame, in meters. Only layout edits write records.
-  - The origin's world pose is runtime-only. One function, `seatOrigin`, places it from a persisted seat pose on cold start, wake, XR origin change, confirmed tracking loss and Reset desktop. It follows heading and pitch, with no roll.
+  - The origin's world pose is runtime-only. One function, `seatOrigin`, places it from a persisted seat pose on cold start, wake, XR origin change, confirmed tracking loss and Reset desktop. It uses the head's full orientation, roll included, and never gravity.
   - Facing, projection, focus framing, fit and follow are derived each frame and never written back.
   - Saved layouts and history hold the records and the seat only, and restoring one leaves the origin where it is.
 - Current code does not meet this yet:
@@ -95,6 +99,7 @@ Each item below exists because the alternative failed on the headset. Do not rev
 - "One crash fix covers the signature." The same SplitEngine abort has occurred on cold start, wake, child spawn and resize. Record each recurrence as the crash-route inventory describes.
 - "An X11 window ID identifies a pane." IDs change. Layout slots and pane keys persist.
 - "Support objects are saved relative to the desktop" (README) or "everything is in one frame." Support records are origin-relative, while the desktop and control panel are absolute root poses. Read `saveFixedMagnifier` and `restoreViewer` before touching placement.
+- "The world's vertical axis is up." The wearer may be lying down. Layout Align (`axisAlignedRotation`) currently makes this mistake by snapping to world vertical, and it is a known violation scheduled in T1.5.
 - "Reset support is a layout repair." It currently depends on the live head pose and on which panes happen to be visible, so its result varies from press to press.
 - "The 32 ms texture-initialization wait makes surface creation safe." Panes have it and still abort when several are created together.
 - "The journal will be there after a crash." The logcat main buffer rotates, and one Filament overflow lost its journal tail that way. Run `scripts/xr-crash-report.py` promptly after a crash. `adb logcat -c` erases the evidence, so never run it.
@@ -116,6 +121,7 @@ Each item below exists because the alternative failed on the headset. Do not rev
 - Is any native surface, material or collider replaced or disposed while a producer, collider or the renderer can still reference it? Does every new mesh submission go through the gate, and is every new native call journaled?
 - Can the change create, retire or replace more than one native surface in the same frame (batch actions such as Reset support, mode switches or wake)?
 - Can the change write a derived pose to the workspace file, or place a saved object relative to the head instead of the origin?
+- Does any placement or alignment use gravity, the world's vertical axis or a yaw-only rotation? It must use the origin's axes, or the head's axes for head-relative UI.
 - Are paint, input and readiness keyed to the same pane and frame? Are X11 IDs, slots and surfaces kept distinct?
 - Are persisted keys and protocol fields backward compatible?
 - Do flat and curved, startup and mode switch, and normal and enlarged desktops all take the same path?
@@ -154,7 +160,8 @@ This section is for whoever holds the architect role next. Update it at the end 
 Keep the plan's status table current. T1.4 is complete only when ten consecutive Reset support presses and three Mountlet child open/close cycles pass on the headset.
 
 **Decision log.** Newest first. Each entry gives the date, the decision and why.
-- 2026-11-29: The user directed that all placement be origin-relative and preserved outside layout mode (T1.5, now first). The user's choices: the origin re-seats on cold start, every wake and confirmed tracking loss; re-seating follows heading and pitch without roll; old saved slots are discarded; the room-anchor path is removed. The reasons: placement mixed two reference frames, the head pose was saved continuously, several paths created saved objects relative to the head, and slots stored stale world poses. Those causes explain the drift, the uncentered origin after restart or wake, broken slots and the unreliable Reset support.
+- 2026-11-29: Orientation independence is a defining principle, set by the user. Gravity and the world's vertical axis are never a reference, and re-seating uses the head's full orientation, roll included. This supersedes the earlier "heading and pitch without roll" choice, because the app must work reclining or lying down. Layout Align's world-vertical snap is the one known violation, and it is scheduled in T1.5.
+- 2026-11-29: The user directed that all placement be origin-relative and preserved outside layout mode (T1.5, now first). The user's choices: the origin re-seats on cold start, every wake and confirmed tracking loss; re-seating follows the head (superseded the same day: full orientation, roll included); old saved slots are discarded; the room-anchor path is removed. The reasons: placement mixed two reference frames, the head pose was saved continuously, several paths created saved objects relative to the head, and slots stored stale world poses. Those causes explain the drift, the uncentered origin after restart or wake, broken slots and the unreliable Reset support.
 - 2026-11-27 evening: Native surface creation, retirement and replacement will be serialized app-wide, with at most one surface unpresented at a time (T1.4). This comes before migrating the desktop, because every journaled abort followed a creation burst and panes abort despite the 32 ms interval. The desktop's extra texture-init wait (findings option 2) is deferred until a journaled abort implicates the desktop's own creation. Corner and system-control quads go through the gate.
 - 2026-11-27 evening: Authored and derived workspace state get separate types so that saves cannot persist derived poses (T1.5), because the user has reported objects drifting and the convention was unenforced.
 - 2026-11-27 evening: Retired surfaces stay undisposed until soak data picks a pooling or delayed-release policy (T1.6). Immediate disposal was a crash route, but the current orphaning grows without bound.

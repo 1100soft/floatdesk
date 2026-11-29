@@ -101,7 +101,7 @@ The user decided this on 2026-11-29: every object's position and scale is define
 - **Mixed reference frames.** The desktop, the origin, `desktopHome`, `cursorMapReference` and the control panel are absolute poses in the scene root. Fixed magnifiers, shell panels and the reference are stored relative to the origin and divided by `unitsPerMeter` (`saveFixedMagnifier`, `rebaseSupportingPlacement`).
 - **The head pose is saved continuously.** `store.viewerReference` is set to the current head pose on every tracked frame (`WorkspaceRuntime.kt`, the tracking loop), and `WorkspaceStore.save` writes it out.
   - On cold start, wake and XR origin change, `restoreViewer` rebuilds the arrangement relative to the head pose at the last save, which is often the moment the headset came off.
-  - Cold start then calls `centerDesktop` with the head's full rotation, roll included.
+  - Cold start then calls `centerDesktop`, which moves the whole arrangement so that the desktop, not the origin, lands in front of the head. Wake does not re-center at all.
   - `TrackingRecovery` applies the same head-relative rebuild after discontinuities, which low light triggers falsely.
 - **Head-relative creation that gets saved.**
   - A shell panel whose key (`panel:<output>:<edge>`, derived from live geometry) has no record is placed relative to the head and saved at once.
@@ -117,8 +117,8 @@ The user decided this on 2026-11-29: every object's position and scale is define
 **Target model.**
 - **Origin frame.** At run time the origin has a world pose, but that pose is never persisted. Persisted state is the layout in the origin frame plus settings.
 - **Records.** Every object (desktop screens, fixed magnifiers, shell panels, the reference and the control panel) is one record: an ID, a pose relative to the origin, and a size, in meters. `unitsPerMeter` is applied only at the scene boundary. Only layout edits and the explicit creation of a new object write records.
-- **Seat.** One persisted pose: where the viewer sits relative to the origin. By default the origin is straight ahead at the farthest viewing distance, at eye height. Moving the origin in layout mode rebases the records and the seat so that nothing moves in the world, which keeps the existing `rebaseLayoutOrigin` semantics and extends them to the desktop.
-- **Re-seat.** One function, `seatOrigin(head)`, sets the origin's world pose so that the seat coincides with the head. It follows the head's heading and pitch but removes roll (user decision, 2026-11-29). It runs on:
+- **Seat.** One persisted pose: where the viewer sits relative to the origin. By default the origin is straight ahead along the viewer's line of sight at the farthest viewing distance, with the origin's axes matching the head's. Moving the origin in layout mode rebases the records and the seat so that nothing moves in the world, which keeps the existing `rebaseLayoutOrigin` semantics and extends them to the desktop.
+- **Re-seat.** One function, `seatOrigin(head)`, sets the origin's world pose so that the seat coincides with the head. It uses the head's full orientation, including roll, and never references gravity or the world's vertical axis (user decision, 2026-11-29; see "Orientation independence" below). It runs on:
   - the first reliable head pose after a cold start
   - every wake
   - every XR activity-origin change
@@ -133,12 +133,25 @@ The user decided this on 2026-11-29: every object's position and scale is define
 - **Reset desktop.** It re-seats and clears derived focus framing. It does not change any authored size. Restoring the default desktop size becomes an explicit layout action.
 - **Placement journal.** Every record write and every re-seat logs one line under tag `FloatdeskLayout`: the reason, the trigger, the record ID and the before and after values. It uses the same bounded approach as `NativeJournal`.
 
+**Orientation independence.** This is a defining principle of the app (user direction, 2026-11-29). The wearer may be upright, reclining, lying on their back or side, or in any other posture, and may change posture between sessions. No placement, layout or orientation code may use gravity, the world's vertical axis or the tracking space's axes as a reference. "Horizontal", "vertical", "up" and "level" always mean the origin frame's axes, or the head's axes for head-relative UI.
+
+Known violation: layout Align (`axisAlignedRotation` in `LayoutAdjustment.kt`) snaps rotation to quarter turns around the world vertical axis and zeroes pitch and roll. Because the desktop's pose is in world space, Align stands it upright relative to gravity. Under T1.5 Align must snap rotation relative to the origin frame's axes.
+
+Audit every `(0,1,0)` or `rotateVector(..., 0f, 1f, 0f)` in placement code as part of T1.5. The uses reviewed so far are local or arbitrary bases and do not depend on gravity:
+- mesh-local tangents in `MonitorMesh`
+- head-local HUD patches in `ViewedRegion`
+- hand-derived scroll axes in `MouseGestures`
+- the fallback basis in `foregroundCutout`
+- `facingMagnifierRotation`, which takes "up" from the origin rotation
+
 **Migration.** Bump `schema_version` to 2. Convert the live workspace once: express the desktop and control panel relative to the saved `layout_origin`, keep the support records as they are, convert to meters, and use the default seat. Ignore `viewer_reference`, `reference_units_per_meter` and `anchor_uuid` from then on. Move `saved-layouts.json` and `layout-history.json` aside as `*.v1.json` and do not load them (user decision, 2026-11-29: discard the old slots). Keep every other saved key and default.
 
 **JVM invariants.**
 - Save, then load, gives identical records.
 - A cold start, wake, origin change or tracking-loss sequence leaves records unchanged and moves every rendered object by one rigid transform.
-- Re-seat puts the seat at the head with zero roll.
+- Re-seat puts the seat exactly at the head pose. This holds for an upright head, a head pitched 60°, a head rolled 90° (lying on one side) and a head facing straight up (lying on the back), and the rendered layout relative to the head is identical in all four.
+- A session that ends upright and starts lying down shows every object at the same place relative to the head.
+- Align, Face, Snap, Auto and Reset support give the same records whatever the world orientation of the origin.
 - Restoring a slot leaves the origin's world pose unchanged.
 - Focus, fit and follow leave records unchanged.
 - Reset support gives the same records from two different head poses, and includes hidden objects.
@@ -146,6 +159,7 @@ The user decided this on 2026-11-29: every object's position and scale is define
 
 **Headset verification.**
 - Cold start and three wakes: each time, the origin is in front of the wearer and the 2D map is unchanged.
+- End a session sitting upright, then start one reclined and one lying on one side: the arrangement appears in front of the wearer each time, aligned to the head.
 - Briefly covering the tracking cameras: no object moves relative to the others.
 - Save, move objects, then restore a slot: the layout returns around the current origin.
 - Ten Reset support presses from different head positions: identical results.
@@ -200,8 +214,12 @@ T0.1, T0.2, T1.1, T1.2 step 1, T2.3 and T2.4 are done. Follow the revised
 order in the "Architect review" section of docs/stability-plan.md: T1.5
 (origin-relative layout model), T1.4, T1.6 (measurement only), T1.3, T1.2
 steps 2 and 3, T2.1/T2.2, then P3. T1.5 is large: land it in steps
-(records and migration, re-seat, slots and history, Reset support, removal of
-the old viewer and anchor paths), each with its JVM invariants.
+(records and migration, re-seat, slots and history, Reset support, Align in
+the origin frame, removal of the old viewer and anchor paths), each with its
+JVM invariants. Orientation independence is a defining principle: never use
+gravity or the world's vertical axis, and re-seat from the head's full
+orientation, roll included. Test re-seating with the head pitched, rolled
+90 degrees and facing straight up.
 Do one task, or one migration step, per change. Do not start the next task
 until the current one passes its checks and you have reported it. Do not work
 on the issues the user deferred (listed in that section) unless asked.

@@ -62,13 +62,14 @@ def main():
                 if not states or states[-1] != state:
                     states.append(state)
                 time.sleep(0.25)
+            wake_offset = os.fstat(trace.fileno()).st_size
             call("shell", "input", "keyevent", "224")
             end = time.monotonic() + 20
             recovered = False
             while time.monotonic() < end:
                 if call("shell", "pidof", "dev.floatdesk.client").strip() != pid:
                     raise AssertionError("Floatdesk process exited during wake")
-                log = os.pread(trace.fileno(), 4 * 1024 * 1024, 0).decode(
+                log = os.pread(trace.fileno(), 4 * 1024 * 1024, wake_offset).decode(
                     errors="replace"
                 )
                 resumed = max(
@@ -77,10 +78,11 @@ def main():
                 )
                 markers = list(re.finditer(r"scene recovery generation=\d+", log))
                 after_scene = log[markers[-1].end() :] if markers else ""
-                # Tracking can resume just before scene submission. Presentation
-                # must belong to the newly submitted scene, not an older frame.
+                # An attached scene resumes in the same generation. Require a
+                # recovery marker and presentation from after this wake.
                 recovered = (
-                    resumed > generation
+                    bool(markers)
+                    and resumed >= generation
                     and "tracking resources reacquired after wake" in log
                     and "pane ready key=" in after_scene
                     and "rendered=" in after_scene

@@ -1,6 +1,5 @@
 package dev.floatdesk.client
 
-import dev.floatdesk.client.workspace.centerDesktop
 import androidx.compose.runtime.key
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -65,12 +64,13 @@ import dev.floatdesk.client.workspace.WorkspaceStore
 import dev.floatdesk.client.workspace.focusDesktopRegion
 import dev.floatdesk.client.workspace.ViewLayers
 import dev.floatdesk.client.workspace.repairDesktopPlacement
-import dev.floatdesk.client.workspace.restoreViewer
 import dev.floatdesk.client.workspace.withViewingDistances
 import dev.floatdesk.client.workspace.reconcileMonitors
 import dev.floatdesk.client.workspace.monitorPlaced
 import dev.floatdesk.client.workspace.rebaseLayoutOrigin
 import dev.floatdesk.client.workspace.resetDesktopAroundSeat
+import dev.floatdesk.client.workspace.seatOrigin
+import dev.floatdesk.client.workspace.workspaceSeat
 import dev.floatdesk.client.workspace.rebaseSupportingPlacement
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -112,8 +112,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         if(startupWakeMac.isNotEmpty())kotlinx.coroutines.withContext(Dispatchers.IO){sendWakeOnLan(startupWakeMac)}
     }
     val workspaceAtLifecycle=rememberUpdatedState(workspace)
-    var restoreViewerPending by remember {mutableStateOf(true)}
-    var centerOnStartup by remember{mutableStateOf(true)}
+    var pendingOriginSeat by remember {mutableStateOf<String?>("launch")}
     var xrResumed by remember(session){mutableStateOf(false)}
     var spatialUiAvailable by remember(session){mutableStateOf(false)}
     val sceneCapabilities=remember{setOf(androidx.xr.scenecore.SpatialCapability.SPATIAL_UI,
@@ -138,6 +137,10 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             current?.scene?.removeSpatialCapabilitiesChangedListener(capabilities)
             onSession(null)
         }
+    }
+    LaunchedEffect(deviceInteractive,activityResumed,xrResumed) {
+        if((!deviceInteractive || !activityResumed || !xrResumed) && pendingOriginSeat==null)
+            pendingOriginSeat="wake"
     }
     LaunchedEffect(deviceInteractive,activityResumed,xrResumed,spatialUiAvailable) {
         val ready=deviceInteractive && activityResumed && xrResumed && spatialUiAvailable
@@ -284,8 +287,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         val current = session
         val listener = Runnable {
             Log.w("Floatdesk","XR activity origin changed; cancelling gestures")
-            if(!restoreViewerPending)workspace=workspace.copy(viewerReference=store.viewerReference ?: workspace.viewerReference)
-            restoreViewerPending=true
+            if(pendingOriginSeat==null)pendingOriginSeat="xr_origin_change"
             grabs.values.forEach { it.cancel() }
             manipulating = false
             suppressFist = true
@@ -346,7 +348,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         store.recordLayout(workspace,"reset")
         store.save(workspace)
         systemPlacements.clear()
-        restoreViewerPending=false
+        pendingOriginSeat=null
         followGeneration+=1
     }
     val focusReply by connection.focusResult
@@ -371,7 +373,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             workspace=workspace.copy(layoutOrigin=workspace.layoutOrigin ?: screen.pose,desktopHome=workspace.desktopHome ?: screen.pose)
         workspace=workspace.monitorPlaced(index,fitted,store,true)
         focusedDetailWindow=selectedWindow
-        gestureNote="";restoreViewerPending=false;suppressFist=true;followGeneration+=1
+        gestureNote="";pendingOriginSeat=null;suppressFist=true;followGeneration+=1
         clickView.playSoundEffect(android.view.SoundEffectConstants.CLICK)
     }
     var displayControlsOpen by remember { mutableStateOf(false) }
@@ -700,8 +702,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         var rightViewpoint = runCatching { RenderViewpoint.right(current) }.getOrNull()
         var device = runCatching { ArDevice.getInstance(current) }.getOrNull()
         Log.i("Floatdesk", "head source view=${viewpoint != null} device=${device != null}")
-        val trackingGuard = TrackingGuard()
-        val trackingRecovery = TrackingRecovery()
+        var trackingGuard = TrackingGuard()
+        var trackingRecovery = TrackingRecovery()
         val handQuality=HandTrackingQuality()
         var lastHandRejection=emptySet<String>()
         var lastHandOverlap=false
@@ -763,6 +765,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 magnification.dismiss(SystemClock.uptimeMillis());inPlaceWindow=null
                 sampledHands.set(emptyList())
                 if(inputWasResumed) {
+                    if(pendingOriginSeat==null)pendingOriginSeat="wake"
+                    originGrab.clear();originDownAt=null;manipulating=false
                     windowGrab.cancel();windowDragRay.clear();dragProxy=null;toolbar.clear();toolbarTarget=null
                     pinchFrames.drain(SystemClock.uptimeMillis())
                     if(handInputAllowed) palmInteractionEpoch++
@@ -787,6 +791,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 delay(100);continue
             }
             if(!inputWasResumed) {
+                trackingGuard=TrackingGuard()
+                trackingRecovery=TrackingRecovery()
                 hands=emptyList()
                 viewpoint=openViewpoint(current)
                 rightViewpoint=runCatching { RenderViewpoint.right(current) }.getOrNull()
@@ -844,8 +850,6 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 val usableWorkspace=workspace.repairDesktopPlacement(reference,viewHalfAngles.get(),unitsPerMeter)
                 if(usableWorkspace!==workspace){
                     workspace=usableWorkspace
-                    restoreViewerPending=false
-                    centerOnStartup=false
                     store.viewerReference=reference
                     store.viewerUnitsPerMeter=unitsPerMeter
                     store.save(workspace)
@@ -855,36 +859,30 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     Log.w("Floatdesk","Recovered invalid desktop placement")
                 }
                 val recovery=trackingRecovery.update(handTracking.nowMs,true,reference.position,reference.rotation,unitsPerMeter)
-                if(recovery!=null && !restoreViewerPending && workspace.anchorUuid==null) {
-                    val prior=Pose(recovery.first,recovery.second)
-                    store.rebaseLayoutHistory(prior,store.viewerUnitsPerMeter,reference,unitsPerMeter)
-                    workspace=workspace.copy(viewerReference=prior,referenceUnitsPerMeter=store.viewerUnitsPerMeter).restoreViewer(reference,unitsPerMeter)
-                    grabs.values.forEach { it.cancel() };pointerControl.clear()
-                    manipulating=false;suppressFist=true;followLock=null
+                val trigger=pendingOriginSeat ?: if(recovery!=null)"tracking_loss" else null
+                if(trigger!=null && !workspace.layouts[workspace.activeLayout].isNullOrEmpty()){
+                    val oldUnits=workspace.referenceUnitsPerMeter ?: unitsPerMeter
+                    val oldSeat=workspace.workspaceSeat(oldUnits)
+                    val before=workspace.layoutOrigin
+                    workspace=workspace.seatOrigin(reference,unitsPerMeter,oldUnits).copy(
+                        viewerReference=reference,referenceUnitsPerMeter=unitsPerMeter)
+                    if(oldSeat!=null && workspace.anchorUuid==null)
+                        store.rebaseLayoutHistory(oldSeat,oldUnits,reference,unitsPerMeter)
+                    if(workspace.cursorMapReference==null)workspace=workspace.copy(cursorMapReference=reference)
+                    store.viewerReference=reference
+                    store.viewerUnitsPerMeter=unitsPerMeter
+                    if(!store.hasLayoutHistory())store.recordLayout(workspace,"restore layout")
+                    pendingOriginSeat=null
+                    originGrab.clear();originDownAt=null
+                    grabs.values.forEach{it.cancel()};pointerControl.clear()
+                    manipulating=false;holdingFist=false;suppressFist=true;followLock=null
                     magnification.dismiss(handTracking.nowMs);inPlaceWindow=null
-                    Log.w("Floatdesk","Recovered workspace after tracking discontinuity")
-                }
-                if(restoreViewerPending && !workspace.layouts[workspace.activeLayout].isNullOrEmpty()) {
-                    if(workspace.anchorUuid==null)store.rebaseLayoutHistory(workspace.viewerReference ?: Pose(),
-                        workspace.referenceUnitsPerMeter ?: unitsPerMeter,reference,unitsPerMeter)
-                    workspace=workspace.restoreViewer(reference,unitsPerMeter)
-                    if(centerOnStartup){
-                        val target=Pose(transformPoint(reference,floatArrayOf(0f,0f,-workspace.farthestDistanceM*unitsPerMeter)),reference.rotation.copyOf())
-                        workspace=workspace.centerDesktop(target)
-                        centerOnStartup=false
-                    }
-                    if(!store.hasLayoutHistory()){
-                        Log.i("Floatdesk","Initializing layout history, previous cursor reference=${workspace.cursorMapReference?.position?.contentToString()}")
-                        workspace=workspace.copy(cursorMapReference=reference)
-                        store.viewerReference=reference
-                        store.viewerUnitsPerMeter=unitsPerMeter
-                        store.recordLayout(workspace,"restore layout")
-                    }
-                    restoreViewerPending=false
+                    val after=workspace.layoutOrigin
+                    Log.i("FloatdeskLayout","op=seat_origin trigger=$trigger before=${before?.position?.contentToString()}/${before?.rotation?.contentToString()} after=${after?.position?.contentToString()}/${after?.rotation?.contentToString()}")
                 }
                 store.viewerReference=reference
                 store.viewerUnitsPerMeter=unitsPerMeter
-                if(workspace.legacyDistances && !restoreViewerPending){
+                if(workspace.legacyDistances && pendingOriginSeat==null){
                     workspace=workspace.withViewingDistances(ViewLayers.DefaultNearestM,ViewLayers.DefaultFarthestM,reference,unitsPerMeter).copy(legacyDistances=false)
                     ViewLayers.configure(workspace.nearestDistanceM,workspace.farthestDistanceM)
                     store.save(workspace)
@@ -1611,7 +1609,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     renderer.close()
                 }
             }
-            val wantFollow = !restoreViewerPending && !workspace.layoutModeActive && !manipulating && head != null && (latchedFollow || (holdingFist && !suppressFist))
+            val wantFollow = pendingOriginSeat==null && !workspace.layoutModeActive && !manipulating && head != null && (latchedFollow || (holdingFist && !suppressFist))
             if (!wantFollow) {
                 if (followLock != null) {
                     store.save(workspace)
@@ -1724,7 +1722,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         val layoutBasis=workspace.monitorAt(0)?.let{desktop->workspace.layoutOrigin?.let{desktop.copy(pose=it)} ?: desktop}
         val fixedViewer=if(magnifierViewerReady)magnifierViewer.get() else null
         if(magnifierRoot!=null && layoutBasis!=null && fixedViewer!=null){
-            val enabled=magnifierSurfacesAllowed(workspace.desktopReference,sceneActive && !restoreViewerPending,displayControlsOpen)
+            val enabled=magnifierSurfacesAllowed(workspace.desktopReference,sceneActive && pendingOriginSeat==null,displayControlsOpen)
             val unit=handTracking.unitsPerMeter
             val record=workspace.referencePlacement ?: run {
                 val origin=Pose(transformPoint(fixedViewer,floatArrayOf(.32f*unit,-.22f*unit,-MagnifierDistanceM*unit)),fixedViewer.rotation)
@@ -1752,7 +1750,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 val source=connection.windowCaptures.source(capture) ?: fixedRuntime[record.id]?.takeIf{it.id==capture}?.let{
                     dev.floatdesk.client.net.DesktopWindow(it.id,0,0,it.sourceWidth,it.sourceHeight)
                 }
-                val paneEnabled=source!=null && source.id>0L && magnifierSurfacesAllowed(workspace.magnifyWindow,sceneActive && !restoreViewerPending,displayControlsOpen)
+                val paneEnabled=source!=null && source.id>0L && magnifierSurfacesAllowed(workspace.magnifyWindow,sceneActive && pendingOriginSeat==null,displayControlsOpen)
                 val pane=if(paneEnabled)fixedMagnifier(record,layoutBasis,source,fixedViewer,handTracking.unitsPerMeter,workspace.sphericalWarp && RenderPolicy.CustomMeshes,previous=fixedRuntime[record.id],updateGeometry=false)else fixedRuntime[record.id] ?: fixedMagnifier(record,layoutBasis,source,fixedViewer,handTracking.unitsPerMeter,false)
                 if(paneEnabled)renderedFixed.add(record.id to pane)
                 DisposableEffect(record.id,pane.id){fixedReady[record.id]=false;onDispose{fixedReady.remove(record.id);fixedDisplayed.remove(record.id)}}
@@ -1831,7 +1829,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 val pane=if(attached!=null)stickyMagnifier(attached.first,attached.second,source,fixedViewer,
                     viewHalfAngles=viewHalfAngles.get(),panelAnchor=entry.second)
                     else fixedMagnifier(record,layoutBasis,source,fixedViewer,handTracking.unitsPerMeter,workspace.sphericalWarp && RenderPolicy.CustomMeshes,systemRuntime[live.id],dev.floatdesk.client.workspace.ViewLayers.ShellDistanceM,updateGeometry=false)
-                val enabled=row!=null && magnifierSurfacesAllowed(true,sceneActive && !restoreViewerPending,displayControlsOpen)
+                val enabled=row!=null && magnifierSurfacesAllowed(true,sceneActive && pendingOriginSeat==null,displayControlsOpen)
                 if(enabled)renderedSystem.add(pane)
                 DisposableEffect(live.id){onDispose{systemReady.remove(live.id);systemRuntime.remove(live.id)}}
                 WindowMagnifierPanel(session,magnifierRoot,pane.takeIf{enabled},connection,false,magnifierViewer,{handTracking.unitsPerMeter},handTracking,
@@ -1915,7 +1913,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 var mapViewer=workspace.cursorMapReference ?: (workspace.layoutOrigin ?: desktop?.pose)?.let{
                     Pose(transformPoint(it,floatArrayOf(0f,0f,ViewLayers.DesktopDistanceM*handTracking.unitsPerMeter)),it.rotation)
                 }
-                if(sceneActive && !restoreViewerPending && (workspace.cursorRemap || workspace.layoutModeActive) && !displayControlsOpen && head!=null && desktop!=null && info!=null){
+                if(sceneActive && pendingOriginSeat==null && (workspace.cursorRemap || workspace.layoutModeActive) && !displayControlsOpen && head!=null && desktop!=null && info!=null){
                     fun desktopPatches(view:Pose):List<CursorPatch> = buildList {
                         val bounds=info.bounds() ?: return@buildList
                         for(screen in info.screens){

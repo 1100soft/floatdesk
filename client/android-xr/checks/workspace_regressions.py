@@ -256,6 +256,27 @@ fun main() {
  for(headRotation in listOf(Pose().rotation,floatArrayOf(.5f,0f,0f,.8660254f),
      floatArrayOf(0f,0f,.70710677f,.70710677f),floatArrayOf(.70710677f,0f,0f,.70710677f))){
     val head=Pose(floatArrayOf(.1f,-.2f,.3f),headRotation)
+    val seated=angularStart.seatOrigin(head,3f,2f)
+    val seatedEye=checkNotNull(seated.workspaceSeat(3f))
+    check(head.position.indices.all{near(head.position[it],seatedEye.position[it])})
+    check(head.rotation.indices.all{near(head.rotation[it],seatedEye.rotation[it])})
+    check(seated.layoutSeat==angularStart.layoutSeat)
+    val originalRecords=angularStart.toLayoutRecords()
+    val seatedRecords=seated.toLayoutRecords()
+    fun checkSameRecord(before:LayoutRecord,after:LayoutRecord){
+        check(before.id==after.id && before.depthFraction==after.depthFraction)
+        check(before.eyeOffset.indices.all{near(before.eyeOffset[it],after.eyeOffset[it])})
+        check(before.rotation.indices.all{near(before.rotation[it],after.rotation[it])})
+        check(near(before.width,after.width) && near(before.height,after.height))
+    }
+    for((name,screens) in originalRecords.desktops){
+        screens.zip(seatedRecords.desktops.getValue(name)).forEach{(before,after)->checkSameRecord(before,after)}
+    }
+    checkSameRecord(originalRecords.control,seatedRecords.control)
+    check(originalRecords.magnifiers==seatedRecords.magnifiers && originalRecords.panels==seatedRecords.panels)
+    check(originalRecords.reference==seatedRecords.reference)
+    val unchanged=seated.seatOrigin(head,3f,3f)
+    check(unchanged.layoutOrigin!!.position.indices.all{near(unchanged.layoutOrigin.position[it],seated.layoutOrigin!!.position[it])})
     val relocated=angularStart.resetDesktopAroundSeat(head,2f)
     val angularEnd=checkNotNull(relocated.layoutOrigin)
     val front=viewerInMonitor(angularEnd.position,head.position,head.rotation)

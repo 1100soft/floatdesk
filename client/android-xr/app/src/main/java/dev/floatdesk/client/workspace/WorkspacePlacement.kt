@@ -3,6 +3,7 @@ package dev.floatdesk.client.workspace
 import dev.floatdesk.client.viewHalfAngles
 import dev.floatdesk.client.focusViewHalfAngles
 import dev.floatdesk.client.viewerInMonitor
+import dev.floatdesk.client.quaternionBetween
 
 /** UI panel compositing plus ordered physical planes; all values are in meters. */
 internal object ViewLayers {
@@ -24,10 +25,11 @@ internal object ViewLayers {
     fun clampFarthest(nearest:Float,value:Float)=(if(value.isFinite())value else DefaultFarthestM).coerceIn(clampNearest(nearest)+MinSpanM,MaxFarthestM)
     fun configure(nearest:Float,farthest:Float){val near=clampNearest(nearest);nearestM=near;farthestM=clampFarthest(near,farthest)}
     /** Layer [step] from 0 (nearest) to 4 (farthest), evenly spaced in diopters. */
-    fun layer(step:Int,nearest:Float=nearestM,farthest:Float=farthestM):Float {
-        val near=1f/nearest;val far=1f/farthest
-        return 1f/(near+(far-near)*step.coerceIn(0,Steps)/Steps)
-    }
+    fun layer(step:Int,nearest:Float=nearestM,farthest:Float=farthestM):Float =
+        distance(step.coerceIn(0,Steps).toFloat()/Steps,nearest,farthest)
+
+    fun distance(depthFraction:Float,nearest:Float,farthest:Float):Float =
+        1f/(1f/nearest+(1f/farthest-1f/nearest)*depthFraction)
     val DiagnosticsDistanceM get()=layer(0)
     val ControlsDistanceM get()=layer(1)
     val ShellDistanceM get()=layer(2)
@@ -103,7 +105,7 @@ internal fun WorkspaceFile.repairDesktopPlacement(viewer:Pose,angles:FloatArray,
         cursorMapReference=viewer,layouts=layouts.toMutableMap().also{it[activeLayout]=fitted})
 }
 
-private fun originTransform(from:Pose,to:Pose):(Pose)->Pose {
+internal fun originTransform(from:Pose,to:Pose):(Pose)->Pose {
     val delta=composeLayoutRotation(to.rotation,inverseRotation(from.rotation))
     val inverseDelta=inverseRotation(delta)
     return {pose->
@@ -118,6 +120,19 @@ internal fun WorkspaceFile.moveLayoutOrigin(target:Pose):WorkspaceFile {
     val transform=originTransform(origin,target)
     val moved=layouts.mapValues{(_,screens)->screens.map{it.copy(pose=transform(it.pose))}.toMutableList()}.toMutableMap()
     return copy(layoutOrigin=target,desktopHome=desktopHome?.let(transform),cursorMapReference=cursorMapReference?.let(transform),layouts=moved,control=control.copy(pose=transform(control.pose)))
+}
+
+/** Center the origin's sightline by rotating the entire arrangement about its seat. */
+internal fun WorkspaceFile.resetDesktopAroundSeat(viewer:Pose,units:Float):WorkspaceFile {
+    if(!units.isFinite() || units<=0f)return this
+    val seatPosition=layoutSeat.position(farthestDistanceM)
+    val seatRotation=layoutSeat.rotation.toFloatArray()
+    val originInSeat=viewerInMonitor(FloatArray(3),seatPosition,seatRotation)
+    val forward=floatArrayOf(0f,0f,-1f)
+    val seatToHead=quaternionBetween(originInSeat,forward)
+    val targetSeat=viewer.copy(rotation=composeLayoutRotation(viewer.rotation,seatToHead))
+    val localSeat=Pose(FloatArray(3){seatPosition[it]*units},seatRotation)
+    return moveLayoutOrigin(originTransform(localSeat,targetSeat)(Pose()))
 }
 
 /** Recenter the visible desktop while keeping the arrangement rigid. */
@@ -138,11 +153,20 @@ internal fun WorkspaceFile.restoreDefaultDesktopSize(origin:Pose,defaults:List<M
     return copy(layoutOrigin=origin,desktopHome=resized.firstOrNull()?.pose,layouts=layouts.toMutableMap().also{it[activeLayout]=resized})
 }
 
+internal fun LayoutSeat.rebase(from:Pose,to:Pose,farthest:Float,units:Float):LayoutSeat {
+    val distance=farthest*units
+    val seat=Pose(FloatArray(3){offset[it]*distance},rotation.toFloatArray())
+    val world=originTransform(Pose(),from)(seat)
+    val local=originTransform(to,Pose())(world)
+    return LayoutSeat(List(3){local.position[it]/distance},local.rotation.toList())
+}
+
 /** Dragging the axes changes coordinates while world-space object poses stay put. */
 internal fun WorkspaceFile.rebaseLayoutOrigin(target:Pose,units:Float):WorkspaceFile {
     val origin=layoutOrigin ?: layouts[activeLayout]?.firstOrNull()?.pose ?: return this
     fun rebase(record:FixedMagnifierPlacement)=rebaseSupportingPlacement(record,origin,target,units)
-    return copy(layoutOrigin=target,fixedMagnifiers=fixedMagnifiers.map(::rebase),
+    return copy(layoutOrigin=target,layoutSeat=layoutSeat.rebase(origin,target,farthestDistanceM,units),
+        fixedMagnifiers=fixedMagnifiers.map(::rebase),
         systemPanels=systemPanels.map(::rebase),referencePlacement=referencePlacement?.let(::rebase))
 }
 

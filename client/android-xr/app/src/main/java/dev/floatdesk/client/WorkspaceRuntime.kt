@@ -70,6 +70,7 @@ import dev.floatdesk.client.workspace.withViewingDistances
 import dev.floatdesk.client.workspace.reconcileMonitors
 import dev.floatdesk.client.workspace.monitorPlaced
 import dev.floatdesk.client.workspace.rebaseLayoutOrigin
+import dev.floatdesk.client.workspace.resetDesktopAroundSeat
 import dev.floatdesk.client.workspace.rebaseSupportingPlacement
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -297,6 +298,12 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
     val grips = handTracking.points
     val displayHead=remember { AtomicReference<Pose?>(null) }
     val viewHalfAngles=remember {AtomicReference(floatArrayOf(Math.toRadians(35.0).toFloat(),Math.toRadians(30.0).toFloat()))}
+    fun rebaseOrigin(target:Pose,units:Float) {
+        val prior=workspace.layoutOrigin ?: return
+        systemPlacements.replaceAll{_,record->rebaseSupportingPlacement(record,prior,target,units)}
+        workspace=workspace.rebaseLayoutOrigin(target,units)
+    }
+
     fun recordPlacement(reason:String) {
         if(!store.hasPlacementChange(workspace))return
         val view=magnifierViewer.get() ?: displayHead.get()
@@ -323,6 +330,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         }
     }
     fun resetDesk() {
+        val focused=focusedDetailWindow!=null ||
+            workspace.monitorAt(0)?.let{it.viewCenterU!=.5f || it.viewCenterV!=.5f}==true
         originGrab.clear()
         magnification.dismiss(SystemClock.uptimeMillis());inPlaceWindow=null
         pendingFocusMonitor=null;pendingFocusWindow=null;focusedDetailWindow=null
@@ -330,11 +339,12 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         manipulating=false;holdingFist=false;suppressFist=true
         val head=magnifierViewer.get() ?: store.viewerReference ?: return
         val viewer=Pose(handTracking.points["VIEWER"]?.copyOf() ?: head.position.copyOf(),head.rotation.copyOf())
-        val angles=viewHalfAngles.get()
+        val units=handTracking.unitsPerMeter
         store.recordLayout(workspace,"before reset")
-        workspace=workspace.reset(monitors,store,viewer,angles,handTracking.unitsPerMeter)
-        workspace=workspace.copy(cursorMapReference=viewer)
+        val reset=workspace.resetDesktopAroundSeat(viewer,units)
+        workspace=if(focused)reset.restoreDesktopFraming(monitors,viewer,viewHalfAngles.get(),units) else reset
         store.recordLayout(workspace,"reset")
+        store.save(workspace)
         systemPlacements.clear()
         restoreViewerPending=false
         followGeneration+=1
@@ -488,7 +498,10 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 PalmAction.LAYOUT,PalmAction.DONE -> {
                     if(action==PalmAction.LAYOUT){
                         val view=magnifierViewer.get() ?: displayHead.get()
-                        if(view!=null)workspace=workspace.restoreDesktopFraming(monitors,view,viewHalfAngles.get(),handTracking.unitsPerMeter)
+                        if(view!=null){
+                            workspace=workspace.restoreDesktopFraming(monitors,view,viewHalfAngles.get(),handTracking.unitsPerMeter)
+                            focusedDetailWindow=null
+                        }
                         store.recordLayout(workspace,"enter layout")
                     }
                     val done=action==PalmAction.DONE
@@ -515,9 +528,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     val prior=workspace.layoutOrigin
                     if(desktop!=null && prior!=null){
                         val origin=prior.copy(position=desktop.position.copyOf())
-                        val units=handTracking.unitsPerMeter
-                        systemPlacements.replaceAll{_,record->rebaseSupportingPlacement(record,prior,origin,units)}
-                        workspace=workspace.rebaseLayoutOrigin(origin,units)
+                        rebaseOrigin(origin,handTracking.unitsPerMeter)
                         store.recordLayout(workspace,"reset origin")
                     }
                 }
@@ -1104,8 +1115,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     ?.let{origin->
                         val prior=workspace.layoutOrigin
                         if(prior!=null && distance(prior.position,origin.position)>.001f*unitsPerMeter){
-                            systemPlacements.replaceAll{_,record->rebaseSupportingPlacement(record,prior,origin,unitsPerMeter)}
-                            workspace=workspace.rebaseLayoutOrigin(origin,unitsPerMeter)
+                            rebaseOrigin(origin,unitsPerMeter)
                         }
                     }
                 if(!originGrab.active){updateManipulation(false,movingOrigin=true);store.save(workspace)}

@@ -9,7 +9,6 @@ import kotlin.math.abs
 import kotlin.math.atan
 import kotlin.math.atan2
 import kotlin.math.cos
-import kotlin.math.round
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
@@ -203,14 +202,7 @@ internal fun snapLayoutBoxes(boxes:List<LayoutBox>):List<FloatArray>{
     return boxes.indices.map(placed::getValue)
 }
 
-private fun axisAlignedRotation(rotation:FloatArray):FloatArray {
-    val normal=rotateVector(rotation,0f,0f,1f)
-    val quarter=Math.PI.toFloat()*.5f
-    val yaw=round(atan2(normal[0],normal[2])/quarter)*quarter
-    return floatArrayOf(0f,sin(yaw*.5f),0f,cos(yaw*.5f))
-}
-
-/** Auto lays out in the reference axes, then faces each resulting surface toward the viewer. */
+/** Auto aligns to the origin's projected axes before packing the visible objects. */
 internal fun WorkspaceFile.adjustLayout(action:LayoutAdjustment,viewer:Pose,units:Float,contentSizes:Map<String,Pair<Float,Float>> = emptyMap(),visibleRecords:Set<String>?=null,seats:List<SupportSeat> = emptyList()):WorkspaceFile{
     if(action==LayoutAdjustment.AUTO){
         // Packing projects onto the viewer's view plane, so objects behind or beside the viewer are first seated at their default side.
@@ -225,7 +217,7 @@ internal fun WorkspaceFile.adjustLayout(action:LayoutAdjustment,viewer:Pose,unit
         }
         return seatSupportObjects(viewer,units,outside,resize=false)
             .adjustLayout(LayoutAdjustment.ALIGN,viewer,units,contentSizes,visibleRecords)
-            .adjustLayout(LayoutAdjustment.FACE,viewer,units,contentSizes,visibleRecords).adjustLayout(LayoutAdjustment.SNAP,viewer,units,contentSizes,visibleRecords)
+            .adjustLayout(LayoutAdjustment.SNAP,viewer,units,contentSizes,visibleRecords)
     }
     if(!units.isFinite() || units<=0f || viewer.position.any{!it.isFinite()} || viewer.rotation.any{!it.isFinite()})return this
     val desktop=layouts[activeLayout]?.toList().orEmpty()
@@ -323,8 +315,7 @@ internal fun WorkspaceFile.adjustLayout(action:LayoutAdjustment,viewer:Pose,unit
         visible.forEachIndexed{i,index->snapped[index]=worldAt(settled[i])}
     }
     fun rotation(p:FloatArray,q:FloatArray)=when(action){
-        LayoutAdjustment.ALIGN->axisAlignedRotation(q)
-        LayoutAdjustment.FACE,LayoutAdjustment.AUTO->facingMagnifierRotation(p,viewer,originQ)
+        LayoutAdjustment.ALIGN,LayoutAdjustment.FACE,LayoutAdjustment.AUTO->facingMagnifierRotation(p,viewer,originQ)
         LayoutAdjustment.SNAP->q
     }
     val screens=desktop.mapIndexed{i,screen->

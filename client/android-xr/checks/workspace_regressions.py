@@ -10,8 +10,56 @@ source+='\n'+(root/'PinchPolicy.kt').read_text().split('\n',1)[1]
 source+='\n'+w[marker(w,'internal data class Pose'):marker(w,'internal class WorkspaceStore')]
 source+='\n'+w[marker(w,'internal fun deskLayout'):marker(w,'internal fun WorkspaceFile.monitorPlaced')].replace('max(', 'kotlin.math.max(')
 source+='\n'+'\n'.join(line for line in (root/'workspace/WorkspacePlacement.kt').read_text().splitlines() if not line.startswith(('package ','import ')))
+source+='\n'+(root/'workspace/LayoutRecords.kt').read_text().split('\n',1)[1]
+interaction=(root/'WorkspaceInteraction.kt').read_text()
+for name in ('quaternionBetween','normalize3'):
+    start=marker(interaction,f'internal fun {name}(')
+    source+='\n'+interaction[start:interaction.index('\n}',start)+2]
+for name in ('dot(a: FloatArray','cross3('):
+    start=marker(interaction,f'internal fun {name}')
+    source+='\n'+interaction[start:interaction.index('\n',start)]
 code=source+'''
 fun main() {
+ val seat=LayoutSeat()
+ fun near(a:Float,b:Float)=kotlin.math.abs(a-b)<.00001f
+ for(layer in listOf(0f,.25f,.5f,.75f,1f)){
+    val original=LocalLayoutPlacement(Pose(floatArrayOf(.35f,-.18f,.09f)),.8f,.45f)
+    val record=original.record("pane",layer,seat,.9f,1.2f)
+    val restored=record.resolve(seat,.9f,1.2f)
+    check(restored.pose.position.indices.all{near(restored.pose.position[it],original.pose.position[it])})
+    check(restored.pose.rotation.contentEquals(original.pose.rotation))
+    check(near(restored.widthM,original.widthM) && near(restored.heightM,original.heightM))
+    for((nearest,farthest) in listOf(.6f to 1.2f,.9f to 2f,1.35f to 1.8f)){
+        val next=record.resolve(seat,nearest,farthest)
+        val oldEye=seat.position(1.2f)
+        val newEye=seat.position(farthest)
+        val scale=next.widthM/original.widthM
+        check(near(next.heightM/original.heightM,scale))
+        check((0..2).all{near(next.pose.position[it]-newEye[it],(original.pose.position[it]-oldEye[it])*scale)})
+    }
+ }
+ val migrationOrigin=Pose(floatArrayOf(5f,-3f,4f),floatArrayOf(0f,0f,.70710677f,.70710677f))
+ val legacyScreen=MonitorPlacement("screen","source",
+    Pose(floatArrayOf(5f,-1f,4f),migrationOrigin.rotation),2f,1f,0f,1920,1080,60)
+ val legacySupport=FixedMagnifierPlacement("pane",Pose(floatArrayOf(.2f,-.3f,.1f)),.6f,.4f)
+ val migrationInput=WorkspaceFile(layoutOrigin=migrationOrigin,referenceUnitsPerMeter=2f,
+    layouts=mutableMapOf("Desk" to mutableListOf(legacyScreen)),
+    fixedMagnifiers=listOf(legacySupport))
+ val migrated=migrationInput.toLayoutRecords()
+ check(migrated==migrationInput.copy(viewerReference=Pose(floatArrayOf(100f,30f,20f))).toLayoutRecords())
+ val migratedScreen=migrated.desktops.getValue("Desk").single().resolve(migrated.seat,.9f,1.2f)
+ check((0..2).all{near(migratedScreen.pose.position[it],floatArrayOf(1f,0f,0f)[it])})
+ check(near(migratedScreen.widthM,1f) && near(migratedScreen.heightM,.5f))
+ val migratedSupport=migrated.magnifiers.single().resolve(migrated.seat,.9f,1.2f)
+ check((0..2).all{near(migratedSupport.pose.position[it],legacySupport.pose.position[it])})
+ check(near(migratedSupport.widthM,legacySupport.widthM))
+ val restoredLegacy=migrationInput.withLayoutRecords(migrated)
+ val restoredScreen=restoredLegacy.layouts.getValue("Desk").single()
+ check((0..2).all{near(restoredScreen.pose.position[it],legacyScreen.pose.position[it])})
+ check(near(restoredScreen.physicalWidthM,legacyScreen.physicalWidthM))
+ check((0..2).all{near(restoredLegacy.control.pose.position[it],migrationInput.control.pose.position[it])})
+ check(near(restoredLegacy.control.widthM,migrationInput.control.widthM))
+ check(ViewLayers.PalmMenuDistanceM==.4f)
  check(ViewLayers.DiagnosticsDistanceM<ViewLayers.ControlsDistanceM && ViewLayers.ControlsDistanceM<ViewLayers.DesktopDistanceM)
  val eye=floatArrayOf(0f,0f,.35f)
  val enlarged=MonitorMesh(24f,14f,eye,columns=32,rows=20,focus=floatArrayOf(0f,0f),minimumGeometryRadius=1.5f)
@@ -169,6 +217,74 @@ fun main() {
  val roundTrip=rebased.rebaseLayoutOrigin(placed.layoutOrigin!!,1f).fixedMagnifiers.single()
  check((0..2).all{kotlin.math.abs(roundTrip.pose.position[it]-spread.pose.position[it])<.00001f})
  check(roundTrip.widthM==spread.widthM && roundTrip.heightM==spread.heightM)
+
+ val second=original.copy(logicalMonitorUuid="other",pose=Pose(floatArrayOf(-.4f,.3f,-2.2f)))
+ val scaledOriginWorkspace=placed.copy(referenceUnitsPerMeter=2f,desktopHome=home,cursorMapReference=viewer0,
+     layouts=mutableMapOf("Desk" to mutableListOf(original,second),"Alternate" to mutableListOf(second)))
+ val movedOrigin=scaledOriginWorkspace.rebaseLayoutOrigin(target,2f)
+ val beforeRecords=scaledOriginWorkspace.toLayoutRecords()
+ val afterRecords=movedOrigin.toLayoutRecords()
+ fun checkFixedInWorld(before:LayoutRecord,after:LayoutRecord){
+    fun world(origin:Pose,records:LayoutRecords,record:LayoutRecord):Pose {
+        val local=record.resolve(records.seat,.9f,1.2f).pose
+        return originTransform(Pose(),origin)(local.copy(position=FloatArray(3){local.position[it]*2f}))
+    }
+    val oldWorld=world(placed.layoutOrigin!!,beforeRecords,before)
+    val newWorld=world(target,afterRecords,after)
+    check((0..2).all{near(oldWorld.position[it],newWorld.position[it])})
+    check((0..3).all{near(oldWorld.rotation[it],newWorld.rotation[it])})
+    check(near(before.width,after.width) && near(before.height,after.height))
+ }
+ for((name,screens) in beforeRecords.desktops){
+    val rebasedScreens=afterRecords.desktops.getValue(name)
+    check(screens.size==rebasedScreens.size)
+    screens.zip(rebasedScreens).forEach{(before,after)->checkFixedInWorld(before,after)}
+ }
+ check(movedOrigin.desktopHome===home && movedOrigin.cursorMapReference===viewer0)
+ checkFixedInWorld(beforeRecords.control,afterRecords.control)
+ checkFixedInWorld(beforeRecords.magnifiers.single(),afterRecords.magnifiers.single())
+ checkFixedInWorld(beforeRecords.panels.single(),afterRecords.panels.single())
+ checkFixedInWorld(beforeRecords.reference!!,afterRecords.reference!!)
+ val oldSeat=originTransform(Pose(),placed.layoutOrigin!!)(Pose(floatArrayOf(0f,0f,2.4f)))
+ val newSeat=originTransform(Pose(),target)(Pose(FloatArray(3){afterRecords.seat.position(1.2f)[it]*2f},afterRecords.seat.rotation.toFloatArray()))
+ check((0..2).all{near(oldSeat.position[it],newSeat.position[it])})
+ check((0..3).all{near(oldSeat.rotation[it],newSeat.rotation[it])})
+ check(movedOrigin.withLayoutRecords(afterRecords).layoutSeat==afterRecords.seat)
+
+ val angularStart=scaledOriginWorkspace.rebaseLayoutOrigin(Pose(floatArrayOf(.8f,.4f,-1.8f)),2f)
+ val startOrigin=checkNotNull(angularStart.layoutOrigin)
+ for(headRotation in listOf(Pose().rotation,floatArrayOf(.5f,0f,0f,.8660254f),
+     floatArrayOf(0f,0f,.70710677f,.70710677f),floatArrayOf(.70710677f,0f,0f,.70710677f))){
+    val head=Pose(floatArrayOf(.1f,-.2f,.3f),headRotation)
+    val relocated=angularStart.resetDesktopAroundSeat(head,2f)
+    val angularEnd=checkNotNull(relocated.layoutOrigin)
+    val front=viewerInMonitor(angularEnd.position,head.position,head.rotation)
+    check(near(front[0],0f) && near(front[1],0f) && front[2]<0f)
+    check(relocated.fixedMagnifiers==angularStart.fixedMagnifiers)
+    check(relocated.systemPanels==angularStart.systemPanels && relocated.referencePlacement==angularStart.referencePlacement)
+    val carry=originTransform(startOrigin,angularEnd)
+    val startEye=originTransform(Pose(),startOrigin)(Pose(FloatArray(3){angularStart.layoutSeat.position(1.2f)[it]*2f}))
+    val endEye=carry(startEye)
+    check(endEye.position.indices.all{near(endEye.position[it],head.position[it])})
+    fun checkTransport(before:Pose,after:Pose){
+        val startLocal=viewerInMonitor(before.position,startEye.position,startEye.rotation)
+        val endLocal=viewerInMonitor(after.position,endEye.position,endEye.rotation)
+        check(startLocal.indices.all{near(startLocal[it],endLocal[it])})
+        val expected=carry(before)
+        check(expected.rotation.indices.all{near(expected.rotation[it],after.rotation[it])})
+    }
+    for((name,screens) in angularStart.layouts){
+        screens.zip(relocated.layouts.getValue(name)).forEach{(before,after)->
+            checkTransport(before.pose,after.pose)
+            check(before.physicalWidthM==after.physicalWidthM && before.physicalHeightM==after.physicalHeightM)
+        }
+    }
+    checkTransport(angularStart.control.pose,relocated.control.pose)
+    for(record in angularStart.fixedMagnifiers+angularStart.systemPanels+listOfNotNull(angularStart.referencePlacement)){
+        val local=record.pose.copy(position=FloatArray(3){record.pose.position[it]*2f})
+        checkTransport(originTransform(Pose(),startOrigin)(local),originTransform(Pose(),angularEnd)(local))
+    }
+ }
 
  val large=MonitorMesh(32f,18f,floatArrayOf(0f,0f,1.2f),columns=32,rows=20,focus=floatArrayOf(0f,0f))
  check(large.innerRadius in 0f..large.radius)

@@ -246,6 +246,33 @@ fun main() {
     fixedMagnifiers=listOf(layoutPane),systemPanels=listOf(hidden))
  val adjusted=visibleLayout.adjustLayout(LayoutAdjustment.AUTO,offCenter,1f,visibleRecords=setOf("pane"))
  check(adjusted.systemPanels.single()===hidden && adjusted.cursorMapReference===offCenter)
+ val alignBase=visibleLayout.copy(layoutOrigin=layoutBase.pose.copy(rotation=floatArrayOf(0f,0f,.38268343f,.92387953f)))
+ val align=alignBase.adjustLayout(LayoutAdjustment.ALIGN,offCenter,1f,visibleRecords=setOf("pane"))
+ val autoAlign=alignBase.adjustLayout(LayoutAdjustment.AUTO,offCenter,1f,visibleRecords=setOf("pane"))
+ fun sameRotation(a:FloatArray,b:FloatArray)=a.indices.all{abs(a[it]-b[it])<.0001f}
+ check(sameRotation(align.layouts.getValue("Desk").single().pose.rotation,autoAlign.layouts.getValue("Desk").single().pose.rotation))
+ check(sameRotation(align.fixedMagnifiers.single().pose.rotation,autoAlign.fixedMagnifiers.single().pose.rotation))
+ check(align.systemPanels.single()===hidden)
+ val curvedLayout=visibleLayout.copy(sphericalWarp=true,
+    fixedMagnifiers=listOf(layoutPane.copy(pose=Pose(floatArrayOf(0f,-.35f,.2f)))))
+ val source=DesktopWindow(1,0,0,800,400)
+ val originalMagnifier=fixedMagnifier(curvedLayout.fixedMagnifiers.single(),layoutBase,source,Pose(),1f,true)
+ val movedOriginLayout=curvedLayout.rebaseLayoutOrigin(Pose(floatArrayOf(.65f,.23f,-1.0f)),1f)
+ val resetLayout=movedOriginLayout.resetDesktopAroundSeat(Pose(),1f)
+ val relocatedMagnifier=fixedMagnifier(resetLayout.fixedMagnifiers.single(),layoutBase.copy(pose=resetLayout.layoutOrigin!!),
+    source,Pose(),1f,true,previous=originalMagnifier,updateGeometry=false)
+ val retainedMesh=checkNotNull(originalMagnifier.mesh)
+ val relocatedPose=centerPaneSphere(relocatedMagnifier.pose,retainedMesh,Pose())
+ check(distance(relocatedPose.position,originalMagnifier.pose.position)>.1f)
+ check(distance(relocatedPose.position,relocatedMagnifier.pose.position)<.0001f)
+ check(relocatedMagnifier.width==originalMagnifier.width && relocatedMagnifier.height==originalMagnifier.height)
+ // Compare the same retained outline after undoing the angular sweep.
+ val carry=originTransform(movedOriginLayout.layoutOrigin!!,resetLayout.layoutOrigin!!)
+ for(point in retainedMesh.outline){
+    val before=transformPoint(originalMagnifier.pose,point)
+    val after=transformPoint(relocatedPose,point)
+    check(distance(carry(Pose(before)).position,after)<.0001f)
+ }
  val placedPane=adjusted.fixedMagnifiers.single()
  val desktopPatch=cursorPatches("desktop",adjusted.layouts.getValue("Desk").first().pose,1.2f,.8f,null,
      FocusRect(0f,0f,1200f,800f),offCenter,projectBounds=true).single().viewBounds

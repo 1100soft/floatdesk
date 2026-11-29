@@ -39,6 +39,14 @@ internal data class PanelPlacement(
 
 internal data class FixedMagnifierPlacement(val id:String,val pose:Pose,val widthM:Float,val heightM:Float,val freePose:Boolean=false)
 
+internal data class LayoutSeat(
+    val offset:List<Float> = listOf(0f,0f,1f),
+    val rotation:List<Float> = listOf(0f,0f,0f,1f),
+) {
+    fun position(farthest:Float)=FloatArray(3){offset[it]*farthest}
+
+}
+
 internal data class WorkspaceFile(
     val schemaVersion: Int = 1,
     val activeLayout: String = "Desk",
@@ -54,6 +62,7 @@ internal data class WorkspaceFile(
     val desktopReference: Boolean = false,
     val referencePlacement: FixedMagnifierPlacement? = null,
     val layoutOrigin:Pose?=null,
+    val layoutSeat:LayoutSeat=LayoutSeat(),
     val desktopHome:Pose?=null,
     val cursorMapReference:Pose?=null,
     val screenSpacing:Float=0f,
@@ -98,7 +107,21 @@ internal class WorkspaceStore(private val file: File) {
 
     fun load(): WorkspaceFile = synchronized(lock) {
         if (!file.exists()) return WorkspaceFile()
-        return runCatching { decode(JSONObject(file.readText())) }.getOrElse { WorkspaceFile() }
+        return runCatching {
+            val json=JSONObject(file.readText())
+            val workspace=decode(json)
+            if(workspace.schemaVersion<2){
+                runCatching {
+                    json.put("layout_records",workspace.toLayoutRecords().toJson()).put("schema_version",2)
+                    write(file,json)
+                    workspace.copy(schemaVersion=2)
+                }.getOrDefault(workspace)
+            }else{
+                val records=json.optJSONObject("layout_records")
+                    ?.let{runCatching{decodeLayoutRecords(it)}.getOrNull()}
+                records?.let(workspace::withLayoutRecords) ?: workspace
+            }
+        }.getOrElse { WorkspaceFile() }
     }
 
     private val historyFile = File(file.parentFile, "layout-history.json")
@@ -138,18 +161,21 @@ internal class WorkspaceStore(private val file: File) {
 
     private fun applyLayout(workspace: WorkspaceFile, snapshot: JSONObject): WorkspaceFile {
         val saved = decode(snapshot)
+        val seat = workspace.layoutOrigin?.let{from->
+            saved.layoutOrigin?.let{to->workspace.layoutSeat.rebase(from,to,workspace.farthestDistanceM,viewerUnitsPerMeter)}
+        } ?: workspace.layoutSeat
         return workspace.copy(activeLayout = saved.activeLayout, layouts = saved.layouts,
-            layoutOrigin = saved.layoutOrigin, desktopHome = saved.desktopHome, cursorMapReference = saved.cursorMapReference,
+            layoutOrigin = saved.layoutOrigin, layoutSeat = seat, desktopHome = saved.desktopHome, cursorMapReference = saved.cursorMapReference,
             fixedMagnifiers = saved.fixedMagnifiers, systemPanels = saved.systemPanels, referencePlacement = saved.referencePlacement)
     }
 
     fun save(workspace: WorkspaceFile) = synchronized(lock) {
-        write(file, encode(withViewer(workspace)))
+        write(file, encodeWorkspace(withViewer(workspace)))
     }
 
     fun recordLayout(workspace: WorkspaceFile, reason: String) = synchronized(lock) {
-        val encoded = encode(withViewer(workspace))
-        val snapshot = layoutSnapshot(encoded)
+        val state = withViewer(workspace)
+        val snapshot = layoutSnapshot(encode(state))
         val entries = history.getJSONArray("entries")
         val index = history.getInt("index")
         val current = entries.optJSONObject(index)?.getJSONObject("layout")
@@ -158,7 +184,7 @@ internal class WorkspaceStore(private val file: File) {
         for (i in maxOf(0, index - 38)..index) next.put(entries.getJSONObject(i))
         next.put(JSONObject().put("time_ms", System.currentTimeMillis()).put("action", reason).put("layout", snapshot))
         updateHistory(next, next.length() - 1, reason)
-        write(file, encoded)
+        write(file, encodeWorkspace(state))
     }
 
     fun hasLayoutHistory(): Boolean = synchronized(lock) {
@@ -177,7 +203,7 @@ internal class WorkspaceStore(private val file: File) {
         val index = history.getInt("index") + delta
         val entry = entries.optJSONObject(index) ?: return null
         val restored = applyLayout(workspace, entry.getJSONObject("layout"))
-        write(file, encode(withViewer(restored)))
+        write(file, encodeWorkspace(withViewer(restored)))
         updateHistory(entries, index, if (delta < 0) "undo" else "redo")
         restored
     }
@@ -278,6 +304,13 @@ internal fun WorkspaceFile.controlPlaced(
     val next = copy(control = panel)
     if (persist) store.save(next)
     return next
+}
+
+private fun encodeWorkspace(workspace:WorkspaceFile):JSONObject {
+    val records=workspace.toLayoutRecords()
+    return encode(workspace.copy(schemaVersion=2)).put("layout_records",records.toJson()).also {
+        if(workspace.legacyDistances)it.remove("farthest_distance_m")
+    }
 }
 
 private fun encode(workspace: WorkspaceFile): JSONObject {

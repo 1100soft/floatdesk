@@ -83,35 +83,50 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
             savedPaneSize!=null -> resources.authoredSize==authoredSize
             else -> sameNativePaneExtent(old,requested)
         }
-        if(!keepGeometry || resources.listener==null){
-            if(regionId!=null && resources.entity!=null)android.util.Log.i("Floatdesk",
-                "child canvas replace owner=$captureId child=$regionId previous=${old?.id} generation=${resources.generation} requested=${requested.width}x${requested.height}")
-            resources.detachSurface()
+        var ticket:Long?=null
+        var presentationDeadline=Long.MAX_VALUE
+        fun settle(reason:String){
+            val lease=ticket ?: return
+            ticket=null
+            NativeJournal.record(resources.tag(),"settled","ticket=$lease reason=$reason settle_ms=${PaneSurfaceTransactions.SettleMs}")
+            connection.paneSurfaceTransactions.release(lease,android.os.SystemClock.uptimeMillis())
         }
-        val sphericalFit=(savedPaneSize!=null || childAperture) && requested.spherical && requested.mesh!=null && RenderPolicy.CustomMeshes
-        val baseCanvas=if(sphericalFit){
-            resources.baseGeometry ?: run {
-                val contentExtent=maxOf(requested.width,requested.height)
-                val extent=if(childAperture)maxOf(contentExtent*1.5f,requested.units*1.25f)
-                    else contentExtent+.01f*requested.units
-                val eye=viewerInMonitor(projectionEye.position,requested.pose.position,requested.pose.rotation)
-                requested.copy(width=extent,height=extent,mesh=MonitorMesh(extent,extent,eye,columns=32,rows=20))
-            }
-        }else null
-        val target=if(baseCanvas!=null){
-            val extent=baseCanvas.width-.01f*baseCanvas.units
-            val aspect=requested.sourceWidth.toFloat()/requested.sourceHeight.coerceAtLeast(1)
-            val width=if(childAperture)requested.width else extent*minOf(1f,aspect)
-            val height=if(childAperture)requested.height else extent*minOf(1f,1f/aspect)
-            val sphere=requireNotNull(baseCanvas.mesh)
-            requested.copy(pose=if(requested.anchoredPlacement)aimRetainedPaneSphere(requested.pose,sphere,projectionEye)
-                else centerPaneSphere(requested.pose,sphere,projectionEye),width=width,height=height,
-                mesh=sphere.forSphericalAperture(width,height))
-        }else if(keepGeometry && savedPaneSize!=null)
-            requested.copy(mesh=resources.baseGeometry?.mesh?.forPaneExtent(requested.width,requested.height))
-        else if(keepGeometry && old!=null)requested.copy(width=old.width,height=old.height,mesh=old.mesh)
-        else requested
         try{
+            if(!keepGeometry || resources.listener==null){
+                NativeJournal.record(resources.tag(),"queued","timeout_ms=${PaneSurfaceTransactions.PresentationTimeoutMs}")
+                while(ticket==null){
+                    if(!connection.thermalPaused.value)
+                        ticket=connection.paneSurfaceTransactions.acquire(android.os.SystemClock.uptimeMillis())
+                    if(ticket==null)delay(32)
+                }
+                NativeJournal.record(resources.tag(),"started","ticket=$ticket")
+                if(regionId!=null && resources.entity!=null)android.util.Log.i("Floatdesk",
+                    "child canvas replace owner=$captureId child=$regionId previous=${old?.id} generation=${resources.generation} requested=${requested.width}x${requested.height}")
+                resources.detachSurface()
+            }
+            val sphericalFit=(savedPaneSize!=null || childAperture) && requested.spherical && requested.mesh!=null && RenderPolicy.CustomMeshes
+            val baseCanvas=if(sphericalFit){
+                resources.baseGeometry ?: run {
+                    val contentExtent=maxOf(requested.width,requested.height)
+                    val extent=if(childAperture)maxOf(contentExtent*1.5f,requested.units*1.25f)
+                        else contentExtent+.01f*requested.units
+                    val eye=viewerInMonitor(projectionEye.position,requested.pose.position,requested.pose.rotation)
+                    requested.copy(width=extent,height=extent,mesh=MonitorMesh(extent,extent,eye,columns=32,rows=20))
+                }
+            }else null
+            val target=if(baseCanvas!=null){
+                val extent=baseCanvas.width-.01f*baseCanvas.units
+                val aspect=requested.sourceWidth.toFloat()/requested.sourceHeight.coerceAtLeast(1)
+                val width=if(childAperture)requested.width else extent*minOf(1f,aspect)
+                val height=if(childAperture)requested.height else extent*minOf(1f,1f/aspect)
+                val sphere=requireNotNull(baseCanvas.mesh)
+                requested.copy(pose=if(requested.anchoredPlacement)aimRetainedPaneSphere(requested.pose,sphere,projectionEye)
+                    else centerPaneSphere(requested.pose,sphere,projectionEye),width=width,height=height,
+                    mesh=sphere.forSphericalAperture(width,height))
+            }else if(keepGeometry && savedPaneSize!=null)
+                requested.copy(mesh=resources.baseGeometry?.mesh?.forPaneExtent(requested.width,requested.height))
+            else if(keepGeometry && old!=null)requested.copy(width=old.width,height=old.height,mesh=old.mesh)
+            else requested
             fun shape(surface:MagnifiedWindow):SurfaceEntity.Shape{
                 if(!RenderPolicy.CustomMeshes || !surface.spherical || surface.mesh==null){
                     val border=if(showFrame).01f*surface.units else 0f
@@ -273,6 +288,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 }
             }
             val generation=++resources.generation
+            if(ticket!=null)presentationDeadline=android.os.SystemClock.uptimeMillis()+PaneSurfaceTransactions.PresentationTimeoutMs
             fun publishForeground(){if(topologyKey!=null && resources.visible)resources.rendered?.let{tracking.displayedPanes[resources]=it}}
             var shown=false
             if(!desktopMirror)check(resources.lifecycle.attachProducer()){"Producer attached before texture initialization"}
@@ -318,6 +334,8 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                         shown=true;resources.visible=true;resources.show(entity,"video",true);resources.curvedInput?.entity?.let{resources.show(it,"collider",true)};publishForeground();readyNow.value()
                     }
                 }
+                if(shown)settle("presented")
+                else if(now>=presentationDeadline)settle("timeout")
                 if(!shown || !connection.isVideoActive()){delay(80);continue}
                 if(inkAt==Long.MIN_VALUE || now-inkAt>=32){
                 inkAt=now
@@ -466,7 +484,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
             }
         }catch(e:kotlinx.coroutines.CancellationException){throw e}
         catch(e:Exception){resources.close();errorNow.value(e.message ?: "Window magnifier unavailable");failureToken++}
-        finally{tracking.displayedPanes.remove(resources);topologyKey?.let{tracking.paneGuides.remove(it)};resources.detachMirror();hiddenNow.value();resources.clearInteraction();movingNow.value(false);resources.visible=false;resources.generation++;resources.closeStream();if(!retainLastFrame || !resources.hasFrame)resources.entity?.let{resources.show(it,"video",false)};hoverNow.value("LEFT",null);hoverNow.value("RIGHT",null);clearPointerHover()}
+        finally{try{tracking.displayedPanes.remove(resources);topologyKey?.let{tracking.paneGuides.remove(it)};resources.detachMirror();hiddenNow.value();resources.clearInteraction();movingNow.value(false);resources.visible=false;resources.generation++;resources.closeStream();if(!retainLastFrame || !resources.hasFrame)resources.entity?.let{resources.show(it,"video",false)};hoverNow.value("LEFT",null);hoverNow.value("RIGHT",null);clearPointerHover()}finally{settle("cancelled")}}
     }
 
 }

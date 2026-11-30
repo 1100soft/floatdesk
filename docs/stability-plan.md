@@ -93,6 +93,8 @@ Required design:
 
 Panes appearing one after another is an accepted timing change. It replaces a crash, and the regression requirements already ask for paced creation. The journal must show the queue (`op=queued`, `op=started`, `op=settled`) so a later abort can be correlated.
 
+**Partial implementation, 2026-11-30.** Pane replacements acquire a shared ticket before retiring the old canvas. The next pane waits for presentation or a 1,500 ms timeout, plus a 300 ms settle interval. The Galaxy XR journal showed four startup pane allocations presenting in sequence. Desktop and quad transactions, the mesh byte budget and wearer stress verification remain pending.
+
 ### T1.5 Origin-relative layout model
 
 The user decided this on 2026-11-29: every object's position and scale is defined relative to the origin and its frame, and preserved through every event outside layout mode, including restarts, wakes, tracking loss and loading a saved layout.

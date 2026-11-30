@@ -21,6 +21,8 @@ This is the architect's triage inventory. Device-log timestamps below are record
 
 On 30 November 2026 the crash buffer recorded the known SplitEngine unknown-material abort on `imp_bg_wk` at headset time 13:43:47 (pid 1835, material 385) and 13:57:50 (pid 4935, material 2256). Both preceded the angular-drag build. The matching native journal tails had rotated by the time of capture, so the operations that triggered these aborts are undetermined. Reports are `.agent-artifacts/crash-reports/xr-crash-20261130-111203-pid1835.txt` and `.agent-artifacts/crash-reports/xr-crash-20261130-111158-pid4935.txt`.
 
+At headset time 14:19:17 on 30 November, pid 8644 aborted on `imp_bg_wk` with the same unknown-material signature (material 5326). The wearer reported pressing Reset support after scaling up support objects. The native journal had rotated before capture, so the last replacement is unknown. Report: `.agent-artifacts/crash-reports/xr-crash-20261130-112153-pid8644.txt`.
+
 ## Reported routes to keep in the device matrix
 
 - Open and close Workspace, especially while a curved pane is visible. Enter Layout with guides and resize handles active. Toggle diagnostics during active streaming.

@@ -54,10 +54,13 @@ internal fun WorkspaceFile.supportSeats(shown:Set<String>?=null,aspects:Map<Stri
     }
 }
 
-internal fun WorkspaceFile.resetSupportObjects(units:Float):WorkspaceFile {
+internal fun WorkspaceFile.resetSupportObjects(units:Float,activePanels:Set<String> = emptySet()):WorkspaceFile {
     val seat=workspaceSeat(units) ?: return this
     val authored=withoutDesktopFocus()
-    val reset=authored.seatSupportObjects(seat,units,authored.supportSeats(),resize=true)
+    val seats=authored.supportSeats()
+    val (inactivePanels,active)=seats.partition{it.panel && activePanels.isNotEmpty() && it.id !in activePanels}
+    val dormant=authored.seatSupportObjects(seat,units,inactivePanels,resize=true)
+    val reset=dormant.seatSupportObjects(seat,units,active,resize=true)
     if(reset===authored)return this
     if(!authored.toLayoutRecords().samePlacement(reset.toLayoutRecords()))
         return copy(fixedMagnifiers=reset.fixedMagnifiers,systemPanels=reset.systemPanels,

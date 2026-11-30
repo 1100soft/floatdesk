@@ -193,6 +193,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
     val magnifierViewer=remember { AtomicReference<Pose?>(null) }
     var magnifierViewerReady by remember { mutableStateOf(false) }
     var magnifierMoving by remember { mutableStateOf(false) }
+    var layoutPlacementRevision by remember { mutableIntStateOf(0) }
     var typingLocked by remember { mutableStateOf(false) }
     var magnifierReady by remember { mutableStateOf(false) }
     var magnifierFailed by remember { mutableStateOf(false) }
@@ -300,6 +301,17 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
     val grips = handTracking.points
     val displayHead=remember { AtomicReference<Pose?>(null) }
     val viewHalfAngles=remember {AtomicReference(floatArrayOf(Math.toRadians(35.0).toFloat(),Math.toRadians(30.0).toFloat()))}
+    fun panelOutput(source:dev.floatdesk.client.net.DesktopWindow,info:dev.floatdesk.client.net.WorkspaceInfo?) =
+        info?.screens?.firstOrNull{source.x+source.width/2 in it.x until it.x+it.width &&
+            source.y+source.height/2 in it.y until it.y+it.height}
+
+    fun panelPlacementKey(source:dev.floatdesk.client.net.DesktopWindow,output:dev.floatdesk.client.net.DesktopOutput?):String {
+        val edge=if(source.height>source.width){
+            if(output!=null && source.x<output.x+output.width/2)"left" else "right"
+        }else if(output!=null && source.y<output.y+output.height/2)"top" else "bottom"
+        return "panel:${output?.name ?: "desktop"}:$edge"
+    }
+
     fun rebaseOrigin(target:Pose,units:Float) {
         val prior=workspace.layoutOrigin ?: return
         systemPlacements.replaceAll{_,record->rebaseSupportingPlacement(record,prior,target,units)}
@@ -345,6 +357,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         store.recordLayout(workspace,"before reset")
         val reset=workspace.withoutDesktopFocus().resetDesktopAroundSeat(viewer,units)
         workspace=if(legacyFocus)reset.restoreDesktopFraming(monitors,viewer,viewHalfAngles.get(),units) else reset
+        layoutPlacementRevision++
         store.recordLayout(workspace,"reset")
         store.save(workspace)
         systemPlacements.clear()
@@ -356,6 +369,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         grabs.values.forEach{it.cancel()};originGrab.clear();originDownAt=null
         systemPlacements.clear();pointerControl.clear()
         workspace=restored
+        layoutPlacementRevision++
         followGeneration++
     }
     val focusReply by connection.focusResult
@@ -490,7 +504,12 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
     var lastPalmAction by remember { mutableStateOf(0L) }
     val palmAction: (PalmAction) -> Unit = { action ->
         val now = SystemClock.uptimeMillis()
-        if (!palmEditing && handInputAllowed && palmPanel!=null && now - lastPalmAction > 450 && palmActionEnabled(action,workspace,connection.workspaceInfo.value)) {
+        val eligible=!palmEditing && handInputAllowed && palmPanel!=null && now-lastPalmAction>450 &&
+            palmActionEnabled(action,workspace,connection.workspaceInfo.value)
+        val traceAction=action==PalmAction.UNDO || action==PalmAction.REDO || action==PalmAction.RESET_SUPPORT ||
+            action in PalmAction.LOAD_1..PalmAction.LOAD_3
+        if(traceAction)Log.i("FloatdeskLayout","op=palm action=$action eligible=$eligible manipulating=$manipulating pane_editing=$magnifierMoving")
+        if(eligible){
             lastPalmAction = now
             panelPressed=action; feedbackAt=now
             clickView.playSoundEffect(android.view.SoundEffectConstants.CLICK)
@@ -526,9 +545,9 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 }
                 PalmAction.UNDO,PalmAction.REDO -> {
                     if(!manipulating && !magnifierMoving){
-                        store.stepLayout(workspace,if(action==PalmAction.UNDO)-1 else 1)?.let{
-                            applyRestoredLayout(it)
-                        }
+                        val restored=store.stepLayout(workspace,if(action==PalmAction.UNDO)-1 else 1)
+                        Log.i("FloatdeskLayout","op=palm_result action=$action applied=${restored!=null}")
+                        restored?.let(::applyRestoredLayout)
                     }
                 }
                 PalmAction.RESET_ORIGIN -> {
@@ -572,13 +591,21 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 PalmAction.RESET_SUPPORT -> {
                     if(!manipulating && !magnifierMoving){
                         val reset=try{
-                            workspace.resetSupportObjects(handTracking.unitsPerMeter)
+                            val info=connection.workspaceInfo.value
+                            val activePanels=info?.systemWindows.orEmpty().filter{it.panel}.map{panel->
+                                val source=connection.windowCaptures.source(panel.id) ?: panel
+                                panelPlacementKey(source,panelOutput(source,info))
+                            }.toSet()
+                            Log.i("FloatdeskLayout","op=reset_support active_panels=$activePanels")
+                            workspace.resetSupportObjects(handTracking.unitsPerMeter,activePanels)
                         }catch(failure:IllegalArgumentException){
                             Log.w("Floatdesk","Support reset rejected invalid geometry",failure)
                             null
                         }
+                        Log.i("FloatdeskLayout","op=palm_result action=$action applied=${reset!=null && reset!==workspace}")
                         if(reset!=null && reset!==workspace){
                             workspace=reset
+                            layoutPlacementRevision++
                             systemPlacements.clear()
                             store.recordLayout(workspace,"reset support")
                         }
@@ -600,8 +627,10 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     }
                 }
                 PalmAction.LOAD_1,PalmAction.LOAD_2,PalmAction.LOAD_3 -> {
-                    if(!manipulating && !magnifierMoving)store.restoreLayoutSlot(action.ordinal-PalmAction.LOAD_1.ordinal,workspace)?.let{
-                        applyRestoredLayout(it)
+                    if(!manipulating && !magnifierMoving){
+                        val restored=store.restoreLayoutSlot(action.ordinal-PalmAction.LOAD_1.ordinal,workspace)
+                        Log.i("FloatdeskLayout","op=palm_result action=$action applied=${restored!=null}")
+                        restored?.let(::applyRestoredLayout)
                     }
                 }
                 PalmAction.DIAGNOSTICS -> { workspace = workspace.copy(viewDetailDebug = !workspace.viewDetailDebug); store.save(workspace) }
@@ -1725,7 +1754,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     if(changed && "reference" in fixedEditing)workspace=workspace.copy(referencePlacement=saveFixedMagnifier("reference",next,layoutBasis,unit))
                 },{moving->if(moving)fixedEditing.add("reference")else if(fixedEditing.remove("reference"))recordPlacement("reference gesture");magnifierMoving=fixedEditing.isNotEmpty()},
                 topologyKey="reference",onHidden={referenceReady=false},showFrame=false,
-                allowManipulation=workspace.layoutModeActive,freeManipulation=workspace.layoutModeActive,desktopMirror=true,projectionMode=workspace.sphericalWarp,mirrorOverlay=referenceInk::get)
+                allowManipulation=workspace.layoutModeActive,freeManipulation=workspace.layoutModeActive,desktopMirror=true,projectionMode=workspace.sphericalWarp,mirrorOverlay=referenceInk::get,placementRevision=layoutPlacementRevision)
         }
         val renderedFixed=mutableListOf<Pair<String,MagnifiedWindow>>()
         if(session!=null && magnifierRoot!=null && layoutBasis!=null && fixedViewer!=null){
@@ -1754,7 +1783,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                         if(editing)fixedEditing.add(record.id)else if(fixedEditing.remove(record.id))recordPlacement("magnifier gesture")
                         magnifierMoving=fixedEditing.isNotEmpty()
                     },{hands,gaze->if(gaze)pointerControl.noteSystemGaze();if(hands || gaze)magnifierPointerHover[record.id]=hands to gaze else magnifierPointerHover.remove(record.id)},allowManipulation=workspace.layoutModeActive,freeManipulation=workspace.layoutModeActive,topologyKey=record.id,onHidden={fixedReady[record.id]=false},
-                    projectionMode=workspace.sphericalWarp,retainLastFrame=true,savedPaneSize=record.widthM to record.heightM,onDisplayed={id->fixedDisplayed[record.id]=id;fixedReady[record.id]=true})
+                    projectionMode=workspace.sphericalWarp,retainLastFrame=true,savedPaneSize=record.widthM to record.heightM,placementRevision=layoutPlacementRevision,onDisplayed={id->fixedDisplayed[record.id]=id;fixedReady[record.id]=true})
             }
         }
         val renderedSystem=mutableListOf<MagnifiedWindow>()
@@ -1771,9 +1800,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 // Plasma reuses its preview X11 window ID across icons. The live catalogue
                 // has the current extent before the retained capture reports another frame.
                 val source=if(live.panel)connection.windowCaptures.source(live.id) ?: live else live
-                val output=systemInfo?.screens?.firstOrNull{source.x+source.width/2 in it.x until it.x+it.width && source.y+source.height/2 in it.y until it.y+it.height}
-                val edge=if(source.height>source.width){if(output!=null && source.x<output.x+output.width/2)"left" else "right"}else{if(output!=null && source.y<output.y+output.height/2)"top" else "bottom"}
-                val placementKey="panel:${output?.name ?: "desktop"}:$edge"
+                val output=panelOutput(source,systemInfo)
+                val placementKey=panelPlacementKey(source,output)
                 val record=workspace.systemPanels.firstOrNull{live.panel && it.id==placementKey} ?: systemPlacements.getOrPut(placementKey){
                     val initial=magnifiedWindow(live.id,source.width,source.height,fixedViewer,viewHalfAngles.get()[0],viewHalfAngles.get()[1],handTracking.unitsPerMeter,workspace.sphericalWarp && RenderPolicy.CustomMeshes,layerDistanceM=dev.floatdesk.client.workspace.ViewLayers.ShellDistanceM)
                     val vertical=source.height>source.width
@@ -1829,7 +1857,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     },{moving->
                         if(moving)fixedEditing.add("system:${live.id}")else if(fixedEditing.remove("system:${live.id}"))recordPlacement("panel gesture")
                         magnifierMoving=fixedEditing.isNotEmpty()
-                    },allowManipulation=workspace.layoutModeActive && live.panel,freeManipulation=workspace.layoutModeActive && live.panel,topologyKey="shell:${live.id}",projectionMode=workspace.sphericalWarp,transientSurface=!live.panel,previewBounds=row?.takeUnless{it.panel},placementViewer=workspace.cursorMapReference.takeIf{live.panel},onHidden={systemReady[live.id]=false},showFrame=false)
+                    },allowManipulation=workspace.layoutModeActive && live.panel,freeManipulation=workspace.layoutModeActive && live.panel,topologyKey="shell:${live.id}",projectionMode=workspace.sphericalWarp,transientSurface=!live.panel,previewBounds=row?.takeUnless{it.panel},placementViewer=workspace.cursorMapReference.takeIf{live.panel},placementRevision=layoutPlacementRevision,onHidden={systemReady[live.id]=false},showFrame=false)
             }}
         }
         if(session!=null && magnifierRoot!=null && sceneActive && !displayControlsOpen){

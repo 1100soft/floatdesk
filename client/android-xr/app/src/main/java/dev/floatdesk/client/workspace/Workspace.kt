@@ -210,8 +210,13 @@ internal class WorkspaceStore(private val file: File) {
             recordLayout(workspace,"before undo")
             return stepLayout(workspace,delta)
         }
-        val index = currentIndex + delta
-        val entry = entries.optJSONObject(index) ?: return null
+        if(delta==0)return null
+        var index=currentIndex+delta
+        var entry=entries.optJSONObject(index) ?: return null
+        while(current!=null && sameLayoutSnapshot(current,entry.getJSONObject("layout"))){
+            index+=delta
+            entry=entries.optJSONObject(index) ?: return null
+        }
         val restored = decodeLayoutSnapshot(entry.getJSONObject("layout"),workspace) ?: return null
         write(file, encodeWorkspace(restored))
         updateHistory(entries, index, if (delta < 0) "undo" else "redo")

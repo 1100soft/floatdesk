@@ -155,6 +155,16 @@ internal fun centerPaneSphere(pose:Pose,mesh:MonitorMesh,viewer:Pose):Pose {
     return pose.copy(position=subtract(viewer.position,offset))
 }
 
+/** Keep the retained canvas centered on the requested sightline after an authored move. */
+internal fun aimRetainedPaneSphere(pose:Pose,mesh:MonitorMesh,viewer:Pose):Pose {
+    val centered=centerPaneSphere(pose,mesh,viewer)
+    val retainedRay=subtract(centered.position,viewer.position)
+    val requestedRay=subtract(pose.position,viewer.position)
+    if(distance(pose.position,viewer.position)<.00001f)return centered
+    val slide=quaternionBetween(retainedRay,requestedRay)
+    return centerPaneSphere(pose.copy(rotation=multiplyQuaternion(slide,pose.rotation)),mesh,viewer)
+}
+
 /** Lower bound for every point of the actual pane, including curved triangle chords. */
 internal fun paneFrontRadius(pane:MagnifiedWindow,viewer:Pose):Float{
     val localEye=viewerInMonitor(viewer.position,pane.pose.position,pane.pose.rotation)

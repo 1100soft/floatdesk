@@ -102,7 +102,7 @@ internal fun WorkspaceFile.withLayoutRecords(records:LayoutRecords):WorkspaceFil
 
 /** Scene transforms round positions on conversion back to records. */
 internal fun LayoutRecords.samePlacement(other:LayoutRecords):Boolean {
-    fun close(a:Float,b:Float)=kotlin.math.abs(a-b)<.00001f
+    fun close(a:Float,b:Float)=kotlin.math.abs(a-b)<=maxOf(.00001f,8f*maxOf(Math.ulp(a),Math.ulp(b)))
     fun close(a:List<Float>,b:List<Float>)=a.size==b.size && a.indices.all{close(a[it],b[it])}
     fun same(a:LayoutRecord,b:LayoutRecord)=a.id==b.id && a.depthFraction==b.depthFraction &&
         close(a.eyeOffset,b.eyeOffset) && close(a.rotation,b.rotation) && close(a.width,b.width) && close(a.height,b.height)

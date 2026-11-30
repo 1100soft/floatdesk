@@ -20,10 +20,11 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
     pinned:Boolean,viewer:java.util.concurrent.atomic.AtomicReference<dev.floatdesk.client.workspace.Pose?>,
     units:()->Float,tracking:GrabTracking,
     onReady:()->Unit,onError:(String)->Unit,onHover:(String,Pair<Float,Float>?)->Unit,
-    onPlacement:(MagnifiedWindow,Boolean)->Unit,onMoving:(Boolean)->Unit,onPointerHover:(hands:Boolean,gaze:Boolean)->Unit={_,_->},onHidden:()->Unit={},captureId:Long?=null,regionId:Long?=null,allowManipulation:Boolean=true,showFrame:Boolean=true,topologyKey:String?=null,receiveInput:Boolean=true,projectFrame:Boolean=true,freeManipulation:Boolean=false,desktopMirror:Boolean=false,mirrorOverlay:(()->VideoAim)?=null,onDisplayed:((Long)->Unit)?=null,projectionMode:Boolean=window?.spherical==true,transientSurface:Boolean=false,retainLastFrame:Boolean=false,savedPaneSize:Pair<Float,Float>?=null,previewBounds:dev.floatdesk.client.net.DesktopWindow?=null,placementViewer:dev.floatdesk.client.workspace.Pose?=null){
+    onPlacement:(MagnifiedWindow,Boolean)->Unit,onMoving:(Boolean)->Unit,onPointerHover:(hands:Boolean,gaze:Boolean)->Unit={_,_->},onHidden:()->Unit={},captureId:Long?=null,regionId:Long?=null,allowManipulation:Boolean=true,showFrame:Boolean=true,topologyKey:String?=null,receiveInput:Boolean=true,projectFrame:Boolean=true,freeManipulation:Boolean=false,desktopMirror:Boolean=false,mirrorOverlay:(()->VideoAim)?=null,onDisplayed:((Long)->Unit)?=null,projectionMode:Boolean=window?.spherical==true,transientSurface:Boolean=false,retainLastFrame:Boolean=false,savedPaneSize:Pair<Float,Float>?=null,previewBounds:dev.floatdesk.client.net.DesktopWindow?=null,placementViewer:dev.floatdesk.client.workspace.Pose?=null,placementRevision:Int=0){
     val readyNow=rememberUpdatedState(onReady);val errorNow=rememberUpdatedState(onError);val hoverNow=rememberUpdatedState(onHover)
     val topologyNow=rememberUpdatedState(topologyKey)
     val placementViewerNow=rememberUpdatedState(placementViewer)
+    val placementRevisionNow=rememberUpdatedState(placementRevision)
     val windowNow=rememberUpdatedState(window);val placementNow=rememberUpdatedState(onPlacement);val movingNow=rememberUpdatedState(onMoving)
     val moveMode=rememberUpdatedState(allowManipulation);val freeMode=rememberUpdatedState(freeManipulation)
     val displayedNow=rememberUpdatedState(onDisplayed)
@@ -56,6 +57,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
     }
     LaunchedEffect(resources,window?.id,window?.sourceWidth,window?.sourceHeight,previewBounds,authoredSize,captureId,regionId,captureEpoch,retryToken,desktopMirror){
         resources.journalKey=topologyKey ?: "window:${window?.id}";resources.journalOwner=captureId ?: window?.id ?: 0L;resources.journalChild=regionId ?: 0L;resources.corners.journalKey="${resources.journalKey}/corners"
+        resources.applyPlacementRevision(placementRevisionNow.value)
         hiddenNow.value();resources.visible=false;resources.closeStream()
         if(!retainLastFrame || window==null){
             resources.entity?.let{resources.show(it,"video",false)};resources.curvedInput?.entity?.let{resources.show(it,"collider",false)};resources.hasFrame=false
@@ -102,7 +104,8 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
             val width=if(childAperture)requested.width else extent*minOf(1f,aspect)
             val height=if(childAperture)requested.height else extent*minOf(1f,1f/aspect)
             val sphere=requireNotNull(baseCanvas.mesh)
-            requested.copy(pose=centerPaneSphere(requested.pose,sphere,projectionEye),width=width,height=height,
+            requested.copy(pose=if(requested.anchoredPlacement)aimRetainedPaneSphere(requested.pose,sphere,projectionEye)
+                else centerPaneSphere(requested.pose,sphere,projectionEye),width=width,height=height,
                 mesh=sphere.forSphericalAperture(width,height))
         }else if(keepGeometry && savedPaneSize!=null)
             requested.copy(mesh=resources.baseGeometry?.mesh?.forPaneExtent(requested.width,requested.height))
@@ -398,6 +401,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 }
                 // Transient panes follow their parent by pose only. Their submitted
                 // canvas and aperture stay intact until capture dimensions change.
+                resources.applyPlacementRevision(placementRevisionNow.value)
                 val current=(resources.pending ?: windowNow.value)?.let(::surfaceMode) ?: continue
                 resources.pending=null
                 val projectionEye=if(resources.moving || resources.resizing || resources.free.engaged)head else placementViewerNow.value ?: head
@@ -414,8 +418,12 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 }
                 val appliedScale=resources.presentationScale
                 val placedSphere=resources.presentedSphere ?: nativeSphere
-                val actualPose=if((baseCanvas!=null || resources.oneHandPlaced) && placedSphere!=null)
-                    centerPaneSphere(presented.pose,placedSphere,projectionEye) else presented.pose
+                val actualPose=when{
+                    placedSphere==null->presented.pose
+                    baseCanvas!=null && presented.anchoredPlacement->aimRetainedPaneSphere(presented.pose,placedSphere,projectionEye)
+                    baseCanvas!=null || resources.oneHandPlaced->centerPaneSphere(presented.pose,placedSphere,projectionEye)
+                    else->presented.pose
+                }
                 val next=presented.copy(pose=actualPose,width=target.width*appliedScale,height=target.height*appliedScale,
                     mesh=if(scaleChanged)target.mesh?.uniformlyScaled(appliedScale) else prior.mesh)
                 if(moveMode.value){
@@ -501,6 +509,13 @@ private class MagnifierResources(val curved:Boolean):AutoCloseable{
     val hovering=mutableSetOf<String>()
     val capturedHands=mutableSetOf<String>()
     var visible=false;var hasFrame=false;var generation=0;val shapes=RetainedSurfaceShapes(128,16L*1024*1024)
+    private var appliedPlacementRevision=0
+    fun applyPlacementRevision(revision:Int){
+        if(revision==appliedPlacementRevision)return
+        appliedPlacementRevision=revision
+        oneHandPlaced=false
+        pending=null
+    }
     fun clearInteraction(){
         if(free.busy)free.cancel();freeContacts.clear();capturedHands.clear()
         corners.cancel();drag.clear();dragSide=null;dragHandSide=null;pending=null

@@ -306,6 +306,12 @@ fun main() {
  check(focusedReSeated.toLayoutRecords().samePlacement(old.toLayoutRecords()))
  check(transientFocus.withDesktopFrom(old).layouts.getValue("Desk").single().physicalWidthM==authoredScreen.physicalWidthM)
 
+ val recordsBeforeUndo=old.toLayoutRecords()
+ val farControl=recordsBeforeUndo.control.copy(eyeOffset=listOf(22851.2f,-11756.261f,15282.831f))
+ val farSnapshot=recordsBeforeUndo.copy(control=farControl)
+ check(farSnapshot.samePlacement(farSnapshot.copy(control=farControl.copy(eyeOffset=listOf(22851.2f,-11756.259f,15282.832f)))))
+ check(!farSnapshot.samePlacement(farSnapshot.copy(control=farControl.copy(width=farControl.width+.01f))))
+
  val large=MonitorMesh(32f,18f,floatArrayOf(0f,0f,1.2f),columns=32,rows=20,focus=floatArrayOf(0f,0f))
  check(large.innerRadius in 0f..large.radius)
  for(i in large.indices.indices step 3){

@@ -64,6 +64,20 @@ The same build also aborted at 21:47:23.192 in PID 3836 (material 88). The journ
 
 With ordinary desktop shape submissions also gated, PID 4802 presented the desktop and panes and passed the initial cold-start check, then aborted at 21:50:04.337 (material 75). The fixed magnifier had cancelled its first source before presentation at 21:50:04.007. It reattached a different producer to the same canvas at 21:50:04.058 without a new ticket. The desktop then resized once the scheduler’s settle interval expired, 9 ms before the abort. This identifies a gap in first-presentation serialization during source changes. The abort remains asynchronous and the journal cannot map the material ID to the failed operation. Report: `.agent-artifacts/crash-reports/xr-crash-20261130-185102-pid4802.txt`.
 
+### Restore, Reset and Mountlet follow-up, 30 November 2026 evening
+
+The wearer reported initial stability on restart and Reset support, then instability after repeating Restore and Reset and trying Mountlet. The crash buffer has 14 SplitEngine unknown-material aborts between 22:38:43 and 22:44:59 headset time. Ten consecutive fresh processes between 22:42 and 22:44 aborted within 5 to 11 seconds of launch. The original process, PID 9264, had run for about eight minutes before its abort. The main log had rotated by collection, so there is no action-to-abort attribution for this sequence. Representative reports are `.agent-artifacts/crash-reports/xr-crash-20261130-203133-pid9264.txt` and `.agent-artifacts/crash-reports/xr-crash-20261130-203119-pid13830.txt`.
+
+A subsequent cold launch reproduced the abort without Restore, Reset or a Mountlet test. PID 17151 aborted at 23:31:57.976. A fixed magnifier presented at 23:31:57.591 and its transaction released at 23:31:57.668 with a 300 ms settle interval. The desktop shape summary logged at 23:31:57.972. The next pane's ticket began at 23:31:58.018, after the native abort timestamp. The teardown queue had not been exercised. The trace narrows the sequence to resumed desktop shape work after a magnifier presented. It cannot identify the invalid material or command. Report: `.agent-artifacts/crash-reports/xr-crash-20261130-203203-pid17151.txt`.
+
+An immediate relaunch, PID 17450, aborted again at 23:32:10.639. The reference pane’s transaction released at 23:32:10.281. A fixed magnifier acquired the next ticket at 23:32:10.582 and submitted its create call at 23:32:10.627, 12 ms before the abort. No desktop shape submission is identified between the tickets in this trace. Report: `.agent-artifacts/crash-reports/xr-crash-20261130-203305-pid17450.txt`. Geometry logging is now rate-limited, and crash reports include layout action context alongside wake state.
+
+The Mountlet child never became visible to the wearer, so its open/close acceptance check could not begin. This matches the known exact-size crop mismatch documented in the regression requirements. The current incident did not preserve per-frame crop logs.
+
+### Reset support after Restore with layout context
+
+On an established process (PID 21260), Restore reported success at 00:22:37.996 headset time. Reset support applied at 00:26:35.610. Two replacement magnifiers then presented and settled. SplitEngine aborted at 00:26:37.040. The app subsequently journaled the vertical shell panel’s previous canvas retirement at 00:26:37.062 and new canvas creation at 00:26:37.164. The renderer abort was asynchronous. This sequence implicates the transition period, with no material ID mapping to a particular surface. Subsequent launches also aborted. PID 21891 aborted shortly after the horizontal panel settled and PID 22179 while another magnifier was being initialized. Reports are `.agent-artifacts/crash-reports/xr-crash-20261130-212928-pid21260.txt`, `.agent-artifacts/crash-reports/xr-crash-20261130-212928-pid21891.txt` and `.agent-artifacts/crash-reports/xr-crash-20261130-212929-pid22179.txt`.
+
 ## Reported routes to keep in the device matrix
 
 - Open and close Workspace, especially while a curved pane is visible. Enter Layout with guides and resize handles active. Toggle diagnostics during active streaming.

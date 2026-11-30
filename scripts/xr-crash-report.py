@@ -96,7 +96,10 @@ def main():
     )
     parser.add_argument("--journal-lines", type=int, default=200)
     parser.add_argument(
-        "--context-lines", type=int, default=60, help="Floatdesk and wake context lines"
+        "--context-lines",
+        type=int,
+        default=60,
+        help="Floatdesk, wake and layout context lines",
     )
     parser.add_argument("--crash-lines", type=int, default=300)
     parser.add_argument(
@@ -132,6 +135,7 @@ def main():
             "-s",
             "FloatdeskNative:I",
             "FloatdeskWake:I",
+            "FloatdeskLayout:I",
             "Floatdesk:I",
             "Floatdesk:W",
             "Floatdesk:E",
@@ -142,7 +146,9 @@ def main():
     ]
     journal = [line for match, line in own if match["tag"] == "FloatdeskNative"]
     context = [
-        line for match, line in own if match["tag"] in {"Floatdesk", "FloatdeskWake"}
+        line
+        for match, line in own
+        if match["tag"] in {"Floatdesk", "FloatdeskWake", "FloatdeskLayout"}
     ]
 
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")

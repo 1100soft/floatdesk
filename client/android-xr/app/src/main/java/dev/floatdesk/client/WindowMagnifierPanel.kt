@@ -162,18 +162,24 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                     resources.entity=entity
                     resources.baseGeometry=baseCanvas ?: target
                     resources.show(entity,"video",false)
-                    // The SDK's default media backing is sufficient for captured regions.
-                    // Resizing a new child canvas here replaces native textures while
-                    // SplitEngine can still be processing the custom surface creation.
-                    if(regionId==null)NativeJournal.native(resources.tag(),"texture-size","size=${pixelSize.first}x${pixelSize.second}"){entity.setSurfacePixelDimensions(IntSize2d(pixelSize.first,pixelSize.second))}
                     return true
                 }
                 while(!connection.tryNativeMeshUpdate(uploadBytes,::createSurface))delay(32)
-                // Let the native material and texture initialization settle before
-                // adding the hit mesh or handing the surface to the video compositor.
+                val entity=checkNotNull(resources.entity)
+                // Allow curved material creation to settle before resizing its native backing.
+                // Child and menu surfaces keep their SDK backing dimensions.
+                if(regionId==null){
+                    if(target.mesh?.planar==false)delay(32)
+                    while(!connection.tryNativeMeshUpdate {
+                        NativeJournal.native(resources.tag(),"texture-size","size=${pixelSize.first}x${pixelSize.second}"){
+                            entity.setSurfacePixelDimensions(IntSize2d(pixelSize.first,pixelSize.second))
+                        }
+                        true
+                    })delay(32)
+                }
+                // The collider and producer must wait for the final texture mutation.
                 delay(32)
                 check(resources.lifecycle.textureSettled()){"Native surface left texture initialization out of order"}
-                val entity=checkNotNull(resources.entity)
                 if(!receiveInput || target.mesh?.planar==false)NativeJournal.native(resources.tag(),"collider-disable","target=video"){SurfaceInput.disableCollider(entity)}
                 if(receiveInput && target.mesh?.planar!=false){
                     val pointer=SpatialPointerComponent.create(session)

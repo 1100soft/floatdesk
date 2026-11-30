@@ -92,6 +92,7 @@ internal class MonitorWarp(
     val gazeReference:MonitorMesh? get()=if(mesh==null)null else referenceMesh ?: mesh
     private var projectionUpdatedAt=0L
     private var geometryUpdatedAt=0L
+    private var geometryLoggedAt:Long?=null
     private var appliedMinimumRadius=0f
     fun presentation(rects:FloatArray,inset:Float) {
         if(!screenRects.contentEquals(rects) || spacing!=inset) {screenRects=rects.copyOf();spacing=inset;presentationDirty=true}
@@ -367,7 +368,10 @@ internal class MonitorWarp(
             viewer.indices.any { kotlin.math.abs(viewer[it] - previous.eye[it]) > 0.01f }
         if (changed) {
             val next = desktopSphericalMesh(placement.physicalWidthM,placement.physicalHeightM,viewer,center,minimumGeometryRadius,selectedFocus[0],selectedFocus[1])
-            if (previous == null || previous.width != next.width || previous.height != next.height) {
+            val lastGeometryLog=geometryLoggedAt
+            if ((previous == null || previous.width != next.width || previous.height != next.height) &&
+                (lastGeometryLog==null || now-lastGeometryLog>=1000L)) {
+                geometryLoggedAt=now
                 val sdkEye = eye?.let { root.transformPoseTo(Pose(Vector3(it[0],it[1],it[2])),original).translation }
                 val h=next.project(floatArrayOf(next.width*.5f,0f,0f))
                 val v=next.project(floatArrayOf(0f,next.height*.5f,0f))

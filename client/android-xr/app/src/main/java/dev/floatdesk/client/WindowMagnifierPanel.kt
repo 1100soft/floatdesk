@@ -88,15 +88,15 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
         fun settle(reason:String){
             val lease=ticket ?: return
             ticket=null
-            NativeJournal.record(resources.tag(),"settled","ticket=$lease reason=$reason settle_ms=${PaneSurfaceTransactions.SettleMs}")
-            connection.paneSurfaceTransactions.release(lease,android.os.SystemClock.uptimeMillis())
+            NativeJournal.record(resources.tag(),"settled","ticket=$lease reason=$reason settle_ms=${VideoSurfaceTransactions.SettleMs}")
+            connection.videoSurfaceTransactions.release(lease,android.os.SystemClock.uptimeMillis())
         }
         try{
             if(!keepGeometry || resources.listener==null){
-                NativeJournal.record(resources.tag(),"queued","timeout_ms=${PaneSurfaceTransactions.PresentationTimeoutMs}")
+                NativeJournal.record(resources.tag(),"queued","timeout_ms=${VideoSurfaceTransactions.PresentationTimeoutMs}")
                 while(ticket==null){
                     if(!connection.thermalPaused.value)
-                        ticket=connection.paneSurfaceTransactions.acquire(android.os.SystemClock.uptimeMillis())
+                        ticket=connection.videoSurfaceTransactions.acquire(android.os.SystemClock.uptimeMillis())
                     if(ticket==null)delay(32)
                 }
                 NativeJournal.record(resources.tag(),"started","ticket=$ticket")
@@ -288,7 +288,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 }
             }
             val generation=++resources.generation
-            if(ticket!=null)presentationDeadline=android.os.SystemClock.uptimeMillis()+PaneSurfaceTransactions.PresentationTimeoutMs
+            if(ticket!=null)presentationDeadline=android.os.SystemClock.uptimeMillis()+VideoSurfaceTransactions.PresentationTimeoutMs
             fun publishForeground(){if(topologyKey!=null && resources.visible)resources.rendered?.let{tracking.displayedPanes[resources]=it}}
             var shown=false
             if(!desktopMirror)check(resources.lifecycle.attachProducer()){"Producer attached before texture initialization"}
@@ -445,7 +445,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 val next=presented.copy(pose=actualPose,width=target.width*appliedScale,height=target.height*appliedScale,
                     mesh=if(scaleChanged)target.mesh?.uniformlyScaled(appliedScale) else prior.mesh)
                 if(moveMode.value){
-                    resources.corners.update(session,entity,target.width,target.height,units(),next.layerDistanceM,tracking,resources.hovering.isNotEmpty() && !resources.free.engaged){active,factor->
+                    resources.corners.update(session,entity,target.width,target.height,units(),next.layerDistanceM,tracking,resources.hovering.isNotEmpty() && !resources.free.engaged,connection::tryNativeMeshUpdate){active,factor->
                         val start=resources.resizeStart ?: prior.also{resources.resizeStart=it}
                         resources.resizing=active
                         resources.resizeFactor=factor

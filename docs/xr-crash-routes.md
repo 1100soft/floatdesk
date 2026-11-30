@@ -23,6 +23,17 @@ On 30 November 2026 the crash buffer recorded the known SplitEngine unknown-mate
 
 At headset time 14:19:17 on 30 November, pid 8644 aborted on `imp_bg_wk` with the same unknown-material signature (material 5326). The wearer reported pressing Reset support after scaling up support objects. The native journal had rotated before capture, so the last replacement is unknown. Report: `.agent-artifacts/crash-reports/xr-crash-20261130-112153-pid8644.txt`.
 
+### Reopen after wake, 30 November 2026
+
+The wearer reported repeated crashes opening Floatdesk after wake and recovery after closing it from the system menu. All four retained reports show the SplitEngine unknown-material abort on `imp_bg_wk`. Activity Manager logged a new process and Activity creation for each retry. The first three died roughly five seconds after Activity creation, so the loop spanned fresh processes. The fourth survived almost four minutes. The main-buffer journal had rotated for all four. The buffer does not establish the waking operation, the failing surface, or why the system-menu close helped.
+
+| Headset time | PID | Material | Report |
+| --- | --- | --- | --- |
+| 14:47:22.876 | 12722 | 114 | `.agent-artifacts/crash-reports/xr-crash-20261130-115548-pid12722.txt` |
+| 14:47:31.437 | 12926 | 82 | `.agent-artifacts/crash-reports/xr-crash-20261130-115548-pid12926.txt` |
+| 14:47:40.451 | 13100 | 97 | `.agent-artifacts/crash-reports/xr-crash-20261130-115547-pid13100.txt` |
+| 14:51:45.337 | 13286 | 2090 | `.agent-artifacts/crash-reports/xr-crash-20261130-115548-pid13286.txt` |
+
 ## Reported routes to keep in the device matrix
 
 - Open and close Workspace, especially while a curved pane is visible. Enter Layout with guides and resize handles active. Toggle diagnostics during active streaming.

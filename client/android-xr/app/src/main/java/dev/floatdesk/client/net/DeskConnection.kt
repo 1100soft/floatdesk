@@ -479,7 +479,7 @@ internal class DeskConnection(
 
     @Synchronized
     fun projection(index:Int,value:ViewProjection?) {viewProjections[index]=value;decoders[index]?.projection(value)}
-    internal val paneSurfaceTransactions=dev.floatdesk.client.PaneSurfaceTransactions()
+    internal val videoSurfaceTransactions=dev.floatdesk.client.VideoSurfaceTransactions()
     private var nextNativeMeshUpdate=0L
     /** Let an arriving child become visible before replacing a desktop cutout mesh. */
     fun deferNativeMeshUpdates(){
@@ -494,6 +494,9 @@ internal class DeskConnection(
         nextNativeMeshUpdate=now+if(limitOptionalRendering)64 else 32
         return true
     }
+
+    fun desktopPresented(index:Int,surface:Surface):Boolean =
+        decoders[index]?.windowRenderer()?.lastPresentedSurface===surface
 
     fun tryDesktopShapeUpdate(index:Int,update:()->Unit):Boolean {
         val compositor=decoders[index]?.windowRenderer()

@@ -229,8 +229,23 @@ internal fun DeskContent(
             var maskPose:Pose?=null
             var maskPanes=emptyList<MagnifiedWindow>()
             var masks=emptyList<VideoCutout>()
-            while (isActive) {
+            var surfaceTicket:Long?=null
+            var surfaceDeadline=Long.MAX_VALUE
+            var surfaceOutput:Surface?=null
+            var surfaceQueued=false
+            val surfaceTag=NativeTag("desktop:$index",curved=true)
+            fun settleSurface(reason:String){
+                val ticket=surfaceTicket ?: return
+                surfaceTicket=null
+                surfaceOutput=null
+                NativeJournal.record(surfaceTag,"settled","ticket=$ticket reason=$reason settle_ms=${VideoSurfaceTransactions.SettleMs}")
+                connection.videoSurfaceTransactions.release(ticket,SystemClock.uptimeMillis())
+            }
+            try { while (isActive) {
                 delay(if(connection.thermalPaused.value)100 else 20)
+                val output=surfaceOutput
+                if(output!=null && connection.desktopPresented(index,output))settleSurface("presented")
+                else if(SystemClock.uptimeMillis()>=surfaceDeadline)settleSurface("timeout")
                 if(controlsOpenNow.value) {
                     warp.setVisible(false);cornerHandles.cancel()
                     hands.cancel();pointerControl.clearMonitor(index)
@@ -272,7 +287,33 @@ internal fun DeskContent(
                             forceUpdate=(hands.engaged || !hands.busy) && (nativeGeometryPending || !warp.matchesSize(screen)),
                             viewDirection=handTracking.points["VIEW_DIRECTION"],
                             freezeProjection=(hands.busy && !hands.engaged) || nativeMove || nativeResize || handTracking.pointerHeld,
-                            submitShape={update->connection.tryDesktopShapeUpdate(index,update)},
+                            submitShape={update->
+                                if(surfaceTicket!=null)false
+                            else if(!file.sphericalWarp || !warp.needsCurvedSurface)
+                                    connection.tryDesktopShapeUpdate(index,update)
+                                else {
+                                    if(!surfaceQueued){
+                                        NativeJournal.record(surfaceTag,"queued","timeout_ms=${VideoSurfaceTransactions.PresentationTimeoutMs}")
+                                        surfaceQueued=true
+                                    }
+                                    val ticket=connection.videoSurfaceTransactions.acquire(SystemClock.uptimeMillis())
+                                    if(ticket==null)false else {
+                                        var started=false
+                                        try{
+                                            connection.tryDesktopShapeUpdate(index){
+                                                started=true
+                                                surfaceTicket=ticket
+                                                surfaceDeadline=SystemClock.uptimeMillis()+VideoSurfaceTransactions.PresentationTimeoutMs
+                                                surfaceQueued=false
+                                                NativeJournal.record(surfaceTag,"started","ticket=$ticket")
+                                                update()
+                                            }
+                                        }finally{
+                                            if(!started)connection.videoSurfaceTransactions.cancelBeforeSubmission(ticket)
+                                        }
+                                    }
+                                }
+                            },
                             minGeometryIntervalMs=if(connection.limitOptionalRendering)180 else 80,
                             minimumGeometryRadius=dev.floatdesk.client.workspace.ViewLayers.DesktopDistanceM*handTracking.unitsPerMeter,
                             cutouts=masks)
@@ -319,7 +360,7 @@ internal fun DeskContent(
                     }
                     val handleEntity=warp.displayEntity
                     if(handleEntity!=null && file.layoutModeActive && !hands.engaged && handInputNow.value) {
-                        cornerHandles.update(current,handleEntity,screen.physicalWidthM,screen.physicalHeightM,handTracking.unitsPerMeter,ViewLayers.DesktopDistanceM,handTracking,pointerControl.aimedAt(index)) { active,factor ->
+                        cornerHandles.update(current,handleEntity,screen.physicalWidthM,screen.physicalHeightM,handTracking.unitsPerMeter,ViewLayers.DesktopDistanceM,handTracking,pointerControl.aimedAt(index),connection::tryNativeMeshUpdate) { active,factor ->
                             if(!handInputNow.value || hands.engaged) { nativeResize=false; return@update }
                             val existing=latest.value.monitorAt(index) ?: return@update
                             if(active && !nativeResize) {
@@ -349,17 +390,24 @@ internal fun DeskContent(
                         if (videoSurface.get() !== display) {
                             warp.coordinateParent?.let(onDeskRoot)
                             videoSurface.set(display)
+                            if(surfaceTicket!=null)surfaceOutput=display
                             connection.attachSurface(index, display)
                         }
                     }
                     if(outputResizePending){connection.refreshOutput(index);outputResizePending=false}
                     warp.syncCurvedInput(current)
+                } catch (failure: kotlinx.coroutines.CancellationException) {
+                    throw failure
                 } catch (failure: Exception) {
+                    settleSurface("failed")
                     Log.e("Floatdesk", "Could not update spherical monitor", failure)
                     nativeMove=false;nativeResize=false
                     pointerControl.nativeManipulation(index,false);onManipulate(false)
                     delay(1000)
                 }
+            }
+            } finally {
+                settleSurface("cancelled")
             }
         }
         LaunchedEffect(hands.engaged, session) {

@@ -1,7 +1,7 @@
 package dev.floatdesk.client
 
-/** Holds a pane allocation or replacement through its first presented frame. */
-internal class PaneSurfaceTransactions {
+/** Holds a video surface allocation or replacement through its first presented frame. */
+internal class VideoSurfaceTransactions {
     companion object {
         const val PresentationTimeoutMs=1500L
         const val SettleMs=300L
@@ -15,6 +15,11 @@ internal class PaneSurfaceTransactions {
     fun acquire(now:Long):Long? {
         if(active!=null || now<readyAt)return null
         return (++nextTicket).also{active=it}
+    }
+
+    @Synchronized
+    fun cancelBeforeSubmission(ticket:Long) {
+        if(active==ticket)active=null
     }
 
     @Synchronized

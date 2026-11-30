@@ -11,7 +11,7 @@ assert 'import android' not in source and 'import androidx' not in source, 'Nati
 panel=(ROOT/'WindowMagnifierPanel.kt').read_text()
 for marker in ('resources.lifecycle.allocate()','resources.lifecycle.textureSettled()','resources.lifecycle.attachProducer()','resources.lifecycle.attachInput()','lifecycle.retire('):
     assert marker in panel, f'magnifier panes must use the surface lifecycle: {marker}'
-transactions=(ROOT/'PaneSurfaceTransactions.kt').read_text().split('\n',1)[1]
+transactions=(ROOT/'VideoSurfaceTransactions.kt').read_text().split('\n',1)[1]
 main='''
 class Port(val calls:MutableList<String>):NativeVideoPort{
     override fun detachProducer(){calls.add("producer")}
@@ -40,19 +40,22 @@ fun main(){
     check(s.allocate() && s.allocated() && s.retire(Port(partial)) && partial==listOf("geometry")) // Retire during texture init.
     check(s.allocate() && s.allocationFailed() && s.state==NativeSurfaceState.Released && s.allocate())
     check(lines.any{it.contains("op=retire")})
-    val queue=PaneSurfaceTransactions()
+    val queue=VideoSurfaceTransactions()
+    val rejected=checkNotNull(queue.acquire(0L))
+    queue.cancelBeforeSubmission(rejected)
     val first=checkNotNull(queue.acquire(0L))
+    queue.cancelBeforeSubmission(rejected)
     check(queue.acquire(200L)==null)
     queue.release(first+1L,200L)
     check(queue.acquire(200L)==null)
     queue.release(first,200L)
-    val settled=200L+PaneSurfaceTransactions.SettleMs
+    val settled=200L+VideoSurfaceTransactions.SettleMs
     check(queue.acquire(settled-1L)==null)
     val second=checkNotNull(queue.acquire(settled))
     queue.release(first,settled)
-    check(queue.acquire(settled+PaneSurfaceTransactions.PresentationTimeoutMs)==null)
-    queue.release(second,settled+PaneSurfaceTransactions.PresentationTimeoutMs)
-    check(queue.acquire(settled+PaneSurfaceTransactions.PresentationTimeoutMs+PaneSurfaceTransactions.SettleMs)!=null)
+    check(queue.acquire(settled+VideoSurfaceTransactions.PresentationTimeoutMs)==null)
+    queue.release(second,settled+VideoSurfaceTransactions.PresentationTimeoutMs)
+    check(queue.acquire(settled+VideoSurfaceTransactions.PresentationTimeoutMs+VideoSurfaceTransactions.SettleMs)!=null)
     println("Passed: native surface lifecycle refuses out-of-order allocation, attachment, presentation and retirement, and retires producer and input before geometry")
 }
 '''

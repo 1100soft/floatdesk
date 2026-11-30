@@ -26,6 +26,7 @@ import java.nio.IntBuffer
 internal class MonitorWarp(private val journalKey:String="desktop") : AutoCloseable {
     var mesh: MonitorMesh? = null
         private set
+    val needsCurvedSurface get()=retainedCurved==null
     private var curvedGeneration=0
     private fun tag(curved:Boolean=mesh!=null)=NativeTag(journalKey,generation=curvedGeneration,curved=curved)
     private fun Entity.show(target:String,value:Boolean)=NativeJournal.enabled(tag(target=="curved"),target,value){setEnabled(value)}

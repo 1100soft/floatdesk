@@ -44,6 +44,18 @@ The wearer reported a gray rectangle after stand-by, followed by three crashes o
 | 20:48:14.688 | 29474 | 106 | `.agent-artifacts/crash-reports/xr-crash-20261130-180114-pid29474.txt` |
 | 20:48:22.866 | 29675 | 90 | `.agent-artifacts/crash-reports/xr-crash-20261130-180114-pid29675.txt` |
 
+### Journaled startup abort after serialized allocation, 30 November 2026 evening
+
+At 21:20:26.921 headset time, PID 31991 aborted in SplitEngine with unknown material 131 after the updated APK was installed. Tickets 1 through 5 each logged presentation and settled before the next started. The horizontal shell panel (`shell:23068782`, ticket 6) attached its producer at 21:20:26.704, 217 ms before the abort. No presentation for that panel preceded the abort. Desktop shape submissions continued during the startup sequence, and the desktop texture resized at 21:20:24.977 during ticket 4’s settle interval. The trace confirms the abort can recur with serialized video allocations. It does not map material 131 to a surface or identify the command that invalidated it. Report: `.agent-artifacts/crash-reports/xr-crash-20261130-182034-pid31991.txt`.
+
+Three more launches produced the same SplitEngine signature, with journal tails. Two aborted after the same fixed magnifier attached, before it presented. The third aborted after the reference pane presented, with two menu panes earlier in the sequence whose tickets timed out. This places the failure around several different surface transactions.
+
+| Headset time | PID | Material | Last relevant sequence | Report |
+| --- | --- | --- | --- | --- |
+| 21:20:39.568 | 32261 | 86 | Fixed magnifier producer attached 130 ms before abort | `.agent-artifacts/crash-reports/xr-crash-20261130-182204-pid32261.txt` |
+| 21:20:54.928 | 32429 | 155 | Reference pane presented 186 ms before abort, after two menu tickets timed out | `.agent-artifacts/crash-reports/xr-crash-20261130-182204-pid32429.txt` |
+| 21:21:53.788 | 535 | 86 | Same fixed magnifier producer attached 47 ms before abort | `.agent-artifacts/crash-reports/xr-crash-20261130-182219-pid535.txt` |
+
 ## Reported routes to keep in the device matrix
 
 - Open and close Workspace, especially while a curved pane is visible. Enter Layout with guides and resize handles active. Toggle diagnostics during active streaming.

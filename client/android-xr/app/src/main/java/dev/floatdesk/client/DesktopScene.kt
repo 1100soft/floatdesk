@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.ui.Alignment
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -75,6 +74,7 @@ internal fun DeskContent(
     connection: DeskConnection,
     onDeskRoot:(androidx.xr.scenecore.Entity)->Unit,
     viewer:AtomicReference<Pose?>,
+    sceneActive:Boolean,
     viewerAngles:AtomicReference<FloatArray>,
     workspace: WorkspaceFile,
     onWorkspace: (WorkspaceFile) -> Unit,
@@ -105,7 +105,6 @@ internal fun DeskContent(
     val session = LocalSession.current
     val latest = rememberUpdatedState(workspace)
     val handInputNow=rememberUpdatedState(handInputAllowed)
-    val reloading by connection.reloading
     val layout = workspace.reconcileMonitors(monitors.map { Triple(it.name,it.width,it.height) }).layouts[workspace.activeLayout].orEmpty()
     DiagnosticsPanel(connection,viewer,{handTracking.unitsPerMeter},{viewerAngles.get()},
         workspace.showResources,workspace.experimentalViewedDetail,workspace.viewDetailDebug,workspace.sphericalWarp,workspace.layoutModeActive)
@@ -126,16 +125,17 @@ internal fun DeskContent(
                 onWorkspace(next);if(persist)store.save(next)
             })
     }
-    val thermalPaused by connection.thermalPaused
-    if((reloading || thermalPaused) && layout.isNotEmpty() && !displayControlsOpen) {
-        val screen=layout.first()
-        val pose=Pose(transformPoint(screen.pose,floatArrayOf(0f,0f,.05f)),screen.pose.rotation)
-        SpatialPanel(modifier=placedPanel(pose,.40f,.10f,density,pixelDensity)) {
-            androidx.compose.foundation.layout.Row(Modifier.fillMaxSize().background(Color(0xEE1C2430)).padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                if(!thermalPaused)androidx.compose.material3.CircularProgressIndicator(Modifier.size(24.dp))
-                Text(if(thermalPaused)"Video paused while headset cools" else "Updating screens…",color=Color.White)
-            }
+    if(sceneActive) {
+        val thermalPaused by connection.thermalPaused
+        val reloading by connection.reloading
+        val connectionProblem by connection.problem
+        val message=when {
+            thermalPaused->"Video paused while headset cools"
+            connectionProblem!=null->connectionProblem
+            reloading->"Updating screens…"
+            else->null
         }
+        if(message!=null) ViewStatusPanel(message,!thermalPaused,viewer,{handTracking.unitsPerMeter},density,pixelDensity)
     }
     palmPanel?.takeIf { handInputAllowed || palmEditing }?.let { panel ->
         val unit = panel.unitsPerMeter

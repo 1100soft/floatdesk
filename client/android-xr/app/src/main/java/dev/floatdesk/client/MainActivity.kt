@@ -5,24 +5,13 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.addCallback
-import androidx.activity.result.contract.ActivityResultContracts
-import dev.floatdesk.client.workspace.AnchorController
 import dev.floatdesk.client.workspace.WorkspaceStore
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import java.io.File
-import androidx.lifecycle.lifecycleScope
 import androidx.xr.scenecore.scene
 
 class MainActivity : ComponentActivity() {
     private lateinit var store: WorkspaceStore
     private var activeSession:androidx.xr.runtime.Session?=null
-
-    private val scenePermission = registerForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        if (granted) rememberAnchor()
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -70,10 +59,4 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
-    private fun rememberAnchor() {
-        val session = activeSession ?: return
-        lifecycleScope.launch(Dispatchers.IO) {
-            AnchorController(store).ensure(session)
-        }
-    }
 }

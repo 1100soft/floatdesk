@@ -53,6 +53,7 @@ import dev.floatdesk.client.net.CursorView
 import dev.floatdesk.client.net.DeskConnection
 import dev.floatdesk.client.net.MonitorHello
 import androidx.xr.compose.subspace.draw.scale
+import dev.floatdesk.client.workspace.workspaceSeat
 import dev.floatdesk.client.workspace.hasUsableGeometry
 import dev.floatdesk.client.workspace.MonitorPlacement
 import dev.floatdesk.client.workspace.ViewLayers
@@ -203,7 +204,7 @@ internal fun DeskContent(
     }
     val controlsOpenNow=rememberUpdatedState(displayControlsOpen)
     layout.forEachIndexed { index, placement ->
-        if(!placement.hasUsableGeometry(workspace.viewerReference ?: Pose(),workspace.referenceUnitsPerMeter ?: handTracking.unitsPerMeter))return@forEachIndexed
+        if(!placement.hasUsableGeometry(workspace.workspaceSeat(workspace.referenceUnitsPerMeter ?: handTracking.unitsPerMeter) ?: Pose(),workspace.referenceUnitsPerMeter ?: handTracking.unitsPerMeter))return@forEachIndexed
         androidx.compose.runtime.key(placement.hostSourceId,placement.pixelWidth,placement.pixelHeight) {
         val hands = remember(index) { grabs.getOrPut(index) { TwoHandState() } }
         var nativeResize by remember(index) { mutableStateOf(false) }
@@ -564,9 +565,7 @@ internal fun CursorPanel(
 internal fun ControlPanel(
     status: String,
     spatial: Boolean,
-    anchorLabel: String,
     onDisconnect: () -> Unit,
-    onAnchor: () -> Unit,
     onOpenWorkspace: () -> Unit,
     onReset: () -> Unit,
     headLocked: Boolean,
@@ -601,12 +600,10 @@ internal fun ControlPanel(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = onDisconnect) { Text("Search again") }
             Button(onClick = onOpenWorkspace) { Text("Settings") }
-            Button(onClick = onAnchor) { Text("Save room anchor") }
             Button(onClick = onReset) { Text("Reset desk") }
             Button(onClick = onToggleHead) {
                 Text(if (latchedFollow) "Unlock follow" else "Latch follow")
             }
         }
-        Text(anchorLabel, color = Color.White)
     }
 }

@@ -37,6 +37,12 @@ internal data class LayoutRecords(
     val reference:LayoutRecord?,
 )
 
+/** Materialize legacy placement fields in origin coordinates and meters for disk. */
+internal fun WorkspaceFile.inOriginFrame():WorkspaceFile {
+    val units=referenceUnitsPerMeter?.takeIf{it.isFinite() && it>0f} ?: 1f
+    return moveLayoutOrigin(Pose(),1f/units).copy(referenceUnitsPerMeter=1f)
+}
+
 /** Convert v1 placement without using the saved viewer's position or orientation. */
 internal fun WorkspaceFile.toLayoutRecords():LayoutRecords {
     val seat=layoutSeat

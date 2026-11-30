@@ -46,7 +46,6 @@ fun main() {
     layouts=mutableMapOf("Desk" to mutableListOf(legacyScreen)),
     fixedMagnifiers=listOf(legacySupport))
  val migrated=migrationInput.toLayoutRecords()
- check(migrated==migrationInput.copy(viewerReference=Pose(floatArrayOf(100f,30f,20f))).toLayoutRecords())
  val migratedScreen=migrated.desktops.getValue("Desk").single().resolve(migrated.seat,.9f,1.2f)
  check((0..2).all{near(migratedScreen.pose.position[it],floatArrayOf(1f,0f,0f)[it])})
  check(near(migratedScreen.widthM,1f) && near(migratedScreen.heightM,.5f))
@@ -82,12 +81,6 @@ fun main() {
     remainingArea+=kotlin.math.abs((p[b]-p[a])*(p[c+1]-p[a+1])-(p[b+1]-p[a+1])*(p[c]-p[a]))*.5f
  }
  check(kotlin.math.abs(remainingArea-3f)<.001f)
- val offsetDesktop=MonitorPlacement("offset","desktop",Pose(floatArrayOf(2f,0f,-3f)),2f,1f,0f,1920,1080,60)
- val offsetOrigin=Pose(floatArrayOf(3f,0f,-3f))
- val atStartup=WorkspaceFile(layoutOrigin=offsetOrigin,desktopHome=offsetDesktop.pose,
-    layouts=mutableMapOf("Desk" to mutableListOf(offsetDesktop))).centerDesktop(Pose(floatArrayOf(0f,0f,-2f)))
- check(atStartup.layouts.getValue("Desk").single().pose.position.contentEquals(floatArrayOf(0f,0f,-2f)))
- check(atStartup.layoutOrigin!!.position.contentEquals(floatArrayOf(1f,0f,-2f)))
  val viewer0=Pose()
  val depthBase=MonitorPlacement("depth","existing-0",Pose(floatArrayOf(.3f,.2f,-2.4f)),2f,1f,0f,5120,2560,60)
  val locked=fixedDesktopDepth(depthBase,viewer0,1f)
@@ -178,18 +171,12 @@ fun main() {
  check(layoutOpen.copy(layoutMode=false).handMouseActive)
  check(layoutOpen.copy(layoutMode=false,handMouse=false).focusMode)
 
- val old=WorkspaceFile(layoutOrigin=original.pose,layouts=mutableMapOf("Desk" to mutableListOf(original)),viewerReference=Pose())
- val turned=Pose(floatArrayOf(10f,2f,5f),floatArrayOf(0f,.70710677f,0f,.70710677f))
- val restoredWorkspace=old.restoreViewer(turned)
- val restored=restoredWorkspace.layouts["Desk"]!!.single()
- check(restoredWorkspace.layoutOrigin!!.position.contentEquals(restored.pose.position))
- check(kotlin.math.abs(restored.pose.position[0]-8f)<.00001f)
- check(kotlin.math.abs(restored.pose.position[1]-2f)<.00001f)
- check(kotlin.math.abs(restored.pose.position[2]-4f)<.00001f)
- check(restored.physicalWidthM==original.physicalWidthM)
- val scaled=old.copy(referenceUnitsPerMeter=2f).restoreViewer(Pose(),1f)
- check(scaled.layouts["Desk"]!!.single().physicalWidthM==original.physicalWidthM*.5f)
- check(scaled.layoutOrigin!!.position[2]==original.pose.position[2]*.5f)
+ val old=WorkspaceFile(layoutOrigin=original.pose,layouts=mutableMapOf("Desk" to mutableListOf(original)))
+ val localOld=old.copy(referenceUnitsPerMeter=2f).inOriginFrame()
+ check(localOld.layoutOrigin!!.position.contentEquals(floatArrayOf(0f,0f,0f)))
+ check(localOld.layouts.getValue("Desk").single().pose.position.contentEquals(floatArrayOf(0f,0f,0f)))
+ check(localOld.layouts.getValue("Desk").single().physicalWidthM==original.physicalWidthM*.5f)
+ check(localOld.referenceUnitsPerMeter==1f)
  val spread=FixedMagnifierPlacement("offscreen",Pose(floatArrayOf(8f,-7f,-2f)),3f,2f,true)
  val placed=old.copy(fixedMagnifiers=listOf(spread),systemPanels=listOf(spread),referencePlacement=spread,
      layoutOrigin=Pose(floatArrayOf(0f,0f,-2f)))
@@ -315,9 +302,6 @@ fun main() {
      val center=FloatArray(3){axis->(0..2).sumOf{large.positions[large.indices[i+it]*3+axis].toDouble()}.toFloat()/3f}
      check(radius(FloatArray(3){center[it]-large.eye[it]})>=large.innerRadius-.00001f)
  }
- val again=old.restoreViewer(turned).restoreViewer(Pose()).layouts["Desk"]!!.single()
- check((0..2).all {kotlin.math.abs(again.pose.position[it]-original.pose.position[it])<.00001f})
- check(old.copy(viewerReference=null).restoreViewer(turned).viewerReference===turned)
  val legacyDesk=MonitorPlacement("legacy","existing-0",Pose(floatArrayOf(0f,0f,-1.5f)),.6f,.375f,0f,3456,2160,60)
  val record=FixedMagnifierPlacement("m",Pose(floatArrayOf(.1f,.05f,.2f)),.3f,.2f)
  val legacy=WorkspaceFile(layouts=mutableMapOf("Desk" to mutableListOf(legacyDesk)),fixedMagnifiers=listOf(record),systemPanels=listOf(record),nearestDistanceM=.9f,farthestDistanceM=1.5f)

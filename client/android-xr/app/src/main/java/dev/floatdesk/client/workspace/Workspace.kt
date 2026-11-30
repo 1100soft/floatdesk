@@ -6,11 +6,6 @@ import org.json.JSONObject
 import java.io.File
 import kotlin.math.max
 
-/**
- * One persisted room anchor, with every monitor stored relative to it.
- * Moving the workspace changes only [WorkspaceFile.anchorUuid]'s pose in the
- * runtime. Moving a monitor changes that monitor's child pose.
- */
 internal data class Pose(
     val position: FloatArray = floatArrayOf(0f, 0f, 0f),
     val rotation: FloatArray = floatArrayOf(0f, 0f, 0f, 1f),
@@ -50,7 +45,6 @@ internal data class LayoutSeat(
 internal data class WorkspaceFile(
     val schemaVersion: Int = 1,
     val activeLayout: String = "Desk",
-    var anchorUuid: String? = null,
     val layouts: MutableMap<String, MutableList<MonitorPlacement>> = mutableMapOf(),
     val control: PanelPlacement = PanelPlacement(),
     val sphericalWarp: Boolean = false,
@@ -66,7 +60,6 @@ internal data class WorkspaceFile(
     val desktopHome:Pose?=null,
     val cursorMapReference:Pose?=null,
     val screenSpacing:Float=0f,
-    val viewerReference:Pose?=null,
     val referenceUnitsPerMeter:Float?=null,
     val tapToFocus:Boolean=true,
     val dragToMove:Boolean=true,
@@ -110,17 +103,24 @@ internal class WorkspaceStore(private val file: File) {
         return runCatching {
             val json=JSONObject(file.readText())
             val workspace=decode(json)
-            if(workspace.schemaVersion<2){
-                runCatching {
-                    json.put("layout_records",workspace.toLayoutRecords().toJson()).put("schema_version",2)
+            val saved=json.optJSONObject("layout_records")
+                ?.let{runCatching{decodeLayoutRecords(it)}.getOrNull()}
+            val records=saved ?: workspace.toLayoutRecords()
+            val legacyKeys=listOf("layout_origin","viewer_reference","viewer_units_per_meter","anchor_uuid","support_basis","cursor_map_reference")
+            val legacy=json.optInt("schema_version",1)<2 || legacyKeys.any(json::has)
+            val basis=if(legacy)workspace.inOriginFrame() else workspace.copy(layoutOrigin=Pose(),referenceUnitsPerMeter=1f)
+            val local=basis.withLayoutRecords(records)
+            val provisional=local.seatOrigin(Pose(),1f,1f)
+            val loaded=provisional.copy(schemaVersion=2,cursorMapReference=provisional.workspaceSeat(1f))
+            if(saved==null || legacy){
+                runCatching{
+                    val normalized=encodeWorkspace(loaded).put("layout_records",records.toJson())
+                    for(key in normalized.keys())json.put(key,normalized.get(key))
+                    legacyKeys.forEach(json::remove)
                     write(file,json)
-                    workspace.copy(schemaVersion=2)
-                }.getOrDefault(workspace)
-            }else{
-                val records=json.optJSONObject("layout_records")
-                    ?.let{runCatching{decodeLayoutRecords(it)}.getOrNull()}
-                records?.let(workspace::withLayoutRecords) ?: workspace
+                }
             }
+            loaded
         }.getOrElse { WorkspaceFile() }
     }
 
@@ -156,24 +156,24 @@ internal class WorkspaceStore(private val file: File) {
 
     fun saveLayoutSlot(slot: Int, workspace: WorkspaceFile, preview: FloatArray) = synchronized(lock) {
         if (workspace.layouts[workspace.activeLayout].isNullOrEmpty() || preview.isEmpty()) return
-        savedLayouts.put(slot.toString(), JSONObject().put("layout", encodeLayoutSnapshot(withViewer(workspace)))
+        savedLayouts.put(slot.toString(), JSONObject().put("layout", encodeLayoutSnapshot(workspace))
             .put("map", JSONArray(preview.toList())))
         write(savedLayoutsFile, savedLayouts)
     }
 
     fun restoreLayoutSlot(slot: Int, workspace: WorkspaceFile): WorkspaceFile? = synchronized(lock) {
         val saved = savedLayouts.optJSONObject(slot.toString())?.optJSONObject("layout") ?: return null
-        val restored = decodeLayoutSnapshot(saved,withViewer(workspace)) ?: return null
+        val restored = decodeLayoutSnapshot(saved,workspace) ?: return null
         recordLayout(restored, "restore saved layout ${slot+1}")
         restored
     }
 
     fun save(workspace: WorkspaceFile) = synchronized(lock) {
-        write(file, encodeWorkspace(withViewer(workspace)))
+        write(file, encodeWorkspace(workspace))
     }
 
     fun recordLayout(workspace: WorkspaceFile, reason: String) = synchronized(lock) {
-        val state = withViewer(workspace)
+        val state = workspace
         val snapshot = encodeLayoutSnapshot(state)
         val entries = history.getJSONArray("entries")
         val index = history.getInt("index")
@@ -193,15 +193,15 @@ internal class WorkspaceStore(private val file: File) {
     fun hasPlacementChange(workspace: WorkspaceFile): Boolean = synchronized(lock) {
         val current = history.getJSONArray("entries").optJSONObject(history.getInt("index"))
             ?.getJSONObject("layout") ?: return true
-        !sameLayoutSnapshot(current,encodeLayoutSnapshot(withViewer(workspace)))
+        !sameLayoutSnapshot(current,encodeLayoutSnapshot(workspace))
     }
 
     fun stepLayout(workspace: WorkspaceFile, delta: Int): WorkspaceFile? = synchronized(lock) {
         val entries = history.getJSONArray("entries")
         val index = history.getInt("index") + delta
         val entry = entries.optJSONObject(index) ?: return null
-        val restored = decodeLayoutSnapshot(entry.getJSONObject("layout"),withViewer(workspace)) ?: return null
-        write(file, encodeWorkspace(withViewer(restored)))
+        val restored = decodeLayoutSnapshot(entry.getJSONObject("layout"),workspace) ?: return null
+        write(file, encodeWorkspace(restored))
         updateHistory(entries, index, if (delta < 0) "undo" else "redo")
         restored
     }
@@ -212,9 +212,6 @@ internal class WorkspaceStore(private val file: File) {
         val snapshot = entries.getJSONObject(index).getJSONObject("layout")
         android.util.Log.i("Floatdesk", "layout action=$reason step=${index + 1}/${entries.length()} state=$snapshot")
     }
-
-    private fun withViewer(workspace: WorkspaceFile) = workspace.copy(viewerReference=viewerReference ?: workspace.viewerReference,
-        referenceUnitsPerMeter=if(viewerReference!=null)viewerUnitsPerMeter else workspace.referenceUnitsPerMeter)
 
     private fun write(destination: File, json: JSONObject) {
         destination.parentFile?.mkdirs()
@@ -281,7 +278,7 @@ internal fun WorkspaceFile.controlPlaced(
 
 private fun encodeWorkspace(workspace:WorkspaceFile):JSONObject {
     val records=workspace.toLayoutRecords()
-    return encode(workspace.copy(schemaVersion=2)).put("layout_records",records.toJson()).also {
+    return encode(workspace.inOriginFrame().copy(schemaVersion=2)).put("layout_records",records.toJson()).also {
         if(workspace.legacyDistances)it.remove("farthest_distance_m")
     }
 }
@@ -296,7 +293,6 @@ private fun encode(workspace: WorkspaceFile): JSONObject {
     return JSONObject()
         .put("schema_version", workspace.schemaVersion)
         .put("active_layout", workspace.activeLayout)
-        .put("anchor_uuid", workspace.anchorUuid)
         .put("layouts", layouts)
         .put("control", encodePanel(workspace.control))
         .put("spherical_warp", workspace.sphericalWarp)
@@ -306,9 +302,7 @@ private fun encode(workspace: WorkspaceFile): JSONObject {
         .put("fixed_magnifiers",encodePlacements(workspace.fixedMagnifiers))
         .put("system_panels",encodePlacements(workspace.systemPanels))
         .put("reference_placement",encodePlacements(listOfNotNull(workspace.referencePlacement)))
-        .put("cursor_map_reference",workspace.cursorMapReference?.let{JSONObject().put("position",JSONArray(it.position.toList())).put("rotation",JSONArray(it.rotation.toList()))})
         .put("desktop_home",workspace.desktopHome?.let{JSONObject().put("position",JSONArray(it.position.toList())).put("rotation",JSONArray(it.rotation.toList()))})
-        .put("layout_origin",workspace.layoutOrigin?.let{JSONObject().put("position",JSONArray(it.position.toList())).put("rotation",JSONArray(it.rotation.toList()))})
         .put("experimental_viewed_detail",workspace.experimentalViewedDetail)
         .put("view_detail_debug",workspace.viewDetailDebug)
         .put("encoder_quality",workspace.encoderQuality).put("encoder_mbps",workspace.encoderMbps)
@@ -317,8 +311,6 @@ private fun encode(workspace: WorkspaceFile): JSONObject {
 
         .put("screen_spacing",workspace.screenSpacing.toDouble())
         .put("nearest_distance_m",workspace.nearestDistanceM.toDouble()).put("farthest_distance_m",workspace.farthestDistanceM.toDouble())
-        .put("viewer_units_per_meter",workspace.referenceUnitsPerMeter?.toDouble())
-        .put("viewer_reference",workspace.viewerReference?.let {JSONObject().put("position",JSONArray(it.position.toList())).put("rotation",JSONArray(it.rotation.toList()))})
 }
 
 private fun encodeMonitor(monitor: MonitorPlacement): JSONObject {
@@ -354,7 +346,6 @@ private fun decode(json: JSONObject): WorkspaceFile {
     return WorkspaceFile(
         schemaVersion = json.optInt("schema_version", 1),
         activeLayout = json.optString("active_layout", "Desk"),
-        anchorUuid = json.optString("anchor_uuid").ifEmpty { null },
         layouts = layouts,
         control = json.optJSONObject("control")?.let { decodePanel(it) } ?: PanelPlacement(),
         sphericalWarp = json.optBoolean("spherical_warp", false),
@@ -390,7 +381,6 @@ private fun decode(json: JSONObject): WorkspaceFile {
         desktopHome=json.optJSONObject("desktop_home")?.let{Pose(floatArray(it,"position",3),floatArray(it,"rotation",4))},
         layoutOrigin = (json.optJSONObject("layout_origin") ?: json.optJSONObject("support_basis"))?.let{Pose(floatArray(it,"position",3),floatArray(it,"rotation",4))},
         referenceUnitsPerMeter=json.optDouble("viewer_units_per_meter",Double.NaN).toFloat().takeIf{it.isFinite() && it>0f},
-        viewerReference=json.optJSONObject("viewer_reference")?.let {Pose(floatArray(it,"position",3),floatArray(it,"rotation",4))},
         screenSpacing=json.optDouble("screen_spacing",0.0).toFloat().takeIf {it.isFinite()}?.coerceIn(0f,.15f)?.let { kotlin.math.round(it*1000)/1000f } ?: 0f,
     ).let{decoded->
         val legacy=!json.has("farthest_distance_m") && layouts.values.any{it.isNotEmpty()}

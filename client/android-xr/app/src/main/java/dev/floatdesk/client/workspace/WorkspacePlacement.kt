@@ -43,24 +43,6 @@ internal object ViewLayers {
     }
 }
 
-/** Without a restored room anchor, keep the saved arrangement relative to the startup viewer. */
-internal fun WorkspaceFile.restoreViewer(viewer:Pose,unitsPerMeter:Float=referenceUnitsPerMeter ?: 1f):WorkspaceFile {
-    val prior=viewerReference ?: Pose()
-    if(anchorUuid!=null)return this
-    val scale=referenceUnitsPerMeter?.let{unitsPerMeter/it}?.takeIf{it.isFinite() && it>0f} ?: 1f
-    val q=composeLayoutRotation(viewer.rotation,inverseRotation(prior.rotation))
-    fun transform(p:Pose):Pose {
-        val v=FloatArray(3){(p.position[it]-prior.position[it])*scale}
-        val t=floatArrayOf(2*(q[1]*v[2]-q[2]*v[1]),2*(q[2]*v[0]-q[0]*v[2]),2*(q[0]*v[1]-q[1]*v[0]))
-        val rotated=floatArrayOf(v[0]+q[3]*t[0]+q[1]*t[2]-q[2]*t[1],v[1]+q[3]*t[1]+q[2]*t[0]-q[0]*t[2],v[2]+q[3]*t[2]+q[0]*t[1]-q[1]*t[0])
-        return Pose(FloatArray(3){viewer.position[it]+rotated[it]},composeLayoutRotation(q,p.rotation))
-    }
-    return copy(viewerReference=viewer,referenceUnitsPerMeter=unitsPerMeter,layoutOrigin=layoutOrigin?.let(::transform),desktopHome=desktopHome?.let(::transform),cursorMapReference=cursorMapReference?.let(::transform),
-        layouts=layouts.mapValues {(_,screens)->screens.map {
-            it.copy(pose=transform(it.pose),physicalWidthM=it.physicalWidthM*scale,physicalHeightM=it.physicalHeightM*scale)
-        }.toMutableList()}.toMutableMap(),control=control.copy(pose=transform(control.pose)))
-}
-
 private fun inverseRotation(q:FloatArray)=floatArrayOf(-q[0],-q[1],-q[2],q[3])
 
 private fun unitLayoutRotation(q:FloatArray):FloatArray{
@@ -93,15 +75,15 @@ internal fun MonitorPlacement.hasUsableGeometry(reference:Pose,units:Float):Bool
 /** Repair an invalid desktop without discarding valid settings or auxiliary positions. */
 internal fun WorkspaceFile.repairDesktopPlacement(viewer:Pose,angles:FloatArray,units:Float):WorkspaceFile{
     val saved=layouts[activeLayout]?.firstOrNull() ?: return this
-    val reference=viewerReference?.takeIf{anchorUuid==null && it.isUsableNear(viewer,units)} ?: viewer
-    val scale=referenceUnitsPerMeter?.takeIf{reference!==viewer && it.isFinite() && it>0f} ?: units
+    val scale=referenceUnitsPerMeter ?: units
+    val reference=workspaceSeat(scale) ?: viewer
     val valid=saved.hasUsableGeometry(reference,scale) && desktopHome?.isUsableNear(reference,scale)!=false
     if(valid)return this
     val specs=layouts[activeLayout].orEmpty().map{Triple(it.hostSourceId,it.pixelWidth,it.pixelHeight)}
     val fitted=fitDesktopInView(deskLayout(specs),viewer,angles[0],angles[1],units,sphericalWarp,centralView=true,distanceM=farthestDistanceM)
     val home=fitted.firstOrNull()?.pose ?: return this
     val origin=layoutOrigin?.takeIf{it.isUsableNear(viewer,units)} ?: home
-    return copy(viewerReference=viewer,referenceUnitsPerMeter=units,desktopHome=home,layoutOrigin=origin,
+    return copy(referenceUnitsPerMeter=units,desktopHome=home,layoutOrigin=origin,
         cursorMapReference=viewer,layouts=layouts.toMutableMap().also{it[activeLayout]=fitted})
 }
 
@@ -148,14 +130,6 @@ internal fun WorkspaceFile.resetDesktopAroundSeat(viewer:Pose,units:Float):Works
     val originInSeat=viewerInMonitor(FloatArray(3),seat.position,seat.rotation)
     val sweep=quaternionBetween(originInSeat,floatArrayOf(0f,0f,-1f))
     return seatOrigin(viewer.copy(rotation=composeLayoutRotation(viewer.rotation,sweep)),units,units)
-}
-
-/** Recenter the visible desktop while keeping the arrangement rigid. */
-internal fun WorkspaceFile.centerDesktop(target:Pose):WorkspaceFile {
-    val screen=layouts[activeLayout]?.firstOrNull() ?: return this
-    val origin=layoutOrigin ?: screen.pose
-    val from=screen.pose
-    return moveLayoutOrigin(originTransform(from,target)(origin))
 }
 
 /** Preserve the authored desktop center/orientation and replace its size and view framing. */

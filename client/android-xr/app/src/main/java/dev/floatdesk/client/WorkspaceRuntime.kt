@@ -262,7 +262,6 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
     val monitors by connection.monitors
     val status by connection.status
     val spatial = LocalSpatialCapabilities.current.isSpatialUiEnabled
-    var note by remember { mutableStateOf("") }
     var latchedFollow by remember { mutableStateOf(false) }
     var holdingFist by remember { mutableStateOf(false) }
     var suppressFist by remember { mutableStateOf(false) }
@@ -856,8 +855,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 if(trigger!=null && !workspace.layouts[workspace.activeLayout].isNullOrEmpty()){
                     val oldUnits=workspace.referenceUnitsPerMeter ?: unitsPerMeter
                     val before=workspace.layoutOrigin
-                    workspace=workspace.seatOrigin(reference,unitsPerMeter,oldUnits).copy(
-                        viewerReference=reference,referenceUnitsPerMeter=unitsPerMeter)
+                    workspace=workspace.seatOrigin(reference,unitsPerMeter,oldUnits)
                     if(workspace.cursorMapReference==null)workspace=workspace.copy(cursorMapReference=reference)
                     store.viewerReference=reference
                     store.viewerUnitsPerMeter=unitsPerMeter
@@ -1632,15 +1630,9 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         ControlPanel(
             status = status,
             spatial = spatial,
-            anchorLabel = note.ifEmpty {
-                workspace.anchorUuid?.let { "Workspace anchor $it" } ?: "No room anchor yet"
-            },
             onDisconnect = {
                 connection.disconnect()
                 connection.start(context)
-            },
-            onAnchor = {
-                note = "Room anchor is not available on this headset yet. The monitors still connect without it."
             },
             onOpenWorkspace = { session?.scene?.requestFullSpace();toggleDisplays() },
             onReset = { resetDesk() },

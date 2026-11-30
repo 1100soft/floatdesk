@@ -137,7 +137,7 @@ fun main() {
  check(repaired.repairDesktopPlacement(repairViewer,floatArrayOf(.6f,.45f),1f)===repaired)
  var centered=repaired
  val scaledQuaternion=Pose(rotation=floatArrayOf(0f,.30f,0f,1.50f))
- repeat(100){centered=centered.centerDesktop(scaledQuaternion)}
+ repeat(100){centered=centered.seatOrigin(scaledQuaternion,1f,1f)}
  val repairedRotation=centered.layouts.getValue("Desk").first().pose.rotation
  check(abs(repairedRotation.sumOf{it.toDouble()*it}-1.0)<.00001)
  val overlapEye=floatArrayOf(0f,0f,0f)
@@ -340,9 +340,9 @@ fun main() {
         check(fromSavedSeat.fixedMagnifiers.single().pose!==magnifier.pose)
         check(fromSavedSeat.systemPanels.zip(hiddenFile.systemPanels).all{(after,before)->after.pose!==before.pose})
         check(fromSavedSeat.referencePlacement!!.pose!==reference.pose)
-        val changedHead=hiddenFile.copy(viewerReference=Pose(floatArrayOf(.5f,-.3f,.1f),
+        val changedProjection=hiddenFile.copy(cursorMapReference=Pose(floatArrayOf(.5f,-.3f,.1f),
             floatArrayOf(.70710677f,0f,0f,.70710677f)))
-        check(fromSavedSeat.toLayoutRecords().samePlacement(changedHead.resetSupportObjects(1f).toLayoutRecords()))
+        check(fromSavedSeat.toLayoutRecords().samePlacement(changedProjection.resetSupportObjects(1f).toLayoutRecords()))
         check(fromSavedSeat.resetSupportObjects(1f)===fromSavedSeat)
         val reset=file.seatSupportObjects(Pose(),1f,seats,resize=true)
         check(reset.layouts.getValue("Desk").single()===desk && reset.cursorMapReference!=null)

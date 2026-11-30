@@ -140,11 +140,13 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 val pixelSize=if(sphericalFit)dev.floatdesk.client.net.WindowCaptureFormat.size(
                     RenderPolicy.WindowDimension,RenderPolicy.WindowDimension)
                 else dev.floatdesk.client.net.WindowCaptureFormat.canvasSize(target.sourceWidth,target.sourceHeight)
+                val initialShape=if(baseCanvas!=null){
+                    val mesh=requireNotNull(baseCanvas.mesh)
+                    nativeVideoMesh(VideoGeometry(mesh.positions,mesh.videoTexCoords,mesh.indices))
+                }else shape(target)
+                val uploadBytes=nativeShapeUploadBytes(initialShape)
+                check(NativeMeshBudget.accepts(uploadBytes)){"Pane mesh exceeds the native upload budget"}
                 fun createSurface():Boolean {
-                    val initialShape=if(baseCanvas!=null){
-                        val mesh=requireNotNull(baseCanvas.mesh)
-                        nativeVideoMesh(VideoGeometry(mesh.positions,mesh.videoTexCoords,mesh.indices))
-                    }else shape(target)
                     resources.retain(initialShape)
                     resources.surfaceGeneration++
                     check(resources.lifecycle.allocate()){"Previous native surface was not retired"}
@@ -163,7 +165,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                     if(regionId==null)NativeJournal.native(resources.tag(),"texture-size","size=${pixelSize.first}x${pixelSize.second}"){entity.setSurfacePixelDimensions(IntSize2d(pixelSize.first,pixelSize.second))}
                     return true
                 }
-                while(!connection.tryNativeMeshUpdate(::createSurface))delay(32)
+                while(!connection.tryNativeMeshUpdate(uploadBytes,::createSurface))delay(32)
                 // Let the native material and texture initialization settle before
                 // adding the hit mesh or handing the surface to the video compositor.
                 delay(32)

@@ -290,7 +290,7 @@ internal class MonitorWarp(private val journalKey:String="desktop") : AutoClosea
     @SuppressLint("RestrictedApi") // CustomMesh is available in the pinned SceneCore 1.0 runtime.
     fun update(session: Session, root: Entity, eye: FloatArray?, placement: MonitorPlacement,
                enabled: Boolean, held: Boolean, forceUpdate: Boolean = false, viewDirection:FloatArray? = null, freezeProjection:Boolean=held,viewFocus:FloatArray?=null,
-               submitShape:((()->Unit)->Boolean)?=null,minGeometryIntervalMs:Long=80,minimumGeometryRadius:Float=0f,cutouts:List<VideoCutout> = emptyList()) {
+               submitShape:((Long,()->Unit)->Boolean)?=null,minGeometryIntervalMs:Long=80,minimumGeometryRadius:Float=0f,cutouts:List<VideoCutout> = emptyList()) {
         val original = input ?: return
         if(enabled==(mesh!=null))live?.let{applyPixels(it,placement)}
         if (live !== original) syncCurvedPose(original)
@@ -308,7 +308,7 @@ internal class MonitorWarp(private val journalKey:String="desktop") : AutoClosea
         if (!usable) {
             if (presentationDirty || mesh != null || flatWidth != placement.physicalWidthM || flatHeight != placement.physicalHeightM || cutouts!=appliedCutouts) {
                 val shape = videoShape(placement.physicalWidthM,placement.physicalHeightM,null,cutouts=cutouts)
-                if(submitShape!=null && !submitShape{applyShape(original,shape)})return
+                if(submitShape!=null && !submitShape(nativeShapeUploadBytes(shape)){applyShape(original,shape)})return
                 if(submitShape==null)applyShape(original,shape)
                 appliedCutouts=cutouts
                 flatWidth = placement.physicalWidthM; flatHeight = placement.physicalHeightM
@@ -403,7 +403,7 @@ internal class MonitorWarp(private val journalKey:String="desktop") : AutoClosea
                 }
             }
             if (submitShape != null) {
-                if (!submitShape(submit)) return
+                if (!submitShape(nativeShapeUploadBytes(shape),submit)) return
             } else submit()
             val target = checkNotNull(retainedCurved)
             applyPixels(target, placement)

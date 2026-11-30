@@ -342,9 +342,9 @@ suspend fun main() {
     check(originalPixels==IntSize2d(screen.pixelWidth,screen.pixelHeight))
     SystemClock.now+=100
     val larger=screen.copy(physicalWidthM=screen.physicalWidthM*1.2f)
-    warp.update(session,root,floatArrayOf(0f,0f,0f),larger,true,false,submitShape={false})
+    warp.update(session,root,floatArrayOf(0f,0f,0f),larger,true,false,submitShape={_,_->false})
     check(warp.mesh===prior && !warp.matchesSize(larger))
-    warp.update(session,root,floatArrayOf(0f,0f,0f),larger,true,false,submitShape={ submit->submit();true })
+    warp.update(session,root,floatArrayOf(0f,0f,0f),larger,true,false,submitShape={ bytes,submit->check(bytes>0);submit();true })
     check(warp.matchesSize(larger) && shown.pixelDimensions==originalPixels)
 
 

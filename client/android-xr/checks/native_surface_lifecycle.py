@@ -12,6 +12,7 @@ panel=(ROOT/'WindowMagnifierPanel.kt').read_text()
 for marker in ('resources.lifecycle.allocate()','resources.lifecycle.textureSettled()','resources.lifecycle.attachProducer()','resources.lifecycle.attachInput()','lifecycle.retire('):
     assert marker in panel, f'magnifier panes must use the surface lifecycle: {marker}'
 transactions=(ROOT/'VideoSurfaceTransactions.kt').read_text().split('\n',1)[1]
+budget=(ROOT/'NativeMeshBudget.kt').read_text().split('\n',1)[1]
 main='''
 class Port(val calls:MutableList<String>):NativeVideoPort{
     override fun detachProducer(){calls.add("producer")}
@@ -56,11 +57,20 @@ fun main(){
     check(queue.acquire(settled+VideoSurfaceTransactions.PresentationTimeoutMs)==null)
     queue.release(second,settled+VideoSurfaceTransactions.PresentationTimeoutMs)
     check(queue.acquire(settled+VideoSurfaceTransactions.PresentationTimeoutMs+VideoSurfaceTransactions.SettleMs)!=null)
+    val gate=NativeMeshBudget()
+    val limit=NativeMeshBudget.MaxUploadBytes
+    check(!gate.trySubmit(0L,32L,limit+1){error("Over-budget upload ran")})
+    check(!gate.trySubmit(0L,32L,limit){false})
+    check(gate.trySubmit(0L,32L,limit){true})
+    check(!gate.trySubmit(31L,32L,0L){error("Second command ran in the pacing interval")})
+    gate.deferUntil(64L)
+    check(!gate.trySubmit(63L,32L,1L){error("Deferred command ran early")})
+    check(gate.trySubmit(64L,32L,1L){true})
     println("Passed: native surface lifecycle refuses out-of-order allocation, attachment, presentation and retirement, and retires producer and input before geometry")
 }
 '''
 lib=Path(sys.argv[1]);stdlib=next(lib.glob('kotlin-stdlib-*.jar'))
 with tempfile.TemporaryDirectory(prefix='floatdesk-surface-') as temp:
-    code=Path(temp)/'SurfaceLifecycleCheck.kt';code.write_text(native_journal()+source.split('\n',1)[1]+transactions+main)
+    code=Path(temp)/'SurfaceLifecycleCheck.kt';code.write_text(native_journal()+source.split('\n',1)[1]+transactions+budget+main)
     subprocess.run(['java','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(code)],check=True)
     subprocess.run(['java','-cp',temp+':'+str(stdlib),'SurfaceLifecycleCheckKt'],check=True)

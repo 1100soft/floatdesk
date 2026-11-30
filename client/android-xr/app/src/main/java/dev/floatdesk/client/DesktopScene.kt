@@ -287,10 +287,10 @@ internal fun DeskContent(
                             forceUpdate=(hands.engaged || !hands.busy) && (nativeGeometryPending || !warp.matchesSize(screen)),
                             viewDirection=handTracking.points["VIEW_DIRECTION"],
                             freezeProjection=(hands.busy && !hands.engaged) || nativeMove || nativeResize || handTracking.pointerHeld,
-                            submitShape={update->
+                            submitShape={bytes,update->
                                 if(surfaceTicket!=null)false
                             else if(!file.sphericalWarp || !warp.needsCurvedSurface)
-                                    connection.tryDesktopShapeUpdate(index,update)
+                                    connection.tryDesktopShapeUpdate(index,bytes,update)
                                 else {
                                     if(!surfaceQueued){
                                         NativeJournal.record(surfaceTag,"queued","timeout_ms=${VideoSurfaceTransactions.PresentationTimeoutMs}")
@@ -300,7 +300,7 @@ internal fun DeskContent(
                                     if(ticket==null)false else {
                                         var started=false
                                         try{
-                                            connection.tryDesktopShapeUpdate(index){
+                                            connection.tryDesktopShapeUpdate(index,bytes){
                                                 started=true
                                                 surfaceTicket=ticket
                                                 surfaceDeadline=SystemClock.uptimeMillis()+VideoSurfaceTransactions.PresentationTimeoutMs

@@ -160,6 +160,20 @@ fun main() {
         println("$label: aligned backing frame clearance=$minGap; full dynamic outline is contained")
     }
     val mesh=MonitorMesh(.8f,.5f,floatArrayOf(-.2f,-.3f,1.2f)); val frame=curvedResizeFrame(mesh)
+    val enlarged=MonitorMesh(3.3f,2.1f,floatArrayOf(.25f,-.2f,3f))
+    for(x in listOf(-1,1))for(y in listOf(-1,1)){
+        val flat=floatArrayOf(x*enlarged.width*.5f,y*enlarged.height*.5f,0f)
+        val projected=enlarged.project(flat,onTriangles=true)
+        val handle=resizeHandlePosition(x,y,enlarged.width,enlarged.height,enlarged,enlarged.eye,.01f)
+        val ray=unit(FloatArray(3){enlarged.eye[it]-projected[it]})
+        for(axis in 0..2)near(handle[axis],projected[axis]+.01f*ray[axis])
+        check(kotlin.math.abs(handle[2]-flat[2])>.05f)
+    }
+    // The same corner keeps its angular size when the native parent scale changes.
+    for(scale in listOf(.5f,1f,2f)){
+        val rangeLocal=3f/scale
+        near(resizeHandleEdge(rangeLocal*scale,1f/scale)*scale,resizeHandleEdge(3f,1f))
+    }
     val session=Session();val parent=Entity();val video=Entity().also { it.parent=parent;it.pose=Pose(Vector3(.2f,0f,0f));it.scale=.8f }
     var allowShape=false
     val handles=MonitorSystemControls{submit->allowShape && submit()};val events=mutableListOf<Float>();val phases=mutableListOf<SystemMovePhase>()

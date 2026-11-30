@@ -146,6 +146,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
     LaunchedEffect(deviceInteractive,activityResumed,xrResumed,spatialUiAvailable) {
         val ready=deviceInteractive && activityResumed && xrResumed && spatialUiAvailable
         if(ready)delay(350) // Full Space capabilities can briefly flap during transition.
+        Log.i("FloatdeskWake","ready=$ready interactive=$deviceInteractive activity_resumed=$activityResumed xr_resumed=$xrResumed spatial_available=$spatialUiAvailable")
         sceneActive=ready
         connection.setRenderingActive(ready)
     }

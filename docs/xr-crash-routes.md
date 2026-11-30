@@ -34,6 +34,16 @@ The wearer reported repeated crashes opening Floatdesk after wake and recovery a
 | 14:47:40.451 | 13100 | 97 | `.agent-artifacts/crash-reports/xr-crash-20261130-115547-pid13100.txt` |
 | 14:51:45.337 | 13286 | 2090 | `.agent-artifacts/crash-reports/xr-crash-20261130-115548-pid13286.txt` |
 
+### Gray reopen and repeat aborts, 30 November 2026 evening
+
+The wearer reported a gray rectangle after stand-by, followed by three crashes on reopen while the magnifier or vertical panel was appearing. Activity Manager recorded a fresh process for each reopen. SplitEngine reported an unknown material on `imp_bg_wk` in all three. The native journal tails had rotated. The gray frame’s cause and the preceding native operations remain unknown. Android reported severe thermal status during later inspection. Floatdesk’s policy still pauses at critical and resumes after sustained moderate or cooler. The logs did not establish the frequency or cause of earlier thermal pauses.
+
+| Headset time | PID | Material | Report |
+| --- | --- | --- | --- |
+| 20:48:04.670 | 29231 | 120 | `.agent-artifacts/crash-reports/xr-crash-20261130-180114-pid29231.txt` |
+| 20:48:14.688 | 29474 | 106 | `.agent-artifacts/crash-reports/xr-crash-20261130-180114-pid29474.txt` |
+| 20:48:22.866 | 29675 | 90 | `.agent-artifacts/crash-reports/xr-crash-20261130-180114-pid29675.txt` |
+
 ## Reported routes to keep in the device matrix
 
 - Open and close Workspace, especially while a curved pane is visible. Enter Layout with guides and resize handles active. Toggle diagnostics during active streaming.

@@ -58,6 +58,18 @@ internal fun resizeHandleEdge(distanceM: Float, localPerMeter: Float): Float {
     return .014f * scale * distance / .40f
 }
 
+/** Place a handle on the submitted aperture and move it toward the eye to avoid coplanar clipping. */
+internal fun resizeHandlePosition(x:Int,y:Int,width:Float,height:Float,mesh:MonitorMesh?,eye:FloatArray?,clearance:Float):FloatArray {
+    val flat=floatArrayOf(x*width*.5f,y*height*.5f,0f)
+    val point=mesh?.project(flat,onTriangles=true) ?: flat
+    if(eye==null)return point.also{it[2]+=clearance}
+    val delta=FloatArray(3){eye[it]-point[it]}
+    val length=kotlin.math.sqrt(delta.sumOf{(it*it).toDouble()}).toFloat()
+    if(length<1e-6f)return point
+    val offset=minOf(clearance,length*.5f)
+    return FloatArray(3){point[it]+delta[it]*offset/length}
+}
+
 /** Aspect-preserving resize at a visible corner, measured in that pane's frozen axes. */
 internal fun cornerResizeFactor(width:Float,height:Float,x:Int,y:Int,dx:Float,dy:Float,base:Float=1f):Float {
     val radius=(width*width+height*height)*.25f

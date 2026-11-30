@@ -20,6 +20,8 @@ import java.util.concurrent.atomic.AtomicInteger
 internal class PaneCornerResize : AutoCloseable {
     private class Corner(val x:Int,val y:Int,val surface:SurfaceEntity,val input:InteractableComponent,var submittedEdge:Float){
         @Volatile var hovered=false
+        var position:FloatArray?=null
+        var rotation:FloatArray?=null
     }
     private val corners=mutableListOf<Corner>()
     var journalKey="corners"
@@ -40,26 +42,36 @@ internal class PaneCornerResize : AutoCloseable {
     private var grabProjection=Float.NaN
     private var grabPlane=0f
     private var grabScale=1f
-    private var planeZ=0f
-    private var submittedWidth=Float.NaN;private var submittedHeight=Float.NaN;private var submittedFront=Float.NaN
-    private var frontSign=1f
     private var objectAimed=false
     private var host:SurfaceEntity?=null
     private var callback:(Boolean,Float)->Unit={_,_->}
-    fun update(session:Session,video:SurfaceEntity,width:Float,height:Float,units:Float,distanceM:Float,tracking:GrabTracking,objectAimed:Boolean,submitShape:(()->Boolean)->Boolean,onResize:(Boolean,Float)->Unit){
+    fun update(session:Session,video:SurfaceEntity,width:Float,height:Float,units:Float,distanceM:Float,tracking:GrabTracking,objectAimed:Boolean,mesh:MonitorMesh?,submitShape:(()->Boolean)->Boolean,onResize:(Boolean,Float)->Unit){
         if(video.isDisposed){cancel();return}
         this.width=width;this.height=height;this.objectAimed=objectAimed;callback=onResize
         if(host!==video){
             corners.forEach{release(it)};corners.clear();active=null;handResize=null;host=video;hostGeneration++
-            submittedFront=Float.NaN;drawnShow=false;drawnThick=false;drawnHeld=false;live=false
+            drawnShow=false;drawnThick=false;drawnHeld=false;live=false
         }
         val wantCorners=objectAimed || active!=null
         if(corners.isEmpty() && !wantCorners)return
-        val edge=resizeHandleEdge(distanceM,units)
+        val scale=video.getScale().takeIf{it.isFinite() && it>0f} ?: 1f
+        val localPerMeter=units/scale
+        val eye=tracking.points["VIEWER"] ?: tracking.points["HEAD"]
+        val videoPose=video.getPose();val videoRotation=videoPose.rotation
+        val localEye=if(mesh!=null)mesh.eye else eye?.let{
+            viewerInMonitor(it,floatArrayOf(videoPose.translation.x,videoPose.translation.y,videoPose.translation.z),
+                floatArrayOf(videoRotation.x,videoRotation.y,videoRotation.z,videoRotation.w)).map{v->v/scale}.toFloatArray()
+        }
+        fun edgeAt(point:FloatArray):Float {
+            val range=localEye?.let{distance(it,point)/localPerMeter} ?: distanceM
+            return resizeHandleEdge(range,localPerMeter)
+        }
         if(corners.size<4 && wantCorners)submitShape {
             if(!tracking.tryCornerAllocation(SystemClock.uptimeMillis()))return@submitShape false
             val x=if(corners.size%2==0)-1 else 1
             val y=if(corners.size<2)-1 else 1
+            val center=resizeHandlePosition(x,y,width,height,mesh,localEye,.01f*localPerMeter)
+            val edge=edgeAt(center)
             val shape=SurfaceEntity.Shape.Quad(FloatSize2d(edge,edge))
             journalShape(tag(),shape)
             val surface=NativeJournal.native(tag(),"create","target=corner:$x,$y"){SurfaceEntity.create(session,shape=shape,parent=video,superSampling=SurfaceEntity.SuperSampling.NONE)}
@@ -76,7 +88,7 @@ internal class PaneCornerResize : AutoCloseable {
                 if(event.action==InputEvent.Action.DOWN && active==null){
                     active=corner;handResize=null;startWidth=this.width;startHeight=this.height;lastFactor=1f
                     grabScale=video.getScale()
-                    grabPlane=planeZ;grabProjection=cornerProjection(session,video,event,grabPlane,x,y) ?: Float.NaN
+                    grabPlane=corner.position?.get(2) ?: 0f;grabProjection=cornerProjection(session,video,event,grabPlane,x,y) ?: Float.NaN
                     callback(true,1f)
                 }
                 if(active===corner){
@@ -102,7 +114,7 @@ internal class PaneCornerResize : AutoCloseable {
             NativeJournal.native(tag(),"pointer-attach","target=corner:$x,$y"){surface.addComponent(pointer)}
             pointer.spatialPointerIcon=SpatialPointerIcon.NONE
             paint(corner,drawnShow,drawnThick,drawnHeld)
-            live=false;submittedWidth=Float.NaN
+            live=false
             true
         }
         active?.let{corner->
@@ -113,7 +125,8 @@ internal class PaneCornerResize : AutoCloseable {
                     val p=video.getPose();val q=p.rotation
                     val frame=dev.floatdesk.client.workspace.Pose(floatArrayOf(p.translation.x,p.translation.y,p.translation.z),floatArrayOf(q.x,q.y,q.z,q.w))
                     val scale=video.getScale()
-                    val target=transformPoint(frame,floatArrayOf(corner.x*startWidth*.5f*scale,corner.y*startHeight*.5f*scale,0f))
+                    val point=corner.position ?: floatArrayOf(corner.x*startWidth*.5f,corner.y*startHeight*.5f,0f)
+                    val target=transformPoint(frame,FloatArray(3){point[it]*scale})
                     val viewer=tracking.points["VIEWER"] ?: tracking.points["HEAD"] ?: floatArrayOf(0f,0f,0f)
                     fun range(point:FloatArray)=kotlin.math.sqrt((0..2).sumOf{val d=point[it]-viewer[it];(d*d).toDouble()}).toFloat()
                     handResize=HandResize(side,frame,viewerInMonitor(hand,frame.position,frame.rotation),scale,range(target)/range(hand).coerceAtLeast(.001f),lastFactor)
@@ -125,28 +138,30 @@ internal class PaneCornerResize : AutoCloseable {
                 if(factor.isFinite() && factor>.01f){lastFactor=factor;callback(true,factor)}
             }}
         }
-        val eye=tracking.points["VIEWER"] ?: tracking.points["HEAD"]
-        val videoPose=video.getPose();val videoRotation=videoPose.rotation
-        val eyeZ=if(eye!=null)viewerInMonitor(eye,floatArrayOf(videoPose.translation.x,videoPose.translation.y,videoPose.translation.z),floatArrayOf(videoRotation.x,videoRotation.y,videoRotation.z,videoRotation.w))[2] else 1f
-        if(eyeZ.isFinite() && kotlin.math.abs(eyeZ)>.001f)frontSign=if(eyeZ>0f)1f else -1f
-        // One centimetre toward the viewer, so the square wins the ray where it crosses the object.
-        val front=.01f*(units.takeIf{it.isFinite() && it>0f} ?: 1f)*frontSign
-        planeZ=front
         if(!live){NativeJournal.noteEnabled(tag(),"corners",true);corners.forEach{if(!it.surface.isDisposed)it.surface.setEnabled(true)};live=true}
         present()
         for(corner in corners){
-            if(edge!=corner.submittedEdge && !corner.surface.isDisposed)submitShape {
+            if(corner.surface.isDisposed)continue
+            val center=resizeHandlePosition(corner.x,corner.y,width,height,mesh,localEye,.01f*localPerMeter)
+            val edge=edgeAt(center)
+            if(kotlin.math.abs(edge-corner.submittedEdge)>maxOf(.00001f,edge*.02f))submitShape {
                 val shape=SurfaceEntity.Shape.Quad(FloatSize2d(edge,edge))
                 journalShape(tag(),shape)
                 corner.surface.shape=shape
                 corner.submittedEdge=edge
                 true
             }
-            if(width!=submittedWidth || height!=submittedHeight || front!=submittedFront){
-                corner.surface.setPose(Pose(Vector3(corner.x*width*.5f,corner.y*height*.5f,front)))
+            val rotation=localEye?.takeIf{mesh!=null}?.let{
+                facingMagnifierRotation(center,dev.floatdesk.client.workspace.Pose(it),floatArrayOf(0f,0f,0f,1f))
+            } ?: floatArrayOf(0f,0f,0f,1f)
+            if(corner.position?.let{distance(it,center)<.0001f}!=true ||
+                corner.rotation?.let{q->q.indices.all{kotlin.math.abs(q[it]-rotation[it])<.0001f}}!=true){
+                corner.surface.setPose(Pose(Vector3(center[0],center[1],center[2]),
+                    androidx.xr.runtime.math.Quaternion(rotation[0],rotation[1],rotation[2],rotation[3])))
+                corner.position=center
+                corner.rotation=rotation
             }
         }
-        submittedWidth=width;submittedHeight=height;submittedFront=front
     }
     private fun present(){
         val now=SystemClock.uptimeMillis()

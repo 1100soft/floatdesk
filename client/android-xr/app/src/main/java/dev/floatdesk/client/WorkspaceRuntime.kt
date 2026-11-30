@@ -1109,13 +1109,13 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 panelEyePermissionAsked=true
                 eyePermission.launch("android.permission.EYE_TRACKING_FINE")
             }
-            val originViewer=magnifierViewer.get()
-            val originGuide=if(reliable && !displayControlsOpen && workspace.layoutModeActive)
+            val originViewer=originGrab.viewer ?: magnifierViewer.get()
+            val originGuide=if(!displayControlsOpen && workspace.layoutModeActive)
                 workspace.layoutOrigin?.let{origin->originViewer?.let{view->layoutOriginGuide(origin,view,
                     workspace.nearestDistanceM*unitsPerMeter,workspace.farthestDistanceM*unitsPerMeter,workspace.sphericalWarp)}}else null
             val pendingOrigin=originDownAt
             if(pendingOrigin!=null){
-                if(originGuide==null || manipulating || handTracking.nowMs-pendingOrigin>180L)originDownAt=null
+                if(!reliable || originGuide==null || manipulating || handTracking.nowMs-pendingOrigin>180L)originDownAt=null
                 else {
                     val side=handTracking.pinched.singleOrNull()
                     val hand=side?.let{grips[it]}
@@ -1129,7 +1129,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             }
             if(originGrab.active){
                 if(originGuide==null || originViewer==null)originGrab.clear()
-                else originGrab.advance(originViewer,grips,handTracking.pinched,handTracking.nowMs)
+                else if(reliable)originGrab.advance(grips,handTracking.pinched,handTracking.nowMs)
                     ?.let{origin->
                         val prior=workspace.layoutOrigin
                         if(prior!=null && distance(prior.position,origin.position)>.001f*unitsPerMeter){
@@ -1142,7 +1142,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 val side=event.pointerType.toString()
                 when(event.action){
                     androidx.xr.scenecore.InputEvent.Action.DOWN->{
-                        if(!workspace.layoutModeActive || displayControlsOpen || manipulating)return@updateLayoutOrigin
+                        if(!workspace.layoutModeActive || displayControlsOpen || manipulating || !handInputAllowed)return@updateLayoutOrigin
                         val origin=workspace.layoutOrigin ?: return@updateLayoutOrigin
                         val view=magnifierViewer.get() ?: return@updateLayoutOrigin
                         val handSide=side.takeIf{it=="LEFT" || it=="RIGHT"} ?: handTracking.pinched.singleOrNull()

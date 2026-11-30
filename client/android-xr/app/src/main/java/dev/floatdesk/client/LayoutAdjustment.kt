@@ -59,8 +59,8 @@ internal fun WorkspaceFile.resetSupportObjects(units:Float,activePanels:Set<Stri
     val authored=withoutDesktopFocus()
     val seats=authored.supportSeats()
     val (inactivePanels,active)=seats.partition{it.panel && activePanels.isNotEmpty() && it.id !in activePanels}
-    val dormant=authored.seatSupportObjects(seat,units,inactivePanels,resize=true)
-    val reset=dormant.seatSupportObjects(seat,units,active,resize=true)
+    val dormant=authored.seatSupportObjects(seat,units,inactivePanels,resize=true,orientation=seat.rotation)
+    val reset=dormant.seatSupportObjects(seat,units,active,resize=true,orientation=seat.rotation)
     if(reset===authored)return this
     if(!authored.toLayoutRecords().samePlacement(reset.toLayoutRecords()))
         return copy(fixedMagnifiers=reset.fixedMagnifiers,systemPanels=reset.systemPanels,
@@ -75,7 +75,7 @@ internal fun WorkspaceFile.resetSupportObjects(units:Float,activePanels:Set<Stri
  * With [resize] each takes the desktop's apparent size; a vertical panel its apparent height, a horizontal one its width.
  * The desktop itself is not moved.
  */
-internal fun WorkspaceFile.seatSupportObjects(viewer:Pose,units:Float,seats:List<SupportSeat>,resize:Boolean):WorkspaceFile{
+internal fun WorkspaceFile.seatSupportObjects(viewer:Pose,units:Float,seats:List<SupportSeat>,resize:Boolean,orientation:FloatArray?=null):WorkspaceFile{
     if(seats.isEmpty() || !units.isFinite() || units<=0f || viewer.position.any{!it.isFinite()} || viewer.rotation.any{!it.isFinite()})return this
     val desktop=layouts[activeLayout]?.firstOrNull() ?: return this
     val origin=layoutOrigin ?: desktop.pose
@@ -129,7 +129,7 @@ internal fun WorkspaceFile.seatSupportObjects(viewer:Pose,units:Float,seats:List
         reach[seat.side]=offset+if(seat.side==SupportSide.LEFT || seat.side==SupportSide.RIGHT)w else h
         val distance=seat.distanceM*units
         fun at(y:Float,p:Float)=transformPoint(viewer,floatArrayOf(sin(y)*cos(p)*distance,sin(p)*distance,-cos(y)*cos(p)*distance))
-        fun pose(y:Float,p:Float)=at(y,p).let{Pose(it,facingMagnifierRotation(it,viewer,originQ))}
+        fun pose(y:Float,p:Float)=at(y,p).let{Pose(it,facingMagnifierRotation(it,viewer,orientation ?: originQ))}
         var y=startYaw;var p=startPitch
         val target=edge[seat.side]
         var reached:Float?=null

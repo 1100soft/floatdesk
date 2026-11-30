@@ -19,6 +19,8 @@ This is the architect's triage inventory. Device-log timestamps below are record
 | Startup/screen-off ANR | Main thread blocked in `setExternalTextureSurfaceSize` called from the initial desktop surface callback. | Size the backing surface in the resumed frame loop. Keep this distinct from SIGABRT and decoder recovery. |
 | Host Plasma session crash on Floatdesk shutdown | Removing the extra Floatdesk Hover XInput master keyboard/pointer pair coincided with simultaneous Qt XCB crashes, including KWin and the session manager. | Aim to hover must never create or remove an XInput master pair. Verify host shutdown from a private X session when changing input lifetime. |
 
+On 30 November 2026 the crash buffer recorded the known SplitEngine unknown-material abort on `imp_bg_wk` at headset time 13:43:47 (pid 1835, material 385) and 13:57:50 (pid 4935, material 2256). Both preceded the angular-drag build. The matching native journal tails had rotated by the time of capture, so the operations that triggered these aborts are undetermined. Reports are `.agent-artifacts/crash-reports/xr-crash-20261130-111203-pid1835.txt` and `.agent-artifacts/crash-reports/xr-crash-20261130-111158-pid4935.txt`.
+
 ## Reported routes to keep in the device matrix
 
 - Open and close Workspace, especially while a curved pane is visible. Enter Layout with guides and resize handles active. Toggle diagnostics during active streaming.

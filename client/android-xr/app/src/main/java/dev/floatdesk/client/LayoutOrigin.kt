@@ -29,7 +29,6 @@ internal fun layoutOriginGuide(origin: Pose, viewer: Pose, near: Float, far: Flo
     val ray = subtract(origin.position, viewer.position)
     if (dot(ray, ray) < 1e-8f) return null
     val direction = normalize3(ray)
-    val forward = rotateVector(viewer.rotation, 0f, 0f, -1f)
     val normal = if (spherical) direction else rotateVector(origin.rotation,0f,0f,-1f)
     val alignment = dot(direction, normal)
     if (alignment < .05f) return null
@@ -42,25 +41,27 @@ internal fun layoutOriginGuide(origin: Pose, viewer: Pose, near: Float, far: Flo
 
 /** The grip is projected onto the near layer. Move the actual origin at its original hand-to-eye gain. */
 internal class LayoutOriginGrab {
-    private data class Hold(val side: String, val time: Long, val origin: Pose, val hand: FloatArray, val gain: Float, val sight: FloatArray)
+    private data class Hold(val side: String, val time: Long, val origin: Pose, val hand: FloatArray, val gain: Float, val sight: FloatArray, val viewer:Pose)
     private var hold: Hold? = null
     val active get() = hold != null
+    val viewer get() = hold?.viewer
 
     fun begin(side: String, now: Long, origin: Pose, viewer: Pose, hand: FloatArray, units: Float) {
         if (active) return
         val range = distance(hand, viewer.position)
         val originRange = distance(origin.position, viewer.position)
         if (range < .05f * units || originRange < .0001f) return
-        hold = Hold(side, now, origin, hand.copyOf(), originRange / range, normalize3(subtract(origin.position, viewer.position)))
+        hold = Hold(side, now, origin, hand.copyOf(), originRange / range, normalize3(subtract(origin.position, viewer.position)),viewer)
     }
 
-    fun advance(viewer: Pose, hands: Map<String, FloatArray>, pinched: Set<String>, now: Long): Pose? {
+    fun advance(hands: Map<String, FloatArray>, pinched: Set<String>, now: Long): Pose? {
         val start = hold ?: return null
         if (now - start.time >= 120 && start.side !in pinched) {
             clear()
             return null
         }
         val hand = hands[start.side] ?: return null
+        val viewer=start.viewer
         val lateral = lateralHandDelta(subtract(hand, start.hand), start.sight)
         val displaced = FloatArray(3) { start.origin.position[it] + lateral[it] * start.gain }
         val ray = subtract(displaced, viewer.position)
@@ -68,7 +69,9 @@ internal class LayoutOriginGrab {
         if (range < .0001f) return null
         val gain = distance(start.origin.position, viewer.position) / range
         val target = FloatArray(3) { viewer.position[it] + ray[it] * gain }
-        return start.origin.copy(position = target).takeIf { target.all(Float::isFinite) }
+        if(!target.all(Float::isFinite))return null
+        val sweep=quaternionBetween(start.sight,subtract(target,viewer.position))
+        return Pose(target,multiplyQuaternion(sweep,start.origin.rotation))
     }
 
     fun end(side: String) {

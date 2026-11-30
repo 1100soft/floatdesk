@@ -217,7 +217,12 @@ internal class WorkspaceStore(private val file: File) {
             index+=delta
             entry=entries.optJSONObject(index) ?: return null
         }
-        val restored = decodeLayoutSnapshot(entry.getJSONObject("layout"),workspace) ?: return null
+        val snapshot=decodeLayoutSnapshot(entry.getJSONObject("layout"),workspace) ?: return null
+        val units=workspace.referenceUnitsPerMeter ?: 1f
+        val currentSeat=workspace.workspaceSeat(units)
+        val restored=if(currentSeat!=null && workspace.layoutSeat!=snapshot.layoutSeat)
+            snapshot.seatOrigin(currentSeat,units,units)
+        else snapshot
         write(file, encodeWorkspace(restored))
         updateHistory(entries, index, if (delta < 0) "undo" else "redo")
         restored

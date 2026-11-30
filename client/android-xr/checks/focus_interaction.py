@@ -263,6 +263,13 @@ fun main() {
  val source=DesktopWindow(1,0,0,800,400)
  val originalMagnifier=fixedMagnifier(curvedLayout.fixedMagnifiers.single(),layoutBase,source,Pose(),1f,true)
  val movedOriginLayout=curvedLayout.rebaseLayoutOrigin(Pose(floatArrayOf(.65f,.23f,-1.0f)),1f)
+ val angularFrame=movedOriginLayout.layoutOrigin!!.copy(rotation=quaternionBetween(
+    layoutBase.pose.position,movedOriginLayout.layoutOrigin!!.position))
+ val angularRebase=curvedLayout.rebaseLayoutOrigin(angularFrame,1f)
+ val afterRebase=fixedMagnifier(angularRebase.fixedMagnifiers.single(),layoutBase.copy(pose=angularFrame),
+    source,Pose(),1f,true)
+ check(distance(afterRebase.pose.position,originalMagnifier.pose.position)<.0001f)
+ check(sameRotation(afterRebase.pose.rotation,originalMagnifier.pose.rotation))
  val resetLayout=movedOriginLayout.resetDesktopAroundSeat(Pose(),1f)
  val relocatedMagnifier=fixedMagnifier(resetLayout.fixedMagnifiers.single(),layoutBase.copy(pose=resetLayout.layoutOrigin!!),
     source,Pose(),1f,true,previous=originalMagnifier,updateGeometry=false)
@@ -305,13 +312,19 @@ fun main() {
  }
  val originGrab=LayoutOriginGrab()
  originGrab.begin("LEFT",0L,savedOrigin,Pose(),floatArrayOf(0f,0f,-.4f),1f)
- val movedOrigin=originGrab.advance(Pose(),mapOf("LEFT" to floatArrayOf(.1f,0f,-.4f)),setOf("LEFT"),150L)!!
+ val movedOrigin=originGrab.advance(mapOf("LEFT" to floatArrayOf(.1f,0f,-.4f)),setOf("LEFT"),150L)!!
  check(movedOrigin.position[0]>savedOrigin.position[0] && abs(distance(movedOrigin.position,FloatArray(3))-distance(savedOrigin.position,FloatArray(3)))<.00001f)
- check(originGrab.advance(Pose(),emptyMap(),emptySet(),160L)==null && !originGrab.active)
+ val sweep=quaternionBetween(savedOrigin.position,movedOrigin.position)
+ check(sameRotation(movedOrigin.rotation,multiplyQuaternion(sweep,savedOrigin.rotation)))
+ val unchangedLayout=curvedLayout.rebaseLayoutOrigin(movedOrigin,1f)
+ val priorSeat=checkNotNull(curvedLayout.workspaceSeat(1f))
+ val rebasedSeat=checkNotNull(unchangedLayout.workspaceSeat(1f))
+ check(distance(priorSeat.position,rebasedSeat.position)<.0001f && sameRotation(priorSeat.rotation,rebasedSeat.rotation))
+ check(originGrab.advance(emptyMap(),emptySet(),160L)==null && !originGrab.active)
  // Pulling the hand toward the body must not carry the origin through the viewer.
  originGrab.begin("LEFT",0L,savedOrigin,Pose(),floatArrayOf(0f,0f,-.4f),1f)
  for(pull in listOf(.1f,.3f,.6f)){
-    val pulled=originGrab.advance(Pose(),mapOf("LEFT" to floatArrayOf(0f,0f,-.4f+pull)),setOf("LEFT"),150L)
+    val pulled=originGrab.advance(mapOf("LEFT" to floatArrayOf(0f,0f,-.4f+pull)),setOf("LEFT"),150L)
     check(pulled==null || dot(pulled.position,savedOrigin.position)>0f){"origin crossed the viewer pull=$pull"}
  }
  originGrab.clear()

@@ -121,7 +121,7 @@ internal fun DeskContent(
             val next=latest.value.copy(viewDetailDebug=enabled);onWorkspace(next);store.save(next)
         },workspace,{next->store.save(next);onWorkspace(next)},onPage={managerPage=it},onAddFixed=onAddFixed,
             onViewingDistances={nearest,farthest,persist->
-                val next=latest.value.withViewingDistances(nearest,farthest,store.viewerReference,store.viewerUnitsPerMeter)
+                val next=latest.value.withViewingDistances(nearest,farthest)
                 ViewLayers.configure(next.nearestDistanceM,next.farthestDistanceM)
                 onWorkspace(next);if(persist)store.save(next)
             })

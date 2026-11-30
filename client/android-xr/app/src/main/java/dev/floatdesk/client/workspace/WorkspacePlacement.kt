@@ -279,24 +279,25 @@ internal fun fixedDesktopDepth(screen:MonitorPlacement,viewer:Pose,unitsPerMeter
         physicalWidthM=screen.physicalWidthM*scale,physicalHeightM=screen.physicalHeightM*scale)
 }
 
-/**
- * Move every saved object onto the layers for new viewing distances without changing its direction
- * or apparent size. Magnifier records use the layout origin, so their offsets follow the workspace's
- * scale about the eye and their sizes follow their own layer.
- */
-internal fun WorkspaceFile.withViewingDistances(nearest:Float,farthest:Float,viewer:Pose?,unitsPerMeter:Float):WorkspaceFile {
-    val near=ViewLayers.clampNearest(nearest);val far=ViewLayers.clampFarthest(near,farthest)
-    fun ratio(step:Int)=ViewLayers.layer(step,near,far)/ViewLayers.layer(step,nearestDistanceM,farthestDistanceM)
-    val before=layouts[activeLayout]?.firstOrNull()
-    val nextLayouts=if(viewer==null)layouts else layouts.mapValues{(_,screens)->
-        screens.map{fixedDesktopDepth(it,viewer,unitsPerMeter,true,true,ViewLayers.layer(4,near,far))}.toMutableList()
-    }.toMutableMap()
-    val after=nextLayouts[activeLayout]?.firstOrNull()
-    val desktopScale=if(before!=null && after!=null && before.physicalWidthM>0f)after.physicalWidthM/before.physicalWidthM else 1f
-    fun rescale(records:List<FixedMagnifierPlacement>,size:Float)=records.map{
-        it.copy(pose=Pose(FloatArray(3){i->it.pose.position[i]*desktopScale},it.pose.rotation),widthM=it.widthM*size,heightM=it.heightM*size)
-    }
-    return copy(layouts=nextLayouts,fixedMagnifiers=rescale(fixedMagnifiers,ratio(3)),systemPanels=rescale(systemPanels,ratio(2)),
-        referencePlacement=rescale(listOfNotNull(referencePlacement),ratio(3)).firstOrNull(),
-        nearestDistanceM=near,farthestDistanceM=far)
+/** Resolve the same records over the new range while keeping the authored eye fixed. */
+internal fun WorkspaceFile.withViewingDistances(nearest:Float,farthest:Float):WorkspaceFile {
+    val near=ViewLayers.clampNearest(nearest)
+    val far=ViewLayers.clampFarthest(near,farthest)
+    if(near==nearestDistanceM && far==farthestDistanceM)return this
+    val configured=copy(nearestDistanceM=near,farthestDistanceM=far)
+    val units=referenceUnitsPerMeter ?: 1f
+    val origin=layoutOrigin ?: layouts[activeLayout]?.firstOrNull()?.pose ?: return configured
+    val eye=workspaceSeat(units) ?: return configured
+    val desktopScale=far/farthestDistanceM
+    fun resizeDesktopPose(pose:Pose)=pose.copy(position=FloatArray(3){
+        eye.position[it]+(pose.position[it]-eye.position[it])*desktopScale
+    })
+    return configured.copy(layoutOrigin=resizeDesktopPose(origin)).withLayoutRecords(toLayoutRecords()).copy(
+        desktopHome=desktopHome?.let(::resizeDesktopPose),
+        cursorMapReference=cursorMapReference,
+        unfocusedDesktop=unfocusedDesktop?.let{screen->
+            screen.copy(pose=resizeDesktopPose(screen.pose),
+                physicalWidthM=screen.physicalWidthM*desktopScale,physicalHeightM=screen.physicalHeightM*desktopScale)
+        },
+    )
 }

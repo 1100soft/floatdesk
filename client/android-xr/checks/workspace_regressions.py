@@ -318,18 +318,33 @@ fun main() {
      val center=FloatArray(3){axis->(0..2).sumOf{large.positions[large.indices[i+it]*3+axis].toDouble()}.toFloat()/3f}
      check(radius(FloatArray(3){center[it]-large.eye[it]})>=large.innerRadius-.00001f)
  }
+ val rangeFixture=scaledOriginWorkspace.copy(control=PanelPlacement(Pose(floatArrayOf(.3f,.4f,-1.4f)),.8f,.48f))
+ val rangeRecords=rangeFixture.toLayoutRecords()
+ val rangeEye=checkNotNull(rangeFixture.workspaceSeat(2f))
+ for((nearest,farthest) in listOf(.6f to 1.2f,.9f to 2f,1.35f to 1.8f)){
+    val next=rangeFixture.withViewingDistances(nearest,farthest)
+    check(next.toLayoutRecords().samePlacement(rangeRecords))
+    val newEye=checkNotNull(next.workspaceSeat(2f))
+    check(rangeEye.position.indices.all{near(rangeEye.position[it],newEye.position[it])})
+    check(rangeEye.rotation.indices.all{near(rangeEye.rotation[it],newEye.rotation[it])})
+    check(next.cursorMapReference===rangeFixture.cursorMapReference)
+    check(next.withViewingDistances(.9f,1.2f).toLayoutRecords().samePlacement(rangeRecords))
+    val refocused=transientFocus.withViewingDistances(nearest,farthest)
+    check(refocused.unfocusedDesktop!=null)
+    check(refocused.withoutDesktopFocus().toLayoutRecords().samePlacement(old.toLayoutRecords()))
+ }
  val legacyDesk=MonitorPlacement("legacy","existing-0",Pose(floatArrayOf(0f,0f,-1.5f)),.6f,.375f,0f,3456,2160,60)
  val record=FixedMagnifierPlacement("m",Pose(floatArrayOf(.1f,.05f,.2f)),.3f,.2f)
  val legacy=WorkspaceFile(layouts=mutableMapOf("Desk" to mutableListOf(legacyDesk)),fixedMagnifiers=listOf(record),systemPanels=listOf(record),nearestDistanceM=.9f,farthestDistanceM=1.5f)
- val relayered=legacy.withViewingDistances(.9f,1.2f,Pose(),1f)
+ val relayered=legacy.withViewingDistances(.9f,1.2f)
  val desk=relayered.layouts["Desk"]!!.single()
  check(kotlin.math.abs(desk.pose.position[2]+1.2f)<.00001f && kotlin.math.abs(desk.physicalWidthM-.48f)<.00001f)
  val magnifierRatio=ViewLayers.layer(3,.9f,1.2f)/ViewLayers.layer(3,.9f,1.5f)
  val moved=relayered.fixedMagnifiers.single()
- check(kotlin.math.abs(moved.widthM-.3f*magnifierRatio)<.00001f && kotlin.math.abs(moved.pose.position[0]-.08f)<.00001f)
+ check(kotlin.math.abs(moved.widthM-.3f*magnifierRatio)<.00001f && kotlin.math.abs(moved.pose.position[0]-.1f*magnifierRatio)<.00001f)
  check(kotlin.math.abs(relayered.systemPanels.single().widthM-.3f*ViewLayers.layer(2,.9f,1.2f)/ViewLayers.layer(2,.9f,1.5f))<.00001f)
  check(relayered.nearestDistanceM==.9f && relayered.farthestDistanceM==1.2f)
- val back=relayered.withViewingDistances(.9f,1.5f,Pose(),1f)
+ val back=relayered.withViewingDistances(.9f,1.5f)
  check(kotlin.math.abs(back.layouts["Desk"]!!.single().physicalWidthM-.6f)<.0001f && kotlin.math.abs(back.fixedMagnifiers.single().widthM-.3f)<.0001f)
 }
 '''

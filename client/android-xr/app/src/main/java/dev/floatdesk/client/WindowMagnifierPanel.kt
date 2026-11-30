@@ -92,7 +92,8 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
             connection.videoSurfaceTransactions.release(lease,android.os.SystemClock.uptimeMillis())
         }
         try{
-            if(!keepGeometry || resources.listener==null){
+            val replaceCanvas=!keepGeometry || resources.listener==null
+            if(VideoSurfaceTransactions.needsPresentationTicket(replaceCanvas,resources.hasFrame)){
                 NativeJournal.record(resources.tag(),"queued","timeout_ms=${VideoSurfaceTransactions.PresentationTimeoutMs}")
                 while(ticket==null){
                     if(!connection.thermalPaused.value)
@@ -100,6 +101,8 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                     if(ticket==null)delay(32)
                 }
                 NativeJournal.record(resources.tag(),"started","ticket=$ticket")
+            }
+            if(replaceCanvas){
                 if(regionId!=null && resources.entity!=null)android.util.Log.i("Floatdesk",
                     "child canvas replace owner=$captureId child=$regionId previous=${old?.id} generation=${resources.generation} requested=${requested.width}x${requested.height}")
                 resources.detachSurface()

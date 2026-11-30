@@ -5,6 +5,8 @@ internal class VideoSurfaceTransactions {
     companion object {
         const val PresentationTimeoutMs=1500L
         const val SettleMs=300L
+
+        fun needsPresentationTicket(replaceCanvas:Boolean,hasPresented:Boolean)=replaceCanvas || !hasPresented
     }
 
     private var nextTicket=0L
@@ -12,8 +14,11 @@ internal class VideoSurfaceTransactions {
     private var readyAt=0L
 
     @Synchronized
+    fun isIdle(now:Long):Boolean=active==null && now>=readyAt
+
+    @Synchronized
     fun acquire(now:Long):Long? {
-        if(active!=null || now<readyAt)return null
+        if(!isIdle(now))return null
         return (++nextTicket).also{active=it}
     }
 

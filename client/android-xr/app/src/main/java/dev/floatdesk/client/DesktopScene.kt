@@ -268,9 +268,14 @@ internal fun DeskContent(
                     // Freeze before the platform DOWN arrives: replacing a native canvas while
                     // the user starts pinching can cancel its input acquisition.
                     connection.presentation().let {warp.presentation(it.rects,it.spacing)}
-                    val sourceSize=connection.workspaceInfo.value?.bounds()
-                    if(warp.qualityResolution(if((file.experimentalViewedDetail && connection.hasViewedDetail() || connection.hasWindowDetail()) && sourceSize!=null)qualityOutputSize(sourceSize[2],sourceSize[3],connection.qualityOutputLimit()) else null))outputResizePending=true
                     val projectionNow=SystemClock.uptimeMillis()
+                    if(connection.videoSurfaceTransactions.isIdle(projectionNow)) {
+                        val sourceSize=connection.workspaceInfo.value?.bounds()
+                        val wantsQuality=file.experimentalViewedDetail && connection.hasViewedDetail() || connection.hasWindowDetail()
+                        val quality=if(wantsQuality && sourceSize!=null)
+                            qualityOutputSize(sourceSize[2],sourceSize[3],connection.qualityOutputLimit()) else null
+                        if(warp.qualityResolution(quality))outputResizePending=true
+                    }
                     val eye=handTracking.points["VIEWER"] ?: handTracking.points["HEAD"]
                     val panes=handTracking.displayedPanes.values.toList()
                     val samePose=maskPose?.let{it.position.contentEquals(screen.pose.position) &&
@@ -281,7 +286,7 @@ internal fun DeskContent(
                         masks=desktopForegroundCutouts(screen.pose,eye,panes,warp.mesh)
                         maskPose=screen.pose;maskPanes=panes;cutoutsAt=projectionNow
                     }
-                    if(!hands.engaged || projectionNow-grabProjectionAt>=100) {
+                    if(outputResizePending || !hands.engaged || projectionNow-grabProjectionAt>=100) {
                         warp.update(current, root, handTracking.points["VIEWER"] ?: handTracking.points["HEAD"], screen, file.sphericalWarp,
                             (hands.busy && !hands.engaged) || nativeMove || nativeResize || handTracking.pointerHeld,
                             forceUpdate=(hands.engaged || !hands.busy) && (nativeGeometryPending || !warp.matchesSize(screen)),
@@ -289,9 +294,10 @@ internal fun DeskContent(
                             freezeProjection=(hands.busy && !hands.engaged) || nativeMove || nativeResize || handTracking.pointerHeld,
                             submitShape={bytes,update->
                                 if(surfaceTicket!=null)false
-                            else if(!file.sphericalWarp || !warp.needsCurvedSurface)
-                                    connection.tryDesktopShapeUpdate(index,bytes,update)
-                                else {
+                                else if(!file.sphericalWarp || !warp.needsCurvedSurface) {
+                                    connection.videoSurfaceTransactions.isIdle(SystemClock.uptimeMillis()) &&
+                                        connection.tryDesktopShapeUpdate(index,bytes,update)
+                                } else {
                                     if(!surfaceQueued){
                                         NativeJournal.record(surfaceTag,"queued","timeout_ms=${VideoSurfaceTransactions.PresentationTimeoutMs}")
                                         surfaceQueued=true

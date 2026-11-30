@@ -41,8 +41,13 @@ fun main(){
     check(s.allocate() && s.allocated() && s.retire(Port(partial)) && partial==listOf("geometry")) // Retire during texture init.
     check(s.allocate() && s.allocationFailed() && s.state==NativeSurfaceState.Released && s.allocate())
     check(lines.any{it.contains("op=retire")})
+    check(VideoSurfaceTransactions.needsPresentationTicket(replaceCanvas=true,hasPresented=true))
+    check(VideoSurfaceTransactions.needsPresentationTicket(replaceCanvas=false,hasPresented=false))
+    check(!VideoSurfaceTransactions.needsPresentationTicket(replaceCanvas=false,hasPresented=true))
     val queue=VideoSurfaceTransactions()
+    check(queue.isIdle(0L))
     val rejected=checkNotNull(queue.acquire(0L))
+    check(!queue.isIdle(0L))
     queue.cancelBeforeSubmission(rejected)
     val first=checkNotNull(queue.acquire(0L))
     queue.cancelBeforeSubmission(rejected)
@@ -51,7 +56,9 @@ fun main(){
     check(queue.acquire(200L)==null)
     queue.release(first,200L)
     val settled=200L+VideoSurfaceTransactions.SettleMs
+    check(!queue.isIdle(settled-1L))
     check(queue.acquire(settled-1L)==null)
+    check(queue.isIdle(settled))
     val second=checkNotNull(queue.acquire(settled))
     queue.release(first,settled)
     check(queue.acquire(settled+VideoSurfaceTransactions.PresentationTimeoutMs)==null)

@@ -56,6 +56,14 @@ Three more launches produced the same SplitEngine signature, with journal tails.
 | 21:20:54.928 | 32429 | 155 | Reference pane presented 186 ms before abort, after two menu tickets timed out | `.agent-artifacts/crash-reports/xr-crash-20261130-182204-pid32429.txt` |
 | 21:21:53.788 | 535 | 86 | Same fixed magnifier producer attached 47 ms before abort | `.agent-artifacts/crash-reports/xr-crash-20261130-182219-pid535.txt` |
 
+### Startup after deferring adaptive desktop texture resize, 30 November 2026 evening
+
+The cold-start matrix reproduced the same SplitEngine unknown-material abort at 21:47:11.692 on PID 3520 (material 74). XR was ready and the desktop and reference had presented. The fixed magnifier attached its producer about 230 ms before the abort and had yet to present. The journal shows the curved desktop’s initial texture setup only, with no adaptive texture resize before the abort. Producer detach and reattach lines logged during the abort followed its timestamp. The adaptive resize overlap is therefore unnecessary for this crash to occur. Report: `.agent-artifacts/crash-reports/xr-crash-20261130-184710-pid3520.txt`.
+
+The same build also aborted at 21:47:23.192 in PID 3836 (material 88). The journal had rotated. Report: `.agent-artifacts/crash-reports/xr-crash-20261130-185103-pid3836.txt`.
+
+With ordinary desktop shape submissions also gated, PID 4802 presented the desktop and panes and passed the initial cold-start check, then aborted at 21:50:04.337 (material 75). The fixed magnifier had cancelled its first source before presentation at 21:50:04.007. It reattached a different producer to the same canvas at 21:50:04.058 without a new ticket. The desktop then resized once the scheduler’s settle interval expired, 9 ms before the abort. This identifies a gap in first-presentation serialization during source changes. The abort remains asynchronous and the journal cannot map the material ID to the failed operation. Report: `.agent-artifacts/crash-reports/xr-crash-20261130-185102-pid4802.txt`.
+
 ## Reported routes to keep in the device matrix
 
 - Open and close Workspace, especially while a curved pane is visible. Enter Layout with guides and resize handles active. Toggle diagnostics during active streaming.

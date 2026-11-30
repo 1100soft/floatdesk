@@ -217,7 +217,7 @@ internal fun DeskContent(
         var nativeResizeStartWidth by remember(index) { mutableStateOf(1f) }
         var nativeResizeStartHeight by remember(index) { mutableStateOf(1f) }
         val videoSurface = remember(index) { AtomicReference<Surface?>(null) }
-        val warp = remember(index, session) { MonitorWarp("desktop:$index") }
+        val warp = remember(index, session) { MonitorWarp("desktop:$index",connection::queueDesktopRetirement) }
         val cornerHandles=remember(index,session) { PaneCornerResize() }
         DisposableEffect(cornerHandles) { onDispose { cornerHandles.close();pointerControl.nativeManipulation(index,false) } }
         var frozenMonitor by remember(index) { mutableStateOf<FrozenMonitor?>(null) }
@@ -502,6 +502,7 @@ internal fun DeskContent(
         ) {
             onSurfaceCreated { surface ->
                 val current = session ?: return@onSurfaceCreated
+                videoSurface.getAndSet(null)?.let { connection.detachSurface(index,it) }
                 val display = warp.attach(current, surface, latest.value.monitorAt(index) ?: placement, pixelDensity, inputPolicy::onInputEvent,onHover={ side, point, flat, width, height ->
                     pointerControl.hover(index,side,point,flat,width,height,SystemClock.uptimeMillis())
                 },forwardGaze={latest.value.layoutModeActive},hideHandMarker={connection.cursorLocation?.key=="desktop"})
@@ -515,7 +516,7 @@ internal fun DeskContent(
                 nativeMove=false;nativeResize=false;angularHand=null;angularPending=null;angularDrag.clear();nativeGeometryPending=false
                 onManipulate(false)
                 val previousSurface=videoSurface.getAndSet(null)
-                connection.detachSurface(index,previousSurface)
+                if(previousSurface!=null)connection.detachSurface(index,previousSurface)
                 hands.cancel()
                 warp.close()
                 pointerControl.clearMonitor(index)

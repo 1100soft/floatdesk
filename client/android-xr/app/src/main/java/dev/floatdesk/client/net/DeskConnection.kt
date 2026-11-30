@@ -480,6 +480,27 @@ internal class DeskConnection(
     @Synchronized
     fun projection(index:Int,value:ViewProjection?) {viewProjections[index]=value;decoders[index]?.projection(value)}
     internal val videoSurfaceTransactions=dev.floatdesk.client.VideoSurfaceTransactions()
+    private val retireDesktopSurfaces=object:Runnable {
+        override fun run() {
+            if(videoSurfaceTransactions.pumpRetirements(android.os.SystemClock.uptimeMillis()))
+                main.postDelayed(this,32)
+        }
+    }
+
+    internal fun queueDesktopRetirement(tag:dev.floatdesk.client.NativeTag,retire:()->Unit) {
+        dev.floatdesk.client.NativeJournal.record(tag,"queued","operation=retire")
+        videoSurfaceTransactions.enqueueRetirement { ticket->
+            dev.floatdesk.client.NativeJournal.record(tag,"started","ticket=$ticket operation=retire")
+            try {
+                retire()
+            } catch(failure:Exception) {
+                Log.w("Floatdesk","Desktop surface retirement failed",failure)
+            } finally {
+                dev.floatdesk.client.NativeJournal.record(tag,"settled","ticket=$ticket reason=retired settle_ms=${dev.floatdesk.client.VideoSurfaceTransactions.SettleMs}")
+            }
+        }
+        if(!main.hasCallbacks(retireDesktopSurfaces))main.post(retireDesktopSurfaces)
+    }
     private val nativeMeshBudget=dev.floatdesk.client.NativeMeshBudget()
     private var nextOversizedMeshLog=0L
 

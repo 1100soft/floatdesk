@@ -23,7 +23,10 @@ import java.nio.IntBuffer
 
 /** Keep Compose's flat surface/handles; give curved video an independently owned native canvas. */
 @OptIn(androidx.xr.scenecore.ExperimentalSurfaceEntityPixelDimensionsApi::class)
-internal class MonitorWarp(private val journalKey:String="desktop") : AutoCloseable {
+internal class MonitorWarp(
+    private val journalKey:String="desktop",
+    private val retireSurface:(NativeTag,()->Unit)->Unit={_,retire->retire()},
+) : AutoCloseable {
     var mesh: MonitorMesh? = null
         private set
     val needsCurvedSurface get()=retainedCurved==null
@@ -418,9 +421,17 @@ internal class MonitorWarp(private val journalKey:String="desktop") : AutoClosea
 
     @SuppressLint("RestrictedApi")
     override fun close() {
-        // Restore the Compose-owned surface before releasing our independent curved resources.
-        curvedInput?.close(); curvedInput = null;curvedInputPlacement=null
-        retainedCurved?.takeUnless{it.isDisposed}?.let { NativeJournal.native(tag(true),"dispose","target=curved"){it.parent = null; it.dispose()} };retainedCurved=null;curvedState=null
+        // The producer is detached by the desktop owner before closing the warp.
+        curvedInput?.detach(); curvedInput = null;curvedInputPlacement=null
+        retainedCurved?.takeUnless{it.isDisposed}?.let { surface->
+            val retiredTag=tag(true)
+            surface.show("curved",false)
+            retireSurface(retiredTag) {
+                if(!surface.isDisposed)NativeJournal.native(retiredTag,"parent","target=curved attached=false"){surface.parent=null}
+            }
+        }
+        retainedCurved=null;curvedState=null
+        pixelTarget=null;pixelSize=null
         input?.takeUnless{it.isDisposed}?.show("flat",ownerEnabled)
         inputListener = null
         interaction?.let { component -> NativeJournal.native(tag(false),"collider-detach","target=flat"){runCatching { input?.removeComponent(component) }} }

@@ -96,7 +96,10 @@ def main():
     )
     parser.add_argument("--journal-lines", type=int, default=200)
     parser.add_argument(
-        "--context-lines", type=int, default=60, help="Preceding Floatdesk tag lines"
+        "--context-lines",
+        type=int,
+        default=60,
+        help="Floatdesk, wake and layout context lines",
     )
     parser.add_argument("--crash-lines", type=int, default=300)
     parser.add_argument(
@@ -131,6 +134,8 @@ def main():
             "main",
             "-s",
             "FloatdeskNative:I",
+            "FloatdeskWake:I",
+            "FloatdeskLayout:I",
             "Floatdesk:I",
             "Floatdesk:W",
             "Floatdesk:E",
@@ -140,7 +145,11 @@ def main():
         (match, line) for match, line in parse(main_text) if int(match["pid"]) == pid
     ]
     journal = [line for match, line in own if match["tag"] == "FloatdeskNative"]
-    context = [line for match, line in own if match["tag"] == "Floatdesk"]
+    context = [
+        line
+        for match, line in own
+        if match["tag"] in {"Floatdesk", "FloatdeskWake", "FloatdeskLayout"}
+    ]
 
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     args.out.mkdir(parents=True, exist_ok=True)
@@ -148,7 +157,7 @@ def main():
     sections = [
         f"Floatdesk crash report {stamp}",
         f"pid={pid} kind={kind} crash_lines={len(crash)} journal_lines={len(journal)} context_lines={len(context)}",
-        "Journal lines are recorded before each native call, so the last lines precede the failing operation.",
+        "Native calls are journaled before submission. The renderer can abort asynchronously, so compare event times.",
         "",
         "== Crash buffer ==",
         *crash[-args.crash_lines :],

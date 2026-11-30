@@ -38,6 +38,14 @@ MANUAL = [
         "Enlarge the desktop so it overlaps a magnifier. The magnifier stays visible through its cutout and only opaque panes cut holes.",
     ),
     (
+        "reset-support-stress",
+        "Enlarge support panes in curved mode, then press Reset support ten consecutive times. Check pane presentation and watch for an abort.",
+    ),
+    (
+        "large-resize-handles",
+        "In Layout, enlarge the curved desktop and a magnifier. Aim at each and check that its corner handles stay visible and can be grabbed.",
+    ),
+    (
         "child-open-resize-close",
         "In Mountlet, open a child window, resize it with the corner handle, then close it. Repeat three times.",
     ),

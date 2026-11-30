@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.ui.Alignment
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -75,6 +74,7 @@ internal fun DeskContent(
     connection: DeskConnection,
     onDeskRoot:(androidx.xr.scenecore.Entity)->Unit,
     viewer:AtomicReference<Pose?>,
+    sceneActive:Boolean,
     viewerAngles:AtomicReference<FloatArray>,
     workspace: WorkspaceFile,
     onWorkspace: (WorkspaceFile) -> Unit,
@@ -105,7 +105,6 @@ internal fun DeskContent(
     val session = LocalSession.current
     val latest = rememberUpdatedState(workspace)
     val handInputNow=rememberUpdatedState(handInputAllowed)
-    val reloading by connection.reloading
     val layout = workspace.reconcileMonitors(monitors.map { Triple(it.name,it.width,it.height) }).layouts[workspace.activeLayout].orEmpty()
     DiagnosticsPanel(connection,viewer,{handTracking.unitsPerMeter},{viewerAngles.get()},
         workspace.showResources,workspace.experimentalViewedDetail,workspace.viewDetailDebug,workspace.sphericalWarp,workspace.layoutModeActive)
@@ -121,21 +120,22 @@ internal fun DeskContent(
             val next=latest.value.copy(viewDetailDebug=enabled);onWorkspace(next);store.save(next)
         },workspace,{next->store.save(next);onWorkspace(next)},onPage={managerPage=it},onAddFixed=onAddFixed,
             onViewingDistances={nearest,farthest,persist->
-                val next=latest.value.withViewingDistances(nearest,farthest,store.viewerReference,store.viewerUnitsPerMeter)
+                val next=latest.value.withViewingDistances(nearest,farthest)
                 ViewLayers.configure(next.nearestDistanceM,next.farthestDistanceM)
                 onWorkspace(next);if(persist)store.save(next)
             })
     }
-    val thermalPaused by connection.thermalPaused
-    if((reloading || thermalPaused) && layout.isNotEmpty() && !displayControlsOpen) {
-        val screen=layout.first()
-        val pose=Pose(transformPoint(screen.pose,floatArrayOf(0f,0f,.05f)),screen.pose.rotation)
-        SpatialPanel(modifier=placedPanel(pose,.40f,.10f,density,pixelDensity)) {
-            androidx.compose.foundation.layout.Row(Modifier.fillMaxSize().background(Color(0xEE1C2430)).padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                if(!thermalPaused)androidx.compose.material3.CircularProgressIndicator(Modifier.size(24.dp))
-                Text(if(thermalPaused)"Video paused while headset cools" else "Updating screens…",color=Color.White)
-            }
+    if(sceneActive) {
+        val thermalPaused by connection.thermalPaused
+        val reloading by connection.reloading
+        val connectionProblem by connection.problem
+        val message=when {
+            thermalPaused->"Video paused while headset cools"
+            connectionProblem!=null->connectionProblem
+            reloading->"Updating screens…"
+            else->null
         }
+        if(message!=null) ViewStatusPanel(message,!thermalPaused,viewer,{handTracking.unitsPerMeter},density,pixelDensity)
     }
     palmPanel?.takeIf { handInputAllowed || palmEditing }?.let { panel ->
         val unit = panel.unitsPerMeter
@@ -217,7 +217,7 @@ internal fun DeskContent(
         var nativeResizeStartWidth by remember(index) { mutableStateOf(1f) }
         var nativeResizeStartHeight by remember(index) { mutableStateOf(1f) }
         val videoSurface = remember(index) { AtomicReference<Surface?>(null) }
-        val warp = remember(index, session) { MonitorWarp("desktop:$index") }
+        val warp = remember(index, session) { MonitorWarp("desktop:$index",connection::queueDesktopRetirement) }
         val cornerHandles=remember(index,session) { PaneCornerResize() }
         DisposableEffect(cornerHandles) { onDispose { cornerHandles.close();pointerControl.nativeManipulation(index,false) } }
         var frozenMonitor by remember(index) { mutableStateOf<FrozenMonitor?>(null) }
@@ -229,8 +229,23 @@ internal fun DeskContent(
             var maskPose:Pose?=null
             var maskPanes=emptyList<MagnifiedWindow>()
             var masks=emptyList<VideoCutout>()
-            while (isActive) {
+            var surfaceTicket:Long?=null
+            var surfaceDeadline=Long.MAX_VALUE
+            var surfaceOutput:Surface?=null
+            var surfaceQueued=false
+            val surfaceTag=NativeTag("desktop:$index",curved=true)
+            fun settleSurface(reason:String){
+                val ticket=surfaceTicket ?: return
+                surfaceTicket=null
+                surfaceOutput=null
+                NativeJournal.record(surfaceTag,"settled","ticket=$ticket reason=$reason settle_ms=${VideoSurfaceTransactions.SettleMs}")
+                connection.videoSurfaceTransactions.release(ticket,SystemClock.uptimeMillis())
+            }
+            try { while (isActive) {
                 delay(if(connection.thermalPaused.value)100 else 20)
+                val output=surfaceOutput
+                if(output!=null && connection.desktopPresented(index,output))settleSurface("presented")
+                else if(SystemClock.uptimeMillis()>=surfaceDeadline)settleSurface("timeout")
                 if(controlsOpenNow.value) {
                     warp.setVisible(false);cornerHandles.cancel()
                     hands.cancel();pointerControl.clearMonitor(index)
@@ -253,9 +268,14 @@ internal fun DeskContent(
                     // Freeze before the platform DOWN arrives: replacing a native canvas while
                     // the user starts pinching can cancel its input acquisition.
                     connection.presentation().let {warp.presentation(it.rects,it.spacing)}
-                    val sourceSize=connection.workspaceInfo.value?.bounds()
-                    if(warp.qualityResolution(if((file.experimentalViewedDetail && connection.hasViewedDetail() || connection.hasWindowDetail()) && sourceSize!=null)qualityOutputSize(sourceSize[2],sourceSize[3],connection.qualityOutputLimit()) else null))outputResizePending=true
                     val projectionNow=SystemClock.uptimeMillis()
+                    if(connection.videoSurfaceTransactions.isIdle(projectionNow)) {
+                        val sourceSize=connection.workspaceInfo.value?.bounds()
+                        val wantsQuality=file.experimentalViewedDetail && connection.hasViewedDetail() || connection.hasWindowDetail()
+                        val quality=if(wantsQuality && sourceSize!=null)
+                            qualityOutputSize(sourceSize[2],sourceSize[3],connection.qualityOutputLimit()) else null
+                        if(warp.qualityResolution(quality))outputResizePending=true
+                    }
                     val eye=handTracking.points["VIEWER"] ?: handTracking.points["HEAD"]
                     val panes=handTracking.displayedPanes.values.toList()
                     val samePose=maskPose?.let{it.position.contentEquals(screen.pose.position) &&
@@ -266,13 +286,40 @@ internal fun DeskContent(
                         masks=desktopForegroundCutouts(screen.pose,eye,panes,warp.mesh)
                         maskPose=screen.pose;maskPanes=panes;cutoutsAt=projectionNow
                     }
-                    if(!hands.engaged || projectionNow-grabProjectionAt>=100) {
+                    if(outputResizePending || !hands.engaged || projectionNow-grabProjectionAt>=100) {
                         warp.update(current, root, handTracking.points["VIEWER"] ?: handTracking.points["HEAD"], screen, file.sphericalWarp,
                             (hands.busy && !hands.engaged) || nativeMove || nativeResize || handTracking.pointerHeld,
                             forceUpdate=(hands.engaged || !hands.busy) && (nativeGeometryPending || !warp.matchesSize(screen)),
                             viewDirection=handTracking.points["VIEW_DIRECTION"],
                             freezeProjection=(hands.busy && !hands.engaged) || nativeMove || nativeResize || handTracking.pointerHeld,
-                            submitShape={update->connection.tryDesktopShapeUpdate(index,update)},
+                            submitShape={bytes,update->
+                                if(surfaceTicket!=null)false
+                                else if(!file.sphericalWarp || !warp.needsCurvedSurface) {
+                                    connection.videoSurfaceTransactions.isIdle(SystemClock.uptimeMillis()) &&
+                                        connection.tryDesktopShapeUpdate(index,bytes,update)
+                                } else {
+                                    if(!surfaceQueued){
+                                        NativeJournal.record(surfaceTag,"queued","timeout_ms=${VideoSurfaceTransactions.PresentationTimeoutMs}")
+                                        surfaceQueued=true
+                                    }
+                                    val ticket=connection.videoSurfaceTransactions.acquire(SystemClock.uptimeMillis())
+                                    if(ticket==null)false else {
+                                        var started=false
+                                        try{
+                                            connection.tryDesktopShapeUpdate(index,bytes){
+                                                started=true
+                                                surfaceTicket=ticket
+                                                surfaceDeadline=SystemClock.uptimeMillis()+VideoSurfaceTransactions.PresentationTimeoutMs
+                                                surfaceQueued=false
+                                                NativeJournal.record(surfaceTag,"started","ticket=$ticket")
+                                                update()
+                                            }
+                                        }finally{
+                                            if(!started)connection.videoSurfaceTransactions.cancelBeforeSubmission(ticket)
+                                        }
+                                    }
+                                }
+                            },
                             minGeometryIntervalMs=if(connection.limitOptionalRendering)180 else 80,
                             minimumGeometryRadius=dev.floatdesk.client.workspace.ViewLayers.DesktopDistanceM*handTracking.unitsPerMeter,
                             cutouts=masks)
@@ -319,7 +366,7 @@ internal fun DeskContent(
                     }
                     val handleEntity=warp.displayEntity
                     if(handleEntity!=null && file.layoutModeActive && !hands.engaged && handInputNow.value) {
-                        cornerHandles.update(current,handleEntity,screen.physicalWidthM,screen.physicalHeightM,handTracking.unitsPerMeter,ViewLayers.DesktopDistanceM,handTracking,pointerControl.aimedAt(index)) { active,factor ->
+                        cornerHandles.update(current,handleEntity,screen.physicalWidthM,screen.physicalHeightM,handTracking.unitsPerMeter,ViewLayers.DesktopDistanceM,handTracking,pointerControl.aimedAt(index),warp.mesh,connection::tryNativeMeshUpdate) { active,factor ->
                             if(!handInputNow.value || hands.engaged) { nativeResize=false; return@update }
                             val existing=latest.value.monitorAt(index) ?: return@update
                             if(active && !nativeResize) {
@@ -349,17 +396,24 @@ internal fun DeskContent(
                         if (videoSurface.get() !== display) {
                             warp.coordinateParent?.let(onDeskRoot)
                             videoSurface.set(display)
+                            if(surfaceTicket!=null)surfaceOutput=display
                             connection.attachSurface(index, display)
                         }
                     }
                     if(outputResizePending){connection.refreshOutput(index);outputResizePending=false}
                     warp.syncCurvedInput(current)
+                } catch (failure: kotlinx.coroutines.CancellationException) {
+                    throw failure
                 } catch (failure: Exception) {
+                    settleSurface("failed")
                     Log.e("Floatdesk", "Could not update spherical monitor", failure)
                     nativeMove=false;nativeResize=false
                     pointerControl.nativeManipulation(index,false);onManipulate(false)
                     delay(1000)
                 }
+            }
+            } finally {
+                settleSurface("cancelled")
             }
         }
         LaunchedEffect(hands.engaged, session) {
@@ -448,6 +502,7 @@ internal fun DeskContent(
         ) {
             onSurfaceCreated { surface ->
                 val current = session ?: return@onSurfaceCreated
+                videoSurface.getAndSet(null)?.let { connection.detachSurface(index,it) }
                 val display = warp.attach(current, surface, latest.value.monitorAt(index) ?: placement, pixelDensity, inputPolicy::onInputEvent,onHover={ side, point, flat, width, height ->
                     pointerControl.hover(index,side,point,flat,width,height,SystemClock.uptimeMillis())
                 },forwardGaze={latest.value.layoutModeActive},hideHandMarker={connection.cursorLocation?.key=="desktop"})
@@ -461,7 +516,7 @@ internal fun DeskContent(
                 nativeMove=false;nativeResize=false;angularHand=null;angularPending=null;angularDrag.clear();nativeGeometryPending=false
                 onManipulate(false)
                 val previousSurface=videoSurface.getAndSet(null)
-                connection.detachSurface(index,previousSurface)
+                if(previousSurface!=null)connection.detachSurface(index,previousSurface)
                 hands.cancel()
                 warp.close()
                 pointerControl.clearMonitor(index)

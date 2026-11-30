@@ -301,6 +301,8 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
         } finally {GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0)}
     }
 
+    @Volatile var lastPresentedSurface:Surface?=null
+        private set
     @Volatile var lastPresentedAt=0L
         private set
 
@@ -313,6 +315,7 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
                 check(EGL14.eglMakeCurrent(display,pbuffer,pbuffer,context))
                 if(window!=EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display,window)
                 window=EGL14.EGL_NO_SURFACE; target=surface
+                lastPresentedSurface=null
                 if(surface!=null && surface.isValid) {
                     window=EGL14.eglCreateWindowSurface(display,config,surface,intArrayOf(EGL14.EGL_NONE),0)
                     check(window!=EGL14.EGL_NO_SURFACE) { "could not bind video output" }
@@ -538,7 +541,10 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
         drawInk(w[0],h[0],ink)
         ink.keyLabel?.let{drawKeyLabel(it,w[0],h[0])}
         check(EGL14.eglSwapBuffers(display,window)) { "video swap failed" }
-        if(activeMirror==null)lastPresentedAt=android.os.SystemClock.elapsedRealtime()
+        if(activeMirror==null){
+            lastPresentedAt=android.os.SystemClock.elapsedRealtime()
+            lastPresentedSurface=target
+        }
         lastDraw=System.nanoTime();submitNs+=lastDraw-drawStarted;swaps++;outputPresented?.invoke()
         return true
     }

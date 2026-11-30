@@ -479,25 +479,55 @@ internal class DeskConnection(
 
     @Synchronized
     fun projection(index:Int,value:ViewProjection?) {viewProjections[index]=value;decoders[index]?.projection(value)}
-    internal val paneSurfaceTransactions=dev.floatdesk.client.PaneSurfaceTransactions()
-    private var nextNativeMeshUpdate=0L
+    internal val videoSurfaceTransactions=dev.floatdesk.client.VideoSurfaceTransactions()
+    private val retireDesktopSurfaces=object:Runnable {
+        override fun run() {
+            if(videoSurfaceTransactions.pumpRetirements(android.os.SystemClock.uptimeMillis()))
+                main.postDelayed(this,32)
+        }
+    }
+
+    internal fun queueDesktopRetirement(tag:dev.floatdesk.client.NativeTag,retire:()->Unit) {
+        dev.floatdesk.client.NativeJournal.record(tag,"queued","operation=retire")
+        videoSurfaceTransactions.enqueueRetirement { ticket->
+            dev.floatdesk.client.NativeJournal.record(tag,"started","ticket=$ticket operation=retire")
+            try {
+                retire()
+            } catch(failure:Exception) {
+                Log.w("Floatdesk","Desktop surface retirement failed",failure)
+            } finally {
+                dev.floatdesk.client.NativeJournal.record(tag,"settled","ticket=$ticket reason=retired settle_ms=${dev.floatdesk.client.VideoSurfaceTransactions.SettleMs}")
+            }
+        }
+        if(!main.hasCallbacks(retireDesktopSurfaces))main.post(retireDesktopSurfaces)
+    }
+    private val nativeMeshBudget=dev.floatdesk.client.NativeMeshBudget()
+    private var nextOversizedMeshLog=0L
+
     /** Let an arriving child become visible before replacing a desktop cutout mesh. */
     fun deferNativeMeshUpdates(){
-        nextNativeMeshUpdate=maxOf(nextNativeMeshUpdate,android.os.SystemClock.uptimeMillis()+64L)
+        nativeMeshBudget.deferUntil(android.os.SystemClock.uptimeMillis()+64L)
     }
+
+    fun tryNativeMeshUpdate(submit:()->Boolean):Boolean=tryNativeMeshUpdate(0L,submit)
 
     /** Mesh replacements share one SceneCore command queue, even across different video decoders. */
-    fun tryNativeMeshUpdate(submit:()->Boolean):Boolean {
+    fun tryNativeMeshUpdate(uploadBytes:Long,submit:()->Boolean):Boolean {
         val now=android.os.SystemClock.uptimeMillis()
-        if(now<nextNativeMeshUpdate || thermalPaused.value)return false
-        if(!submit())return false
-        nextNativeMeshUpdate=now+if(limitOptionalRendering)64 else 32
-        return true
+        if(thermalPaused.value)return false
+        if(!dev.floatdesk.client.NativeMeshBudget.accepts(uploadBytes) && now>=nextOversizedMeshLog){
+            nextOversizedMeshLog=now+1000L
+            Log.w("Floatdesk","Native mesh upload deferred bytes=$uploadBytes limit=${dev.floatdesk.client.NativeMeshBudget.MaxUploadBytes}")
+        }
+        return nativeMeshBudget.trySubmit(now,if(limitOptionalRendering)64L else 32L,uploadBytes,submit)
     }
 
-    fun tryDesktopShapeUpdate(index:Int,update:()->Unit):Boolean {
+    fun desktopPresented(index:Int,surface:Surface):Boolean =
+        decoders[index]?.windowRenderer()?.lastPresentedSurface===surface
+
+    fun tryDesktopShapeUpdate(index:Int,uploadBytes:Long,update:()->Unit):Boolean {
         val compositor=decoders[index]?.windowRenderer()
-        return tryNativeMeshUpdate {
+        return tryNativeMeshUpdate(uploadBytes) {
             if(compositor!=null)compositor.tryShapeUpdate(update) else {update();true}
         }
     }

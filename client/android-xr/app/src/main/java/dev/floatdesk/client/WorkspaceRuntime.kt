@@ -20,8 +20,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
@@ -146,6 +144,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
     LaunchedEffect(deviceInteractive,activityResumed,xrResumed,spatialUiAvailable) {
         val ready=deviceInteractive && activityResumed && xrResumed && spatialUiAvailable
         if(ready)delay(350) // Full Space capabilities can briefly flap during transition.
+        Log.i("FloatdeskWake","ready=$ready interactive=$deviceInteractive activity_resumed=$activityResumed xr_resumed=$xrResumed spatial_available=$spatialUiAvailable")
         sceneActive=ready
         connection.setRenderingActive(ready)
     }
@@ -903,7 +902,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 store.viewerReference=reference
                 store.viewerUnitsPerMeter=unitsPerMeter
                 if(workspace.legacyDistances && pendingOriginSeat==null){
-                    workspace=workspace.withViewingDistances(ViewLayers.DefaultNearestM,ViewLayers.DefaultFarthestM,reference,unitsPerMeter).copy(legacyDistances=false)
+                    workspace=workspace.withViewingDistances(ViewLayers.DefaultNearestM,ViewLayers.DefaultFarthestM).copy(legacyDistances=false)
                     ViewLayers.configure(workspace.nearestDistanceM,workspace.farthestDistanceM)
                     store.save(workspace)
                 }
@@ -1686,6 +1685,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 connection = connection,
                 onDeskRoot={root->if(deskSpace.getAndSet(root)!==root)deskRootVersion++},
                 viewer=displayHead,
+                sceneActive=sceneActive,
                 viewerAngles=viewHalfAngles,
                 workspace = workspace,
                 onWorkspace = {
@@ -1966,20 +1966,6 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             }
         }
 
-        val connectionProblem by connection.problem
-        val problemHead=remember(connectionProblem!=null,displayHead.get()==null){displayHead.get()}
-        if(connectionProblem!=null && !displayControlsOpen)problemHead?.let{head->
-            val unit=handTracking.unitsPerMeter
-            val scale=ViewLayers.sizeScale(1)
-            val pose=Pose(transformPoint(head,floatArrayOf(0f,-.12f*unit*scale,-ViewLayers.ControlsDistanceM*unit)),head.rotation)
-            Subspace{SpatialPanel(modifier=placedPanel(pose,.30f*unit,.075f*unit,density,pixelDensity,scale=scale)){
-                androidx.compose.foundation.layout.Row(Modifier.fillMaxSize().background(Color(0xF02A1F1C)).padding(10.dp),
-                    verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)){
-                    androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp),color=Color(0xFFFFC27A),strokeWidth=2.dp)
-                    Text(connectionProblem.orEmpty(),color=Color.White,fontSize=12.sp)
-                }
-            }}
-        }
         val toolbarWindow=openToolbarWindow
         val toolbarSource=systemInfo?.windows?.firstOrNull{it.id==toolbarWindow}
         var hoveredToolbarTooltip by remember(toolbarTarget){mutableStateOf<WindowToolbarTooltip?>(null)}

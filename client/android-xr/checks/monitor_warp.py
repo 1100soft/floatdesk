@@ -126,6 +126,7 @@ stubs += """
 internal class CurvedMonitorInput(var mesh: MonitorMesh,val entity: Entity) {
     fun update(next:MonitorMesh) {mesh=next}
     fun close() { entity.dispose() }
+    fun detach() { entity.component=null;entity.enabled=false;entity.parent=null }
     companion object {
         var last: CurvedMonitorInput? = null
         var afterCreate: (() -> Unit)? = null
@@ -147,7 +148,9 @@ suspend fun main() {
     val session = Session(); val root = Entity(); val screen = MonitorPlacement(.8f,.45f)
     val input = SurfaceEntity.create(session,SurfaceEntity.Shape.Quad(FloatSize2d(.8f,.45f)))
     input.parent = root; input.setPose(Pose(Vector3(.1f,0f,-1f))); input.setAlpha(.8f)
-    val warp = MonitorWarp()
+    var queueRetirement=true
+    val retiring=mutableListOf<()->Unit>()
+    val warp = MonitorWarp { _,retire -> if(queueRetirement)retiring.add(retire) else retire() }
     val output = warp.attach(session,input.getSurface(),screen)
     check(warp.coordinateParent===root)
     val video = session.scene.entities.single { it.getSurface() === output }
@@ -209,7 +212,10 @@ suspend fun main() {
     val secondCurved=session.scene.entities.last()
     check(secondCurved === curvedVideo && secondCurved.disposeCount==0)
     warp.close(); warp.close()
-    check(secondCurved.disposeCount == 1 && input.disposeCount == 0)
+    check(retiring.size==1 && secondCurved.parent===root && !secondCurved.enabled)
+    retiring.single()()
+    queueRetirement=false
+    check(secondCurved.parent==null && !secondCurved.enabled && secondCurved.disposeCount==0 && input.disposeCount==0)
     check(input.enabled && input.getAlpha() == .8f && input.parent === root)
     session.scene.activitySpace.setPose(Pose(Vector3(.3f,-.5f,1.2f)))
     val events = mutableListOf<SpatialInputEvent>()
@@ -342,16 +348,16 @@ suspend fun main() {
     check(originalPixels==IntSize2d(screen.pixelWidth,screen.pixelHeight))
     SystemClock.now+=100
     val larger=screen.copy(physicalWidthM=screen.physicalWidthM*1.2f)
-    warp.update(session,root,floatArrayOf(0f,0f,0f),larger,true,false,submitShape={false})
+    warp.update(session,root,floatArrayOf(0f,0f,0f),larger,true,false,submitShape={_,_->false})
     check(warp.mesh===prior && !warp.matchesSize(larger))
-    warp.update(session,root,floatArrayOf(0f,0f,0f),larger,true,false,submitShape={ submit->submit();true })
+    warp.update(session,root,floatArrayOf(0f,0f,0f),larger,true,false,submitShape={ bytes,submit->check(bytes>0);submit();true })
     check(warp.matchesSize(larger) && shown.pixelDimensions==originalPixels)
 
 
     warp.close()
     val journal=NativeJournal.recent()
     check(journal.any{it.contains("pane=desktop") && it.contains("op=create") && it.contains("target=curved")})
-    check(journal.indexOfLast{it.contains("op=dispose") && it.contains("target=curved")}>journal.indexOfLast{it.contains("op=create") && it.contains("target=curved")})
+    check(journal.indexOfLast{it.contains("op=parent") && it.contains("target=curved attached=false")}>journal.indexOfLast{it.contains("op=create") && it.contains("target=curved")})
     println("Passed: native matrix localization and independent left/right sequences, flat Compose surface/input/alpha/parent preserved, separate curved video and interaction ownership, mode-switch surface restoration, curvature freezes while held, video UVs, cleanup")
 }
 '''

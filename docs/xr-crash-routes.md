@@ -23,6 +23,63 @@ On 30 November 2026 the crash buffer recorded the known SplitEngine unknown-mate
 
 At headset time 14:19:17 on 30 November, pid 8644 aborted on `imp_bg_wk` with the same unknown-material signature (material 5326). The wearer reported pressing Reset support after scaling up support objects. The native journal had rotated before capture, so the last replacement is unknown. Report: `.agent-artifacts/crash-reports/xr-crash-20261130-112153-pid8644.txt`.
 
+### Reopen after wake, 30 November 2026
+
+The wearer reported repeated crashes opening Floatdesk after wake and recovery after closing it from the system menu. All four retained reports show the SplitEngine unknown-material abort on `imp_bg_wk`. Activity Manager logged a new process and Activity creation for each retry. The first three died roughly five seconds after Activity creation, so the loop spanned fresh processes. The fourth survived almost four minutes. The main-buffer journal had rotated for all four. The buffer does not establish the waking operation, the failing surface, or why the system-menu close helped.
+
+| Headset time | PID | Material | Report |
+| --- | --- | --- | --- |
+| 14:47:22.876 | 12722 | 114 | `.agent-artifacts/crash-reports/xr-crash-20261130-115548-pid12722.txt` |
+| 14:47:31.437 | 12926 | 82 | `.agent-artifacts/crash-reports/xr-crash-20261130-115548-pid12926.txt` |
+| 14:47:40.451 | 13100 | 97 | `.agent-artifacts/crash-reports/xr-crash-20261130-115547-pid13100.txt` |
+| 14:51:45.337 | 13286 | 2090 | `.agent-artifacts/crash-reports/xr-crash-20261130-115548-pid13286.txt` |
+
+### Gray reopen and repeat aborts, 30 November 2026 evening
+
+The wearer reported a gray rectangle after stand-by, followed by three crashes on reopen while the magnifier or vertical panel was appearing. Activity Manager recorded a fresh process for each reopen. SplitEngine reported an unknown material on `imp_bg_wk` in all three. The native journal tails had rotated. The gray frame’s cause and the preceding native operations remain unknown. Android reported severe thermal status during later inspection. Floatdesk’s policy still pauses at critical and resumes after sustained moderate or cooler. The logs did not establish the frequency or cause of earlier thermal pauses.
+
+| Headset time | PID | Material | Report |
+| --- | --- | --- | --- |
+| 20:48:04.670 | 29231 | 120 | `.agent-artifacts/crash-reports/xr-crash-20261130-180114-pid29231.txt` |
+| 20:48:14.688 | 29474 | 106 | `.agent-artifacts/crash-reports/xr-crash-20261130-180114-pid29474.txt` |
+| 20:48:22.866 | 29675 | 90 | `.agent-artifacts/crash-reports/xr-crash-20261130-180114-pid29675.txt` |
+
+### Journaled startup abort after serialized allocation, 30 November 2026 evening
+
+At 21:20:26.921 headset time, PID 31991 aborted in SplitEngine with unknown material 131 after the updated APK was installed. Tickets 1 through 5 each logged presentation and settled before the next started. The horizontal shell panel (`shell:23068782`, ticket 6) attached its producer at 21:20:26.704, 217 ms before the abort. No presentation for that panel preceded the abort. Desktop shape submissions continued during the startup sequence, and the desktop texture resized at 21:20:24.977 during ticket 4’s settle interval. The trace confirms the abort can recur with serialized video allocations. It does not map material 131 to a surface or identify the command that invalidated it. Report: `.agent-artifacts/crash-reports/xr-crash-20261130-182034-pid31991.txt`.
+
+Three more launches produced the same SplitEngine signature, with journal tails. Two aborted after the same fixed magnifier attached, before it presented. The third aborted after the reference pane presented, with two menu panes earlier in the sequence whose tickets timed out. This places the failure around several different surface transactions.
+
+| Headset time | PID | Material | Last relevant sequence | Report |
+| --- | --- | --- | --- | --- |
+| 21:20:39.568 | 32261 | 86 | Fixed magnifier producer attached 130 ms before abort | `.agent-artifacts/crash-reports/xr-crash-20261130-182204-pid32261.txt` |
+| 21:20:54.928 | 32429 | 155 | Reference pane presented 186 ms before abort, after two menu tickets timed out | `.agent-artifacts/crash-reports/xr-crash-20261130-182204-pid32429.txt` |
+| 21:21:53.788 | 535 | 86 | Same fixed magnifier producer attached 47 ms before abort | `.agent-artifacts/crash-reports/xr-crash-20261130-182219-pid535.txt` |
+
+### Startup after deferring adaptive desktop texture resize, 30 November 2026 evening
+
+The cold-start matrix reproduced the same SplitEngine unknown-material abort at 21:47:11.692 on PID 3520 (material 74). XR was ready and the desktop and reference had presented. The fixed magnifier attached its producer about 230 ms before the abort and had yet to present. The journal shows the curved desktop’s initial texture setup only, with no adaptive texture resize before the abort. Producer detach and reattach lines logged during the abort followed its timestamp. The adaptive resize overlap is therefore unnecessary for this crash to occur. Report: `.agent-artifacts/crash-reports/xr-crash-20261130-184710-pid3520.txt`.
+
+The same build also aborted at 21:47:23.192 in PID 3836 (material 88). The journal had rotated. Report: `.agent-artifacts/crash-reports/xr-crash-20261130-185103-pid3836.txt`.
+
+With ordinary desktop shape submissions also gated, PID 4802 presented the desktop and panes and passed the initial cold-start check, then aborted at 21:50:04.337 (material 75). The fixed magnifier had cancelled its first source before presentation at 21:50:04.007. It reattached a different producer to the same canvas at 21:50:04.058 without a new ticket. The desktop then resized once the scheduler’s settle interval expired, 9 ms before the abort. This identifies a gap in first-presentation serialization during source changes. The abort remains asynchronous and the journal cannot map the material ID to the failed operation. Report: `.agent-artifacts/crash-reports/xr-crash-20261130-185102-pid4802.txt`.
+
+### Restore, Reset and Mountlet follow-up, 30 November 2026 evening
+
+The wearer reported initial stability on restart and Reset support, then instability after repeating Restore and Reset and trying Mountlet. The crash buffer has 14 SplitEngine unknown-material aborts between 22:38:43 and 22:44:59 headset time. Ten consecutive fresh processes between 22:42 and 22:44 aborted within 5 to 11 seconds of launch. The original process, PID 9264, had run for about eight minutes before its abort. The main log had rotated by collection, so there is no action-to-abort attribution for this sequence. Representative reports are `.agent-artifacts/crash-reports/xr-crash-20261130-203133-pid9264.txt` and `.agent-artifacts/crash-reports/xr-crash-20261130-203119-pid13830.txt`.
+
+A subsequent cold launch reproduced the abort without Restore, Reset or a Mountlet test. PID 17151 aborted at 23:31:57.976. A fixed magnifier presented at 23:31:57.591 and its transaction released at 23:31:57.668 with a 300 ms settle interval. The desktop shape summary logged at 23:31:57.972. The next pane's ticket began at 23:31:58.018, after the native abort timestamp. The teardown queue had not been exercised. The trace narrows the sequence to resumed desktop shape work after a magnifier presented. It cannot identify the invalid material or command. Report: `.agent-artifacts/crash-reports/xr-crash-20261130-203203-pid17151.txt`.
+
+An immediate relaunch, PID 17450, aborted again at 23:32:10.639. The reference pane’s transaction released at 23:32:10.281. A fixed magnifier acquired the next ticket at 23:32:10.582 and submitted its create call at 23:32:10.627, 12 ms before the abort. No desktop shape submission is identified between the tickets in this trace. Report: `.agent-artifacts/crash-reports/xr-crash-20261130-203305-pid17450.txt`. Geometry logging is now rate-limited, and crash reports include layout action context alongside wake state.
+
+The Mountlet child never became visible to the wearer, so its open/close acceptance check could not begin. This matches the known exact-size crop mismatch documented in the regression requirements. The current incident did not preserve per-frame crop logs.
+
+### Reset support after Restore with layout context
+
+On an established process (PID 21260), Restore reported success at 00:22:37.996 headset time. Reset support applied at 00:26:35.610. Two replacement magnifiers then presented and settled. SplitEngine aborted at 00:26:37.040. The app subsequently journaled the vertical shell panel’s previous canvas retirement at 00:26:37.062 and new canvas creation at 00:26:37.164. The renderer abort was asynchronous. This sequence implicates the transition period, with no material ID mapping to a particular surface. Subsequent launches also aborted. PID 21891 aborted shortly after the horizontal panel settled and PID 22179 while another magnifier was being initialized. Reports are `.agent-artifacts/crash-reports/xr-crash-20261130-212928-pid21260.txt`, `.agent-artifacts/crash-reports/xr-crash-20261130-212928-pid21891.txt` and `.agent-artifacts/crash-reports/xr-crash-20261130-212929-pid22179.txt`.
+
+After the staged texture initialization build, the wearer reported that Reset support appears to have stopped crashing. The full stress sequence remains open.
+
 ## Reported routes to keep in the device matrix
 
 - Open and close Workspace, especially while a curved pane is visible. Enter Layout with guides and resize handles active. Toggle diagnostics during active streaming.

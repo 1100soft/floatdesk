@@ -11,7 +11,8 @@ assert 'import android' not in source and 'import androidx' not in source, 'Nati
 panel=(ROOT/'WindowMagnifierPanel.kt').read_text()
 for marker in ('resources.lifecycle.allocate()','resources.lifecycle.textureSettled()','resources.lifecycle.attachProducer()','resources.lifecycle.attachInput()','lifecycle.retire('):
     assert marker in panel, f'magnifier panes must use the surface lifecycle: {marker}'
-transactions=(ROOT/'PaneSurfaceTransactions.kt').read_text().split('\n',1)[1]
+transactions=(ROOT/'VideoSurfaceTransactions.kt').read_text().split('\n',1)[1]
+budget=(ROOT/'NativeMeshBudget.kt').read_text().split('\n',1)[1]
 main='''
 class Port(val calls:MutableList<String>):NativeVideoPort{
     override fun detachProducer(){calls.add("producer")}
@@ -40,24 +41,58 @@ fun main(){
     check(s.allocate() && s.allocated() && s.retire(Port(partial)) && partial==listOf("geometry")) // Retire during texture init.
     check(s.allocate() && s.allocationFailed() && s.state==NativeSurfaceState.Released && s.allocate())
     check(lines.any{it.contains("op=retire")})
-    val queue=PaneSurfaceTransactions()
+    check(VideoSurfaceTransactions.needsPresentationTicket(replaceCanvas=true,hasPresented=true))
+    check(VideoSurfaceTransactions.needsPresentationTicket(replaceCanvas=false,hasPresented=false))
+    check(!VideoSurfaceTransactions.needsPresentationTicket(replaceCanvas=false,hasPresented=true))
+    val queue=VideoSurfaceTransactions()
+    check(queue.isIdle(0L))
+    val rejected=checkNotNull(queue.acquire(0L))
+    check(!queue.isIdle(0L))
+    queue.cancelBeforeSubmission(rejected)
     val first=checkNotNull(queue.acquire(0L))
+    queue.cancelBeforeSubmission(rejected)
     check(queue.acquire(200L)==null)
     queue.release(first+1L,200L)
     check(queue.acquire(200L)==null)
     queue.release(first,200L)
-    val settled=200L+PaneSurfaceTransactions.SettleMs
+    val settled=200L+VideoSurfaceTransactions.SettleMs
+    check(!queue.isIdle(settled-1L))
     check(queue.acquire(settled-1L)==null)
+    check(queue.isIdle(settled))
     val second=checkNotNull(queue.acquire(settled))
     queue.release(first,settled)
-    check(queue.acquire(settled+PaneSurfaceTransactions.PresentationTimeoutMs)==null)
-    queue.release(second,settled+PaneSurfaceTransactions.PresentationTimeoutMs)
-    check(queue.acquire(settled+PaneSurfaceTransactions.PresentationTimeoutMs+PaneSurfaceTransactions.SettleMs)!=null)
+    check(queue.acquire(settled+VideoSurfaceTransactions.PresentationTimeoutMs)==null)
+    queue.release(second,settled+VideoSurfaceTransactions.PresentationTimeoutMs)
+    check(queue.acquire(settled+VideoSurfaceTransactions.PresentationTimeoutMs+VideoSurfaceTransactions.SettleMs)!=null)
+    val retiring=VideoSurfaceTransactions()
+    val allocation=checkNotNull(retiring.acquire(0L))
+    val retired=mutableListOf<Long>()
+    repeat(2){retiring.enqueueRetirement { ticket->retired+=ticket }}
+    check(retiring.pumpRetirements(100L) && retired.isEmpty())
+    retiring.release(allocation,100L)
+    val firstRetirement=100L+VideoSurfaceTransactions.SettleMs
+    check(retiring.acquire(firstRetirement)==null)
+    check(retiring.pumpRetirements(firstRetirement-1L) && retired.isEmpty())
+    check(retiring.pumpRetirements(firstRetirement) && retired.size==1)
+    check(retiring.pumpRetirements(firstRetirement+1L) && retired.size==1)
+    val secondRetirement=firstRetirement+VideoSurfaceTransactions.SettleMs
+    check(!retiring.pumpRetirements(secondRetirement) && retired.size==2)
+    check(retiring.acquire(secondRetirement+VideoSurfaceTransactions.SettleMs-1L)==null)
+    check(retiring.acquire(secondRetirement+VideoSurfaceTransactions.SettleMs)!=null)
+    val gate=NativeMeshBudget()
+    val limit=NativeMeshBudget.MaxUploadBytes
+    check(!gate.trySubmit(0L,32L,limit+1){error("Over-budget upload ran")})
+    check(!gate.trySubmit(0L,32L,limit){false})
+    check(gate.trySubmit(0L,32L,limit){true})
+    check(!gate.trySubmit(31L,32L,0L){error("Second command ran in the pacing interval")})
+    gate.deferUntil(64L)
+    check(!gate.trySubmit(63L,32L,1L){error("Deferred command ran early")})
+    check(gate.trySubmit(64L,32L,1L){true})
     println("Passed: native surface lifecycle refuses out-of-order allocation, attachment, presentation and retirement, and retires producer and input before geometry")
 }
 '''
 lib=Path(sys.argv[1]);stdlib=next(lib.glob('kotlin-stdlib-*.jar'))
 with tempfile.TemporaryDirectory(prefix='floatdesk-surface-') as temp:
-    code=Path(temp)/'SurfaceLifecycleCheck.kt';code.write_text(native_journal()+source.split('\n',1)[1]+transactions+main)
+    code=Path(temp)/'SurfaceLifecycleCheck.kt';code.write_text(native_journal()+source.split('\n',1)[1]+transactions+budget+main)
     subprocess.run(['java','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(code)],check=True)
     subprocess.run(['java','-cp',temp+':'+str(stdlib),'SurfaceLifecycleCheckKt'],check=True)

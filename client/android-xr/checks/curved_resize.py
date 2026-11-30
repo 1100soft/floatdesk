@@ -160,10 +160,28 @@ fun main() {
         println("$label: aligned backing frame clearance=$minGap; full dynamic outline is contained")
     }
     val mesh=MonitorMesh(.8f,.5f,floatArrayOf(-.2f,-.3f,1.2f)); val frame=curvedResizeFrame(mesh)
+    val enlarged=MonitorMesh(3.3f,2.1f,floatArrayOf(.25f,-.2f,3f))
+    for(x in listOf(-1,1))for(y in listOf(-1,1)){
+        val flat=floatArrayOf(x*enlarged.width*.5f,y*enlarged.height*.5f,0f)
+        val projected=enlarged.project(flat,onTriangles=true)
+        val handle=resizeHandlePosition(x,y,enlarged.width,enlarged.height,enlarged,enlarged.eye,.01f)
+        val ray=unit(FloatArray(3){enlarged.eye[it]-projected[it]})
+        for(axis in 0..2)near(handle[axis],projected[axis]+.01f*ray[axis])
+        check(kotlin.math.abs(handle[2]-flat[2])>.05f)
+    }
+    // The same corner keeps its angular size when the native parent scale changes.
+    for(scale in listOf(.5f,1f,2f)){
+        val rangeLocal=3f/scale
+        near(resizeHandleEdge(rangeLocal*scale,1f/scale)*scale,resizeHandleEdge(3f,1f))
+    }
     val session=Session();val parent=Entity();val video=Entity().also { it.parent=parent;it.pose=Pose(Vector3(.2f,0f,0f));it.scale=.8f }
-    val handles=MonitorSystemControls();val events=mutableListOf<Float>();val phases=mutableListOf<SystemMovePhase>()
+    var allowShape=false
+    val handles=MonitorSystemControls{submit->allowShape && submit()};val events=mutableListOf<Float>();val phases=mutableListOf<SystemMovePhase>()
     fun update(m:MonitorMesh?=mesh,enabled:Boolean=true) = handles.update(session,video,m,.8f,.5f,mesh.eye,1f,enabled,
         onResize={ _,factor -> events.add(factor) },onMove={ phase,_ -> phases.add(phase) })
+    update()
+    check(session.entities.isEmpty())
+    allowShape=true
     update()
     val root=session.entities.single() as SurfaceEntity;val component=root.resize!!;val move=root.move!!
     check(root!==video && root.parent===parent && root.scale==.8f && video.move==null && !move.scaleInZ)
@@ -195,6 +213,12 @@ fun main() {
     update();check(root.pose==dragged) // Native move owns pose until release.
     move.listener.onMoveEnd(root,Ray(),dragged,1.2f,null)
     check(phases==listOf(SystemMovePhase.START,SystemMovePhase.UPDATE,SystemMovePhase.END))
+    val retainedShape=root.shape
+    val retainedBounds=component.affordanceSize
+    allowShape=false
+    update(null)
+    check(root.shape===retainedShape && component.affordanceSize==retainedBounds)
+    allowShape=true
     update(null)
     check(root.pose.translation.z<0f && root.move===move) // Same system rectangle supports flat mode.
     val flat=flatResizeFrame(.8f,.5f,mesh.eye)
@@ -213,7 +237,7 @@ fun main() {
     check(active.parent==null && active.move==null && active.resize==null)
     handles.close()
     // UI panes reuse the projected frame without a second native movement path.
-    val paneSession=Session();val paneControls=MonitorSystemControls()
+    val paneSession=Session();val paneControls=MonitorSystemControls{it()}
     paneControls.update(paneSession,video,mesh,mesh.width,mesh.height,mesh.eye,1f,true,
         onResize={_,_->},onMove={_,_->error("Pane movement belongs to direct input")},
         allowMove=false,minimumWidth=.01f,minimumHeight=.02f)
@@ -222,7 +246,7 @@ fun main() {
     near(paneRoot.resize!!.affordanceSize.width,(paneRoot.shape as SurfaceEntity.Shape.Quad).size.width)
     paneControls.setVisible(false);check(!paneRoot.enabled)
     paneControls.close()
-    val bigSession=Session();val bigHandles=MonitorSystemControls()
+    val bigSession=Session();val bigHandles=MonitorSystemControls{it()}
     val initialWidth=3.328259f;val initialHeight=2.0801616f
     val initialBig=MonitorMesh(initialWidth,initialHeight,floatArrayOf(0f,0f,1.887f),focus=floatArrayOf(0f,0f))
     val initialBigFrame=curvedResizeFrame(initialBig)

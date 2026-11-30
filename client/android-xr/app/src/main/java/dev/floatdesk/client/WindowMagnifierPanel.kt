@@ -88,18 +88,21 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
         fun settle(reason:String){
             val lease=ticket ?: return
             ticket=null
-            NativeJournal.record(resources.tag(),"settled","ticket=$lease reason=$reason settle_ms=${PaneSurfaceTransactions.SettleMs}")
-            connection.paneSurfaceTransactions.release(lease,android.os.SystemClock.uptimeMillis())
+            NativeJournal.record(resources.tag(),"settled","ticket=$lease reason=$reason settle_ms=${VideoSurfaceTransactions.SettleMs}")
+            connection.videoSurfaceTransactions.release(lease,android.os.SystemClock.uptimeMillis())
         }
         try{
-            if(!keepGeometry || resources.listener==null){
-                NativeJournal.record(resources.tag(),"queued","timeout_ms=${PaneSurfaceTransactions.PresentationTimeoutMs}")
+            val replaceCanvas=!keepGeometry || resources.listener==null
+            if(VideoSurfaceTransactions.needsPresentationTicket(replaceCanvas,resources.hasFrame)){
+                NativeJournal.record(resources.tag(),"queued","timeout_ms=${VideoSurfaceTransactions.PresentationTimeoutMs}")
                 while(ticket==null){
                     if(!connection.thermalPaused.value)
-                        ticket=connection.paneSurfaceTransactions.acquire(android.os.SystemClock.uptimeMillis())
+                        ticket=connection.videoSurfaceTransactions.acquire(android.os.SystemClock.uptimeMillis())
                     if(ticket==null)delay(32)
                 }
                 NativeJournal.record(resources.tag(),"started","ticket=$ticket")
+            }
+            if(replaceCanvas){
                 if(regionId!=null && resources.entity!=null)android.util.Log.i("Floatdesk",
                     "child canvas replace owner=$captureId child=$regionId previous=${old?.id} generation=${resources.generation} requested=${requested.width}x${requested.height}")
                 resources.detachSurface()
@@ -140,11 +143,13 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 val pixelSize=if(sphericalFit)dev.floatdesk.client.net.WindowCaptureFormat.size(
                     RenderPolicy.WindowDimension,RenderPolicy.WindowDimension)
                 else dev.floatdesk.client.net.WindowCaptureFormat.canvasSize(target.sourceWidth,target.sourceHeight)
+                val initialShape=if(baseCanvas!=null){
+                    val mesh=requireNotNull(baseCanvas.mesh)
+                    nativeVideoMesh(VideoGeometry(mesh.positions,mesh.videoTexCoords,mesh.indices))
+                }else shape(target)
+                val uploadBytes=nativeShapeUploadBytes(initialShape)
+                check(NativeMeshBudget.accepts(uploadBytes)){"Pane mesh exceeds the native upload budget"}
                 fun createSurface():Boolean {
-                    val initialShape=if(baseCanvas!=null){
-                        val mesh=requireNotNull(baseCanvas.mesh)
-                        nativeVideoMesh(VideoGeometry(mesh.positions,mesh.videoTexCoords,mesh.indices))
-                    }else shape(target)
                     resources.retain(initialShape)
                     resources.surfaceGeneration++
                     check(resources.lifecycle.allocate()){"Previous native surface was not retired"}
@@ -157,18 +162,24 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                     resources.entity=entity
                     resources.baseGeometry=baseCanvas ?: target
                     resources.show(entity,"video",false)
-                    // The SDK's default media backing is sufficient for captured regions.
-                    // Resizing a new child canvas here replaces native textures while
-                    // SplitEngine can still be processing the custom surface creation.
-                    if(regionId==null)NativeJournal.native(resources.tag(),"texture-size","size=${pixelSize.first}x${pixelSize.second}"){entity.setSurfacePixelDimensions(IntSize2d(pixelSize.first,pixelSize.second))}
                     return true
                 }
-                while(!connection.tryNativeMeshUpdate(::createSurface))delay(32)
-                // Let the native material and texture initialization settle before
-                // adding the hit mesh or handing the surface to the video compositor.
+                while(!connection.tryNativeMeshUpdate(uploadBytes,::createSurface))delay(32)
+                val entity=checkNotNull(resources.entity)
+                // Allow curved material creation to settle before resizing its native backing.
+                // Child and menu surfaces keep their SDK backing dimensions.
+                if(regionId==null){
+                    if(target.mesh?.planar==false)delay(32)
+                    while(!connection.tryNativeMeshUpdate {
+                        NativeJournal.native(resources.tag(),"texture-size","size=${pixelSize.first}x${pixelSize.second}"){
+                            entity.setSurfacePixelDimensions(IntSize2d(pixelSize.first,pixelSize.second))
+                        }
+                        true
+                    })delay(32)
+                }
+                // The collider and producer must wait for the final texture mutation.
                 delay(32)
                 check(resources.lifecycle.textureSettled()){"Native surface left texture initialization out of order"}
-                val entity=checkNotNull(resources.entity)
                 if(!receiveInput || target.mesh?.planar==false)NativeJournal.native(resources.tag(),"collider-disable","target=video"){SurfaceInput.disableCollider(entity)}
                 if(receiveInput && target.mesh?.planar!=false){
                     val pointer=SpatialPointerComponent.create(session)
@@ -288,7 +299,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 }
             }
             val generation=++resources.generation
-            if(ticket!=null)presentationDeadline=android.os.SystemClock.uptimeMillis()+PaneSurfaceTransactions.PresentationTimeoutMs
+            if(ticket!=null)presentationDeadline=android.os.SystemClock.uptimeMillis()+VideoSurfaceTransactions.PresentationTimeoutMs
             fun publishForeground(){if(topologyKey!=null && resources.visible)resources.rendered?.let{tracking.displayedPanes[resources]=it}}
             var shown=false
             if(!desktopMirror)check(resources.lifecycle.attachProducer()){"Producer attached before texture initialization"}
@@ -445,7 +456,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 val next=presented.copy(pose=actualPose,width=target.width*appliedScale,height=target.height*appliedScale,
                     mesh=if(scaleChanged)target.mesh?.uniformlyScaled(appliedScale) else prior.mesh)
                 if(moveMode.value){
-                    resources.corners.update(session,entity,target.width,target.height,units(),next.layerDistanceM,tracking,resources.hovering.isNotEmpty() && !resources.free.engaged){active,factor->
+                    resources.corners.update(session,entity,target.width,target.height,units(),next.layerDistanceM,tracking,resources.hovering.isNotEmpty() && !resources.free.engaged,target.mesh?.takeUnless{it.planar},connection::tryNativeMeshUpdate){active,factor->
                         val start=resources.resizeStart ?: prior.also{resources.resizeStart=it}
                         resources.resizing=active
                         resources.resizeFactor=factor

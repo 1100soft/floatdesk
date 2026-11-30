@@ -25,7 +25,7 @@ import androidx.xr.scenecore.SurfaceEntity
 internal enum class SystemMovePhase { START,UPDATE,END }
 
 /** Native move/resize rectangle behind the image. The system owns it throughout a gesture. */
-internal class MonitorSystemControls : AutoCloseable {
+internal class MonitorSystemControls(private val submitShape: (()->Boolean)->Boolean) : AutoCloseable {
     private var entity: SurfaceEntity?=null
     private var ownsEntity=true
     private var submitted:NativeNodeState?=null
@@ -65,7 +65,6 @@ internal class MonitorSystemControls : AutoCloseable {
             if(frameMesh!==mesh || curvedFrame==null) {curvedFrame=curvedResizeFrame(mesh);frameMesh=mesh}
             curvedFrame!!
         } else flatResizeFrame(width,height,viewer)
-        frameWidth=frame.width
         val padding=if(allowMove).02f*unitsPerMeter else 0f
         val nextWidth=frame.width+2f*padding;val nextHeight=frame.height+2f*padding
         // Head jitter moves the viewer-dependent frame by fractions of a millimetre; ignore that.
@@ -73,11 +72,20 @@ internal class MonitorSystemControls : AutoCloseable {
             kotlin.math.abs(shapeWidth-nextWidth)>maxOf(.00001f,kotlin.math.abs(nextWidth)*.002f) ||
             kotlin.math.abs(shapeHeight-nextHeight)>maxOf(.00001f,kotlin.math.abs(nextHeight)*.002f)
         val boundsChanged=geometryChanged || canonicalWidth!=width || canonicalHeight!=height
-        if(entity==null) {
-            val token=++generation
+        val creating=entity==null
+        if(creating) {
             ownsEntity=allowMove || video !is SurfaceEntity
-            val root=if(!ownsEntity)video as SurfaceEntity else NativeJournal.native(NativeTag("system-controls",generation=generation.toInt()),"create","target=frame"){SurfaceEntity.create(session,shape=SurfaceEntity.Shape.Quad(FloatSize2d(frame.width+2f*padding,frame.height+2f*padding)),
-                parent=null,superSampling=SurfaceEntity.SuperSampling.NONE)}
+            var created:SurfaceEntity?=null
+            if(ownsEntity && !submitShape {
+                val shape=SurfaceEntity.Shape.Quad(FloatSize2d(nextWidth,nextHeight))
+                val tag=NativeTag("system-controls",generation=(generation+1).toInt())
+                journalShape(tag,shape)
+                created=NativeJournal.native(tag,"create","target=frame"){SurfaceEntity.create(session,shape=shape,
+                    parent=null,superSampling=SurfaceEntity.SuperSampling.NONE)}
+                true
+            })return
+            val token=++generation
+            val root=created ?: video as SurfaceEntity
             if(ownsEntity){
             val pointer=SpatialPointerComponent.create(session)
             NativeJournal.native(NativeTag("system-controls",generation=generation.toInt()),"pointer-attach","target=frame"){check(root.addComponent(pointer))};pointer.spatialPointerIcon=SpatialPointerIcon.NONE
@@ -127,13 +135,14 @@ internal class MonitorSystemControls : AutoCloseable {
             }
             entity=root;submitted=NativeNodeState(root,NativeTag("system-controls",generation=generation.toInt()),"frame");component=resize
         }
+        var shapeApplied=!geometryChanged || !ownsEntity || creating
         val scale=video.getScale()
         val offset=Vector3(frame.center[0]*scale,frame.center[1]*scale,frame.center[2]*scale)
         val normal=Vector3(frame.normal[0],frame.normal[1],frame.normal[2]);val up=Vector3(frame.up[0],frame.up[1],frame.up[2])
         entity?.takeIf{ownsEntity}?.let {
             submitted!!.parent(video.parent);submitted!!.pose(video.getPose().compose(Pose(offset,Quaternion.fromLookTowards(normal,up))))
             submitted!!.scale(scale);submitted!!.enabled(enabled && visible)
-            if(geometryChanged) {
+            if(!shapeApplied)shapeApplied=submitShape {
                 val shape=SurfaceEntity.Shape.Quad(FloatSize2d(nextWidth,nextHeight))
                 journalShape(NativeTag("system-controls",generation=generation.toInt()),shape)
                 it.shape=shape
@@ -142,8 +151,11 @@ internal class MonitorSystemControls : AutoCloseable {
                 reshapes++
                 val now=SystemClock.uptimeMillis()
                 if(now-reshapeLogAt>=5000){Log.i("Floatdesk","system frame reshapes=$reshapes size=${nextWidth}x$nextHeight");reshapeLogAt=now}
+                true
             }
         }
+        if(!shapeApplied)return
+        frameWidth=frame.width
         if(boundsChanged) component?.let {
             val x=frame.width/width;val y=frame.height/height
             it.minimumEntitySize=FloatSize3d(minimumWidth*x,minimumHeight*y,.001f)
@@ -169,11 +181,12 @@ internal class MonitorSystemControls : AutoCloseable {
 
     @SuppressLint("RestrictedApi")
     override fun close() {
+        val tag=NativeTag("system-controls",generation=generation.toInt())
         generation++;moving=false;submitted=null
         frameMesh=null;curvedFrame=null
-        if(entity!=null)NativeJournal.record(NativeTag("system-controls",generation=generation.toInt()),"collider-detach","target=${if(ownsEntity)"frame" else "video"}")
+        if(entity!=null)NativeJournal.record(tag,"collider-detach","target=${if(ownsEntity)"frame" else "video"}")
         component?.let { entity?.takeUnless{it.isDisposed}?.removeComponent(it) };movable?.let { entity?.takeUnless{it.isDisposed}?.removeComponent(it) }
-        if(ownsEntity)entity?.let{NativeJournal.native(NativeTag("system-controls",generation=generation.toInt()),"dispose","target=frame"){it.dispose()}}
+        if(ownsEntity)entity?.let{NativeJournal.native(tag,"dispose","target=frame"){it.dispose()}}
         entity=null;component=null;movable=null;listener=null;moveListener=null;resizeStartWidth=null
         shapeWidth=Float.NaN;shapeHeight=Float.NaN;canonicalWidth=Float.NaN;canonicalHeight=Float.NaN
     }

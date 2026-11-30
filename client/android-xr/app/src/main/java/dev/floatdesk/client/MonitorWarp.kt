@@ -23,9 +23,13 @@ import java.nio.IntBuffer
 
 /** Keep Compose's flat surface/handles; give curved video an independently owned native canvas. */
 @OptIn(androidx.xr.scenecore.ExperimentalSurfaceEntityPixelDimensionsApi::class)
-internal class MonitorWarp(private val journalKey:String="desktop") : AutoCloseable {
+internal class MonitorWarp(
+    private val journalKey:String="desktop",
+    private val retireSurface:(NativeTag,()->Unit)->Unit={_,retire->retire()},
+) : AutoCloseable {
     var mesh: MonitorMesh? = null
         private set
+    val needsCurvedSurface get()=retainedCurved==null
     private var curvedGeneration=0
     private fun tag(curved:Boolean=mesh!=null)=NativeTag(journalKey,generation=curvedGeneration,curved=curved)
     private fun Entity.show(target:String,value:Boolean)=NativeJournal.enabled(tag(target=="curved"),target,value){setEnabled(value)}
@@ -88,6 +92,7 @@ internal class MonitorWarp(private val journalKey:String="desktop") : AutoClosea
     val gazeReference:MonitorMesh? get()=if(mesh==null)null else referenceMesh ?: mesh
     private var projectionUpdatedAt=0L
     private var geometryUpdatedAt=0L
+    private var geometryLoggedAt:Long?=null
     private var appliedMinimumRadius=0f
     fun presentation(rects:FloatArray,inset:Float) {
         if(!screenRects.contentEquals(rects) || spacing!=inset) {screenRects=rects.copyOf();spacing=inset;presentationDirty=true}
@@ -289,7 +294,7 @@ internal class MonitorWarp(private val journalKey:String="desktop") : AutoClosea
     @SuppressLint("RestrictedApi") // CustomMesh is available in the pinned SceneCore 1.0 runtime.
     fun update(session: Session, root: Entity, eye: FloatArray?, placement: MonitorPlacement,
                enabled: Boolean, held: Boolean, forceUpdate: Boolean = false, viewDirection:FloatArray? = null, freezeProjection:Boolean=held,viewFocus:FloatArray?=null,
-               submitShape:((()->Unit)->Boolean)?=null,minGeometryIntervalMs:Long=80,minimumGeometryRadius:Float=0f,cutouts:List<VideoCutout> = emptyList()) {
+               submitShape:((Long,()->Unit)->Boolean)?=null,minGeometryIntervalMs:Long=80,minimumGeometryRadius:Float=0f,cutouts:List<VideoCutout> = emptyList()) {
         val original = input ?: return
         if(enabled==(mesh!=null))live?.let{applyPixels(it,placement)}
         if (live !== original) syncCurvedPose(original)
@@ -307,7 +312,7 @@ internal class MonitorWarp(private val journalKey:String="desktop") : AutoClosea
         if (!usable) {
             if (presentationDirty || mesh != null || flatWidth != placement.physicalWidthM || flatHeight != placement.physicalHeightM || cutouts!=appliedCutouts) {
                 val shape = videoShape(placement.physicalWidthM,placement.physicalHeightM,null,cutouts=cutouts)
-                if(submitShape!=null && !submitShape{applyShape(original,shape)})return
+                if(submitShape!=null && !submitShape(nativeShapeUploadBytes(shape)){applyShape(original,shape)})return
                 if(submitShape==null)applyShape(original,shape)
                 appliedCutouts=cutouts
                 flatWidth = placement.physicalWidthM; flatHeight = placement.physicalHeightM
@@ -363,7 +368,10 @@ internal class MonitorWarp(private val journalKey:String="desktop") : AutoClosea
             viewer.indices.any { kotlin.math.abs(viewer[it] - previous.eye[it]) > 0.01f }
         if (changed) {
             val next = desktopSphericalMesh(placement.physicalWidthM,placement.physicalHeightM,viewer,center,minimumGeometryRadius,selectedFocus[0],selectedFocus[1])
-            if (previous == null || previous.width != next.width || previous.height != next.height) {
+            val lastGeometryLog=geometryLoggedAt
+            if ((previous == null || previous.width != next.width || previous.height != next.height) &&
+                (lastGeometryLog==null || now-lastGeometryLog>=1000L)) {
+                geometryLoggedAt=now
                 val sdkEye = eye?.let { root.transformPoseTo(Pose(Vector3(it[0],it[1],it[2])),original).translation }
                 val h=next.project(floatArrayOf(next.width*.5f,0f,0f))
                 val v=next.project(floatArrayOf(0f,next.height*.5f,0f))
@@ -402,7 +410,7 @@ internal class MonitorWarp(private val journalKey:String="desktop") : AutoClosea
                 }
             }
             if (submitShape != null) {
-                if (!submitShape(submit)) return
+                if (!submitShape(nativeShapeUploadBytes(shape),submit)) return
             } else submit()
             val target = checkNotNull(retainedCurved)
             applyPixels(target, placement)
@@ -417,9 +425,17 @@ internal class MonitorWarp(private val journalKey:String="desktop") : AutoClosea
 
     @SuppressLint("RestrictedApi")
     override fun close() {
-        // Restore the Compose-owned surface before releasing our independent curved resources.
-        curvedInput?.close(); curvedInput = null;curvedInputPlacement=null
-        retainedCurved?.takeUnless{it.isDisposed}?.let { NativeJournal.native(tag(true),"dispose","target=curved"){it.parent = null; it.dispose()} };retainedCurved=null;curvedState=null
+        // The producer is detached by the desktop owner before closing the warp.
+        curvedInput?.detach(); curvedInput = null;curvedInputPlacement=null
+        retainedCurved?.takeUnless{it.isDisposed}?.let { surface->
+            val retiredTag=tag(true)
+            surface.show("curved",false)
+            retireSurface(retiredTag) {
+                if(!surface.isDisposed)NativeJournal.native(retiredTag,"parent","target=curved attached=false"){surface.parent=null}
+            }
+        }
+        retainedCurved=null;curvedState=null
+        pixelTarget=null;pixelSize=null
         input?.takeUnless{it.isDisposed}?.show("flat",ownerEnabled)
         inputListener = null
         interaction?.let { component -> NativeJournal.native(tag(false),"collider-detach","target=flat"){runCatching { input?.removeComponent(component) }} }

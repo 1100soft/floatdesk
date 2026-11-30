@@ -75,8 +75,7 @@ pub fn set_disabled(disable: bool) -> Result<()> {
     let plasma = plasma_snapshot(&outputs);
     let mut args = Vec::<String>::new();
     let mut commands = Vec::new();
-    let priorities;
-    if disable {
+    let priorities = if disable {
         let virtuals: Vec<_> = outputs
             .iter()
             .filter(|o| virtual_name(&o.name) && o.geometry.is_some())
@@ -112,12 +111,12 @@ pub fn set_disabled(disable: bool) -> Result<()> {
             args.extend(["--output".into(), output.name.clone(), "--off".into()]);
             commands.push(format!("output.{}.disable", output.name));
         }
-        priorities = saved
+        saved
             .priorities
             .iter()
             .filter(|(n, _)| !virtual_name(n))
             .map(|(n, p)| (n.clone(), *p))
-            .collect();
+            .collect()
     } else {
         if !saved.disabled {
             return Ok(());
@@ -170,8 +169,8 @@ pub fn set_disabled(disable: bool) -> Result<()> {
                 args.extend(["--output".into(), row.name.clone(), "--primary".into()]);
             }
         }
-        priorities = saved.priorities.clone();
-    }
+        saved.priorities.clone()
+    };
     if plasma.is_some() {
         plasma_transaction(commands, priorities)?;
     } else {

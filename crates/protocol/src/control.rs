@@ -600,7 +600,10 @@ pub fn decode_packet(bytes: &[u8]) -> Result<ControlPacket, ProtocolError> {
                     screens.push((width, height));
                 }
                 if p.len() >= end + 1 + count * 8 {
-                    for v in p[end + 1 + count * 4..end + 1 + count * 8].as_chunks::<4>().0 {
+                    for v in p[end + 1 + count * 4..end + 1 + count * 8]
+                        .as_chunks::<4>()
+                        .0
+                    {
                         positions.push((
                             i16::from_le_bytes(v[..2].try_into().unwrap()),
                             i16::from_le_bytes(v[2..].try_into().unwrap()),

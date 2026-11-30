@@ -340,6 +340,11 @@ fun main() {
         check(fromSavedSeat.fixedMagnifiers.single().pose!==magnifier.pose)
         check(fromSavedSeat.systemPanels.zip(hiddenFile.systemPanels).all{(after,before)->after.pose!==before.pose})
         check(fromSavedSeat.referencePlacement!!.pose!==reference.pose)
+        val zoomedDesk=desk.copy(physicalWidthM=desk.physicalWidthM*7,viewCenterV=.75f)
+        val zoomed=hiddenFile.copy(unfocusedDesktop=desk,layouts=mutableMapOf("Desk" to mutableListOf(zoomedDesk)))
+            .resetSupportObjects(1f)
+        check(zoomed.layouts.getValue("Desk").single()===zoomedDesk)
+        check(zoomed.withoutDesktopFocus().toLayoutRecords().samePlacement(fromSavedSeat.toLayoutRecords()))
         val changedProjection=hiddenFile.copy(cursorMapReference=Pose(floatArrayOf(.5f,-.3f,.1f),
             floatArrayOf(.70710677f,0f,0f,.70710677f)))
         check(fromSavedSeat.toLayoutRecords().samePlacement(changedProjection.resetSupportObjects(1f).toLayoutRecords()))

@@ -60,6 +60,7 @@ import androidx.xr.scenecore.scene
 import dev.floatdesk.client.net.DeskConnection
 import dev.floatdesk.client.net.farFrom
 import dev.floatdesk.client.workspace.Pose
+import dev.floatdesk.client.workspace.WorkspaceFile
 import dev.floatdesk.client.workspace.WorkspaceStore
 import dev.floatdesk.client.workspace.focusDesktopRegion
 import dev.floatdesk.client.workspace.ViewLayers
@@ -69,6 +70,7 @@ import dev.floatdesk.client.workspace.reconcileMonitors
 import dev.floatdesk.client.workspace.monitorPlaced
 import dev.floatdesk.client.workspace.rebaseLayoutOrigin
 import dev.floatdesk.client.workspace.resetDesktopAroundSeat
+import dev.floatdesk.client.workspace.withoutDesktopFocus
 import dev.floatdesk.client.workspace.seatOrigin
 import dev.floatdesk.client.workspace.rebaseSupportingPlacement
 import kotlinx.coroutines.Dispatchers
@@ -330,7 +332,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         }
     }
     fun resetDesk() {
-        val focused=focusedDetailWindow!=null ||
+        val legacyFocus=workspace.unfocusedDesktop==null &&
             workspace.monitorAt(0)?.let{it.viewCenterU!=.5f || it.viewCenterV!=.5f}==true
         originGrab.clear()
         magnification.dismiss(SystemClock.uptimeMillis());inPlaceWindow=null
@@ -341,13 +343,20 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         val viewer=Pose(handTracking.points["VIEWER"]?.copyOf() ?: head.position.copyOf(),head.rotation.copyOf())
         val units=handTracking.unitsPerMeter
         store.recordLayout(workspace,"before reset")
-        val reset=workspace.resetDesktopAroundSeat(viewer,units)
-        workspace=if(focused)reset.restoreDesktopFraming(monitors,viewer,viewHalfAngles.get(),units) else reset
+        val reset=workspace.withoutDesktopFocus().resetDesktopAroundSeat(viewer,units)
+        workspace=if(legacyFocus)reset.restoreDesktopFraming(monitors,viewer,viewHalfAngles.get(),units) else reset
         store.recordLayout(workspace,"reset")
         store.save(workspace)
         systemPlacements.clear()
         pendingOriginSeat=null
         followGeneration+=1
+    }
+    fun applyRestoredLayout(restored:WorkspaceFile) {
+        pendingFocusMonitor=null;pendingFocusWindow=null;focusedDetailWindow=null
+        grabs.values.forEach{it.cancel()};originGrab.clear();originDownAt=null
+        systemPlacements.clear();pointerControl.clear()
+        workspace=restored
+        followGeneration++
     }
     val focusReply by connection.focusResult
     LaunchedEffect(focusReply) {
@@ -369,7 +378,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         val fitted=focusDesktopRegion(screen,bounds,viewer,angles[0],angles[1],handTracking.unitsPerMeter,workspace.sphericalWarp,workspace.desktopHome ?: screen.pose)
         if(workspace.layoutOrigin==null || workspace.desktopHome==null)
             workspace=workspace.copy(layoutOrigin=workspace.layoutOrigin ?: screen.pose,desktopHome=workspace.desktopHome ?: screen.pose)
-        workspace=workspace.monitorPlaced(index,fitted,store,true)
+        workspace=workspace.copy(unfocusedDesktop=workspace.unfocusedDesktop ?: screen).monitorPlaced(index,fitted,store,false)
         focusedDetailWindow=selectedWindow
         gestureNote="";pendingOriginSeat=null;suppressFist=true;followGeneration+=1
         clickView.playSoundEffect(android.view.SoundEffectConstants.CLICK)
@@ -498,10 +507,12 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 PalmAction.LAYOUT,PalmAction.DONE -> {
                     if(action==PalmAction.LAYOUT){
                         val view=magnifierViewer.get() ?: displayHead.get()
-                        if(view!=null){
-                            workspace=workspace.restoreDesktopFraming(monitors,view,viewHalfAngles.get(),handTracking.unitsPerMeter)
-                            focusedDetailWindow=null
-                        }
+                        val legacyFocus=workspace.unfocusedDesktop==null &&
+                            workspace.monitorAt(0)?.let{it.viewCenterU!=.5f || it.viewCenterV!=.5f}==true
+                        workspace=if(legacyFocus && view!=null)
+                            workspace.restoreDesktopFraming(monitors,view,viewHalfAngles.get(),handTracking.unitsPerMeter)
+                        else workspace.withoutDesktopFocus()
+                        pendingFocusMonitor=null;pendingFocusWindow=null;focusedDetailWindow=null
                         store.recordLayout(workspace,"enter layout")
                     }
                     val done=action==PalmAction.DONE
@@ -516,10 +527,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 PalmAction.UNDO,PalmAction.REDO -> {
                     if(!manipulating && !magnifierMoving){
                         store.stepLayout(workspace,if(action==PalmAction.UNDO)-1 else 1)?.let{
-                            workspace=it
-                            systemPlacements.clear()
-                            pointerControl.clear()
-                            followGeneration+=1
+                            applyRestoredLayout(it)
                         }
                     }
                 }
@@ -593,12 +601,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 }
                 PalmAction.LOAD_1,PalmAction.LOAD_2,PalmAction.LOAD_3 -> {
                     if(!manipulating && !magnifierMoving)store.restoreLayoutSlot(action.ordinal-PalmAction.LOAD_1.ordinal,workspace)?.let{
-                        workspace=it
-                        systemPlacements.clear()
-                        pointerControl.clear()
-                        grabs.values.forEach{it.cancel()}
-                        originGrab.clear()
-                        followGeneration++
+                        applyRestoredLayout(it)
                     }
                 }
                 PalmAction.DIAGNOSTICS -> { workspace = workspace.copy(viewDetailDebug = !workspace.viewDetailDebug); store.save(workspace) }
@@ -1719,7 +1722,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 {referenceReady=true},{message->referenceReady=false;Log.w("Floatdesk",message)},
                 {side,uv->magnifierHands.update("reference",side,uv,-1,now=SystemClock.uptimeMillis())},{next,changed->
                     referencePane=next
-                    if(changed)workspace=workspace.copy(referencePlacement=saveFixedMagnifier("reference",next,layoutBasis,unit))
+                    if(changed && "reference" in fixedEditing)workspace=workspace.copy(referencePlacement=saveFixedMagnifier("reference",next,layoutBasis,unit))
                 },{moving->if(moving)fixedEditing.add("reference")else if(fixedEditing.remove("reference"))recordPlacement("reference gesture");magnifierMoving=fixedEditing.isNotEmpty()},
                 topologyKey="reference",onHidden={referenceReady=false},showFrame=false,
                 allowManipulation=workspace.layoutModeActive,freeManipulation=workspace.layoutModeActive,desktopMirror=true,projectionMode=workspace.sphericalWarp,mirrorOverlay=referenceInk::get)

@@ -296,6 +296,16 @@ fun main() {
     }
  }
 
+ val authoredScreen=old.layouts.getValue("Desk").single()
+ val focusScreen=authoredScreen.copy(physicalWidthM=authoredScreen.physicalWidthM*8,
+     pose=Pose(floatArrayOf(-2f,-2f,-2f)),viewCenterU=.75f)
+ val transientFocus=old.copy(unfocusedDesktop=authoredScreen,layouts=mutableMapOf("Desk" to mutableListOf(focusScreen)))
+ val clear=transientFocus.withoutDesktopFocus()
+ check(clear.layouts.getValue("Desk").single()===authoredScreen && clear.unfocusedDesktop==null)
+ val focusedReSeated=transientFocus.seatOrigin(Pose(floatArrayOf(1f,2f,3f)),2f,1f).withoutDesktopFocus()
+ check(focusedReSeated.toLayoutRecords().samePlacement(old.toLayoutRecords()))
+ check(transientFocus.withDesktopFrom(old).layouts.getValue("Desk").single().physicalWidthM==authoredScreen.physicalWidthM)
+
  val large=MonitorMesh(32f,18f,floatArrayOf(0f,0f,1.2f),columns=32,rows=20,focus=floatArrayOf(0f,0f))
  check(large.innerRadius in 0f..large.radius)
  for(i in large.indices.indices step 3){

@@ -8,6 +8,7 @@ import dev.floatdesk.client.workspace.ViewLayers
 import dev.floatdesk.client.workspace.samePlacement
 import dev.floatdesk.client.workspace.toLayoutRecords
 import dev.floatdesk.client.workspace.workspaceSeat
+import dev.floatdesk.client.workspace.withoutDesktopFocus
 import kotlin.math.abs
 import kotlin.math.atan
 import kotlin.math.atan2
@@ -55,8 +56,12 @@ internal fun WorkspaceFile.supportSeats(shown:Set<String>?=null,aspects:Map<Stri
 
 internal fun WorkspaceFile.resetSupportObjects(units:Float):WorkspaceFile {
     val seat=workspaceSeat(units) ?: return this
-    val reset=seatSupportObjects(seat,units,supportSeats(),resize=true)
-    if(reset===this || !toLayoutRecords().samePlacement(reset.toLayoutRecords()))return reset
+    val authored=withoutDesktopFocus()
+    val reset=authored.seatSupportObjects(seat,units,authored.supportSeats(),resize=true)
+    if(reset===authored)return this
+    if(!authored.toLayoutRecords().samePlacement(reset.toLayoutRecords()))
+        return copy(fixedMagnifiers=reset.fixedMagnifiers,systemPanels=reset.systemPanels,
+            referencePlacement=reset.referencePlacement,cursorMapReference=reset.cursorMapReference)
     val reference=cursorMapReference
     return if(reference!=null && reference.position.contentEquals(seat.position) &&
         reference.rotation.contentEquals(seat.rotation))this else copy(cursorMapReference=seat)

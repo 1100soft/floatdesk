@@ -3,7 +3,8 @@ package dev.floatdesk.client.workspace
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal fun encodeLayoutSnapshot(workspace:WorkspaceFile):JSONObject {
+internal fun encodeLayoutSnapshot(state:WorkspaceFile):JSONObject {
+    val workspace=state.withoutDesktopFocus()
     val records=workspace.toLayoutRecords()
     val screens=JSONObject()
     for((name,rows) in workspace.layouts){
@@ -41,7 +42,7 @@ internal fun decodeLayoutSnapshot(snapshot:JSONObject,workspace:WorkspaceFile):W
     require(!layouts[active].isNullOrEmpty())
     fun support(row:LayoutRecord)=FixedMagnifierPlacement(row.id,Pose(),1f,1f,row.id in freeSupport)
     val origin=workspace.layoutOrigin ?: workspace.layouts[workspace.activeLayout]?.firstOrNull()?.pose
-    val placed=workspace.copy(activeLayout=active,layouts=layouts,layoutOrigin=origin ?: Pose(),
+    val placed=workspace.copy(activeLayout=active,layouts=layouts,layoutOrigin=origin ?: Pose(),unfocusedDesktop=null,
         fixedMagnifiers=records.magnifiers.map(::support),systemPanels=records.panels.map(::support),
         referencePlacement=records.reference?.let(::support)).withLayoutRecords(records)
     val units=placed.referenceUnitsPerMeter ?: 1f

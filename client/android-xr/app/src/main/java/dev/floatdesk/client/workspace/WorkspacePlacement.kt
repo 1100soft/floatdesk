@@ -96,14 +96,31 @@ internal fun originTransform(from:Pose,to:Pose,scale:Float=1f):(Pose)->Pose {
     }
 }
 
+internal fun WorkspaceFile.withoutDesktopFocus():WorkspaceFile {
+    val authored=unfocusedDesktop ?: return this
+    val screens=layouts[activeLayout]?.toMutableList() ?: return copy(unfocusedDesktop=null)
+    if(screens.firstOrNull()?.logicalMonitorUuid!=authored.logicalMonitorUuid)return copy(unfocusedDesktop=null)
+    screens[0]=authored
+    return copy(unfocusedDesktop=null,layouts=layouts.toMutableMap().also{it[activeLayout]=screens})
+}
+
+internal fun WorkspaceFile.withDesktopFrom(source:WorkspaceFile):WorkspaceFile {
+    val screen=source.layouts[activeLayout]?.firstOrNull() ?: return this
+    val current=layouts[activeLayout]?.firstOrNull() ?: return this
+    if(screen.logicalMonitorUuid!=current.logicalMonitorUuid)return this
+    return copy(unfocusedDesktop=current.copy(pose=screen.pose,physicalWidthM=screen.physicalWidthM,
+        physicalHeightM=screen.physicalHeightM,viewCenterU=.5f,viewCenterV=.5f,freePose=screen.freePose),
+        desktopHome=source.desktopHome).withoutDesktopFocus()
+}
+
 /** Reset and explicit Follow carry the environment along with its origin. */
 internal fun WorkspaceFile.moveLayoutOrigin(target:Pose,scale:Float=1f):WorkspaceFile {
     val origin=layoutOrigin ?: layouts[activeLayout]?.firstOrNull()?.pose ?: return this
     val transform=originTransform(origin,target,scale)
-    val moved=layouts.mapValues{(_,screens)->screens.map{
-        it.copy(pose=transform(it.pose),physicalWidthM=it.physicalWidthM*scale,physicalHeightM=it.physicalHeightM*scale)
-    }.toMutableList()}.toMutableMap()
-    return copy(layoutOrigin=target,desktopHome=desktopHome?.let(transform),cursorMapReference=cursorMapReference?.let(transform),layouts=moved,control=control.copy(pose=transform(control.pose)))
+    fun move(screen:MonitorPlacement)=screen.copy(pose=transform(screen.pose),
+        physicalWidthM=screen.physicalWidthM*scale,physicalHeightM=screen.physicalHeightM*scale)
+    val moved=layouts.mapValues{(_,screens)->screens.map(::move).toMutableList()}.toMutableMap()
+    return copy(layoutOrigin=target,desktopHome=desktopHome?.let(transform),cursorMapReference=cursorMapReference?.let(transform),layouts=moved,unfocusedDesktop=unfocusedDesktop?.let(::move),control=control.copy(pose=transform(control.pose)))
 }
 
 private fun WorkspaceFile.localSeat(units:Float)=Pose(

@@ -5,6 +5,10 @@ import dev.floatdesk.client.workspace.MonitorPlacement
 import dev.floatdesk.client.workspace.Pose
 import dev.floatdesk.client.workspace.WorkspaceFile
 import dev.floatdesk.client.workspace.ViewLayers
+import dev.floatdesk.client.workspace.samePlacement
+import dev.floatdesk.client.workspace.toLayoutRecords
+import dev.floatdesk.client.workspace.workspaceSeat
+import dev.floatdesk.client.workspace.withoutDesktopFocus
 import kotlin.math.abs
 import kotlin.math.atan
 import kotlin.math.atan2
@@ -30,21 +34,40 @@ internal fun panelSide(id:String):SupportSide?=when(id.substringAfterLast(':')){
 }
 
 /** Magnifiers sit below the desktop, the reference to its left and each panel on its own edge. */
-internal fun WorkspaceFile.supportSeats(shown:Set<String>,aspects:Map<String,Float> = emptyMap()):List<SupportSeat>{
+internal fun WorkspaceFile.supportSeats(shown:Set<String>?=null,aspects:Map<String,Float> = emptyMap()):List<SupportSeat>{
     val desktop=layouts[activeLayout]?.firstOrNull() ?: return emptyList()
     fun aspect(record:FixedMagnifierPlacement,fallback:Float)=aspects[record.id]?.takeIf{it.isFinite() && it>0f}
         ?: fallback.takeIf{it.isFinite() && it>0f} ?: 1f
+    fun includes(record:FixedMagnifierPlacement)=shown==null || record.id in shown
+    val shell=ViewLayers.layer(2,nearestDistanceM,farthestDistanceM)
+    val magnifier=ViewLayers.layer(3,nearestDistanceM,farthestDistanceM)
     return buildList{
-        for(record in systemPanels)if(record.id in shown){
+        for(record in systemPanels)if(includes(record)){
             val a=aspect(record,record.widthM/record.heightM)
-            add(SupportSeat(record.id,panelSide(record.id) ?: if(a<1f)SupportSide.RIGHT else SupportSide.BOTTOM,true,a,ViewLayers.ShellDistanceM))
+            add(SupportSeat(record.id,panelSide(record.id) ?: if(a<1f)SupportSide.RIGHT else SupportSide.BOTTOM,true,a,shell))
         }
-        for(record in fixedMagnifiers)if(record.id in shown)
-            add(SupportSeat(record.id,SupportSide.BOTTOM,false,aspect(record,record.widthM/record.heightM),ViewLayers.MagnifierDistanceM))
-        if(desktopReference)referencePlacement?.takeIf{it.id in shown}?.let{record->
-            add(SupportSeat(record.id,SupportSide.LEFT,false,aspect(record,desktop.pixelWidth.toFloat()/desktop.pixelHeight),ViewLayers.MagnifierDistanceM))
+        for(record in fixedMagnifiers)if(includes(record))
+            add(SupportSeat(record.id,SupportSide.BOTTOM,false,aspect(record,record.widthM/record.heightM),magnifier))
+        if(shown==null || desktopReference)referencePlacement?.takeIf(::includes)?.let{record->
+            add(SupportSeat(record.id,SupportSide.LEFT,false,aspect(record,desktop.pixelWidth.toFloat()/desktop.pixelHeight),magnifier))
         }
     }
+}
+
+internal fun WorkspaceFile.resetSupportObjects(units:Float,activePanels:Set<String> = emptySet()):WorkspaceFile {
+    val seat=workspaceSeat(units) ?: return this
+    val authored=withoutDesktopFocus()
+    val seats=authored.supportSeats()
+    val (inactivePanels,active)=seats.partition{it.panel && activePanels.isNotEmpty() && it.id !in activePanels}
+    val dormant=authored.seatSupportObjects(seat,units,inactivePanels,resize=true,orientation=seat.rotation)
+    val reset=dormant.seatSupportObjects(seat,units,active,resize=true,orientation=seat.rotation)
+    if(reset===authored)return this
+    if(!authored.toLayoutRecords().samePlacement(reset.toLayoutRecords()))
+        return copy(fixedMagnifiers=reset.fixedMagnifiers,systemPanels=reset.systemPanels,
+            referencePlacement=reset.referencePlacement,cursorMapReference=reset.cursorMapReference)
+    val reference=cursorMapReference
+    return if(reference!=null && reference.position.contentEquals(seat.position) &&
+        reference.rotation.contentEquals(seat.rotation))this else copy(cursorMapReference=seat)
 }
 
 /**
@@ -52,7 +75,7 @@ internal fun WorkspaceFile.supportSeats(shown:Set<String>,aspects:Map<String,Flo
  * With [resize] each takes the desktop's apparent size; a vertical panel its apparent height, a horizontal one its width.
  * The desktop itself is not moved.
  */
-internal fun WorkspaceFile.seatSupportObjects(viewer:Pose,units:Float,seats:List<SupportSeat>,resize:Boolean):WorkspaceFile{
+internal fun WorkspaceFile.seatSupportObjects(viewer:Pose,units:Float,seats:List<SupportSeat>,resize:Boolean,orientation:FloatArray?=null):WorkspaceFile{
     if(seats.isEmpty() || !units.isFinite() || units<=0f || viewer.position.any{!it.isFinite()} || viewer.rotation.any{!it.isFinite()})return this
     val desktop=layouts[activeLayout]?.firstOrNull() ?: return this
     val origin=layoutOrigin ?: desktop.pose
@@ -84,13 +107,17 @@ internal fun WorkspaceFile.seatSupportObjects(viewer:Pose,units:Float,seats:List
     for(seat in seats.filter{it.panel}+seats.filterNot{it.panel}){
         val record=records[seat.id] ?: continue
         if(seat.distanceM<=0f || !seat.aspect.isFinite() || seat.aspect<=0f)continue
-        val (w,h)=when{
-            !resize->angle(record.widthM,seat.distanceM) to angle(record.heightM,seat.distanceM)
-            seat.panel && seat.aspect<1f->deskH*seat.aspect to deskH
-            seat.panel->deskW to deskW/seat.aspect
-            seat.aspect>=deskW/deskH->deskW to deskW/seat.aspect
-            else->deskH*seat.aspect to deskH
+        val maxWidth=extent(deskW,seat.distanceM)
+        val maxHeight=extent(deskH,seat.distanceM)
+        val (width,height)=when{
+            !resize->record.widthM to record.heightM
+            seat.panel && seat.aspect<1f->maxHeight*seat.aspect to maxHeight
+            seat.panel->maxWidth to maxWidth/seat.aspect
+            seat.aspect>=maxWidth/maxHeight->maxWidth to maxWidth/seat.aspect
+            else->maxHeight*seat.aspect to maxHeight
         }
+        val w=angle(width,seat.distanceM)
+        val h=angle(height,seat.distanceM)
         if(!w.isFinite() || !h.isFinite() || w<=0f || h<=0f)continue
         val offset=reach[seat.side] ?: 0f
         val (startYaw,startPitch)=when(seat.side){
@@ -100,11 +127,9 @@ internal fun WorkspaceFile.seatSupportObjects(viewer:Pose,units:Float,seats:List
             SupportSide.BOTTOM->yaw to pitch-deskH*.5f-offset-h*.5f
         }
         reach[seat.side]=offset+if(seat.side==SupportSide.LEFT || seat.side==SupportSide.RIGHT)w else h
-        val width=if(resize)extent(w,seat.distanceM) else record.widthM
-        val height=if(resize)extent(h,seat.distanceM) else record.heightM
         val distance=seat.distanceM*units
         fun at(y:Float,p:Float)=transformPoint(viewer,floatArrayOf(sin(y)*cos(p)*distance,sin(p)*distance,-cos(y)*cos(p)*distance))
-        fun pose(y:Float,p:Float)=at(y,p).let{Pose(it,facingMagnifierRotation(it,viewer,originQ))}
+        fun pose(y:Float,p:Float)=at(y,p).let{Pose(it,facingMagnifierRotation(it,viewer,orientation ?: originQ))}
         var y=startYaw;var p=startPitch
         val target=edge[seat.side]
         var reached:Float?=null

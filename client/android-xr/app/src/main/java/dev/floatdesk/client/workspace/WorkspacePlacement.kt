@@ -43,24 +43,6 @@ internal object ViewLayers {
     }
 }
 
-/** Without a restored room anchor, keep the saved arrangement relative to the startup viewer. */
-internal fun WorkspaceFile.restoreViewer(viewer:Pose,unitsPerMeter:Float=referenceUnitsPerMeter ?: 1f):WorkspaceFile {
-    val prior=viewerReference ?: Pose()
-    if(anchorUuid!=null)return this
-    val scale=referenceUnitsPerMeter?.let{unitsPerMeter/it}?.takeIf{it.isFinite() && it>0f} ?: 1f
-    val q=composeLayoutRotation(viewer.rotation,inverseRotation(prior.rotation))
-    fun transform(p:Pose):Pose {
-        val v=FloatArray(3){(p.position[it]-prior.position[it])*scale}
-        val t=floatArrayOf(2*(q[1]*v[2]-q[2]*v[1]),2*(q[2]*v[0]-q[0]*v[2]),2*(q[0]*v[1]-q[1]*v[0]))
-        val rotated=floatArrayOf(v[0]+q[3]*t[0]+q[1]*t[2]-q[2]*t[1],v[1]+q[3]*t[1]+q[2]*t[0]-q[0]*t[2],v[2]+q[3]*t[2]+q[0]*t[1]-q[1]*t[0])
-        return Pose(FloatArray(3){viewer.position[it]+rotated[it]},composeLayoutRotation(q,p.rotation))
-    }
-    return copy(viewerReference=viewer,referenceUnitsPerMeter=unitsPerMeter,layoutOrigin=layoutOrigin?.let(::transform),desktopHome=desktopHome?.let(::transform),cursorMapReference=cursorMapReference?.let(::transform),
-        layouts=layouts.mapValues {(_,screens)->screens.map {
-            it.copy(pose=transform(it.pose),physicalWidthM=it.physicalWidthM*scale,physicalHeightM=it.physicalHeightM*scale)
-        }.toMutableList()}.toMutableMap(),control=control.copy(pose=transform(control.pose)))
-}
-
 private fun inverseRotation(q:FloatArray)=floatArrayOf(-q[0],-q[1],-q[2],q[3])
 
 private fun unitLayoutRotation(q:FloatArray):FloatArray{
@@ -93,54 +75,78 @@ internal fun MonitorPlacement.hasUsableGeometry(reference:Pose,units:Float):Bool
 /** Repair an invalid desktop without discarding valid settings or auxiliary positions. */
 internal fun WorkspaceFile.repairDesktopPlacement(viewer:Pose,angles:FloatArray,units:Float):WorkspaceFile{
     val saved=layouts[activeLayout]?.firstOrNull() ?: return this
-    val reference=viewerReference?.takeIf{anchorUuid==null && it.isUsableNear(viewer,units)} ?: viewer
-    val scale=referenceUnitsPerMeter?.takeIf{reference!==viewer && it.isFinite() && it>0f} ?: units
+    val scale=referenceUnitsPerMeter ?: units
+    val reference=workspaceSeat(scale) ?: viewer
     val valid=saved.hasUsableGeometry(reference,scale) && desktopHome?.isUsableNear(reference,scale)!=false
     if(valid)return this
     val specs=layouts[activeLayout].orEmpty().map{Triple(it.hostSourceId,it.pixelWidth,it.pixelHeight)}
     val fitted=fitDesktopInView(deskLayout(specs),viewer,angles[0],angles[1],units,sphericalWarp,centralView=true,distanceM=farthestDistanceM)
     val home=fitted.firstOrNull()?.pose ?: return this
     val origin=layoutOrigin?.takeIf{it.isUsableNear(viewer,units)} ?: home
-    return copy(viewerReference=viewer,referenceUnitsPerMeter=units,desktopHome=home,layoutOrigin=origin,
+    return copy(referenceUnitsPerMeter=units,desktopHome=home,layoutOrigin=origin,
         cursorMapReference=viewer,layouts=layouts.toMutableMap().also{it[activeLayout]=fitted})
 }
 
-internal fun originTransform(from:Pose,to:Pose):(Pose)->Pose {
+internal fun originTransform(from:Pose,to:Pose,scale:Float=1f):(Pose)->Pose {
     val delta=composeLayoutRotation(to.rotation,inverseRotation(from.rotation))
     val inverseDelta=inverseRotation(delta)
     return {pose->
         val rotated=viewerInMonitor(pose.position,from.position,inverseDelta)
-        Pose(FloatArray(3){to.position[it]+rotated[it]},composeLayoutRotation(delta,pose.rotation))
+        Pose(FloatArray(3){to.position[it]+rotated[it]*scale},composeLayoutRotation(delta,pose.rotation))
     }
 }
 
+internal fun WorkspaceFile.withoutDesktopFocus():WorkspaceFile {
+    val authored=unfocusedDesktop ?: return this
+    val screens=layouts[activeLayout]?.toMutableList() ?: return copy(unfocusedDesktop=null)
+    if(screens.firstOrNull()?.logicalMonitorUuid!=authored.logicalMonitorUuid)return copy(unfocusedDesktop=null)
+    screens[0]=authored
+    return copy(unfocusedDesktop=null,layouts=layouts.toMutableMap().also{it[activeLayout]=screens})
+}
+
+internal fun WorkspaceFile.withDesktopFrom(source:WorkspaceFile):WorkspaceFile {
+    val screen=source.layouts[activeLayout]?.firstOrNull() ?: return this
+    val current=layouts[activeLayout]?.firstOrNull() ?: return this
+    if(screen.logicalMonitorUuid!=current.logicalMonitorUuid)return this
+    return copy(unfocusedDesktop=current.copy(pose=screen.pose,physicalWidthM=screen.physicalWidthM,
+        physicalHeightM=screen.physicalHeightM,viewCenterU=.5f,viewCenterV=.5f,freePose=screen.freePose),
+        desktopHome=source.desktopHome).withoutDesktopFocus()
+}
+
 /** Reset and explicit Follow carry the environment along with its origin. */
-internal fun WorkspaceFile.moveLayoutOrigin(target:Pose):WorkspaceFile {
+internal fun WorkspaceFile.moveLayoutOrigin(target:Pose,scale:Float=1f):WorkspaceFile {
     val origin=layoutOrigin ?: layouts[activeLayout]?.firstOrNull()?.pose ?: return this
-    val transform=originTransform(origin,target)
-    val moved=layouts.mapValues{(_,screens)->screens.map{it.copy(pose=transform(it.pose))}.toMutableList()}.toMutableMap()
-    return copy(layoutOrigin=target,desktopHome=desktopHome?.let(transform),cursorMapReference=cursorMapReference?.let(transform),layouts=moved,control=control.copy(pose=transform(control.pose)))
+    val transform=originTransform(origin,target,scale)
+    fun move(screen:MonitorPlacement)=screen.copy(pose=transform(screen.pose),
+        physicalWidthM=screen.physicalWidthM*scale,physicalHeightM=screen.physicalHeightM*scale)
+    val moved=layouts.mapValues{(_,screens)->screens.map(::move).toMutableList()}.toMutableMap()
+    return copy(layoutOrigin=target,desktopHome=desktopHome?.let(transform),cursorMapReference=cursorMapReference?.let(transform),layouts=moved,unfocusedDesktop=unfocusedDesktop?.let(::move),control=control.copy(pose=transform(control.pose)))
+}
+
+private fun WorkspaceFile.localSeat(units:Float)=Pose(
+    layoutSeat.position(farthestDistanceM*units),layoutSeat.rotation.toFloatArray(),
+)
+
+internal fun WorkspaceFile.workspaceSeat(units:Float):Pose? {
+    val origin=layoutOrigin ?: layouts[activeLayout]?.firstOrNull()?.pose ?: return null
+    return originTransform(Pose(),origin)(localSeat(units))
+}
+
+/** Seat the layout using the viewer's full tracked orientation. */
+internal fun WorkspaceFile.seatOrigin(viewer:Pose,units:Float,priorUnits:Float):WorkspaceFile {
+    if(!units.isFinite() || units<=0f || !priorUnits.isFinite() || priorUnits<=0f)return this
+    val target=originTransform(localSeat(units),viewer)(Pose())
+    val seated=moveLayoutOrigin(target,units/priorUnits)
+    return if(seated===this)this else seated.copy(referenceUnitsPerMeter=units)
 }
 
 /** Center the origin's sightline by rotating the entire arrangement about its seat. */
 internal fun WorkspaceFile.resetDesktopAroundSeat(viewer:Pose,units:Float):WorkspaceFile {
     if(!units.isFinite() || units<=0f)return this
-    val seatPosition=layoutSeat.position(farthestDistanceM)
-    val seatRotation=layoutSeat.rotation.toFloatArray()
-    val originInSeat=viewerInMonitor(FloatArray(3),seatPosition,seatRotation)
-    val forward=floatArrayOf(0f,0f,-1f)
-    val seatToHead=quaternionBetween(originInSeat,forward)
-    val targetSeat=viewer.copy(rotation=composeLayoutRotation(viewer.rotation,seatToHead))
-    val localSeat=Pose(FloatArray(3){seatPosition[it]*units},seatRotation)
-    return moveLayoutOrigin(originTransform(localSeat,targetSeat)(Pose()))
-}
-
-/** Recenter the visible desktop while keeping the arrangement rigid. */
-internal fun WorkspaceFile.centerDesktop(target:Pose):WorkspaceFile {
-    val screen=layouts[activeLayout]?.firstOrNull() ?: return this
-    val origin=layoutOrigin ?: screen.pose
-    val from=screen.pose
-    return moveLayoutOrigin(originTransform(from,target)(origin))
+    val seat=localSeat(units)
+    val originInSeat=viewerInMonitor(FloatArray(3),seat.position,seat.rotation)
+    val sweep=quaternionBetween(originInSeat,floatArrayOf(0f,0f,-1f))
+    return seatOrigin(viewer.copy(rotation=composeLayoutRotation(viewer.rotation,sweep)),units,units)
 }
 
 /** Preserve the authored desktop center/orientation and replace its size and view framing. */

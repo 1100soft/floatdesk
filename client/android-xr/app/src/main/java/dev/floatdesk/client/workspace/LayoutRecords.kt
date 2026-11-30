@@ -37,6 +37,12 @@ internal data class LayoutRecords(
     val reference:LayoutRecord?,
 )
 
+/** Materialize legacy placement fields in origin coordinates and meters for disk. */
+internal fun WorkspaceFile.inOriginFrame():WorkspaceFile {
+    val units=referenceUnitsPerMeter?.takeIf{it.isFinite() && it>0f} ?: 1f
+    return moveLayoutOrigin(Pose(),1f/units).copy(referenceUnitsPerMeter=1f)
+}
+
 /** Convert v1 placement without using the saved viewer's position or orientation. */
 internal fun WorkspaceFile.toLayoutRecords():LayoutRecords {
     val seat=layoutSeat
@@ -92,4 +98,17 @@ internal fun WorkspaceFile.withLayoutRecords(records:LayoutRecords):WorkspaceFil
         systemPanels=systemPanels.map{row->records.panels.firstOrNull{it.id==row.id}?.let{support(row,it)} ?: row},
         referencePlacement=referencePlacement?.let{row->records.reference?.let{support(row,it)} ?: row},
     )
+}
+
+/** Scene transforms round positions on conversion back to records. */
+internal fun LayoutRecords.samePlacement(other:LayoutRecords):Boolean {
+    fun close(a:Float,b:Float)=kotlin.math.abs(a-b)<=maxOf(.00001f,8f*maxOf(Math.ulp(a),Math.ulp(b)))
+    fun close(a:List<Float>,b:List<Float>)=a.size==b.size && a.indices.all{close(a[it],b[it])}
+    fun same(a:LayoutRecord,b:LayoutRecord)=a.id==b.id && a.depthFraction==b.depthFraction &&
+        close(a.eyeOffset,b.eyeOffset) && close(a.rotation,b.rotation) && close(a.width,b.width) && close(a.height,b.height)
+    fun same(a:List<LayoutRecord>,b:List<LayoutRecord>)=a.size==b.size && a.indices.all{same(a[it],b[it])}
+    return close(seat.offset,other.seat.offset) && close(seat.rotation,other.seat.rotation) &&
+        desktops.keys==other.desktops.keys && desktops.all{(name,rows)->same(rows,other.desktops.getValue(name))} &&
+        same(control,other.control) && same(magnifiers,other.magnifiers) && same(panels,other.panels) &&
+        (if(reference==null || other.reference==null)reference==other.reference else same(reference,other.reference))
 }

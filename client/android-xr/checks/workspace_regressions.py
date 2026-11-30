@@ -46,7 +46,6 @@ fun main() {
     layouts=mutableMapOf("Desk" to mutableListOf(legacyScreen)),
     fixedMagnifiers=listOf(legacySupport))
  val migrated=migrationInput.toLayoutRecords()
- check(migrated==migrationInput.copy(viewerReference=Pose(floatArrayOf(100f,30f,20f))).toLayoutRecords())
  val migratedScreen=migrated.desktops.getValue("Desk").single().resolve(migrated.seat,.9f,1.2f)
  check((0..2).all{near(migratedScreen.pose.position[it],floatArrayOf(1f,0f,0f)[it])})
  check(near(migratedScreen.widthM,1f) && near(migratedScreen.heightM,.5f))
@@ -82,12 +81,6 @@ fun main() {
     remainingArea+=kotlin.math.abs((p[b]-p[a])*(p[c+1]-p[a+1])-(p[b+1]-p[a+1])*(p[c]-p[a]))*.5f
  }
  check(kotlin.math.abs(remainingArea-3f)<.001f)
- val offsetDesktop=MonitorPlacement("offset","desktop",Pose(floatArrayOf(2f,0f,-3f)),2f,1f,0f,1920,1080,60)
- val offsetOrigin=Pose(floatArrayOf(3f,0f,-3f))
- val atStartup=WorkspaceFile(layoutOrigin=offsetOrigin,desktopHome=offsetDesktop.pose,
-    layouts=mutableMapOf("Desk" to mutableListOf(offsetDesktop))).centerDesktop(Pose(floatArrayOf(0f,0f,-2f)))
- check(atStartup.layouts.getValue("Desk").single().pose.position.contentEquals(floatArrayOf(0f,0f,-2f)))
- check(atStartup.layoutOrigin!!.position.contentEquals(floatArrayOf(1f,0f,-2f)))
  val viewer0=Pose()
  val depthBase=MonitorPlacement("depth","existing-0",Pose(floatArrayOf(.3f,.2f,-2.4f)),2f,1f,0f,5120,2560,60)
  val locked=fixedDesktopDepth(depthBase,viewer0,1f)
@@ -178,18 +171,12 @@ fun main() {
  check(layoutOpen.copy(layoutMode=false).handMouseActive)
  check(layoutOpen.copy(layoutMode=false,handMouse=false).focusMode)
 
- val old=WorkspaceFile(layoutOrigin=original.pose,layouts=mutableMapOf("Desk" to mutableListOf(original)),viewerReference=Pose())
- val turned=Pose(floatArrayOf(10f,2f,5f),floatArrayOf(0f,.70710677f,0f,.70710677f))
- val restoredWorkspace=old.restoreViewer(turned)
- val restored=restoredWorkspace.layouts["Desk"]!!.single()
- check(restoredWorkspace.layoutOrigin!!.position.contentEquals(restored.pose.position))
- check(kotlin.math.abs(restored.pose.position[0]-8f)<.00001f)
- check(kotlin.math.abs(restored.pose.position[1]-2f)<.00001f)
- check(kotlin.math.abs(restored.pose.position[2]-4f)<.00001f)
- check(restored.physicalWidthM==original.physicalWidthM)
- val scaled=old.copy(referenceUnitsPerMeter=2f).restoreViewer(Pose(),1f)
- check(scaled.layouts["Desk"]!!.single().physicalWidthM==original.physicalWidthM*.5f)
- check(scaled.layoutOrigin!!.position[2]==original.pose.position[2]*.5f)
+ val old=WorkspaceFile(layoutOrigin=original.pose,layouts=mutableMapOf("Desk" to mutableListOf(original)))
+ val localOld=old.copy(referenceUnitsPerMeter=2f).inOriginFrame()
+ check(localOld.layoutOrigin!!.position.contentEquals(floatArrayOf(0f,0f,0f)))
+ check(localOld.layouts.getValue("Desk").single().pose.position.contentEquals(floatArrayOf(0f,0f,0f)))
+ check(localOld.layouts.getValue("Desk").single().physicalWidthM==original.physicalWidthM*.5f)
+ check(localOld.referenceUnitsPerMeter==1f)
  val spread=FixedMagnifierPlacement("offscreen",Pose(floatArrayOf(8f,-7f,-2f)),3f,2f,true)
  val placed=old.copy(fixedMagnifiers=listOf(spread),systemPanels=listOf(spread),referencePlacement=spread,
      layoutOrigin=Pose(floatArrayOf(0f,0f,-2f)))
@@ -256,6 +243,29 @@ fun main() {
  for(headRotation in listOf(Pose().rotation,floatArrayOf(.5f,0f,0f,.8660254f),
      floatArrayOf(0f,0f,.70710677f,.70710677f),floatArrayOf(.70710677f,0f,0f,.70710677f))){
     val head=Pose(floatArrayOf(.1f,-.2f,.3f),headRotation)
+    val seated=angularStart.seatOrigin(head,3f,2f)
+    val seatedEye=checkNotNull(seated.workspaceSeat(3f))
+    check(head.position.indices.all{near(head.position[it],seatedEye.position[it])})
+    check(head.rotation.indices.all{near(head.rotation[it],seatedEye.rotation[it])})
+    check(seated.layoutSeat==angularStart.layoutSeat)
+    val originalRecords=angularStart.toLayoutRecords()
+    val seatedRecords=seated.toLayoutRecords()
+    check(originalRecords.samePlacement(seatedRecords))
+    check(!originalRecords.samePlacement(seatedRecords.copy(control=seatedRecords.control.copy(width=seatedRecords.control.width+.01f))))
+    fun checkSameRecord(before:LayoutRecord,after:LayoutRecord){
+        check(before.id==after.id && before.depthFraction==after.depthFraction)
+        check(before.eyeOffset.indices.all{near(before.eyeOffset[it],after.eyeOffset[it])})
+        check(before.rotation.indices.all{near(before.rotation[it],after.rotation[it])})
+        check(near(before.width,after.width) && near(before.height,after.height))
+    }
+    for((name,screens) in originalRecords.desktops){
+        screens.zip(seatedRecords.desktops.getValue(name)).forEach{(before,after)->checkSameRecord(before,after)}
+    }
+    checkSameRecord(originalRecords.control,seatedRecords.control)
+    check(originalRecords.magnifiers==seatedRecords.magnifiers && originalRecords.panels==seatedRecords.panels)
+    check(originalRecords.reference==seatedRecords.reference)
+    val unchanged=seated.seatOrigin(head,3f,3f)
+    check(unchanged.layoutOrigin!!.position.indices.all{near(unchanged.layoutOrigin.position[it],seated.layoutOrigin!!.position[it])})
     val relocated=angularStart.resetDesktopAroundSeat(head,2f)
     val angularEnd=checkNotNull(relocated.layoutOrigin)
     val front=viewerInMonitor(angularEnd.position,head.position,head.rotation)
@@ -286,15 +296,28 @@ fun main() {
     }
  }
 
+ val authoredScreen=old.layouts.getValue("Desk").single()
+ val focusScreen=authoredScreen.copy(physicalWidthM=authoredScreen.physicalWidthM*8,
+     pose=Pose(floatArrayOf(-2f,-2f,-2f)),viewCenterU=.75f)
+ val transientFocus=old.copy(unfocusedDesktop=authoredScreen,layouts=mutableMapOf("Desk" to mutableListOf(focusScreen)))
+ val clear=transientFocus.withoutDesktopFocus()
+ check(clear.layouts.getValue("Desk").single()===authoredScreen && clear.unfocusedDesktop==null)
+ val focusedReSeated=transientFocus.seatOrigin(Pose(floatArrayOf(1f,2f,3f)),2f,1f).withoutDesktopFocus()
+ check(focusedReSeated.toLayoutRecords().samePlacement(old.toLayoutRecords()))
+ check(transientFocus.withDesktopFrom(old).layouts.getValue("Desk").single().physicalWidthM==authoredScreen.physicalWidthM)
+
+ val recordsBeforeUndo=old.toLayoutRecords()
+ val farControl=recordsBeforeUndo.control.copy(eyeOffset=listOf(22851.2f,-11756.261f,15282.831f))
+ val farSnapshot=recordsBeforeUndo.copy(control=farControl)
+ check(farSnapshot.samePlacement(farSnapshot.copy(control=farControl.copy(eyeOffset=listOf(22851.2f,-11756.259f,15282.832f)))))
+ check(!farSnapshot.samePlacement(farSnapshot.copy(control=farControl.copy(width=farControl.width+.01f))))
+
  val large=MonitorMesh(32f,18f,floatArrayOf(0f,0f,1.2f),columns=32,rows=20,focus=floatArrayOf(0f,0f))
  check(large.innerRadius in 0f..large.radius)
  for(i in large.indices.indices step 3){
      val center=FloatArray(3){axis->(0..2).sumOf{large.positions[large.indices[i+it]*3+axis].toDouble()}.toFloat()/3f}
      check(radius(FloatArray(3){center[it]-large.eye[it]})>=large.innerRadius-.00001f)
  }
- val again=old.restoreViewer(turned).restoreViewer(Pose()).layouts["Desk"]!!.single()
- check((0..2).all {kotlin.math.abs(again.pose.position[it]-original.pose.position[it])<.00001f})
- check(old.copy(viewerReference=null).restoreViewer(turned).viewerReference===turned)
  val legacyDesk=MonitorPlacement("legacy","existing-0",Pose(floatArrayOf(0f,0f,-1.5f)),.6f,.375f,0f,3456,2160,60)
  val record=FixedMagnifierPlacement("m",Pose(floatArrayOf(.1f,.05f,.2f)),.3f,.2f)
  val legacy=WorkspaceFile(layouts=mutableMapOf("Desk" to mutableListOf(legacyDesk)),fixedMagnifiers=listOf(record),systemPanels=listOf(record),nearestDistanceM=.9f,farthestDistanceM=1.5f)

@@ -155,6 +155,16 @@ internal fun centerPaneSphere(pose:Pose,mesh:MonitorMesh,viewer:Pose):Pose {
     return pose.copy(position=subtract(viewer.position,offset))
 }
 
+/** Keep the retained canvas centered on the requested sightline after an authored move. */
+internal fun aimRetainedPaneSphere(pose:Pose,mesh:MonitorMesh,viewer:Pose):Pose {
+    val centered=centerPaneSphere(pose,mesh,viewer)
+    val retainedRay=subtract(centered.position,viewer.position)
+    val requestedRay=subtract(pose.position,viewer.position)
+    if(distance(pose.position,viewer.position)<.00001f)return centered
+    val slide=quaternionBetween(retainedRay,requestedRay)
+    return centerPaneSphere(pose.copy(rotation=multiplyQuaternion(slide,pose.rotation)),mesh,viewer)
+}
+
 /** Lower bound for every point of the actual pane, including curved triangle chords. */
 internal fun paneFrontRadius(pane:MagnifiedWindow,viewer:Pose):Float{
     val localEye=viewerInMonitor(viewer.position,pane.pose.position,pane.pose.rotation)
@@ -306,7 +316,7 @@ internal fun saveFixedMagnifier(id:String,window:MagnifiedWindow,desktop:Monitor
 internal fun fixedMagnifier(record:FixedMagnifierPlacement,desktop:MonitorPlacement,source:DesktopWindow?,viewer:Pose,units:Float,spherical:Boolean,previous:MagnifiedWindow?=null,layerDistanceM:Float=MagnifierDistanceM,updateGeometry:Boolean=true):MagnifiedWindow{
     val pose=Pose(transformPoint(desktop.pose,FloatArray(3){record.pose.position[it]*units}),multiplyQuaternion(desktop.pose.rotation,record.pose.rotation))
     val window=MagnifiedWindow(source?.id ?: 0,pose,record.widthM*units,record.heightM*units,source?.width ?: 1280,source?.height ?: 800,
-        spherical,units=units,fixed=true,desktopRotation=desktop.pose.rotation,requestedPosition=pose.position,layerDistanceM=layerDistanceM,freePose=record.freePose,anchoredPlacement=true)
+        spherical,units=units,fixed=true,desktopRotation=pose.rotation,requestedPosition=pose.position,layerDistanceM=layerDistanceM,freePose=record.freePose,anchoredPlacement=true)
     val aspect=window.sourceWidth.toFloat()/window.sourceHeight.coerceAtLeast(1)
     val extent=maxOf(window.width,window.height)
     val footprint=PaneLayoutFootprint(record.id,pose,extent*minOf(1f,aspect),extent*minOf(1f,1f/aspect))

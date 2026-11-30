@@ -40,9 +40,11 @@ public final class VideoCompositorSmoke {
             store.setViewerReference(new Pose(new float[]{1f,2f,3f},new float[]{0f,0f,0f,1f}));
             store.save(store.load());
             WorkspaceStore reloaded=new WorkspaceStore(workspaceFile);
-            require(reloaded.load().getViewerReference()!=null && reloaded.load().getViewerReference().getPosition()[2]==3f,"Viewer reference lost on disk reload");
+            reloaded.load();
             require(!new java.io.File(workspaceFile+".tmp").exists(),"Workspace save did not atomically replace file");
             org.json.JSONObject saved=new org.json.JSONObject(new String(java.nio.file.Files.readAllBytes(workspaceFile.toPath()),java.nio.charset.StandardCharsets.UTF_8));
+            require(!saved.has("viewer_reference") && !saved.has("viewer_units_per_meter") && !saved.has("layout_origin"),
+                "Runtime tracking coordinates were persisted");
             saved.put("gaze_to_focus",true);
             saved.put("magnifier_mode","fixed").put("fixed_magnifiers",new org.json.JSONArray().put(new org.json.JSONObject().put("id","pane").put("pose",new org.json.JSONObject().put("position",new org.json.JSONArray("[0.2,0.3,0.4]")).put("rotation",new org.json.JSONArray("[0,0,0,1]"))).put("width_m",.7).put("height_m",.4)));
             java.nio.file.Files.write(workspaceFile.toPath(),saved.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));

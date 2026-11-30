@@ -20,10 +20,11 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
     pinned:Boolean,viewer:java.util.concurrent.atomic.AtomicReference<dev.floatdesk.client.workspace.Pose?>,
     units:()->Float,tracking:GrabTracking,
     onReady:()->Unit,onError:(String)->Unit,onHover:(String,Pair<Float,Float>?)->Unit,
-    onPlacement:(MagnifiedWindow,Boolean)->Unit,onMoving:(Boolean)->Unit,onPointerHover:(hands:Boolean,gaze:Boolean)->Unit={_,_->},onHidden:()->Unit={},captureId:Long?=null,regionId:Long?=null,allowManipulation:Boolean=true,showFrame:Boolean=true,topologyKey:String?=null,receiveInput:Boolean=true,projectFrame:Boolean=true,freeManipulation:Boolean=false,desktopMirror:Boolean=false,mirrorOverlay:(()->VideoAim)?=null,onDisplayed:((Long)->Unit)?=null,projectionMode:Boolean=window?.spherical==true,transientSurface:Boolean=false,retainLastFrame:Boolean=false,savedPaneSize:Pair<Float,Float>?=null,previewBounds:dev.floatdesk.client.net.DesktopWindow?=null,placementViewer:dev.floatdesk.client.workspace.Pose?=null){
+    onPlacement:(MagnifiedWindow,Boolean)->Unit,onMoving:(Boolean)->Unit,onPointerHover:(hands:Boolean,gaze:Boolean)->Unit={_,_->},onHidden:()->Unit={},captureId:Long?=null,regionId:Long?=null,allowManipulation:Boolean=true,showFrame:Boolean=true,topologyKey:String?=null,receiveInput:Boolean=true,projectFrame:Boolean=true,freeManipulation:Boolean=false,desktopMirror:Boolean=false,mirrorOverlay:(()->VideoAim)?=null,onDisplayed:((Long)->Unit)?=null,projectionMode:Boolean=window?.spherical==true,transientSurface:Boolean=false,retainLastFrame:Boolean=false,savedPaneSize:Pair<Float,Float>?=null,previewBounds:dev.floatdesk.client.net.DesktopWindow?=null,placementViewer:dev.floatdesk.client.workspace.Pose?=null,placementRevision:Int=0){
     val readyNow=rememberUpdatedState(onReady);val errorNow=rememberUpdatedState(onError);val hoverNow=rememberUpdatedState(onHover)
     val topologyNow=rememberUpdatedState(topologyKey)
     val placementViewerNow=rememberUpdatedState(placementViewer)
+    val placementRevisionNow=rememberUpdatedState(placementRevision)
     val windowNow=rememberUpdatedState(window);val placementNow=rememberUpdatedState(onPlacement);val movingNow=rememberUpdatedState(onMoving)
     val moveMode=rememberUpdatedState(allowManipulation);val freeMode=rememberUpdatedState(freeManipulation)
     val displayedNow=rememberUpdatedState(onDisplayed)
@@ -56,6 +57,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
     }
     LaunchedEffect(resources,window?.id,window?.sourceWidth,window?.sourceHeight,previewBounds,authoredSize,captureId,regionId,captureEpoch,retryToken,desktopMirror){
         resources.journalKey=topologyKey ?: "window:${window?.id}";resources.journalOwner=captureId ?: window?.id ?: 0L;resources.journalChild=regionId ?: 0L;resources.corners.journalKey="${resources.journalKey}/corners"
+        resources.applyPlacementRevision(placementRevisionNow.value)
         hiddenNow.value();resources.visible=false;resources.closeStream()
         if(!retainLastFrame || window==null){
             resources.entity?.let{resources.show(it,"video",false)};resources.curvedInput?.entity?.let{resources.show(it,"collider",false)};resources.hasFrame=false
@@ -81,34 +83,50 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
             savedPaneSize!=null -> resources.authoredSize==authoredSize
             else -> sameNativePaneExtent(old,requested)
         }
-        if(!keepGeometry || resources.listener==null){
-            if(regionId!=null && resources.entity!=null)android.util.Log.i("Floatdesk",
-                "child canvas replace owner=$captureId child=$regionId previous=${old?.id} generation=${resources.generation} requested=${requested.width}x${requested.height}")
-            resources.detachSurface()
+        var ticket:Long?=null
+        var presentationDeadline=Long.MAX_VALUE
+        fun settle(reason:String){
+            val lease=ticket ?: return
+            ticket=null
+            NativeJournal.record(resources.tag(),"settled","ticket=$lease reason=$reason settle_ms=${PaneSurfaceTransactions.SettleMs}")
+            connection.paneSurfaceTransactions.release(lease,android.os.SystemClock.uptimeMillis())
         }
-        val sphericalFit=(savedPaneSize!=null || childAperture) && requested.spherical && requested.mesh!=null && RenderPolicy.CustomMeshes
-        val baseCanvas=if(sphericalFit){
-            resources.baseGeometry ?: run {
-                val contentExtent=maxOf(requested.width,requested.height)
-                val extent=if(childAperture)maxOf(contentExtent*1.5f,requested.units*1.25f)
-                    else contentExtent+.01f*requested.units
-                val eye=viewerInMonitor(projectionEye.position,requested.pose.position,requested.pose.rotation)
-                requested.copy(width=extent,height=extent,mesh=MonitorMesh(extent,extent,eye,columns=32,rows=20))
-            }
-        }else null
-        val target=if(baseCanvas!=null){
-            val extent=baseCanvas.width-.01f*baseCanvas.units
-            val aspect=requested.sourceWidth.toFloat()/requested.sourceHeight.coerceAtLeast(1)
-            val width=if(childAperture)requested.width else extent*minOf(1f,aspect)
-            val height=if(childAperture)requested.height else extent*minOf(1f,1f/aspect)
-            val sphere=requireNotNull(baseCanvas.mesh)
-            requested.copy(pose=centerPaneSphere(requested.pose,sphere,projectionEye),width=width,height=height,
-                mesh=sphere.forSphericalAperture(width,height))
-        }else if(keepGeometry && savedPaneSize!=null)
-            requested.copy(mesh=resources.baseGeometry?.mesh?.forPaneExtent(requested.width,requested.height))
-        else if(keepGeometry && old!=null)requested.copy(width=old.width,height=old.height,mesh=old.mesh)
-        else requested
         try{
+            if(!keepGeometry || resources.listener==null){
+                NativeJournal.record(resources.tag(),"queued","timeout_ms=${PaneSurfaceTransactions.PresentationTimeoutMs}")
+                while(ticket==null){
+                    if(!connection.thermalPaused.value)
+                        ticket=connection.paneSurfaceTransactions.acquire(android.os.SystemClock.uptimeMillis())
+                    if(ticket==null)delay(32)
+                }
+                NativeJournal.record(resources.tag(),"started","ticket=$ticket")
+                if(regionId!=null && resources.entity!=null)android.util.Log.i("Floatdesk",
+                    "child canvas replace owner=$captureId child=$regionId previous=${old?.id} generation=${resources.generation} requested=${requested.width}x${requested.height}")
+                resources.detachSurface()
+            }
+            val sphericalFit=(savedPaneSize!=null || childAperture) && requested.spherical && requested.mesh!=null && RenderPolicy.CustomMeshes
+            val baseCanvas=if(sphericalFit){
+                resources.baseGeometry ?: run {
+                    val contentExtent=maxOf(requested.width,requested.height)
+                    val extent=if(childAperture)maxOf(contentExtent*1.5f,requested.units*1.25f)
+                        else contentExtent+.01f*requested.units
+                    val eye=viewerInMonitor(projectionEye.position,requested.pose.position,requested.pose.rotation)
+                    requested.copy(width=extent,height=extent,mesh=MonitorMesh(extent,extent,eye,columns=32,rows=20))
+                }
+            }else null
+            val target=if(baseCanvas!=null){
+                val extent=baseCanvas.width-.01f*baseCanvas.units
+                val aspect=requested.sourceWidth.toFloat()/requested.sourceHeight.coerceAtLeast(1)
+                val width=if(childAperture)requested.width else extent*minOf(1f,aspect)
+                val height=if(childAperture)requested.height else extent*minOf(1f,1f/aspect)
+                val sphere=requireNotNull(baseCanvas.mesh)
+                requested.copy(pose=if(requested.anchoredPlacement)aimRetainedPaneSphere(requested.pose,sphere,projectionEye)
+                    else centerPaneSphere(requested.pose,sphere,projectionEye),width=width,height=height,
+                    mesh=sphere.forSphericalAperture(width,height))
+            }else if(keepGeometry && savedPaneSize!=null)
+                requested.copy(mesh=resources.baseGeometry?.mesh?.forPaneExtent(requested.width,requested.height))
+            else if(keepGeometry && old!=null)requested.copy(width=old.width,height=old.height,mesh=old.mesh)
+            else requested
             fun shape(surface:MagnifiedWindow):SurfaceEntity.Shape{
                 if(!RenderPolicy.CustomMeshes || !surface.spherical || surface.mesh==null){
                     val border=if(showFrame).01f*surface.units else 0f
@@ -270,6 +288,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 }
             }
             val generation=++resources.generation
+            if(ticket!=null)presentationDeadline=android.os.SystemClock.uptimeMillis()+PaneSurfaceTransactions.PresentationTimeoutMs
             fun publishForeground(){if(topologyKey!=null && resources.visible)resources.rendered?.let{tracking.displayedPanes[resources]=it}}
             var shown=false
             if(!desktopMirror)check(resources.lifecycle.attachProducer()){"Producer attached before texture initialization"}
@@ -315,6 +334,8 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                         shown=true;resources.visible=true;resources.show(entity,"video",true);resources.curvedInput?.entity?.let{resources.show(it,"collider",true)};publishForeground();readyNow.value()
                     }
                 }
+                if(shown)settle("presented")
+                else if(now>=presentationDeadline)settle("timeout")
                 if(!shown || !connection.isVideoActive()){delay(80);continue}
                 if(inkAt==Long.MIN_VALUE || now-inkAt>=32){
                 inkAt=now
@@ -398,6 +419,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 }
                 // Transient panes follow their parent by pose only. Their submitted
                 // canvas and aperture stay intact until capture dimensions change.
+                resources.applyPlacementRevision(placementRevisionNow.value)
                 val current=(resources.pending ?: windowNow.value)?.let(::surfaceMode) ?: continue
                 resources.pending=null
                 val projectionEye=if(resources.moving || resources.resizing || resources.free.engaged)head else placementViewerNow.value ?: head
@@ -414,8 +436,12 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 }
                 val appliedScale=resources.presentationScale
                 val placedSphere=resources.presentedSphere ?: nativeSphere
-                val actualPose=if((baseCanvas!=null || resources.oneHandPlaced) && placedSphere!=null)
-                    centerPaneSphere(presented.pose,placedSphere,projectionEye) else presented.pose
+                val actualPose=when{
+                    placedSphere==null->presented.pose
+                    baseCanvas!=null && presented.anchoredPlacement->aimRetainedPaneSphere(presented.pose,placedSphere,projectionEye)
+                    baseCanvas!=null || resources.oneHandPlaced->centerPaneSphere(presented.pose,placedSphere,projectionEye)
+                    else->presented.pose
+                }
                 val next=presented.copy(pose=actualPose,width=target.width*appliedScale,height=target.height*appliedScale,
                     mesh=if(scaleChanged)target.mesh?.uniformlyScaled(appliedScale) else prior.mesh)
                 if(moveMode.value){
@@ -458,7 +484,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
             }
         }catch(e:kotlinx.coroutines.CancellationException){throw e}
         catch(e:Exception){resources.close();errorNow.value(e.message ?: "Window magnifier unavailable");failureToken++}
-        finally{tracking.displayedPanes.remove(resources);topologyKey?.let{tracking.paneGuides.remove(it)};resources.detachMirror();hiddenNow.value();resources.clearInteraction();movingNow.value(false);resources.visible=false;resources.generation++;resources.closeStream();if(!retainLastFrame || !resources.hasFrame)resources.entity?.let{resources.show(it,"video",false)};hoverNow.value("LEFT",null);hoverNow.value("RIGHT",null);clearPointerHover()}
+        finally{try{tracking.displayedPanes.remove(resources);topologyKey?.let{tracking.paneGuides.remove(it)};resources.detachMirror();hiddenNow.value();resources.clearInteraction();movingNow.value(false);resources.visible=false;resources.generation++;resources.closeStream();if(!retainLastFrame || !resources.hasFrame)resources.entity?.let{resources.show(it,"video",false)};hoverNow.value("LEFT",null);hoverNow.value("RIGHT",null);clearPointerHover()}finally{settle("cancelled")}}
     }
 
 }
@@ -501,6 +527,13 @@ private class MagnifierResources(val curved:Boolean):AutoCloseable{
     val hovering=mutableSetOf<String>()
     val capturedHands=mutableSetOf<String>()
     var visible=false;var hasFrame=false;var generation=0;val shapes=RetainedSurfaceShapes(128,16L*1024*1024)
+    private var appliedPlacementRevision=0
+    fun applyPlacementRevision(revision:Int){
+        if(revision==appliedPlacementRevision)return
+        appliedPlacementRevision=revision
+        oneHandPlaced=false
+        pending=null
+    }
     fun clearInteraction(){
         if(free.busy)free.cancel();freeContacts.clear();capturedHands.clear()
         corners.cancel();drag.clear();dragSide=null;dragHandSide=null;pending=null

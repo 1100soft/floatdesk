@@ -82,7 +82,8 @@ internal class GrabGuideRenderer private constructor(
             originCollider=it
         }
         val normal=vector(guide.viewer.position)-vector(hitGuide.near)
-        val rotation=Quaternion.fromLookTowards(normal,Vector3.Up)
+        val q=facingMagnifierRotation(hitGuide.near,guide.viewer,guide.rotation)
+        val rotation=Quaternion.fromLookTowards(normal,vector(rotateVector(q,0f,1f,0f)))
         state(sphere).apply{
             this.parent(parent)
             pose(Pose(vector(hitGuide.near),rotation))

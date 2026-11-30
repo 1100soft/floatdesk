@@ -6,11 +6,6 @@ import org.json.JSONObject
 import java.io.File
 import kotlin.math.max
 
-/**
- * One persisted room anchor, with every monitor stored relative to it.
- * Moving the workspace changes only [WorkspaceFile.anchorUuid]'s pose in the
- * runtime. Moving a monitor changes that monitor's child pose.
- */
 internal data class Pose(
     val position: FloatArray = floatArrayOf(0f, 0f, 0f),
     val rotation: FloatArray = floatArrayOf(0f, 0f, 0f, 1f),
@@ -50,7 +45,6 @@ internal data class LayoutSeat(
 internal data class WorkspaceFile(
     val schemaVersion: Int = 1,
     val activeLayout: String = "Desk",
-    var anchorUuid: String? = null,
     val layouts: MutableMap<String, MutableList<MonitorPlacement>> = mutableMapOf(),
     val control: PanelPlacement = PanelPlacement(),
     val sphericalWarp: Boolean = false,
@@ -64,9 +58,9 @@ internal data class WorkspaceFile(
     val layoutOrigin:Pose?=null,
     val layoutSeat:LayoutSeat=LayoutSeat(),
     val desktopHome:Pose?=null,
+    val unfocusedDesktop:MonitorPlacement?=null,
     val cursorMapReference:Pose?=null,
     val screenSpacing:Float=0f,
-    val viewerReference:Pose?=null,
     val referenceUnitsPerMeter:Float?=null,
     val tapToFocus:Boolean=true,
     val dragToMove:Boolean=true,
@@ -110,31 +104,51 @@ internal class WorkspaceStore(private val file: File) {
         return runCatching {
             val json=JSONObject(file.readText())
             val workspace=decode(json)
-            if(workspace.schemaVersion<2){
-                runCatching {
-                    json.put("layout_records",workspace.toLayoutRecords().toJson()).put("schema_version",2)
+            val saved=json.optJSONObject("layout_records")
+                ?.let{runCatching{decodeLayoutRecords(it)}.getOrNull()}
+            val records=saved ?: workspace.toLayoutRecords()
+            val legacyKeys=listOf("layout_origin","viewer_reference","viewer_units_per_meter","anchor_uuid","support_basis","cursor_map_reference")
+            val legacy=json.optInt("schema_version",1)<2 || legacyKeys.any(json::has)
+            val basis=if(legacy)workspace.inOriginFrame() else workspace.copy(layoutOrigin=Pose(),referenceUnitsPerMeter=1f)
+            val local=basis.withLayoutRecords(records)
+            val provisional=local.seatOrigin(Pose(),1f,1f)
+            val loaded=provisional.copy(schemaVersion=2,cursorMapReference=provisional.workspaceSeat(1f))
+            val focused=loaded.layouts[loaded.activeLayout]?.firstOrNull()?.let{it.viewCenterU!=.5f || it.viewCenterV!=.5f}==true
+            val prior=if(focused)history.getJSONArray("entries").optJSONObject(history.optInt("index",-1))
+                ?.optJSONObject("layout")?.let{decodeLayoutSnapshot(it,loaded)} else null
+            val authored=if(prior!=null)loaded.withDesktopFrom(prior) else loaded
+            if(saved==null || legacy || prior!=null){
+                runCatching{
+                    val normalized=encodeWorkspace(authored).also{if(prior==null)it.put("layout_records",records.toJson())}
+                    for(key in normalized.keys())json.put(key,normalized.get(key))
+                    legacyKeys.forEach(json::remove)
                     write(file,json)
-                    workspace.copy(schemaVersion=2)
-                }.getOrDefault(workspace)
-            }else{
-                val records=json.optJSONObject("layout_records")
-                    ?.let{runCatching{decodeLayoutRecords(it)}.getOrNull()}
-                records?.let(workspace::withLayoutRecords) ?: workspace
+                }
             }
+            authored
         }.getOrElse { WorkspaceFile() }
     }
 
     private val historyFile = File(file.parentFile, "layout-history.json")
     private val history by lazy {
-        runCatching { JSONObject(historyFile.readText()) }
-            .getOrElse { JSONObject().put("entries", JSONArray()).put("index", -1) }
+        readLayoutFile(historyFile).also{
+            if(!it.has("entries"))it.put("entries",JSONArray()).put("index",-1)
+        }
     }
-    private val layoutKeys = listOf("active_layout", "layouts", "layout_origin", "desktop_home",
-        "cursor_map_reference", "fixed_magnifiers", "system_panels", "reference_placement")
-
     private val savedLayoutsFile = File(file.parentFile, "saved-layouts.json")
-    private val savedLayouts by lazy {
-        runCatching { JSONObject(savedLayoutsFile.readText()) }.getOrElse { JSONObject() }
+    private val savedLayouts by lazy { readLayoutFile(savedLayoutsFile) }
+
+    private fun readLayoutFile(source:File):JSONObject {
+        if(source.exists()){
+            val existing=runCatching{JSONObject(source.readText())}.getOrNull()
+            if(existing?.optInt("schema_version",1)==2)return existing
+            val stem=source.nameWithoutExtension
+            val archive=generateSequence(0){it+1}.map{suffix->
+                File(source.parentFile,if(suffix==0)"$stem.v1.json" else "$stem.v1.$suffix.json")
+            }.first{!it.exists()}
+            java.nio.file.Files.move(source.toPath(),archive.toPath())
+        }
+        return JSONObject().put("schema_version",2)
     }
 
     fun layoutPreviews(): List<FloatArray?> = synchronized(lock) {
@@ -146,40 +160,31 @@ internal class WorkspaceStore(private val file: File) {
     }
 
     fun saveLayoutSlot(slot: Int, workspace: WorkspaceFile, preview: FloatArray) = synchronized(lock) {
-        if (workspace.layouts[workspace.activeLayout].isNullOrEmpty() || preview.isEmpty()) return
-        savedLayouts.put(slot.toString(), JSONObject().put("layout", layoutSnapshot(encode(workspace)))
+        if (workspace.layouts[workspace.activeLayout].isNullOrEmpty()) return
+        savedLayouts.put(slot.toString(), JSONObject().put("layout", encodeLayoutSnapshot(workspace))
             .put("map", JSONArray(preview.toList())))
         write(savedLayoutsFile, savedLayouts)
     }
 
     fun restoreLayoutSlot(slot: Int, workspace: WorkspaceFile): WorkspaceFile? = synchronized(lock) {
         val saved = savedLayouts.optJSONObject(slot.toString())?.optJSONObject("layout") ?: return null
-        val restored = applyLayout(workspace, saved)
+        val restored = decodeLayoutSnapshot(saved,workspace) ?: return null
+        recordLayout(workspace, "before restoring saved layout ${slot+1}")
         recordLayout(restored, "restore saved layout ${slot+1}")
         restored
     }
 
-    private fun applyLayout(workspace: WorkspaceFile, snapshot: JSONObject): WorkspaceFile {
-        val saved = decode(snapshot)
-        val seat = workspace.layoutOrigin?.let{from->
-            saved.layoutOrigin?.let{to->workspace.layoutSeat.rebase(from,to,workspace.farthestDistanceM,viewerUnitsPerMeter)}
-        } ?: workspace.layoutSeat
-        return workspace.copy(activeLayout = saved.activeLayout, layouts = saved.layouts,
-            layoutOrigin = saved.layoutOrigin, layoutSeat = seat, desktopHome = saved.desktopHome, cursorMapReference = saved.cursorMapReference,
-            fixedMagnifiers = saved.fixedMagnifiers, systemPanels = saved.systemPanels, referencePlacement = saved.referencePlacement)
-    }
-
     fun save(workspace: WorkspaceFile) = synchronized(lock) {
-        write(file, encodeWorkspace(withViewer(workspace)))
+        write(file, encodeWorkspace(workspace))
     }
 
     fun recordLayout(workspace: WorkspaceFile, reason: String) = synchronized(lock) {
-        val state = withViewer(workspace)
-        val snapshot = layoutSnapshot(encode(state))
+        val state = workspace.withoutDesktopFocus()
+        val snapshot = encodeLayoutSnapshot(state)
         val entries = history.getJSONArray("entries")
         val index = history.getInt("index")
         val current = entries.optJSONObject(index)?.getJSONObject("layout")
-        if (current != null && layoutKeys.all { current.opt(it)?.toString() == snapshot.opt(it)?.toString() }) return
+        if (current != null && sameLayoutSnapshot(current,snapshot)) return
         val next = JSONArray()
         for (i in maxOf(0, index - 38)..index) next.put(entries.getJSONObject(i))
         next.put(JSONObject().put("time_ms", System.currentTimeMillis()).put("action", reason).put("layout", snapshot))
@@ -194,43 +199,33 @@ internal class WorkspaceStore(private val file: File) {
     fun hasPlacementChange(workspace: WorkspaceFile): Boolean = synchronized(lock) {
         val current = history.getJSONArray("entries").optJSONObject(history.getInt("index"))
             ?.getJSONObject("layout") ?: return true
-        val encoded = encode(workspace)
-        layoutKeys.any { it != "cursor_map_reference" && current.opt(it)?.toString() != encoded.opt(it)?.toString() }
+        !sameLayoutSnapshot(current,encodeLayoutSnapshot(workspace))
     }
 
     fun stepLayout(workspace: WorkspaceFile, delta: Int): WorkspaceFile? = synchronized(lock) {
         val entries = history.getJSONArray("entries")
-        val index = history.getInt("index") + delta
-        val entry = entries.optJSONObject(index) ?: return null
-        val restored = applyLayout(workspace, entry.getJSONObject("layout"))
-        write(file, encodeWorkspace(withViewer(restored)))
+        val currentIndex=history.getInt("index")
+        val current=entries.optJSONObject(currentIndex)?.optJSONObject("layout")
+        if(delta<0 && current!=null && !sameLayoutSnapshot(current,encodeLayoutSnapshot(workspace))){
+            recordLayout(workspace,"before undo")
+            return stepLayout(workspace,delta)
+        }
+        if(delta==0)return null
+        var index=currentIndex+delta
+        var entry=entries.optJSONObject(index) ?: return null
+        while(current!=null && sameLayoutSnapshot(current,entry.getJSONObject("layout"))){
+            index+=delta
+            entry=entries.optJSONObject(index) ?: return null
+        }
+        val snapshot=decodeLayoutSnapshot(entry.getJSONObject("layout"),workspace) ?: return null
+        val units=workspace.referenceUnitsPerMeter ?: 1f
+        val currentSeat=workspace.workspaceSeat(units)
+        val restored=if(currentSeat!=null && workspace.layoutSeat!=snapshot.layoutSeat)
+            snapshot.seatOrigin(currentSeat,units,units)
+        else snapshot
+        write(file, encodeWorkspace(restored))
         updateHistory(entries, index, if (delta < 0) "undo" else "redo")
         restored
-    }
-
-    // Apply the same XR tracking-space recovery to every undo/redo entry.
-    fun rebaseLayoutHistory(prior: Pose, priorUnits: Float, viewer: Pose, units: Float) = synchronized(lock) {
-        fun rebase(entry: JSONObject) {
-            val saved = decode(entry.getJSONObject("layout"))
-            val restored = saved.copy(viewerReference = prior, referenceUnitsPerMeter = priorUnits)
-                .restoreViewer(viewer, units)
-            entry.put("layout", layoutSnapshot(encode(restored)))
-        }
-        if (historyFile.exists()) {
-            val entries = history.getJSONArray("entries")
-            for (i in 0 until entries.length()) rebase(entries.getJSONObject(i))
-            write(historyFile, history)
-        }
-        if (savedLayoutsFile.exists()) {
-            savedLayouts.keys().forEach { rebase(savedLayouts.getJSONObject(it)) }
-            write(savedLayoutsFile, savedLayouts)
-        }
-    }
-
-    private fun layoutSnapshot(encoded: JSONObject) = JSONObject().also { snapshot ->
-        for (key in layoutKeys + listOf("anchor_uuid")) {
-            encoded.opt(key)?.let { snapshot.put(key, it) }
-        }
     }
 
     private fun updateHistory(entries: JSONArray, index: Int, reason: String) {
@@ -239,9 +234,6 @@ internal class WorkspaceStore(private val file: File) {
         val snapshot = entries.getJSONObject(index).getJSONObject("layout")
         android.util.Log.i("Floatdesk", "layout action=$reason step=${index + 1}/${entries.length()} state=$snapshot")
     }
-
-    private fun withViewer(workspace: WorkspaceFile) = workspace.copy(viewerReference=viewerReference ?: workspace.viewerReference,
-        referenceUnitsPerMeter=if(viewerReference!=null)viewerUnitsPerMeter else workspace.referenceUnitsPerMeter)
 
     private fun write(destination: File, json: JSONObject) {
         destination.parentFile?.mkdirs()
@@ -307,8 +299,9 @@ internal fun WorkspaceFile.controlPlaced(
 }
 
 private fun encodeWorkspace(workspace:WorkspaceFile):JSONObject {
-    val records=workspace.toLayoutRecords()
-    return encode(workspace.copy(schemaVersion=2)).put("layout_records",records.toJson()).also {
+    val authored=workspace.withoutDesktopFocus()
+    val records=authored.toLayoutRecords()
+    return encode(authored.inOriginFrame().copy(schemaVersion=2)).put("layout_records",records.toJson()).also {
         if(workspace.legacyDistances)it.remove("farthest_distance_m")
     }
 }
@@ -323,7 +316,6 @@ private fun encode(workspace: WorkspaceFile): JSONObject {
     return JSONObject()
         .put("schema_version", workspace.schemaVersion)
         .put("active_layout", workspace.activeLayout)
-        .put("anchor_uuid", workspace.anchorUuid)
         .put("layouts", layouts)
         .put("control", encodePanel(workspace.control))
         .put("spherical_warp", workspace.sphericalWarp)
@@ -333,9 +325,7 @@ private fun encode(workspace: WorkspaceFile): JSONObject {
         .put("fixed_magnifiers",encodePlacements(workspace.fixedMagnifiers))
         .put("system_panels",encodePlacements(workspace.systemPanels))
         .put("reference_placement",encodePlacements(listOfNotNull(workspace.referencePlacement)))
-        .put("cursor_map_reference",workspace.cursorMapReference?.let{JSONObject().put("position",JSONArray(it.position.toList())).put("rotation",JSONArray(it.rotation.toList()))})
         .put("desktop_home",workspace.desktopHome?.let{JSONObject().put("position",JSONArray(it.position.toList())).put("rotation",JSONArray(it.rotation.toList()))})
-        .put("layout_origin",workspace.layoutOrigin?.let{JSONObject().put("position",JSONArray(it.position.toList())).put("rotation",JSONArray(it.rotation.toList()))})
         .put("experimental_viewed_detail",workspace.experimentalViewedDetail)
         .put("view_detail_debug",workspace.viewDetailDebug)
         .put("encoder_quality",workspace.encoderQuality).put("encoder_mbps",workspace.encoderMbps)
@@ -344,8 +334,6 @@ private fun encode(workspace: WorkspaceFile): JSONObject {
 
         .put("screen_spacing",workspace.screenSpacing.toDouble())
         .put("nearest_distance_m",workspace.nearestDistanceM.toDouble()).put("farthest_distance_m",workspace.farthestDistanceM.toDouble())
-        .put("viewer_units_per_meter",workspace.referenceUnitsPerMeter?.toDouble())
-        .put("viewer_reference",workspace.viewerReference?.let {JSONObject().put("position",JSONArray(it.position.toList())).put("rotation",JSONArray(it.rotation.toList()))})
 }
 
 private fun encodeMonitor(monitor: MonitorPlacement): JSONObject {
@@ -381,7 +369,6 @@ private fun decode(json: JSONObject): WorkspaceFile {
     return WorkspaceFile(
         schemaVersion = json.optInt("schema_version", 1),
         activeLayout = json.optString("active_layout", "Desk"),
-        anchorUuid = json.optString("anchor_uuid").ifEmpty { null },
         layouts = layouts,
         control = json.optJSONObject("control")?.let { decodePanel(it) } ?: PanelPlacement(),
         sphericalWarp = json.optBoolean("spherical_warp", false),
@@ -417,7 +404,6 @@ private fun decode(json: JSONObject): WorkspaceFile {
         desktopHome=json.optJSONObject("desktop_home")?.let{Pose(floatArray(it,"position",3),floatArray(it,"rotation",4))},
         layoutOrigin = (json.optJSONObject("layout_origin") ?: json.optJSONObject("support_basis"))?.let{Pose(floatArray(it,"position",3),floatArray(it,"rotation",4))},
         referenceUnitsPerMeter=json.optDouble("viewer_units_per_meter",Double.NaN).toFloat().takeIf{it.isFinite() && it>0f},
-        viewerReference=json.optJSONObject("viewer_reference")?.let {Pose(floatArray(it,"position",3),floatArray(it,"rotation",4))},
         screenSpacing=json.optDouble("screen_spacing",0.0).toFloat().takeIf {it.isFinite()}?.coerceIn(0f,.15f)?.let { kotlin.math.round(it*1000)/1000f } ?: 0f,
     ).let{decoded->
         val legacy=!json.has("farthest_distance_m") && layouts.values.any{it.isNotEmpty()}

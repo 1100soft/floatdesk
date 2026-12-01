@@ -80,6 +80,10 @@ On an established process (PID 21260), Restore reported success at 00:22:37.996 
 
 After the staged texture initialization build, the wearer reported that Reset support appears to have stopped crashing. The full stress sequence remains open.
 
+### Filament overflow during surface-count collection, 1 December 2026
+
+The T1.6 measurement build’s first process (PID 9599) ran about 35 minutes before a Filament backend command-stream overflow at 15:13:37 headset time. Filament reported 3,572,928 bytes used and 427,200 bytes overflow. The journal had rotated, leaving no preceding surface-count or lifecycle lines to attribute the abort. The restarted process was running when checked. This is an interrupted measurement run. Report: `.agent-artifacts/crash-reports/xr-crash-20261201-125446-pid9599.txt`.
+
 ## Reported routes to keep in the device matrix
 
 - Open and close Workspace, especially while a curved pane is visible. Enter Layout with guides and resize handles active. Toggle diagnostics during active streaming.

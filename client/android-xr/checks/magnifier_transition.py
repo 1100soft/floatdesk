@@ -17,8 +17,9 @@ assert 'transparentFit=sphericalFit' in panel
 create = marker(panel,'connection.tryNativeMeshUpdate(uploadBytes,::createSurface)')
 settled = marker(panel,'resources.lifecycle.textureSettled()',create)
 texture_init = panel[create:settled]
-owner_texture = marker(texture_init,'if(regionId==null){')
-resize_gate = marker(texture_init,'connection.tryNativeMeshUpdate {',owner_texture)
+assert 'regionId' not in texture_init
+resize_gate = marker(texture_init,'connection.tryNativeMeshUpdate {')
+assert marker(texture_init,'if(target.mesh?.planar==false)delay(32)') < resize_gate
 marker(texture_init,'setSurfacePixelDimensions',resize_gate)
 assert panel.count('setSurfacePixelDimensions') == 1
 assert 'if(regionId!=null)connection.deferNativeMeshUpdates()' in panel

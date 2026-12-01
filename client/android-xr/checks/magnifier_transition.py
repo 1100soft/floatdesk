@@ -31,6 +31,7 @@ start = marker(source,'internal fun sameNativePaneExtent(')
 end = marker(source,'/** Parent-first traversal', start)
 registry = (root / 'SubmittedSurfaces.kt').read_text().split('\n',1)[1]
 code = 'import kotlin.math.abs\n' + registry + '''
+internal data class FocusRect(val left:Float,val top:Float,val right:Float,val bottom:Float)
 internal data class MagnifiedWindow(val width:Float,val height:Float,val spherical:Boolean)
 ''' + source[start:end] + '''
 fun main() {
@@ -43,7 +44,8 @@ fun main() {
         check(!sameNativePaneExtent(pane,pane.copy(spherical=!curved)))
         check(!sameNativePaneExtent(null,pane))
     }
-    val registry=SubmittedSurfaces()
+    var revisions=0
+    val registry=SubmittedSurfaces { revisions++ }
     val owner=Any()
     val geometry=MagnifiedWindow(1f,.8f,true)
     val submitted=SubmittedPane("menu:42:slot",41L,42L,1,2,geometry)
@@ -59,6 +61,14 @@ fun main() {
     check(registry.visiblePanes()==listOf(submitted,duplicateChild))
     registry.withdraw(second)
     check(registry.visiblePanes()==listOf(submitted))
+    val withSource=submitted.copy(source=FocusRect(10f,20f,40f,50f),framePts=123L)
+    registry.update(owner,withSource,opaqueContentPresented=true)
+    check(registry.pane(submitted.key)==withSource)
+    val beforeFrame=revisions
+    registry.update(owner,withSource.copy(framePts=124L),opaqueContentPresented=true)
+    check(revisions==beforeFrame && registry.pane(submitted.key)?.framePts==124L)
+    registry.update(owner,withSource.copy(source=FocusRect(20f,20f,50f,50f)),opaqueContentPresented=true)
+    check(revisions==beforeFrame+1)
     registry.withdraw(owner)
     check(registry.cutoutGeometry().isEmpty())
     val original=retainedChildSlots(emptyList(),listOf(41L,42L))

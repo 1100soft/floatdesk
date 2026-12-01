@@ -227,7 +227,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                     if(hit!=null)updateSurfaceAimingIcon(expected,event.source==InputEvent.Source.GAZE_AND_GESTURE || connection.cursorLocation?.key==topologyNow.value && handInput)
                     if(event.source==InputEvent.Source.HANDS){
                         if(event.action==InputEvent.Action.HOVER_EXIT || event.action==InputEvent.Action.CANCEL)hoverNow.value(side,null)
-                        else hoverNow.value(side,uv)
+                        else hoverNow.value(side,uv?.let{magnifierContentPoint(active,it)})
                     }
                     if(freeMode.value && event.source==InputEvent.Source.HANDS && side in setOf("LEFT","RIGHT")) {
                         if(local!=null && uv!=null && uv.first in 0f..1f && uv.second in 0f..1f)
@@ -301,9 +301,11 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
             var shown=false
             fun publishForeground(){
                 val geometry=resources.rendered
+                val frame=resources.stream?.presentedFrame()
+                val source=frame?.source?.let{FocusRect(it.x.toFloat(),it.y.toFloat(),it.x.toFloat()+it.width,it.y.toFloat()+it.height)}
                 val pane=if(topologyKey!=null && geometry!=null)
                     SubmittedPane(topologyKey,companionOwnerId ?: captureId ?: target.id,
-                        regionId ?: target.id.takeIf{companionOwnerId!=null},resources.surfaceGeneration,generation,geometry)
+                        regionId ?: target.id.takeIf{companionOwnerId!=null},resources.surfaceGeneration,generation,geometry,source,frame?.pts)
                     else null
                 tracking.submittedSurfaces.update(resources,pane,shown && resources.visible)
             }
@@ -491,7 +493,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 val poseChanged=(0..2).any{kotlin.math.abs(next.pose.position[it]-prior.pose.position[it])>.0005f} ||
                     (0..3).any{kotlin.math.abs(next.pose.rotation[it]-prior.pose.rotation[it])>.0005f}
                 updateStreamFrame(next)
-                if(!poseChanged && !scaleChanged)continue
+                if(!poseChanged && !scaleChanged){publishForeground();continue}
                 if(poseChanged){
                     val pose=next.pose;val q=pose.rotation
                     entity.setPose(Pose(Vector3(pose.position[0],pose.position[1],pose.position[2]),Quaternion(q[0],q[1],q[2],q[3])))

@@ -14,7 +14,9 @@ internal class GrabTracking {
     val points = mutableMapOf<String, FloatArray>()
     val pinched = mutableSetOf<String>()
     val paneGuides = mutableMapOf<String, GrabGuide>()
-    val submittedSurfaces=SubmittedSurfaces()
+    var submittedPaneRevision by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+    val submittedSurfaces=SubmittedSurfaces { submittedPaneRevision++ }
     var desktopSphereRadius:Float?=null
     private var nextCornerAllocation=0L
     fun tryCornerAllocation(now:Long):Boolean{

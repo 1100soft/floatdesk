@@ -168,6 +168,13 @@ fun main() {
      spherical=true,mesh=MonitorMesh(1f,1f,floatArrayOf(0f,0f,.7f)))
  val ownerGrid=grid.gridInFrontOf(Pose(gridEye),1.25f,curvedGridOwner,1f)
  val gridClearance=paneFrontRadius(curvedGridOwner,Pose(gridEye))
+ val markerEye=Pose(floatArrayOf(0f,0f,0f))
+ val overlapMarkerPoint=floatArrayOf(0f,0f,-2f)
+ val underlay=curvedGridOwner.copy(pose=Pose(floatArrayOf(0f,0f,-2f)),spherical=false,mesh=null)
+ val overlap=underlay.copy(pose=Pose(floatArrayOf(0f,0f,-.7f)))
+ val elsewhere=overlap.copy(pose=Pose(floatArrayOf(4f,0f,-.3f)))
+ check(abs(cursorForegroundRange(overlapMarkerPoint,markerEye,underlay,listOf(underlay,overlap,elsewhere))!!-.7f)<.0001f)
+ check(abs(cursorForegroundRange(overlapMarkerPoint,markerEye,null,listOf(overlap,elsewhere))!!-.7f)<.0001f)
  for(y in listOf(-.49f,0f,.49f))for(x in listOf(-.49f,0f,.49f)){
     val p=transformPoint(ownerGrid.pose,floatArrayOf(x*ownerGrid.width,y*ownerGrid.height,0f))
     check(distance(gridEye,p)<gridClearance)

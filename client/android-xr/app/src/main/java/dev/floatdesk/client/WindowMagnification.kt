@@ -175,6 +175,21 @@ internal fun paneFrontRadius(pane:MagnifiedWindow,viewer:Pose):Float{
     return distance(nearest,localEye)
 }
 
+/** Clear the owning surface and any submitted panes crossing the marker's view ray. */
+internal fun cursorForegroundRange(
+    point:FloatArray,viewer:Pose,owner:MagnifiedWindow?,panes:List<MagnifiedWindow>,
+):Float? {
+    val ray=subtract(point,viewer.position)
+    fun clearance(pane:MagnifiedWindow)=minOf(paneFrontRadius(pane,viewer),distance(pane.pose.position,viewer.position))
+    var nearest=owner?.let(::clearance)?.takeIf{it.isFinite() && it>0f}
+    for(pane in panes){
+        if(pane===owner || surfaceRayDistance(pane.pose,pane.width,pane.height,pane.mesh,viewer.position,ray)==null)continue
+        val range=clearance(pane)
+        if(range.isFinite() && range>0f)nearest=minOf(nearest ?: range,range)
+    }
+    return nearest
+}
+
 /** Keep the supporting surface inside the desktop sphere along every overlapping eye ray. */
 internal fun placePaneInsideDesktop(window:MagnifiedWindow,viewer:Pose,desktopRadius:Float?,previous:MagnifiedWindow?=null):MagnifiedWindow {
     val radius=desktopRadius?.takeIf{it.isFinite() && it>0f} ?: return window

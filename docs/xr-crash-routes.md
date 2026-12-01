@@ -78,6 +78,8 @@ The Mountlet child never became visible to the wearer, so its open/close accepta
 
 On an established process (PID 21260), Restore reported success at 00:22:37.996 headset time. Reset support applied at 00:26:35.610. Two replacement magnifiers then presented and settled. SplitEngine aborted at 00:26:37.040. The app subsequently journaled the vertical shell panel’s previous canvas retirement at 00:26:37.062 and new canvas creation at 00:26:37.164. The renderer abort was asynchronous. This sequence implicates the transition period, with no material ID mapping to a particular surface. Subsequent launches also aborted. PID 21891 aborted shortly after the horizontal panel settled and PID 22179 while another magnifier was being initialized. Reports are `.agent-artifacts/crash-reports/xr-crash-20261130-212928-pid21260.txt`, `.agent-artifacts/crash-reports/xr-crash-20261130-212928-pid21891.txt` and `.agent-artifacts/crash-reports/xr-crash-20261130-212929-pid22179.txt`.
 
+After the staged texture initialization build, the wearer reported that Reset support appears to have stopped crashing. The full stress sequence remains open.
+
 ## Reported routes to keep in the device matrix
 
 - Open and close Workspace, especially while a curved pane is visible. Enter Layout with guides and resize handles active. Toggle diagnostics during active streaming.

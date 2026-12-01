@@ -40,6 +40,19 @@ internal class WindowCapturePool @JvmOverloads constructor(private val connectio
     private inner class Source(val id:Long){
         val members=ConcurrentHashMap<Any,Member>()
         val frames=java.util.concurrent.ConcurrentSkipListMap<Long,CaptureLayout>()
+        private var drawnOwner:DesktopWindow?=null
+        private var drawnRegions:List<DesktopWindow>?=null
+        private fun publishDrawnLayout(layout:CaptureLayout){
+            if(drawnOwner==layout.owner && drawnRegions==layout.regions)return
+            drawnOwner=layout.owner;drawnRegions=layout.regions
+            main.post{
+                if(!retired){
+                    capturedBounds[id]=layout.owner
+                    popupBounds[id]=layout.regions
+                    boundsRevision.intValue++
+                }
+            }
+        }
         val info=source(id)
         val width=info?.width ?: 1280;val height=info?.height ?: 800
         val size=WindowCaptureFormat.size(width,height)
@@ -69,13 +82,6 @@ internal class WindowCapturePool @JvmOverloads constructor(private val connectio
                 }
                 frames[pts]=CaptureLayout(meta,owner,regions)
                 while(frames.size>64)frames.pollFirstEntry()
-                if(!retired && (capturedBounds[id]!=owner || popupBounds[id]!=regions))main.post{
-                    if(!retired){
-                        val prior=capturedBounds.put(id,owner)
-                        val priorRegions=popupBounds.put(id,regions)
-                        if(prior!=owner || priorRegions!=regions)boundsRevision.intValue++
-                    }
-                }
                 val next=meta.getInt("width") to meta.getInt("height")
                 if(next!=encodedSize){encodedSize=next;members.values.forEach{it.output?.size?.invoke(next.first,next.second)}}
             }
@@ -90,6 +96,8 @@ internal class WindowCapturePool @JvmOverloads constructor(private val connectio
             if(layout==null && member.regionId!=null && !member.layoutMissLogged){member.layoutMissLogged=true
                 android.util.Log.w("Floatdesk","child crop has no frame metadata capture=$id region=${member.regionId} pts=$pts known=${frames.firstEntry()?.key}..${frames.lastEntry()?.key}")}
             if(layout!=null && meta!=null){
+                // Compose sizes child panes for the frame the compositor can crop.
+                publishDrawnLayout(layout)
                 val x=meta.optInt("sourceX",info?.x ?: 0);val y=meta.optInt("sourceY",info?.y ?: 0)
                 val sw=meta.optInt("sourceWidth",width);val sh=meta.optInt("sourceHeight",height)
                 val region=if(member.regionId==null)layout.owner.takeIf{member.previewBounds==null || member.previewBounds==it}

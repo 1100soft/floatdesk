@@ -37,7 +37,7 @@ client/android-xr Jetpack XR app (Kotlin, SceneCore, Compose spatial panels)
 scripts/          verify.py, host service management, tray, setup, integration checks
 ```
 
-Data flow: the host captures the combined X11 arrangement as one desktop stream, plus a gaze-driven native-detail patch and per-window XComposite captures for magnifiers (TCP on control port + 2). Companion windows (menus, dialogs, children) share their owner's capture atlas and arrive as crops with per-frame metadata. The headset decodes with `MediaCodec`, composites through `VideoCompositor`, and presents on SceneCore `SurfaceEntity` custom meshes. Input goes back as pointer, click and touchpad datagrams. The host owns the real cursor position and its logical topology.
+Data flow: the host captures the combined X11 arrangement as one desktop stream, plus a gaze-driven native-detail patch and per-window XComposite captures for magnifiers (TCP on control port + 2). Companion windows (menus, dialogs, children) share their owner's capture atlas and arrive as crops with per-frame metadata. The headset decodes with `MediaCodec`, composites through `VideoCompositor`, and presents on SceneCore `SurfaceEntity` custom meshes. Each magnifier that shows an owner gets its own companion panes and input identity while sharing that capture. Input goes back as pointer, click and touchpad datagrams. The host owns the real cursor position and its logical topology.
 
 ## Load-bearing design decisions
 
@@ -54,16 +54,17 @@ Each item below exists because the alternative failed on the headset. Do not rev
 - Reuse surfaces across hide/show, ordinary pose updates and source changes. Curved panes keep a retained spherical canvas and move a transparent aperture inside it. Allocate a new immutable canvas only for a material size increase, authored resize or projection change.
 - All native mesh submissions, including desktop curved-surface creation, go through `DeskConnection.tryNativeMeshUpdate`. It paces submissions across decoders and pauses them under thermal limits. `nativeVideoMesh` validates arrays and uploads independent triangles on purpose, because the indexed SDK path faulted.
 - Every native create, shape, texture size, visibility, producer, collider and release call is recorded through `NativeJournal` (log tag `FloatdeskNative`) before it runs. A native abort kills the process, so only lines already in logcat survive. A new native call without a journal line is a review failure.
-- Magnifier and companion panes go through `NativeSurfaceLifecycle` (`NativeVideoSurface.kt`): allocate, texture settle, attach, present, hide, retire. Retirement detaches the producer, then input, then geometry. The desktop does not use it yet (see the stability plan).
-- Surface creation bursts are the leading crash route. Every journaled SplitEngine abort so far came 200 to 300 ms after new curved surfaces were created and their producers attached, before they presented. Never create, retire or replace several surfaces in the same frame. The target design is one transaction in flight app-wide (stability plan T1.4).
+- Magnifier and companion panes go through `NativeSurfaceLifecycle` (`NativeVideoSurface.kt`): allocate, texture settle, attach, present, hide, retire. Retirement detaches the producer, then input, then geometry. The desktop does not use it yet (see the stability plan). Child region surfaces take the same gated texture-size stage before collider and producer attachment; skipping it left a 1×1 placeholder that never presented.
+- Surface creation bursts are the leading crash route. Every journaled SplitEngine abort so far came 200 to 300 ms after new curved surfaces were created and their producers attached, before they presented. Never create, retire or replace several surfaces in the same frame. Pane and curved-desktop paths share a transaction scheduler (stability plan T1.4); formal Reset support and Mountlet stress runs remain open.
 - Retired surfaces are unparented and never disposed, because disposing while SceneCore may hold the material crashed. They currently accumulate (stability plan T1.6). Do not add an immediate `dispose()` to fix that.
 - `NativeNodeState` caches app-owned submissions. Invalidate it around native system manipulation.
 - Curved support-pane input uses a retained triangle collider derived from the submitted video geometry. Attaching input directly to the custom video surface regressed hand aiming.
 
 **Identity and ownership**
 - Keys have different lifetimes: a layout slot or pane key (`menu:`, `popup:`, `system:` prefixes in `WorkspaceRuntime`), an X11 window ID, a captured region and a native surface. Never use one as another. A live child stays on the same native slot when siblings change. Depth comes from stacking order, not slot index.
+- Companion child panes are per magnifier. Geometry and input use a pane key that includes the magnifier root (`menu:<childId>:<magnifierKey>`), while capture stays shared on the owner. Do not collapse children to a single global `menu:<id>` slot across magnifiers. Publish companion bounds from the compositor's decoded-frame metadata, not from queued packet arrival, so crop layout matches a drawable frame. The exact-size crop check still protects input geometry.
 - Window grouping is explicit only. Use X11 transient ownership, plus the named exceptions in the requirements: Thunderbird Compose, Brave extension popups, and Blender secondary windows joining the only main Blender window. Each exception is a pure link function in `platform/x11/windows.rs` with its own test, and a new exception must follow that pattern. Never group by app class, PID, overlap or recency alone.
-- Every magnifier selection resolves to the owner, and a child is never magnified on its own. A child beyond `FarChildGap` (client `net/WorkspaceInfo.kt`) or `FAR_CHILD_GAP` (host `windows.rs`) is streamed from its own capture, flagged `detached`, and opens centered on the magnifier. The two constants are one rule and must change together.
+- Every magnifier selection resolves to the owner, and a child is never magnified on its own. A child beyond `FarChildGap` (client `net/WorkspaceInfo.kt`) or `FAR_CHILD_GAP` (host `windows.rs`) is streamed from its own capture, flagged `detached`, and opens centered on the magnifier. The two constants are one rule and must change together. Out-of-parent context-menu presentation remains deferred (stability plan).
 - The cursor topology is an axis-aligned 2D workspace map, independent of head pose and curvature. Hand Mouse sends host root pixels taken from the captured source region. The host (`cursor_map.rs`) owns the real cursor's position and logical space, and reports its owner key. The headset draws a separate cyan marker on that owner's submitted pane, while the cursor sprite in the video is a mirrored image.
 
 **Placement and persistence**
@@ -145,15 +146,18 @@ This section is for whoever holds the architect role next. Update it at the end 
 
 **Implementation follow-up, 2026-11-30.** The wearer confirmed launch and wake repositioning and the viewing-distance setting. T1.4 remains open. The wearer reported that Reset support appears stable after staged texture initialization and authorized work on the Mountlet child. The curved desktop and panes share the allocation scheduler, but fresh SplitEngine aborts occurred with serialized allocations. The [crash inventory](docs/xr-crash-routes.md#journaled-startup-abort-after-serialized-allocation-30-november-2026-evening) records the journal evidence. The headset matrix includes the ten-press Reset support run and the large curved resize-handle check. The gray screen after long standby and the reported increase in cooling pauses still need an attributable trace.
 
+**State as of 2026-12-01 (architecture record after `d81bbb5`).** Companion children present per magnifier with shared owner capture. Wearer confirmed Mountlet Files in one magnifier and the two-magnifier build. Child surfaces use staged backing init under the existing ticket. Formal three-cycle Mountlet stress and out-of-parent context menus remain open. Details: [stability plan](docs/stability-plan.md) deferred-issue note and T1.4 status.
+
 **What the headset has shown since the journal landed.**
 - Four SplitEngine aborts were attributed. All four followed curved surface creation with the producer attached before presentation, and the worst case was one Reset support press rebuilding four panes in one frame.
 - One Filament overflow followed many child-pane creations, but its journal tail had rotated out of logcat.
-- Objects drift relative to the origin outside layout mode.
+- Later journaled startup aborts still recur under serialized allocation; see the crash-route inventory.
+- Mountlet companion presentation works for one and two magnifiers (2026-12-01). Formal stress runs are pending.
 - Several regressions the user deferred are listed in the plan's review section.
 
 **Open priorities.** The [stability plan](docs/stability-plan.md) is the ordered task list. The next order (revised on 2026-11-29) is:
 1. T1.5: the origin-relative layout model, landed in steps.
-2. T1.4: serialize native surface transactions app-wide.
+2. T1.4: finish serialized native surface transactions and the headset stress gate (including Mountlet open/close cycles).
 3. T1.6: count retired surfaces, then bound them.
 4. T1.3: the submitted-surface registry.
 5. T1.2 steps 2 and 3: the desktop on `NativeSurfaceLifecycle`, inside the T1.4 scheduler.
@@ -162,6 +166,7 @@ This section is for whoever holds the architect role next. Update it at the end 
 Keep the plan's status table current. T1.4 is complete only when ten consecutive Reset support presses and three Mountlet child open/close cycles pass on the headset.
 
 **Decision log.** Newest first. Each entry gives the date, the decision and why.
+- 2026-12-01: Companion child panes belong to each magnifier. Geometry and input identity key on the magnifier root while capture stays shared, so two magnifiers of the same owner can each show the child. Bounds come from decoded-frame metadata the compositor can crop; child surfaces take the same gated texture-size stage as other panes. Out-of-parent context menus stay deferred.
 - 2026-11-29: Records store depth as a diopter fraction of the nearest-to-farthest range, and store lateral position and size divided by that object's layer distance, measured from the eye. A single meter depth cannot do this, because changing the range scales each layer by a different ratio. The palm menu stays at 0.40 m.
 - 2026-11-29: Orientation independence is a defining principle, set by the user. Gravity and the world's vertical axis are never a reference, and re-seating uses the head's full orientation, roll included. This supersedes the earlier "heading and pitch without roll" choice, because the app must work reclining or lying down. Layout Align's world-vertical snap is the one known violation, and it is scheduled in T1.5.
 - 2026-11-29: The user directed that all placement be origin-relative and preserved outside layout mode (T1.5, now first). The user's choices: the origin re-seats on cold start, every wake and confirmed tracking loss; re-seating follows the head (superseded the same day: full orientation, roll included); old saved slots are discarded; the room-anchor path is removed. The reasons: placement mixed two reference frames, the head pose was saved continuously, several paths created saved objects relative to the head, and slots stored stale world poses. Those causes explain the drift, the uncentered origin after restart or wake, broken slots and the unreliable Reset support.

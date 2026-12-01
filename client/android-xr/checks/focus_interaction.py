@@ -890,6 +890,10 @@ fun main() {
 
  routing.hover(0,"GAZE",null,null,2f,2f,5);check(routing.systemGaze()==null)
 
+ check(paneAwareFocusWindow(12L,11L,{true}){13L}==12L)
+ check(paneAwareFocusWindow(null,12L,{true}){13L}==12L)
+ check(paneAwareFocusWindow(null,12L,{false}){error("Pane gaze leaked to the desktop")}==null)
+ check(paneAwareFocusWindow(null,null,{false}){13L}==13L)
  val auto=GazeWindowFocus()
  check(auto.update(0,true,false,42)==null)
  for(t in 50L..200L step 50)check(auto.update(t,true,false,42)==null)

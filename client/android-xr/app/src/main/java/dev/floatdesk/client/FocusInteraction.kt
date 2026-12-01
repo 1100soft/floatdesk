@@ -67,6 +67,12 @@ internal class FocusGestures(private val thresholds:()->PinchThresholds={PinchTh
     }
 }
 
+/** A visible pane reserves gaze even when it has no focusable X11 window. */
+internal fun paneAwareFocusWindow(handChild:Long?,gazePane:Long?,isFocusable:(Long)->Boolean,desktopWindow:()->Long?):Long? {
+    val pane=handChild ?: gazePane
+    return if(pane==null)desktopWindow() else pane.takeIf(isFocusable)
+}
+
 /** Dwell on window identity rather than noisy pixel coordinates. No desktop transform side effects. */
 internal class GazeWindowFocus(private val dwellMs:Long=250){
     private var candidate:Long?=null

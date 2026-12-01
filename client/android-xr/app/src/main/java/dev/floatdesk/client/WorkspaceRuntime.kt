@@ -1244,7 +1244,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             val paneGaze=visibleMagnifiers.mapNotNull{(key,window)->contentEyeRays.firstNotNullOfOrNull{(o,d)->
                 val depth=surfaceRayDistance(window.pose,window.width,window.height,window.mesh,o,d)
                 val desktopDepth=gazePointerTarget(o,d,workspace,pointerControl.meshes)?.takeIf{connection.desktopPoint(it.monitor,it.u,it.v)!=null}?.let{hit->workspace.monitorAt(hit.monitor)?.let{surfaceRayDistance(it.pose,it.physicalWidthM,it.physicalHeightM,pointerControl.meshes[hit.monitor],o,d)}}
-                if(depth==null || desktopDepth!=null && desktopDepth+.002f*handTracking.unitsPerMeter<depth)null
+                if(depth==null || !key.startsWith("menu:") && desktopDepth!=null && desktopDepth+.002f*handTracking.unitsPerMeter<depth)null
                 else magnifierPoint(window,o,d)?.let{uv->depth to Triple(window,uv,key)}
             }}.minByOrNull{it.first}?.second
             val gazeBlockedByPane=paneGaze!=null
@@ -1342,7 +1342,11 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             if(!windowGrab.engaged && (workspace.gazeToFocus || focusInfo?.windowMagnify==true))connection.pollTyping(handTracking.nowMs)
             typingLocked=connection.typingLocked(handTracking.nowMs)
             val paneOwner=paneGaze?.first?.id?.let{connection.windowCaptures.owner(it)}
-            val popupGaze=paneOwner!=null && paneOwner!=paneGaze?.first?.id
+            val popupGaze=paneGaze?.third?.startsWith("menu:")==true
+            val handChild=panelHands.keys.firstNotNullOfOrNull{side->
+                val key=panelHands[side]?.spaceKey
+                visibleMagnifiers.firstOrNull{it.first==key && it.first.startsWith("menu:")}?.second?.id
+            }
             val shellGaze=paneOwner?.let{id->focusInfo?.systemWindows?.any{it.id==id}}==true
             val gridSurface=snapGridSurface.get()
             val gridGaze=gridSurface!=null && contentEyeRays.any{(origin,direction)->gridSurface.contains(origin,direction)}
@@ -1360,9 +1364,12 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             val toolbarEngaged=toolbarTarget!=null && (toolbarHovered || snapGridHovered || snapGridDragging || snapGridExpanded || toolbarGaze)
             val autoFocusBlocked=workspace.layoutModeActive || connection.thermalPaused.value || windowGrab.engaged || shellGaze || hudReading || typingLocked || magnifierMoving || toolbarEngaged || !reliable || !resumed || displayControlsOpen || palmPanel!=null ||
                 choice.mode.reservesDesktop || monitorGrab || nativeManipulation || mouseGestures.engaged || connection.focusBusy.value || focusInfo?.gazeFocus!=true
-            val autoFocusWindow=if(!autoFocusBlocked && workspace.gazeToFocus)paneOwner?.takeIf{id->focusInfo?.windows?.any{it.id==id}==true} ?: rawGazeTarget?.takeIf{it.monitor==0}?.let{hit->
-                connection.desktopPoint(hit.monitor,hit.u,hit.v)?.let{(u,v)->focusInfo?.hover(u,v,capturedChildren)?.window?.windowId}
-            }else null
+            val autoFocusWindow=if(!autoFocusBlocked && workspace.gazeToFocus)
+                paneAwareFocusWindow(handChild,paneGaze?.first?.id,{id->focusInfo?.windows?.any{it.id==id}==true}){
+                    rawGazeTarget?.takeIf{it.monitor==0}?.let{hit->
+                        connection.desktopPoint(hit.monitor,hit.u,hit.v)?.let{(u,v)->focusInfo?.hover(u,v,capturedChildren)?.window?.windowId}
+                    }
+                } else null
             gazeWindowFocus.update(handTracking.nowMs,workspace.gazeToFocus,autoFocusBlocked,autoFocusWindow)?.let{connection.requestGazeFocus(it)}
             if(autoFocusBlocked || !workspace.gazeToFocus)connection.cancelGazeFocus()
             fun windowAtMagnificationContact(hit:PointerTarget):Long?{
@@ -1396,11 +1403,11 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             val activeMagnifier=if(workspace.layoutModeActive)currentMagnifier else magnification.update(handTracking.nowMs,
                 workspace.magnifyWindow && (workspace.gazeToFocus || workspace.aimToMagnify),magnifyBlocked,magnifyTarget,
                 aimingAtMagnification || magnifyTarget==currentMagnifier,magnifierReady,
-                windowGrab.engaged || popupGaze || shellGaze || hudReading || mouseGestures.engaged || typingLocked || magnifierMoving || toolbarEngaged,
+                windowGrab.engaged || popupGaze || handChild!=null || shellGaze || hudReading || mouseGestures.engaged || typingLocked || magnifierMoving || toolbarEngaged,
                 workspace.aimToMagnify || workspace.gazeToFocus && eyeRays.isNotEmpty(),retain=true)
             if(activeMagnifier!=currentMagnifier){
                 inPlaceWindow=activeMagnifier
-                if(activeMagnifier!=null && workspace.gazeToFocus && !autoFocusBlocked)connection.requestGazeFocus(activeMagnifier)
+                if(activeMagnifier!=null && workspace.gazeToFocus && !autoFocusBlocked && !gazeBlockedByPane && handChild==null)connection.requestGazeFocus(activeMagnifier)
                 magnifierReady=false
                 magnifierHands.clear()
             }

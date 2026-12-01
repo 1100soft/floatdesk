@@ -397,6 +397,12 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         clickView.playSoundEffect(android.view.SoundEffectConstants.CLICK)
     }
     var displayControlsOpen by remember { mutableStateOf(false) }
+    fun includeSubmittedPane(key:String,file:WorkspaceFile):Boolean=when{
+        key=="reference"->file.desktopReference
+        key.startsWith("menu:")->sceneActive && !displayControlsOpen
+        key.startsWith("shell:")->magnifierSurfacesAllowed(file.magnifySystemPanels,sceneActive,displayControlsOpen)
+        else->file.magnifyWindow && file.fixedMagnifiers.any{it.id==key}
+    }
     LaunchedEffect(displayControlsOpen,sceneActive){connection.setDesktopVisible(!displayControlsOpen);if(displayControlsOpen || !sceneActive){toolbar.clear();toolbarTarget=null}}
     var displayControlsPose by remember { mutableStateOf(workspace.control.pose) }
     fun toggleDisplays() {
@@ -1235,12 +1241,9 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 val same = gazeTargets.filter { it.monitor == first.monitor }
                 first.copy(u=same.map { it.u }.average().toFloat(),v=same.map { it.v }.average().toFloat())
             }
-            val visibleMagnifiers=buildList {
-                if(workspace.desktopReference && referenceReady)referencePane?.let{add("reference" to it)}
-                if(workspace.magnifyWindow)fixedRuntime.forEach{(key,pane)->if(fixedReady[key]==true && fixedDisplayed[key]==pane.id)add(key to pane)}
-                if(sceneActive && !displayControlsOpen)addAll(popupWindows.get())
-                if(magnifierSurfacesAllowed(workspace.magnifySystemPanels,sceneActive,displayControlsOpen))systemRuntime.forEach{(id,pane)->if(systemReady[id]==true)add("shell:$id" to pane)}
-            }
+            val visibleMagnifiers=handTracking.submittedSurfaces.visiblePanes()
+                .filter{includeSubmittedPane(it.key,workspace)}
+                .map{it.key to it.geometry}
             val paneGaze=visibleMagnifiers.mapNotNull{(key,window)->contentEyeRays.firstNotNullOfOrNull{(o,d)->
                 val depth=surfaceRayDistance(window.pose,window.width,window.height,window.mesh,o,d)
                 val desktopDepth=gazePointerTarget(o,d,workspace,pointerControl.meshes)?.takeIf{connection.desktopPoint(it.monitor,it.u,it.v)!=null}?.let{hit->workspace.monitorAt(hit.monitor)?.let{surfaceRayDistance(it.pose,it.physicalWidthM,it.physicalHeightM,pointerControl.meshes[hit.monitor],o,d)}}
@@ -1955,15 +1958,10 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                         mapViewer=head
                         patches+=desktopPatches(head)
                     }else patches+=canonicalDesktop
-                    val panes=buildList{
-                        if(workspace.desktopReference && referenceReady)referencePane?.let{add("reference" to it)}
-                        addAll(fixedWindows.get().mapNotNull{(key, _)->
-                            fixedRuntime[key]?.takeIf{fixedReady[key]==true && fixedDisplayed[key]==it.id}?.let{key to it}
-                        })
-                        addAll(systemWindows.get().mapNotNull{pane->systemRuntime[pane.id]?.takeIf{systemReady[it.id]==true}?.let{"shell:${it.id}" to it}})
-                        addAll(popupWindows.get())
-                    }
-                    for((key,pane) in panes){
+                    for(submission in handTracking.submittedSurfaces.visiblePanes()){
+                        val key=submission.key
+                        val pane=submission.geometry
+                        if(!includeSubmittedPane(key,workspace))continue
                         val source=if(key=="reference")info.bounds()?.let{dev.floatdesk.client.net.DesktopWindow(-1,it[0],it[1],it[2],it[3])}
                             else paneSource(key,pane.id)
                         if(source==null)continue

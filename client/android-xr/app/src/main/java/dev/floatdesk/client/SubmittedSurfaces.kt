@@ -23,5 +23,7 @@ internal class SubmittedSurfaces {
         presented.remove(owner)
     }
 
+    fun visiblePanes():List<SubmittedPane> = presented.values.toList()
+
     fun cutoutGeometry():List<MagnifiedWindow> = presented.values.map{it.geometry}
 }

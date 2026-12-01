@@ -78,7 +78,7 @@ Introduce one record, for example `SubmittedSurface`, with these fields:
 
 Only the surface owner publishes and withdraws a record. It publishes after first presentation and withdraws on hide, Reset, resize and mode change. Consumers read the registry and never authored placement.
 
-**First migration step.** Desktop cutouts now consume the submitted-pane registry. Surface owners publish the geometry of presented video and withdraw it on hide, capture loss or restart. Cursor topology, pane hit testing and menu fitting still use the runtime pane and readiness maps, including the authored-owner fallback in popup placement. Source rectangles and per-decoder-frame metadata are not yet published by the registry. Those consumers and their fallbacks remain for later migration steps.
+**First migration step.** Desktop cutouts now consume the submitted-pane registry. Surface owners publish the geometry of presented video and withdraw it on hide, capture loss or restart. Cursor topology now reads submitted geometry for magnifiers, companion panes, shell panels and the reference. It keeps the existing source rectangle resolver and desktop mapping. Gaze hit testing and cursor markers now use the same submitted magnifier geometry as the cursor map. Menu fitting still uses the runtime pane and readiness maps, including the authored-owner fallback in popup placement. Frame-matched source rectangles and desktop submissions remain to be published by the registry.
 
 Before removing them, list every remaining fallback to authored or provisional geometry and its replacement in the change description. Add JVM checks for two cases: a pending or decorative surface never produces a cutout, and a withdrawn record removes the cutout on the next desktop submission.
 

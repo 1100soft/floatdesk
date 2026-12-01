@@ -35,7 +35,7 @@ internal class WindowCapturePool @JvmOverloads constructor(private val connectio
         return capturedBounds[id] ?: live
     }
     private val EmptyWindowCrop=VideoCrop(0f,0f,0f,0f,1f)
-    private class Member(var mirror:VideoMirror,val ready:()->Unit,val error:(String)->Unit,val output:WindowDestination?=null,val regionId:Long?=null,val previewBounds:DesktopWindow?=null,val expectedRegionSize:Pair<Int,Int>?=null){var crop:VideoCrop?=null;@Volatile var ink=VideoAim();val shown=AtomicBoolean();var missLogged=false;var layoutMissLogged=false}
+    private class Member(var mirror:VideoMirror,val ready:()->Unit,val error:(String)->Unit,val output:WindowDestination?=null,val regionId:Long?=null,val previewBounds:DesktopWindow?=null,val expectedRegionSize:Pair<Int,Int>?=null){var crop:VideoCrop?=null;@Volatile var ink=VideoAim();val shown=AtomicBoolean();var missLogged=false;var layoutMissLogged=false;var cropMatchedLogged=false}
     private data class CaptureLayout(val meta:JSONObject,val owner:DesktopWindow,val regions:List<DesktopWindow>)
     private inner class Source(val id:Long){
         val members=ConcurrentHashMap<Any,Member>()
@@ -105,6 +105,10 @@ internal class WindowCapturePool @JvmOverloads constructor(private val connectio
                         (member.expectedRegionSize==null || member.expectedRegionSize==(it.width to it.height))}
                 if(region==null && member.regionId!=null && !member.missLogged){member.missLogged=true
                     android.util.Log.w("Floatdesk","child crop missing capture=$id region=${member.regionId} expected=${member.expectedRegionSize} available=${layout.regions.map{"${it.id}:${it.width}x${it.height}"}}")}
+                if(region!=null && member.regionId!=null && !member.cropMatchedLogged){
+                    member.cropMatchedLogged=true
+                    android.util.Log.i("Floatdesk","child crop matched capture=$id region=${member.regionId} extent=${region.width}x${region.height} surface=${System.identityHashCode(member.mirror.surface)}")
+                }
                 member.crop=if(output!=null)null else (region?.let{VideoCrop((it.x-x).toFloat()/sw,(it.y-y).toFloat()/sh,(it.x+it.width-x).toFloat()/sw,(it.y+it.height-y).toFloat()/sh,it.width.toFloat()/it.height)} ?: EmptyWindowCrop)
             }
             if(meta!=null)video.sourceAspect=meta.optInt("sourceWidth",width).toFloat()/meta.optInt("sourceHeight",height).coerceAtLeast(1)

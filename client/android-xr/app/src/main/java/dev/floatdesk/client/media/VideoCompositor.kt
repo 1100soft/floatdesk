@@ -125,14 +125,15 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
             if(windowEpoch.get()==epoch){windowFrames[pts]=epoch to rect;while(windowFrames.size>64)windowFrames.pollFirstEntry()}
         },{if(windowEpoch.compareAndSet(epoch,epoch+1)){windowRequested=false;handler.post{windowRect=null;windowFrames.clear();requestDraw()}}},{w,h->windowTexture.setDefaultBufferSize(w,h)},{pts,mask->windowMasks[pts]=mask;while(windowMasks.size>64)windowMasks.pollFirstEntry()})
     }
-    private data class Mirror(val value:VideoMirror,val egl:android.opengl.EGLSurface,var lastDraw:Long=0L)
+    private data class Mirror(val value:VideoMirror,val egl:android.opengl.EGLSurface,var lastDraw:Long=0L,var placeholderLogged:Boolean=false)
     private var mirrors=emptyList<Mirror>()
     private var activeMirror:VideoMirror?=null
     fun mirrors(values:List<VideoMirror>){if(!closed)handler.post{if(!closed)guard{
         check(EGL14.eglMakeCurrent(display,pbuffer,pbuffer,context))
         val previous=mirrors
         if(values.any{!it.surface.isValid})Log.w("Floatdesk","video mirror skipped: surface invalid (${values.count{!it.surface.isValid}} of ${values.size})")
-        mirrors=values.filter{it.surface.isValid}.map{value->Mirror(value,previous.firstOrNull{it.value.surface===value.surface}?.egl ?: EGL14.eglCreateWindowSurface(display,config,value.surface,intArrayOf(EGL14.EGL_NONE),0))}
+        mirrors=values.filter{it.surface.isValid}.map{value->previous.firstOrNull{it.value.surface===value.surface}?.copy(value=value,lastDraw=0L)
+            ?: Mirror(value,EGL14.eglCreateWindowSurface(display,config,value.surface,intArrayOf(EGL14.EGL_NONE),0))}
         previous.filter{old->mirrors.none{it.egl===old.egl}}.forEach{EGL14.eglDestroySurface(display,it.egl)}
         requestDraw()
     }}}
@@ -412,7 +413,7 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
                 window=mirror.egl;target=mirror.value.surface;activeMirror=mirror.value
                 check(EGL14.eglMakeCurrent(display,window,window,context))
                 EGLExt.eglPresentationTimeANDROID(display,window,pts*1000)
-                if(drawSurface()){mirror.lastDraw=now;mirror.value.presented?.invoke()}
+                if(drawSurface(mirror)){mirror.lastDraw=now;mirror.value.presented?.invoke()}
             }
         }finally{
             window=primaryWindow;target=primaryTarget;activeMirror=null
@@ -420,7 +421,7 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
             EGL14.eglMakeCurrent(display,restore,restore,context)
         }
     }
-    private fun drawSurface():Boolean {
+    private fun drawSurface(mirror:Mirror?=null):Boolean {
         if(window==EGL14.EGL_NO_SURFACE || target?.isValid!=true) return false
         val drawStarted=System.nanoTime()
         val w=IntArray(1); val h=IntArray(1)
@@ -430,7 +431,13 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
             if(degenerateOutputs<=6 || degenerateOutputs%200==0)Log.i("Floatdesk","desktop output ${w[0]}x${h[0]} base ${baseWidth}x$baseHeight changes=$degenerateOutputs")
         }
         // A surface briefly reporting a placeholder size would stretch one pixel over the screen.
-        if(w[0]<=2 || h[0]<=2)return false
+        if(w[0]<=2 || h[0]<=2){
+            if(mirror!=null && !mirror.placeholderLogged){
+                mirror.placeholderLogged=true
+                Log.w("Floatdesk","video mirror has placeholder output ${w[0]}x${h[0]} surface=${System.identityHashCode(target)}")
+            }
+            return false
+        }
         outputPixels=w[0] to h[0]
         val view=viewCurrent?.takeIf{viewLatched && (diagnostics.enabled || handoff)}
         if(view==null && !hasFrame)return false

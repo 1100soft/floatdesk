@@ -483,6 +483,7 @@ fun main() {
    check(currentSnapCell(sized.copy(x=510,width=490),snapInfo)==SnapCell(2,2,1,0))
    check(currentSnapCell(sized.copy(x=400,width=300),snapInfo)==null)
    check(currentSnapCell(DesktopWindow(77,0,0,1000,1000),snapInfo)==SnapCell(1,1,0,0))
+   check(ToolbarTarget.Window(77,"menu:77:first")!=ToolbarTarget.Window(77,"menu:77:second"))
    val bar=HoverToolbarState(120,900,200,600);val win=ToolbarTarget.Window(77);val other=ToolbarTarget.Window(78);val pane=ToolbarTarget.Magnifier("floating")
    bar.update(0,win,null,false,false);check(bar.highlight==null);bar.update(120,win,null,false,false);check(bar.highlight==win && bar.open==null)
    bar.update(500,other,win,false,false);bar.update(699,other,win,false,false);check(bar.highlight==win && bar.open==null)

@@ -166,17 +166,14 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 }
                 while(!connection.tryNativeMeshUpdate(uploadBytes,::createSurface))delay(32)
                 val entity=checkNotNull(resources.entity)
-                // Allow curved material creation to settle before resizing its native backing.
-                // Child and menu surfaces keep their SDK backing dimensions.
-                if(regionId==null){
-                    if(target.mesh?.planar==false)delay(32)
-                    while(!connection.tryNativeMeshUpdate {
-                        NativeJournal.native(resources.tag(),"texture-size","size=${pixelSize.first}x${pixelSize.second}"){
-                            entity.setSurfacePixelDimensions(IntSize2d(pixelSize.first,pixelSize.second))
-                        }
-                        true
-                    })delay(32)
-                }
+                // Initialize the backing before a producer can encounter a 1×1 placeholder.
+                if(target.mesh?.planar==false)delay(32)
+                while(!connection.tryNativeMeshUpdate {
+                    NativeJournal.native(resources.tag(),"texture-size","size=${pixelSize.first}x${pixelSize.second}"){
+                        entity.setSurfacePixelDimensions(IntSize2d(pixelSize.first,pixelSize.second))
+                    }
+                    true
+                })delay(32)
                 // The collider and producer must wait for the final texture mutation.
                 delay(32)
                 check(resources.lifecycle.textureSettled()){"Native surface left texture initialization out of order"}

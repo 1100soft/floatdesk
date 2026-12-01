@@ -23,7 +23,7 @@ internal fun currentSnapCell(window: DesktopWindow, info: WorkspaceInfo, grids: 
 }
 
 internal sealed interface ToolbarTarget {
-    data class Window(val id: Long) : ToolbarTarget
+    data class Window(val id: Long, val paneKey: String? = null) : ToolbarTarget
     data class Magnifier(val key: String) : ToolbarTarget
 }
 

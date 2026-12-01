@@ -160,6 +160,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                     }catch(failure:Throwable){resources.lifecycle.allocationFailed();throw failure}
                     resources.lifecycle.allocated()
                     resources.entity=entity
+                    resources.countRetired=NativeJournal.videoAllocated(resources.tag())
                     resources.baseGeometry=baseCanvas ?: target
                     resources.show(entity,"video",false)
                     return true
@@ -506,6 +507,7 @@ private fun logMagnifierSubmission(reason:String,window:MagnifiedWindow,entity:S
 
 @android.annotation.SuppressLint("RestrictedApi")
 private class MagnifierResources(val curved:Boolean):AutoCloseable{
+    var countRetired:((Boolean)->Unit)?=null
     var entity:SurfaceEntity?=null;var stream:dev.floatdesk.client.net.WindowCapturePool.Lease?=null
     var journalKey="pane";var journalOwner=0L;var journalChild=0L;var surfaceGeneration=0
     fun tag()=NativeTag(journalKey,journalOwner,journalChild,surfaceGeneration,curved)
@@ -557,7 +559,12 @@ private class MagnifierResources(val curved:Boolean):AutoCloseable{
             override fun detachProducer(){closeStream();detachMirror()}
             override fun detachInput(){curvedInput?.detach();curvedInput=null;if(!surface.isDisposed)flatInput?.let{surface.removeComponent(it)}}
             // Retained, not disposed: the scene may still reference the material.
-            override fun releaseGeometry(){if(!surface.isDisposed){show(surface,"video",false);surface.parent=null}}
+            override fun releaseGeometry(){
+                val retained=!surface.isDisposed
+                if(retained){show(surface,"video",false);surface.parent=null}
+                countRetired?.invoke(retained)
+                countRetired=null
+            }
         })
         curvedInput?.detach();curvedInput=null
         flatInput=null

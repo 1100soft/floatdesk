@@ -54,6 +54,31 @@ internal object NativeJournal {
         if(summary==null)record(tag,"shape","kind=$kind vertices=$vertices") else append("${prefix()} op=shape-summary counts=$summary")
     }
 
+    private var liveVideoSurfaces=0
+    private var retiredVideoSurfaces=0
+    private var releasedVideoSurfaces=0
+
+    @Synchronized
+    fun videoAllocated(tag:NativeTag): (retained:Boolean)->Unit {
+        liveVideoSurfaces++
+        recordVideoCounts(tag,"allocated")
+        var counted=true
+        return { retained ->
+            synchronized(this){
+                if(counted){
+                    counted=false
+                    liveVideoSurfaces--
+                    if(retained)retiredVideoSurfaces++ else releasedVideoSurfaces++
+                    recordVideoCounts(tag,if(retained)"retained" else "released")
+                }
+            }
+        }
+    }
+
+    private fun recordVideoCounts(tag:NativeTag,transition:String) {
+        record(tag,"video-counts","transition=$transition live=$liveVideoSurfaces retired=$retiredVideoSurfaces released=$releasedVideoSurfaces")
+    }
+
     fun recent():List<String> = synchronized(this){ring.toList()}
 
     private fun prefix()="t=${clock()} pid=$pid thread=${Thread.currentThread().name}"

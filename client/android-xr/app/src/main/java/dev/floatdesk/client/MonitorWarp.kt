@@ -48,6 +48,7 @@ internal class MonitorWarp(
     val coordinateParent:Entity? get()=input?.parent
     private var live: SurfaceEntity? = null
     private var retainedCurved:SurfaceEntity?=null
+    private var countRetiredCurved:((Boolean)->Unit)?=null
     private var curvedState:NativeNodeState?=null
 
     private var videoOrigin=Vector3.Zero
@@ -405,6 +406,7 @@ internal class MonitorWarp(
                     NativeJournal.native(tag(true),"pointer-attach","target=curved"){check(created.addComponent(pointer))}
                     pointer.spatialPointerIcon = SpatialPointerIcon.NONE
                     retainedCurved = created
+                    countRetiredCurved=NativeJournal.videoAllocated(tag(true))
                     curvedState = NativeNodeState(created,tag(true),"curved")
                     appliedShape = shape
                 }
@@ -427,14 +429,19 @@ internal class MonitorWarp(
     override fun close() {
         // The producer is detached by the desktop owner before closing the warp.
         curvedInput?.detach(); curvedInput = null;curvedInputPlacement=null
-        retainedCurved?.takeUnless{it.isDisposed}?.let { surface->
+        retainedCurved?.let { surface->
             val retiredTag=tag(true)
-            surface.show("curved",false)
-            retireSurface(retiredTag) {
-                if(!surface.isDisposed)NativeJournal.native(retiredTag,"parent","target=curved attached=false"){surface.parent=null}
+            val countRetired=countRetiredCurved
+            if(surface.isDisposed)countRetired?.invoke(false) else {
+                surface.show("curved",false)
+                retireSurface(retiredTag) {
+                    val retained=!surface.isDisposed
+                    if(retained)NativeJournal.native(retiredTag,"parent","target=curved attached=false"){surface.parent=null}
+                    countRetired?.invoke(retained)
+                }
             }
         }
-        retainedCurved=null;curvedState=null
+        retainedCurved=null;curvedState=null;countRetiredCurved=null
         pixelTarget=null;pixelSize=null
         input?.takeUnless{it.isDisposed}?.show("flat",ownerEnabled)
         inputListener = null

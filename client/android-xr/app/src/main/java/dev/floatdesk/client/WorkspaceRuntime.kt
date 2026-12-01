@@ -1922,7 +1922,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     WindowMagnifierPanel(session,magnifierRoot,pane,connection,false,magnifierViewer,{handTracking.unitsPerMeter},handTracking,
                         {popupReady[name]=true},{message->popupReady[name]=false;Log.w("Floatdesk",message)},
                         {side,uv->magnifierHands.update(topologyKey ?: name,side,if(pane!=null)uv?.let{magnifierContentPoint(actual ?: pane,it)}else null,pane?.id,now=SystemClock.uptimeMillis())},
-                        {shown,_->popupRuntime[name]=shown},{},topologyKey=topologyKey,projectionMode=workspace.sphericalWarp,onHidden={popupReady[name]=false},captureId=if(popup?.detached==true)popup.id else owner.id,regionId=popup?.id?.takeUnless{popup.detached},allowManipulation=false,showFrame=false,transientSurface=true,projectFrame=false,placementViewer=fixedViewer)
+                        {shown,_->popupRuntime[name]=shown},{},topologyKey=topologyKey,projectionMode=workspace.sphericalWarp,onHidden={popupReady[name]=false},captureId=if(popup?.detached==true)popup.id else owner.id,regionId=popup?.id?.takeUnless{popup.detached},allowManipulation=false,showFrame=false,transientSurface=true,projectFrame=false,placementViewer=fixedViewer,companionOwnerId=owner.id)
                 }
             }}
         }

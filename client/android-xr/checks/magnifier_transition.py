@@ -29,7 +29,8 @@ assert 'val authoredSize=savedPaneSize' in panel
 source = (root / 'WindowMagnification.kt').read_text()
 start = marker(source,'internal fun sameNativePaneExtent(')
 end = marker(source,'/** Parent-first traversal', start)
-code = 'import kotlin.math.abs\n' + '''
+registry = (root / 'SubmittedSurfaces.kt').read_text().split('\n',1)[1]
+code = 'import kotlin.math.abs\n' + registry + '''
 internal data class MagnifiedWindow(val width:Float,val height:Float,val spherical:Boolean)
 ''' + source[start:end] + '''
 fun main() {
@@ -42,6 +43,18 @@ fun main() {
         check(!sameNativePaneExtent(pane,pane.copy(spherical=!curved)))
         check(!sameNativePaneExtent(null,pane))
     }
+    val registry=SubmittedSurfaces()
+    val owner=Any()
+    val geometry=MagnifiedWindow(1f,.8f,true)
+    val submitted=SubmittedPane("menu:42:slot",41L,42L,1,2,geometry)
+    registry.update(owner,submitted,opaqueContentPresented=false)
+    check(registry.cutoutGeometry().isEmpty())
+    registry.update(Any(),null,opaqueContentPresented=true)
+    check(registry.cutoutGeometry().isEmpty())
+    registry.update(owner,submitted,opaqueContentPresented=true)
+    check(registry.cutoutGeometry()==listOf(geometry))
+    registry.withdraw(owner)
+    check(registry.cutoutGeometry().isEmpty())
     val original=retainedChildSlots(emptyList(),listOf(41L,42L))
     check(original==listOf(41L,42L))
     check(retainedChildSlots(original,listOf(42L,41L))==original)

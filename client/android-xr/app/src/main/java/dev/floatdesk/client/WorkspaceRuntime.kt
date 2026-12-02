@@ -1180,16 +1180,20 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     store.save(workspace)
                 }
             }
+            val desktopSubmissions=submittedSurfaces.visibleDesktops()
+            fun submittedPlacement(index:Int,desktop:SubmittedDesktop)=
+                workspace.monitorAt(index)?.copy(pose=desktop.pose,physicalWidthM=desktop.width,physicalHeightM=desktop.height)
             val hoverHands = pointerControl.hands(grips.keys,handTracking.nowMs,aimPoses).filterValues {connection.desktopPoint(it.monitor,it.u,it.v)!=null}
             // Preview and acquisition share current validated surface UVs. Do not
             // require a second native DOWN after both physical pinches are already down.
             if(workspace.layoutModeActive && !originGrab.active && !(toolbarTarget!=null && (toolbarHovered || snapGridHovered || snapGridDragging)) && listOf("LEFT","RIGHT").none{it in magnifierHands} && listOf("LEFT","RIGHT").all {it in handTracking.pinched} ) {
                 val left=hoverHands["LEFT"];val right=hoverHands["RIGHT"]
                 if(left!=null && right!=null && left.monitor==right.monitor) {
-                    val placement=workspace.monitorAt(left.monitor)
+                    val desktop=desktopSubmissions[left.monitor]
+                    val placement=desktop?.let{submittedPlacement(left.monitor,it)}
                     val grab=grabs[left.monitor]
-                    if(placement!=null && grab!=null && !grab.engaged) {
-                        val wasBusy=grab.busy;val mesh=pointerControl.meshes[left.monitor]
+                    if(desktop!=null && placement!=null && grab!=null && !grab.engaged) {
+                        val wasBusy=grab.busy;val mesh=desktop.mesh
                         for((side,hit) in listOf("LEFT" to left,"RIGHT" to right))
                             grab.acquire(side,pointerSurfacePoint(hit,placement.physicalWidthM,placement.physicalHeightM,mesh),placement,handTracking,mesh)
                         if(wasBusy!=grab.busy) updateManipulation(grab.busy)
@@ -1234,7 +1238,6 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             }.toMap()
             val contextHands=if(workspace.handMouseActive)desktopHands+panelHands.filterValues{it.spaceKey!="reference"} else emptyMap()
             val nativeFocusGazeEnabled=(workspace.focusMode || workspace.windowGrabMode) && pointerControl.systemGazeEnabled
-            val desktopSubmissions=submittedSurfaces.visibleDesktops()
             fun desktopContact(hit:PointerTarget):FloatArray?=desktopSubmissions[hit.monitor]?.let{desktop->
                 transformPoint(desktop.pose,pointerSurfacePoint(hit,desktop.width,desktop.height,desktop.mesh))
             }
@@ -1541,12 +1544,13 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             val previews = if (workspace.layoutModeActive && !monitorGrab && !nativeManipulation && !displayControlsOpen && hoverHands.keys.none{it in magnifierHands}) hoverHands.values.groupBy { it.monitor }.mapNotNull { (index,points) ->
                 val left=hoverHands["LEFT"]?.takeIf { it.monitor == index }
                 val right=hoverHands["RIGHT"]?.takeIf { it.monitor == index }
-                val placement=workspace.monitorAt(index)
-                if(points.size != 2 || left == null || right == null || placement == null) null else
+                val desktop=desktopSubmissions[index]
+                val placement=desktop?.let{submittedPlacement(index,it)}
+                if(points.size != 2 || left == null || right == null || desktop == null || placement == null) null else
                     previewGrabGuide(placement,
-                        pointerSurfacePoint(left,placement.physicalWidthM,placement.physicalHeightM,pointerControl.meshes[index]),
-                        pointerSurfacePoint(right,placement.physicalWidthM,placement.physicalHeightM,pointerControl.meshes[index]),
-                        handTracking,pointerControl.meshes[index])?.let { index to it }
+                        pointerSurfacePoint(left,desktop.width,desktop.height,desktop.mesh),
+                        pointerSurfacePoint(right,desktop.width,desktop.height,desktop.mesh),
+                        handTracking,desktop.mesh)?.let { index to it }
             }.toMap() else emptyMap()
             val referenceTargets=if(referenceFocusEnabled && !gestureBlocked)
                 focusHover.filterKeys{focusContacts[it]?.spaceKey=="reference"}.values.flatMap{listOfNotNull(it.screen,it.window)}.distinct()
@@ -1584,7 +1588,10 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             }
             guideRenderer?.let { renderer ->
                 runCatching {
-                    val guides=grabs.mapNotNull { (index,grab) -> workspace.monitorAt(index)?.let {grab.displayGuide(it,pointerControl.meshes[index])} ?: previews[index] } + handTracking.paneGuides.values
+                    val guides=grabs.mapNotNull { (index,grab) ->
+                        val desktop=desktopSubmissions[index]
+                        desktop?.let{submittedPlacement(index,it)}?.let{grab.displayGuide(it,desktop.mesh)} ?: previews[index]
+                    } + handTracking.paneGuides.values
                     renderer.update(root,guides,handTracking.desktopSphereRadius)
                     val location=connection.cursorLocation
                     if(location!=null && location!=lastCursorTrace){

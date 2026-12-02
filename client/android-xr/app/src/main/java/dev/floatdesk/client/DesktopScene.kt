@@ -462,7 +462,11 @@ internal fun DeskContent(
                         // Every event reaches the two-hand state so a second hand can take over a one-hand drag.
                         // The native listener supplies a surface-validated local contact from the
                         // raw perception-space hit; do not localize it again through ActivitySpace.
-                        val next = hands.onEvent(event, existing, pixelDensity, handTracking, warp.mesh)
+                        val next = if(event.action==InputEvent.Action.DOWN){
+                            val desktop=submittedSurfaces.desktop(index) ?: return
+                            val placed=existing.copy(pose=desktop.pose,physicalWidthM=desktop.width,physicalHeightM=desktop.height)
+                            hands.onEvent(event,placed,pixelDensity,handTracking,desktop.mesh)
+                        }else hands.onEvent(event,existing,pixelDensity,handTracking,warp.mesh)
                         if (hands.blocksNative) nativeResize = false
                         if(hands.engaged){
                             angularHand=null;angularPending=null;angularDrag.clear();nativeMove=false

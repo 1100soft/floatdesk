@@ -368,7 +368,7 @@ internal fun DeskContent(
                     }
                     val handleEntity=warp.displayEntity
                     if(handleEntity!=null && file.layoutModeActive && !hands.engaged && handInputNow.value) {
-                        cornerHandles.update(current,handleEntity,screen.physicalWidthM,screen.physicalHeightM,handTracking.unitsPerMeter,ViewLayers.DesktopDistanceM,handTracking,pointerControl.aimedAt(index),warp.mesh,connection::tryNativeMeshUpdate) { active,factor ->
+                        cornerHandles.update(current,handleEntity,screen.physicalWidthM,screen.physicalHeightM,handTracking.unitsPerMeter,ViewLayers.DesktopDistanceM,handTracking,pointerControl.aimedAt(index),warp.mesh,connection::tryCornerMeshUpdate) { active,factor ->
                             if(!handInputNow.value || hands.engaged) { nativeResize=false; return@update }
                             val existing=latest.value.monitorAt(index) ?: return@update
                             if(active && !nativeResize) {

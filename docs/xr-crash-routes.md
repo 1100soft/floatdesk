@@ -88,6 +88,10 @@ The T1.6 measurement build’s first process (PID 9599) ran about 35 minutes bef
 
 The wearer confirmed the cyan glow was visible throughout Mountlet Files and reported one crash while opening and moving into it. PID 6752 aborted in SplitEngine with unknown material 4256 at 02:47:15.948 headset time. The live cursor trace shows the first child copy presented and took physical cursor ownership. The second child copy attached its producer at 02:47:15.563, about 385 ms before the abort, and both copies logged producer detach before the abort. The live trace does not resolve material ownership. Reports: `.agent-artifacts/crash-reports/xr-crash-20261202-000123-pid6752.txt` and `.agent-artifacts/native-repro/physical-cursor-20261201T232520.log`. The wearer said the physical-mouse wobble improved and deferred further tuning.
 
+### Magnifier resize in Layout, 2 December 2026
+
+PID 16395 logged a magnifier gesture at 18:28:57.141 headset time. Ticket 10 retired the old curved canvas and created its replacement at 18:28:57.291. The replacement attached its producer at 18:28:57.599. Layout corner surfaces were created during the same ticket, including one at 18:28:57.651. The SplitEngine error timestamp was 18:28:57.679, with unknown material 4756. The app journal subsequently logged presentation at 18:28:57.722 and disposal of the old magnifier corners at 18:28:57.733–57.744. The crash-buffer tombstone arrived later. The journal establishes that corner allocation overlapped the transaction before the error. It cannot resolve the failed material to a surface. The next build defers corner allocation and shape submissions during video transactions and their settle interval. The wearer confirmed the curved Layout resize check passed with that build. Report: `.agent-artifacts/crash-reports/xr-crash-20261202-153017-pid16395.txt`.
+
 ## Reported routes to keep in the device matrix
 
 - Open and close Workspace, especially while a curved pane is visible. Enter Layout with guides and resize handles active. Toggle diagnostics during active streaming.

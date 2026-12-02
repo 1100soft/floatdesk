@@ -525,6 +525,11 @@ internal class DeskConnection(
     fun desktopPresented(index:Int,surface:Surface):Boolean =
         decoders[index]?.windowRenderer()?.lastPresentedSurface===surface
 
+    fun tryCornerMeshUpdate(submit:()->Boolean):Boolean {
+        if(!videoSurfaceTransactions.isIdle(android.os.SystemClock.uptimeMillis()))return false
+        return tryNativeMeshUpdate(submit)
+    }
+
     fun tryDesktopShapeUpdate(index:Int,uploadBytes:Long,update:()->Unit):Boolean {
         val compositor=decoders[index]?.windowRenderer()
         return tryNativeMeshUpdate(uploadBytes) {

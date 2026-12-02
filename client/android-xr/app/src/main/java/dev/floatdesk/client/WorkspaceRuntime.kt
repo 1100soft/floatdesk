@@ -1232,6 +1232,9 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             val contextHands=if(workspace.handMouseActive)desktopHands+panelHands.filterValues{it.spaceKey!="reference"} else emptyMap()
             val nativeFocusGazeEnabled=(workspace.focusMode || workspace.windowGrabMode) && pointerControl.systemGazeEnabled
             val desktopSubmissions=submittedSurfaces.visibleDesktops()
+            fun desktopContact(hit:PointerTarget):FloatArray?=desktopSubmissions[hit.monitor]?.let{desktop->
+                transformPoint(desktop.pose,pointerSurfacePoint(hit,desktop.width,desktop.height,desktop.mesh))
+            }
             val nativeFocusGaze=if(nativeFocusGazeEnabled && !hudReading)
                 pointerControl.systemGaze()?.takeIf{it.monitor in desktopSubmissions} else null
             val desktopGazeHits=contentEyeRays.map{(origin,direction)->gazePointerTarget(origin,direction,desktopSubmissions)}
@@ -1360,8 +1363,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             val gridGaze=gridSurface!=null && contentEyeRays.any{(origin,direction)->gridSurface.contains(origin,direction)}
             val gridAim=gridSurface!=null && desktopHands.any{(side,hit)->
                 val start=grips[side] ?: return@any false
-                val desktop=workspace.monitorAt(hit.monitor) ?: return@any false
-                val contact=transformPoint(desktop.pose,pointerSurfacePoint(hit,desktop.physicalWidthM,desktop.physicalHeightM,pointerControl.meshes[hit.monitor]))
+                val contact=desktopContact(hit) ?: return@any false
                 gridSurface.contains(start,subtract(contact,start))
             }
             if(snapGridExpanded){
@@ -1446,11 +1448,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 ?: hoverHands.filterKeys{it !in magnifierHands}.values.firstNotNullOfOrNull{windowAt(it)}
             val viewerPoint=handTracking.points["VIEWER"] ?: handTracking.points["HEAD"]
             val stripRays=contentEyeRays+listOfNotNull(systemGaze?.let{g->
-                val placement=workspace.monitorAt(g.monitor)
-                if(placement==null || viewerPoint==null)null else {
-                    val point=transformPoint(placement.pose,pointerSurfacePoint(g,placement.physicalWidthM,placement.physicalHeightM,pointerControl.meshes[g.monitor]))
-                    viewerPoint to subtract(point,viewerPoint)
-                }
+                desktopContact(g)?.let{point->viewerPoint?.let{it to subtract(point,it)}}
             })
             val openStrip=openToolbarStrip;val litStrip=toolbarStripFor(toolbar.highlight)
             val gazeStrip=when{
@@ -1623,9 +1621,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                             }else{
                                 val hit=contactsNow[side] ?: return@mapNotNull null
                                 if(inToolbar && pointerControl.departed(side))return@mapNotNull null
-                                val placement=workspace.monitorAt(hit.monitor) ?: return@mapNotNull null
-                                transformPoint(placement.pose,pointerSurfacePoint(hit,placement.physicalWidthM,
-                                    placement.physicalHeightM,pointerControl.meshes[hit.monitor]))
+                                desktopContact(hit) ?: return@mapNotNull null
                             }
                             side to (origin to visibleGrabContact(contact,handTracking.points["VIEWER"] ?: handTracking.points["HEAD"],handTracking.unitsPerMeter))
                         }.toMap()

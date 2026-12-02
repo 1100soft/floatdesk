@@ -38,6 +38,11 @@ fun main() {
  check(fittedTall.forPaneExtent(1.6f,.8f)===nativeWide)
  val squareSphere=MonitorMesh(1.6f,1.6f,floatArrayOf(0f,0f,2f),columns=32,rows=20)
  val tallAperture=squareSphere.forSphericalAperture(.6f,1.5f)
+ val coarseCanvas=MonitorMesh(4f,4f,floatArrayOf(0f,0f,1.2f),columns=8,rows=8)
+ val shortAperture=coarseCanvas.forSphericalAperture(.55f,.18f)
+ val longAperture=coarseCanvas.forSphericalAperture(.55f,1.4f)
+ check(shortAperture.innerRadius==coarseCanvas.innerRadius && longAperture.innerRadius==coarseCanvas.innerRadius)
+ check(abs(shortAperture.uniformlyScaled(.7f).innerRadius-coarseCanvas.innerRadius*.7f)<.00001f)
  check(tallAperture.eye.contentEquals(squareSphere.eye))
  check(tallAperture.geometryRadius==squareSphere.geometryRadius)
  for(sample in listOf(floatArrayOf(.2f,.65f,0f),floatArrayOf(-.25f,-.7f,0f))){

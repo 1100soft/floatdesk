@@ -87,7 +87,11 @@ internal class MonitorMesh(
     /** Conservative distance to the actual triangle chords, which can cut inside the sphere. */
     val innerRadius:Float by lazy { chordInnerRadius() }
     private fun chordInnerRadius():Float {
-        nativeBase?.takeUnless{sphericalAperture}?.let{return it.innerRadius*minOf(nativeScaleX,nativeScaleY,1f)}
+        nativeBase?.let { base ->
+            // An aperture clips pixels on the retained triangles. Its denser
+            // logical sampling does not move those chords outward.
+            return if(sphericalAperture)base.innerRadius else base.innerRadius*minOf(nativeScaleX,nativeScaleY,1f)
+        }
 
         var longestSquared=0f
         for(i in indices.indices step 3)for(edge in 0..2){

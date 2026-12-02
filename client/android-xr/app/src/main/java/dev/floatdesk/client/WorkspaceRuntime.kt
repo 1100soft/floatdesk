@@ -1571,12 +1571,13 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     focusInfo?.bounds()?.let{bounds->
                         cursorSourceUv(location,bounds[0].toFloat(),bounds[1].toFloat(),bounds[2].toFloat(),bounds[3].toFloat())
                     }?.let{connection.presentation().extendedDisplayPoint(it.first,it.second)}?.let{uv->
-                        magnifierViewer.get()?.let{head->
-                            val mesh=pointerControl.meshes[index]
-                            val point=transformPoint(placement.pose,pointerSurfacePoint(
-                                PointerTarget(index,uv.first,uv.second,FloatArray(3)),placement.physicalWidthM,placement.physicalHeightM,mesh))
-                            videoCursorGlow(uv,FocusRect(0f,0f,1f,1f),mesh?.width ?: placement.physicalWidthM,
-                                mesh?.height ?: placement.physicalHeightM,distance(point,head.position))
+                        val desktop=desktopSubmissions[index]
+                        val head=magnifierViewer.get()
+                        if(desktop==null || head==null)null else {
+                            val hit=PointerTarget(index,uv.first,uv.second,FloatArray(3))
+                            desktopContact(hit)?.let{point->
+                                videoCursorGlow(uv,FocusRect(0f,0f,1f,1f),desktop.width,desktop.height,distance(point,head.position))
+                            }
                         }
                     }
                 }

@@ -72,7 +72,6 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
         var initialViewer=viewer.get()
         while(initialViewer==null){withFrameNanos{};initialViewer=viewer.get()}
         val projectionEye=placementViewerNow.value ?: initialViewer
-        val initialFrame=if(projectFrame)magnifierFrame(initial,initial,projectionEye,units(),true)else projectPaneAtPlacement(initial,initial,projectionEye,true)
         fun fitForeground(frame:MagnifiedWindow,eye:dev.floatdesk.client.workspace.Pose,previous:MagnifiedWindow?=null):MagnifiedWindow {
             val owner=foregroundOwnerKey?.let(submittedSurfaces::pane)?.geometry
             return when {
@@ -81,15 +80,20 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 else->placePaneInsideDesktop(frame,eye,tracking.desktopSphereRadius,previous)
             }
         }
-        val requested=if(foregroundOwnerKey!=null)fitForeground(initialFrame,projectionEye)
-            else if(companionOwnerId!=null)initialFrame else placePaneInsideDesktop(initialFrame,projectionEye,tracking.desktopSphereRadius)
-        val old=resources.rendered
-        val childAperture=companionOwnerId!=null && requested.spherical && requested.mesh!=null && RenderPolicy.CustomMeshes
-        val keepGeometry=resources.entity!=null && when {
-            childAperture -> resources.baseGeometry?.let{requested.width<=it.width && requested.height<=it.height}==true
-            savedPaneSize!=null -> resources.authoredSize==authoredSize
-            else -> sameNativePaneExtent(old,requested)
+        fun requestPlacement(window:MagnifiedWindow):MagnifiedWindow {
+            val frame=if(projectFrame)magnifierFrame(window,window,projectionEye,units(),true)else projectPaneAtPlacement(window,window,projectionEye,true)
+            return if(foregroundOwnerKey!=null)fitForeground(frame,projectionEye)
+                else if(companionOwnerId!=null)frame else placePaneInsideDesktop(frame,projectionEye,tracking.desktopSphereRadius)
         }
+        fun usesChildAperture(requested:MagnifiedWindow)=companionOwnerId!=null && requested.spherical &&
+            requested.mesh!=null && RenderPolicy.CustomMeshes
+        val old=resources.rendered
+        fun canKeepGeometry(requested:MagnifiedWindow)=resources.entity!=null && when {
+            usesChildAperture(requested)->resources.baseGeometry?.let{requested.width<=it.width && requested.height<=it.height}==true
+            savedPaneSize!=null->resources.authoredSize==authoredSize
+            else->sameNativePaneExtent(old,requested)
+        }
+        val queuedPlacement=requestPlacement(initial)
         var ticket:Long?=null
         var presentationDeadline=Long.MAX_VALUE
         fun settle(reason:String){
@@ -99,8 +103,8 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
             connection.videoSurfaceTransactions.release(lease,android.os.SystemClock.uptimeMillis())
         }
         try{
-            val replaceCanvas=!keepGeometry || resources.listener==null
-            if(VideoSurfaceTransactions.needsPresentationTicket(replaceCanvas,resources.hasFrame)){
+            val queuedReplacement=!canKeepGeometry(queuedPlacement) || resources.listener==null
+            if(VideoSurfaceTransactions.needsPresentationTicket(queuedReplacement,resources.hasFrame)){
                 NativeJournal.record(resources.tag(),"queued","timeout_ms=${VideoSurfaceTransactions.PresentationTimeoutMs}")
                 while(ticket==null){
                     if(!connection.thermalPaused.value)
@@ -109,6 +113,14 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 }
                 NativeJournal.record(resources.tag(),"started","ticket=$ticket")
             }
+            // A child can wait behind its other magnifier copy. Build its aperture
+            // from the owner's latest submitted placement once the ticket is ours.
+            val requested=if(companionOwnerId!=null && ticket!=null)
+                requestPlacement(windowNow.value?.let(::surfaceMode) ?: return@LaunchedEffect)
+                else queuedPlacement
+            val childAperture=usesChildAperture(requested)
+            val keepGeometry=canKeepGeometry(requested)
+            val replaceCanvas=!keepGeometry || resources.listener==null
             if(replaceCanvas){
                 if(regionId!=null && resources.entity!=null)android.util.Log.i("Floatdesk",
                     "child canvas replace owner=$captureId child=$regionId previous=${old?.id} generation=${resources.generation} requested=${requested.width}x${requested.height}")

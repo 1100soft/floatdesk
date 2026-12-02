@@ -148,22 +148,6 @@ impl GstEncoder {
     ) -> Result<Self> {
         Self::open_scaled_quality(preference, config, input_size, 0)
     }
-    pub fn open_hevc(config: EncoderConfig, quality: u32) -> Result<Self> {
-        if !inspect("vah265enc") {
-            return Err(Error::Encoder("Hardware HEVC unavailable".into()));
-        }
-        Self::start(
-            Profile {
-                element: "vah265enc",
-                format: "NV12",
-                kilobits: true,
-                props: VA,
-            },
-            config,
-            (config.width, config.height),
-            quality,
-        )
-    }
     pub fn open_quality(preference: &str, config: EncoderConfig, quality: u32) -> Result<Self> {
         Self::open_scaled_quality(preference, config, (config.width, config.height), quality)
     }

@@ -24,7 +24,6 @@ public final class WindowFanoutSmoke {
   }SystemClock.sleep(10);}throw new AssertionError("Wrong shared-window output kind="+kind+" "+last);
  }
  public static void main(String[] args)throws Exception{
-  if(Looper.myLooper()==null)Looper.prepareMainLooper();
   var connection=new DeskConnection(null);
   Class.forName("androidx.compose.runtime.MutableState").getMethod("setValue",Object.class).invoke(DeskConnection.class.getMethod("getWorkspaceInfo").invoke(connection),WorkspaceInfo.Companion.parse("{\"type\":\"status\",\"available\":0,\"availableMemoryBytes\":8000000000,\"cpuThreads\":8,\"recommendedPixels\":8000000,\"targetFps\":60,\"estimate\":\"test\",\"setupRequired\":false,\"screens\":[{\"name\":\"screen\",\"width\":1024,\"height\":768,\"x\":0,\"y\":0,\"managed\":false,\"role\":0,\"primary\":true,\"modes\":[]}],\"windows\":[{\"id\":42,\"x\":256,\"y\":192,\"width\":400,\"height\":300}],\"systemWindows\":[{\"id\":43,\"x\":0,\"y\":730,\"width\":1024,\"height\":38}]}"));
   var server=new ServerSocket(0,1,InetAddress.getByName("127.0.0.1"));var done=new AtomicBoolean();var error=new AtomicReference<Throwable>();var count=new AtomicInteger();
@@ -47,6 +46,8 @@ public final class WindowFanoutSmoke {
   var c=pool.attach(42,output.getSurface(),()->Unit.INSTANCE,message->{error.set(new AssertionError(message));return Unit.INSTANCE;},output);
   try{
    await(plain,0);await(pinned,1);await(desktop,2);
+   long metadataDeadline=SystemClock.uptimeMillis()+2000;
+   while(pool.owner(77L)!=42L && SystemClock.uptimeMillis()<metadataDeadline)SystemClock.sleep(10);
    var captured=pool.source(42L);var panel=pool.source(43L);
    if(captured==null||captured.getWidth()!=400||captured.getHeight()!=300)throw new AssertionError("Popup changed the owner capture bounds");
    if(pool.popups(42L).size()!=1||pool.owner(77L)!=42L)throw new AssertionError("Popup ownership metadata missing");

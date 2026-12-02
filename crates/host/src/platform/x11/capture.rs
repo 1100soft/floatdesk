@@ -495,8 +495,8 @@ impl X11Capture {
         })
     }
 
-    /// Reuse the bounded SHM/readback allocation when the viewed crop changes.
-    pub fn retarget(&mut self, rect: MonitorRect) -> Result<()> {
+    #[cfg(test)]
+    fn retarget(&mut self, rect: MonitorRect) -> Result<()> {
         if self.rect == rect {
             return Ok(());
         }

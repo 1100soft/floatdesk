@@ -22,7 +22,7 @@ The wearer may be upright, reclining, lying on their back or side, or in any oth
 crates/protocol   FDC1 control datagrams (UDP, little-endian, VERSION 1), RTP H.264/HEVC, workspace math
 crates/host       `floatdesk` binary: X11 capture, GStreamer encode, session, tray helpers
   session.rs + session/   streaming, window capture (window.rs), cursor (cursor.rs, cursor_map.rs),
-                          gaze native-detail atlas (detail/), transport, receiver
+                          window detail patching, transport, receiver
   platform/x11/           capture, windows.rs (companion-window grouping), typing.rs (XI2 activity),
                           monitor_pool (VKMS virtual screens), display/arrange, cursor
   platform/touchpad.rs    uinput two-contact touchpad for scrolling
@@ -38,7 +38,7 @@ client/android-xr Jetpack XR app (Kotlin, SceneCore, Compose spatial panels)
 scripts/          verify.py, host service management, tray, setup, integration checks
 ```
 
-Data flow: the host captures the combined X11 arrangement as one desktop stream, plus a gaze-driven native-detail patch and per-window XComposite captures for magnifiers (TCP on control port + 2). Companion windows (menus, dialogs, children) share their owner's capture atlas and arrive as crops with per-frame metadata. The headset decodes with `MediaCodec`, composites through `VideoCompositor`, and presents on SceneCore `SurfaceEntity` custom meshes. Each magnifier that shows an owner gets its own companion panes and input identity while sharing that capture. Input goes back as pointer, click and touchpad datagrams. The host owns the real cursor position and its logical topology.
+Data flow: the host captures the combined X11 arrangement as one desktop stream, plus window-based detail patches and per-window XComposite captures for magnifiers (TCP on control port + 2). Companion windows (menus, dialogs, children) share their owner's capture atlas and arrive as crops with per-frame metadata. The headset decodes with `MediaCodec`, composites through `VideoCompositor`, and presents on SceneCore `SurfaceEntity` custom meshes. Each magnifier that shows an owner gets its own companion panes and input identity while sharing that capture. Input goes back as pointer, click and touchpad datagrams. The host owns the real cursor position and its logical topology.
 
 ## Load-bearing design decisions
 

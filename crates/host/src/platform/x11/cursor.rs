@@ -123,6 +123,10 @@ impl CursorBackend for X11Cursor {
             .map_err(Error::x11)?
             .reply()
             .map_err(Error::x11)?;
+        // QueryPointer can read a raw motion event into the connection's queue
+        // before returning the new coordinates. Drain it before the router
+        // decides whether a root change without motion was an external warp.
+        self.note_shape_events();
         let mut argb = Vec::new();
         if self.shape_pending {
             let image = self

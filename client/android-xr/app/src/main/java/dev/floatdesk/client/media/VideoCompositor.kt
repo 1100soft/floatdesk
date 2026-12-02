@@ -75,12 +75,7 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
     lateinit var input: Surface
         private set
     @Volatile private var diagnostics=dev.floatdesk.client.net.DetailDiagnostics()
-    private var detailUploads=0L
     private val debugTick=object:Runnable {override fun run(){if(closed || (!diagnostics.showOverlay && !diagnostics.showResources))return;samplePresentation();handler.postDelayed(this,1000)}}
-    private var viewTextureId=0
-    private lateinit var viewTexture:SurfaceTexture
-    lateinit var viewInput:Surface
-        private set
     private var windowTextureId=0
     private lateinit var windowTexture:SurfaceTexture
     private lateinit var windowInputSurface:Surface
@@ -144,24 +139,9 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
         val done=CountDownLatch(1)
         if(handler.post{done.countDown()})done.await(250,TimeUnit.MILLISECONDS)
     }
-    private val viewTransform=FloatArray(16)
-    private val viewFrames=java.util.concurrent.ConcurrentSkipListMap<Long,dev.floatdesk.client.net.ViewFrame>()
-    private var viewTimestamp=Long.MIN_VALUE
-    private var viewLatched=false
-    private var retainedTexture=0
-    private var retainedFramebuffer=0
-    private var copyProgram=0
-    private var retainedSize=0 to 0
-    @Volatile private var handoff=false
     @Volatile private var outputPixels=0 to 0
     private var primaryPixels=0 to 0
     private var degenerateOutputs=0
-    private var rejectedViews=0L
-    @Volatile private var viewCurrent:dev.floatdesk.client.net.ViewFrame?=null
-    fun hasViewedDetail():Boolean=viewCurrent!=null && diagnostics.enabled
-    fun displayedQualityFocus():Pair<Float,Float>?=viewCurrent?.takeIf{diagnostics.enabled && viewLatched}?.let{it.focusU to it.focusV}
-    @Volatile private var viewPresented:(()->Unit)?=null
-    fun onViewPresented(callback:()->Unit){viewPresented=callback}
     private var textureId=0
     private var lookupTexture=0
     private var uploadedProjection:ViewProjection?=null
@@ -191,7 +171,7 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
     private var baseFrames=0L
     private var swaps=0L
     private var submitNs=0L
-    private var statsAt=0L;private var statsBase=0L;private var statsView=0L;private var statsSwaps=0L;private var statsSubmit=0L
+    private var statsAt=0L;private var statsBase=0L;private var statsSwaps=0L;private var statsSubmit=0L
     @Volatile private var presentationStats="XR image 0fps · submit 0ms"
     private var lastDraw=0L
     private val transform=FloatArray(16)
@@ -226,20 +206,9 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
                 texture.setOnFrameAvailableListener({
                     if(!closed) guard {
                         texture.updateTexImage(); texture.getTransformMatrix(transform); hasFrame=true;baseFrames++
-                        if(handoff){handoff=false;viewCurrent=null;viewLatched=false}
                         basePresented?.let { afterDraw.add(it) };requestDraw()
                     }
                 },handler)
-                val viewIds=IntArray(1);GLES20.glGenTextures(1,viewIds,0);viewTextureId=viewIds[0]
-                GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,viewTextureId)
-                GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR)
-                GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR)
-                GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_WRAP_S,GLES20.GL_CLAMP_TO_EDGE)
-                GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_WRAP_T,GLES20.GL_CLAMP_TO_EDGE)
-                viewTexture=SurfaceTexture(viewTextureId).also{it.setDefaultBufferSize(2048,1536)}
-                viewInput=Surface(viewTexture)
-                viewTexture.setOnFrameAvailableListener({if(!closed)guard{latchView()}},handler)
-                copyProgram=link(VERTEX,COPY_FRAGMENT)
                 program=link(VERTEX,FRAGMENT)
                 inkProgram=link(INK_VERTEX,INK_FRAGMENT)
                 val buffers=IntArray(1)
@@ -252,55 +221,6 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
         }
         check(ready.await(5,TimeUnit.SECONDS)) { "video compositor initialization timed out" }
         failure?.let { close(); throw IllegalStateException("video compositor initialization failed",it) }
-    }
-
-    private fun latchView() {
-        viewTexture.updateTexImage()
-        val pts=viewTexture.timestamp/1000
-        // Queued callbacks can latch the same newest image. Keep its consumed metadata.
-        if(pts==viewTimestamp)return
-        val previous=viewTimestamp
-        viewTimestamp=maxOf(viewTimestamp,pts)
-        val next=if(pts>previous)viewFrames.remove(pts) else null
-        viewFrames.headMap(pts,true).clear()
-        if(next!=null){
-            viewTexture.getTransformMatrix(viewTransform)
-            retainAtlas(next)
-            viewCurrent=next;viewLatched=true;handoff=false
-            detailUploads++;viewPresented?.let { afterDraw.add(it) }
-        } else rejectedViews++ // Keep the last independently cached pixels AND their mapping.
-        requestDraw()
-    }
-
-    /** One bounded (at most 64 MiB) GPU atlas keeps valid pixels independent of decoder/SurfaceTexture lifetime. */
-    private fun retainAtlas(next:dev.floatdesk.client.net.ViewFrame){
-        if(retainedTexture==0){
-            val id=IntArray(1);GLES20.glGenTextures(1,id,0);retainedTexture=id[0]
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,retainedTexture)
-            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR)
-            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR)
-            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_S,GLES20.GL_CLAMP_TO_EDGE)
-            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_T,GLES20.GL_CLAMP_TO_EDGE)
-            GLES20.glGenFramebuffers(1,id,0);retainedFramebuffer=id[0]
-        }
-        if(retainedSize!=(next.atlasWidth to next.atlasHeight)){
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,retainedTexture)
-            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D,0,GLES20.GL_RGBA,next.atlasWidth,next.atlasHeight,0,GLES20.GL_RGBA,GLES20.GL_UNSIGNED_BYTE,null)
-            retainedSize=next.atlasWidth to next.atlasHeight
-        }
-        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,retainedFramebuffer)
-        try {
-            GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER,GLES20.GL_COLOR_ATTACHMENT0,GLES20.GL_TEXTURE_2D,retainedTexture,0)
-            check(GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER)==GLES20.GL_FRAMEBUFFER_COMPLETE)
-            GLES20.glViewport(0,0,next.atlasWidth,next.atlasHeight);GLES20.glDisable(GLES20.GL_SCISSOR_TEST);GLES20.glDisable(GLES20.GL_BLEND)
-            GLES20.glUseProgram(copyProgram);GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,viewTextureId)
-            GLES20.glUniform1i(GLES20.glGetUniformLocation(copyProgram,"video"),0)
-            GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(copyProgram,"textureMatrix"),1,false,viewTransform,0)
-            val position=GLES20.glGetAttribLocation(copyProgram,"position")
-            vertices.position(0);GLES20.glEnableVertexAttribArray(position);GLES20.glVertexAttribPointer(position,2,GLES20.GL_FLOAT,false,0,vertices)
-            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP,0,4);GLES20.glDisableVertexAttribArray(position)
-        } finally {GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0)}
     }
 
     @Volatile var lastPresentedSurface:Surface?=null
@@ -329,15 +249,6 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
         if(surface==null)flushOutputs()
     }
 
-    fun viewFrame(ptsUs:Long,value:dev.floatdesk.client.net.ViewFrame){
-        viewFrames[ptsUs]=value
-        while(viewFrames.size>64)viewFrames.pollFirstEntry()
-    }
-    fun clearView(){viewFrames.clear();if(!closed)handler.post{
-        // Hold the cached view through handoffs, until a fresh baseline callback arrives.
-        handoff=viewCurrent!=null
-    }}
-
     fun detailDebug(value:dev.floatdesk.client.net.DetailDiagnostics) {
         val before=diagnostics;diagnostics=value
         if(!(before.showOverlay || before.showResources) && (value.showOverlay || value.showResources) && !closed)handler.postDelayed(debugTick,1000)
@@ -345,10 +256,8 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
     }
 
     fun diagnosticSnapshot():dev.floatdesk.client.net.DiagnosticSnapshot = dev.floatdesk.client.net.DiagnosticSnapshot(
-        diagnostics,viewCurrent?.takeIf{viewLatched},presentationStats,
-        "Output ${outputPixels.first}x${outputPixels.second} · base ${baseWidth}x${baseHeight} · rejected $rejectedViews" +
-        (viewCurrent?.let { f -> java.lang.String.format(java.util.Locale.ROOT," · effective X%.2f Y%.2f",minOf((if(f.tiles.isNotEmpty())f.atlasWidth*(f.tiles[6]-f.tiles[4]) else 2048f)/((if(f.tiles.isNotEmpty())f.tiles[2]-f.tiles[0] else f.inner.right-f.inner.left)*baseWidth),outputPixels.first.toFloat()/baseWidth),minOf((if(f.tiles.isNotEmpty())f.atlasHeight*(f.tiles[7]-f.tiles[5]) else 1024f)/((if(f.tiles.isNotEmpty())f.tiles[3]-f.tiles[1] else f.inner.bottom-f.inner.top)*baseHeight),outputPixels.second.toFloat()/baseHeight)) } ?: ""))
-
+        diagnostics,presentationStats,
+        "Output ${outputPixels.first}x${outputPixels.second} · base ${baseWidth}x${baseHeight}")
 
     fun overlay(value: VideoAim) {
         if(aim.sameInk(value))return
@@ -440,23 +349,11 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
             return false
         }
         outputPixels=w[0] to h[0]
-        val view=viewCurrent?.takeIf{viewLatched && (diagnostics.enabled || handoff)}
-        if(view==null && !hasFrame)return false
+        if(!hasFrame)return false
         GLES20.glViewport(0,0,w[0],h[0]); GLES20.glUseProgram(program)
-        GLES20.glUniform1f(uniform(program,"viewGutter"),view?.gutterPixels?.toFloat() ?: 0f)
-        GLES20.glUniform1i(uniform(program,"viewMode"),if(view?.tiles?.isNotEmpty()==true)2 else if(view!=null)1 else 0)
-        if(view!=null){
-            GLES20.glUniform4f(uniform(program,"viewOuter"),view.outer.left,view.outer.top,view.outer.right,view.outer.bottom)
-            GLES20.glUniform4f(uniform(program,"viewInner"),view.inner.left,view.inner.top,view.inner.right,view.inner.bottom)
-
-        }
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE0); GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,if(view!=null)viewTextureId else textureId)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0); GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,textureId)
         GLES20.glUniform1i(uniform(program,"video"),0)
-        GLES20.glUniform1i(uniform(program,"retainedVideo"),2)
-        GLES20.glUniform1i(uniform(program,"useRetained"),if(view!=null)1 else 0)
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE2);GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,retainedTexture)
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-        GLES20.glUniformMatrix4fv(uniform(program,"textureMatrix"),1,false,if(view!=null)viewTransform else transform,0)
+        GLES20.glUniformMatrix4fv(uniform(program,"textureMatrix"),1,false,transform,0)
         // Active sampler types must use distinct texture units even when the branch is off.
         GLES20.glUniform1i(uniform(program,"projectionMap"),1)
         if(lookupTexture==0) {
@@ -487,7 +384,7 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
         GLES20.glUniformMatrix4fv(uniform(program,"windowMatrix"),1,false,windowTransform,0)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glUniform1f(uniform(program,"sharpenStrength"),sharpening)
-        GLES20.glUniform2f(uniform(program,"videoTexel"),if(view!=null)1f/view.atlasWidth else 1f/baseWidth,if(view!=null)1f/view.atlasHeight else 1f/baseHeight)
+        GLES20.glUniform2f(uniform(program,"videoTexel"),1f/baseWidth,1f/baseHeight)
         val projection=viewProjection
         GLES20.glUniform1i(uniform(program,"projectionEnabled"),if(projection==null) 0 else 1)
         if(projection!=null) {
@@ -514,35 +411,14 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
         val mapping=presentation
         GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
         GLES20.glClearColor(0f,0f,0f,0f);GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
-        if(view!=null)mapping.displayBounds(view.outer)?.let{bounds->
-            val left=kotlin.math.floor(bounds.left*w[0]).toInt().coerceIn(0,w[0]);val right=kotlin.math.ceil(bounds.right*w[0]).toInt().coerceIn(left,w[0])
-            val bottom=kotlin.math.floor((1f-bounds.bottom)*h[0]).toInt().coerceIn(0,h[0]);val top=kotlin.math.ceil((1f-bounds.top)*h[0]).toInt().coerceIn(bottom,h[0])
-            GLES20.glEnable(GLES20.GL_SCISSOR_TEST);GLES20.glScissor(left,bottom,right-left,top-bottom)
-        }
         GLES20.glUniform1f(uniform(program,"contentScale"),1f-mapping.spacing.coerceIn(0f,.15f))
         val position=attribute(program,"position")
         GLES20.glEnableVertexAttribArray(position); GLES20.glVertexAttribPointer(position,2,GLES20.GL_FLOAT,false,0,vertices)
-        // Draw one scissored region at a time: each fragment needs one lookup, regardless
-        // of region count. Lower-priority coverage goes first so native detail wins.
-        val tileCount=view?.tiles?.size?.div(8) ?: 0
-        for(tile in (if(tileCount>0)tileCount-1 else 0) downTo 0){
-            GLES20.glUniform1i(uniform(program,"viewTileCount"),if(tileCount>0)1 else 0)
-            if(view!=null && tileCount>0){
-                GLES20.glUniform4fv(uniform(program,"viewSources[0]"),1,view.tiles,tile*8)
-                GLES20.glUniform4fv(uniform(program,"viewDestinations[0]"),1,view.tiles,tile*8+4)
-                val n=tile*8
-                val visible=dev.floatdesk.client.FocusRect(view.tiles[n],view.tiles[n+1],view.tiles[n+2],view.tiles[n+3]).intersect(view.outer) ?: continue
-                val bounds=mapping.displayBounds(visible) ?: continue
-                val left=kotlin.math.floor(bounds.left*w[0]).toInt().coerceIn(0,w[0]);val right=kotlin.math.ceil(bounds.right*w[0]).toInt().coerceIn(left,w[0])
-                val bottom=kotlin.math.floor((1f-bounds.bottom)*h[0]).toInt().coerceIn(0,h[0]);val top=kotlin.math.ceil((1f-bounds.top)*h[0]).toInt().coerceIn(bottom,h[0])
-                GLES20.glEnable(GLES20.GL_SCISSOR_TEST);GLES20.glScissor(left,bottom,right-left,top-bottom)
-            }
-            for(start in 0 until mapping.rects.size/4 step 6) {
-                val count=minOf(6,mapping.rects.size/4-start)
-                GLES20.glUniform1i(uniform(program,"screenCount"),count)
-                GLES20.glUniform4fv(uniform(program,"screenRects[0]"),count,mapping.rects,start*4)
-                GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP,0,4)
-            }
+        for(start in 0 until mapping.rects.size/4 step 6) {
+            val count=minOf(6,mapping.rects.size/4-start)
+            GLES20.glUniform1i(uniform(program,"screenCount"),count)
+            GLES20.glUniform4fv(uniform(program,"screenRects[0]"),count,mapping.rects,start*4)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP,0,4)
         }
         GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
         val ink=activeMirror?.ink?.invoke() ?: aim
@@ -561,10 +437,9 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
         val now=android.os.SystemClock.uptimeMillis()
         if(now-statsAt<1000)return
         val seconds=(now-statsAt).coerceAtLeast(1)/1000f
-        val active=displayedQualityFocus()!=null
-        val images=if(active)detailUploads-statsView else baseFrames-statsBase
+        val images=baseFrames-statsBase
         presentationStats=java.lang.String.format(java.util.Locale.ROOT,"Image %.1ffps redraw %.1ffps · GL submit %.2fms",images/seconds,(swaps-statsSwaps)/seconds,if(swaps>statsSwaps)(submitNs-statsSubmit).toDouble()/(swaps-statsSwaps)/1e6 else 0.0)
-        statsAt=now;statsBase=baseFrames;statsView=detailUploads;statsSwaps=swaps;statsSubmit=submitNs
+        statsAt=now;statsBase=baseFrames;statsSwaps=swaps;statsSubmit=submitNs
     }
 
     private fun drawKeyLabel(label:VideoKeyLabel,width:Int,height:Int) {
@@ -710,8 +585,6 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
             mirrors.forEach{EGL14.eglDestroySurface(display,it.egl)};mirrors=emptyList()
             if(::windowInputSurface.isInitialized)windowInputSurface.release()
             if(::windowTexture.isInitialized)windowTexture.release()
-            if(::viewInput.isInitialized)viewInput.release()
-            if(::viewTexture.isInitialized)viewTexture.release()
             if(::input.isInitialized) input.release()
             if(::texture.isInitialized) texture.release()
             if(display!=EGL14.EGL_NO_DISPLAY) {
@@ -757,12 +630,9 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
             uniform int projectionEnabled;
             uniform float sharpenStrength;
             uniform vec2 videoTexel;
-            uniform sampler2D retainedVideo;
-            uniform int useRetained;
             uniform vec4 videoCrop;
             vec3 videoAt(vec2 point){
                 point=mix(videoCrop.xy,videoCrop.zw,point);
-                if(useRetained==1)return texture2D(retainedVideo,vec2(point.x,1.0-point.y)).rgb;
                 return texture2D(video,(textureMatrix*vec4(point.x,1.0-point.y,0.0,1.0)).xy).rgb;
             }
             vec3 filteredVideo(vec2 point,vec4 bounds){
@@ -780,13 +650,6 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
                 float adjusted=clamp(y+sharpenStrength*(y-blur),minimum,maximum);
                 return clamp(base+vec3(adjusted-y),0.0,1.0);
             }
-            uniform int viewMode;
-            uniform int viewTileCount;
-            uniform float viewGutter;
-            uniform vec4 viewSources[5];
-            uniform vec4 viewDestinations[5];
-            uniform vec4 viewOuter;
-            uniform vec4 viewInner;
             varying vec2 uv;
             uniform vec2 framePadding;
             uniform int framePinned;
@@ -841,36 +704,7 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
                                 gl_FragColor=vec4(texture2D(windowLayer,(windowMatrix*vec4(local.x,1.0-local.y,0.0,1.0)).xy).rgb,1.0);
                                 found=true;break;
                             }
-                            if(viewMode==2){
-                                if(source.x<viewOuter.x || source.x>viewOuter.z || source.y<viewOuter.y || source.y>viewOuter.w)discard;
-                                bool matched=false;
-                                for(int t=0;t<5;t++){
-                                    if(t<viewTileCount){
-                                        vec4 a=viewSources[t];vec4 b=viewDestinations[t];
-                                        if(source.x>=a.x && source.x<=a.z && source.y>=a.y && source.y<=a.w){
-                                            vec2 uvTile=b.xy+(source-a.xy)/(a.zw-a.xy)*(b.zw-b.xy);
-                                            gl_FragColor=vec4(filteredVideo(uvTile,b+vec4(-videoTexel*viewGutter,videoTexel*viewGutter)),1.0);matched=true;break;
-                                        }
-                                    }
-                                }
-                                if(!matched)discard;
-                                found=true;break;
-                            }
-                            vec2 sampleSource=source;
-                            if(viewMode==1){
-                                if(source.x<viewOuter.x || source.x>viewOuter.z || source.y<viewOuter.y || source.y>viewOuter.w)discard;
-                                vec2 low=(source-viewOuter.xy)/(viewOuter.zw-viewOuter.xy);
-                                sampleSource=vec2(low.x,2.0/3.0+low.y/3.0);
-                            }
-                            vec2 sample=(textureMatrix*vec4(sampleSource.x,1.0-sampleSource.y,0.0,1.0)).xy;
-                            gl_FragColor=vec4(filteredVideo(sampleSource,viewMode==1?vec4(0.0,2.0/3.0,1.0,1.0):vec4(0.0,0.0,1.0,1.0)),1.0);
-                            bool wholeHigh=viewMode==1 && all(lessThan(abs(viewInner-viewOuter),vec4(0.000001)));
-                            if(viewMode==1 && (wholeHigh || (source.x>viewInner.x && source.x<viewInner.z && source.y>viewInner.y && source.y<viewInner.w))){
-                                vec2 high=(source-viewInner.xy)/(viewInner.zw-viewInner.xy);
-                                vec2 highSample=(textureMatrix*vec4(high.x,1.0-high.y*2.0/3.0,0.0,1.0)).xy;
-                                float feather=wholeHigh?1.0:smoothstep(0.0,0.025,min(min(high.x,1.0-high.x),min(high.y,1.0-high.y)));
-                                gl_FragColor.rgb=mix(gl_FragColor.rgb,filteredVideo(vec2(high.x,high.y*2.0/3.0),vec4(0.0,0.0,1.0,2.0/3.0)),feather);
-                            }
+                            gl_FragColor=vec4(filteredVideo(source,vec4(0.0,0.0,1.0,1.0)),1.0);
                             found=true;
                             break;
                         }
@@ -878,14 +712,6 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
                 }
                 if(!found) discard;
             }
-        """
-        private const val COPY_FRAGMENT="""
-            #extension GL_OES_EGL_image_external : require
-            precision highp float;
-            uniform samplerExternalOES video;
-            uniform mat4 textureMatrix;
-            varying vec2 uv;
-            void main(){gl_FragColor=texture2D(video,(textureMatrix*vec4(uv,0.0,1.0)).xy);}
         """
         private const val KEY_LABEL_VERTEX="""
             attribute vec2 position;

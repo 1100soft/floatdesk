@@ -94,7 +94,6 @@ def checks(groups: list[str], lib: str | None):
             "check-tray-polling",
             "check-serve-existing",
             "check-virtual-screen-power",
-            "check-viewed-detail",
         ):
             yield name, [sys.executable, str(ROOT / "scripts" / f"{name}.py")]
 

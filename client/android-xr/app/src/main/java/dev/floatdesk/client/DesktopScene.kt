@@ -108,15 +108,13 @@ internal fun DeskContent(
     val handInputNow=rememberUpdatedState(handInputAllowed)
     val layout = workspace.reconcileMonitors(monitors.map { Triple(it.name,it.width,it.height) }).layouts[workspace.activeLayout].orEmpty()
     DiagnosticsPanel(connection,viewer,{handTracking.unitsPerMeter},{viewerAngles.get()},
-        workspace.showResources,workspace.experimentalViewedDetail,workspace.viewDetailDebug,workspace.sphericalWarp,workspace.layoutModeActive)
+        workspace.showResources,workspace.viewDetailDebug,workspace.sphericalWarp,workspace.layoutModeActive)
     var managerPage by remember{mutableStateOf("Settings")}
     val managerHeight=when(managerPage){"Settings"->.40f;"Focus & magnification"->.40f;"Pinches"->.48f;"Viewing distance"->.42f;"Virtual screen setup"->.38f;else->.65f}
     val managerScale=remember(displayControlsPose){settingsPanelScale(handTracking.unitsPerMeter)}
     if(displayControlsOpen) SpatialPanel(modifier=placedPanel(displayControlsPose,if(managerPage=="Workspace") .60f else .52f,managerHeight,density,pixelDensity,scale=managerScale)) {
         MonitorManagerPanel(connection,workspace.screenSpacing,{onWorkspace(workspace.copy(screenSpacing=it))},{store.save(latest.value)},onCloseDisplays,workspace.pinchThresholds,{profile->
             val next=latest.value.copy(pinchThresholds=profile);onWorkspace(next);store.save(next)
-        },workspace.experimentalViewedDetail,{enabled->
-            val next=latest.value.copy(experimentalViewedDetail=enabled);onWorkspace(next);store.save(next)
         },workspace.viewDetailDebug,{enabled->
             val next=latest.value.copy(viewDetailDebug=enabled);onWorkspace(next);store.save(next)
         },workspace,{next->store.save(next);onWorkspace(next)},onPage={managerPage=it},onAddFixed=onAddFixed,
@@ -273,7 +271,7 @@ internal fun DeskContent(
                     val projectionNow=SystemClock.uptimeMillis()
                     if(connection.videoSurfaceTransactions.isIdle(projectionNow)) {
                         val sourceSize=connection.workspaceInfo.value?.bounds()
-                        val wantsQuality=file.experimentalViewedDetail && connection.hasViewedDetail() || connection.hasWindowDetail()
+                        val wantsQuality=connection.hasWindowDetail()
                         val quality=if(wantsQuality && sourceSize!=null)
                             qualityOutputSize(sourceSize[2],sourceSize[3],connection.qualityOutputLimit()) else null
                         if(warp.qualityResolution(quality))outputResizePending=true

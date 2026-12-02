@@ -12,8 +12,6 @@ import androidx.compose.runtime.mutableStateOf
 import dev.floatdesk.client.ViewProjection
 import dev.floatdesk.client.FocusTarget
 import dev.floatdesk.client.FocusResult
-import dev.floatdesk.client.qualityOutputSize
-import dev.floatdesk.client.qualityDenseFraction
 import dev.floatdesk.client.debugSegments
 import dev.floatdesk.client.coarsened
 import dev.floatdesk.client.wires
@@ -51,8 +49,6 @@ internal class DeskConnection(
     @Volatile private var videoQuality=0
     @Volatile private var videoMbps=0f
     @Volatile private var videoSharpen=0f
-    @Volatile private var denseFraction=.35f
-    @Volatile private var nativeAreaPixels=0L
     @Volatile private var detailTargetFps=30
     private var localResources:LocalResources?=null
     private val cooling=ThermalVideoGate()
@@ -68,60 +64,28 @@ internal class DeskConnection(
         if(paused==heatPaused)return
         heatPaused=paused
         thermalPaused.value=paused
-        if(paused)viewedDetail(null,"Paused: headset cooling")
         Log.i("Floatdesk",if(paused)"Video paused at thermal level $level" else "Video resumed after cooling")
         applyVideoActivity()
         if(!paused && renderingActive)askKeyframe()
     }
-    fun configureVideo(quality:Int,mbps:Float,sharpen:Float,fraction:Float,areaPixels:Long=0,targetFps:Int=30){
+    fun configureVideo(quality:Int,mbps:Float,sharpen:Float,targetFps:Int=30){
         val encodingChanged=videoQuality!=quality || videoMbps!=mbps
-        nativeAreaPixels=areaPixels;detailTargetFps=targetFps
-        videoQuality=quality;videoMbps=mbps;videoSharpen=sharpen;denseFraction=fraction
+        detailTargetFps=targetFps
+        videoQuality=quality;videoMbps=mbps;videoSharpen=sharpen
         decoders.values.forEach{it.sharpening(sharpen)}
         if(encodingChanged)sendEncoderSettings()
     }
     private fun sendEncoderSettings(){send(Protocol.workspace(org.json.JSONObject().put("type","encoderSettings").put("quality",videoQuality).put("bitrateMbps",videoMbps).toString()))}
     private fun publishResources(){val state=detailDiagnostics.get();main.post{resourceStatus.value=state.hostResources+"\n"+state.localResources}}
-    val detailStatus=mutableStateOf("Experimental viewed detail off")
-    private var detailWorker:ViewedDetail?=null
     val windowCaptureEpoch=androidx.compose.runtime.mutableIntStateOf(0)
     @Volatile private var detailSession=0L
     private val detailDiagnostics=AtomicReference(DetailDiagnostics())
     fun refreshOutput(index:Int){decoders[index]?.refreshOutput()}
-    fun diagnosticSnapshot()=decoders[0]?.diagnosticSnapshot() ?: DiagnosticSnapshot(detailDiagnostics.get(),null,"Waiting for video")
-    fun displayedQualityFocus():Pair<Float,Float>?=decoders[0]?.displayedQualityFocus()
-    fun hasViewedDetail():Boolean=decoders[0]?.hasViewedDetail()==true
+    fun diagnosticSnapshot()=decoders[0]?.diagnosticSnapshot() ?: DiagnosticSnapshot(detailDiagnostics.get(),"Waiting for video")
     fun qualityOutputLimit():Int=decoders[0]?.qualityOutputLimit() ?: 4096
-    fun detailDebug(enabled:Boolean,showOverlay:Boolean=true,showResources:Boolean=false) {
-        if(detailDiagnostics.get().let{it.enabled==enabled && it.showOverlay==showOverlay && it.showResources==showResources})return
-        val state=detailDiagnostics.updateAndGet{it.copy(enabled=enabled,showOverlay=showOverlay,showResources=showResources)};decoders[0]?.detailDebug(state)
-    }
-    fun viewedDetail(rect:FocusRect?,blockedReason:String="No desktop in view",center:Pair<Float,Float>?=null,targeting:String="GAZE") {
-        val remote=pendingRemote
-        val bounds=workspaceInfo.value?.bounds()?.toList()
-        val format=currentMonitors.singleOrNull()
-        val target=bounds?.let{qualityOutputSize(it[2],it[3],qualityOutputLimit())}
-        val fraction=if(rect!=null && target!=null)qualityDenseFraction(denseFraction,rect,target.first,target.second) else denseFraction
-        val request=if(detailDiagnostics.get().enabled && rect!=null && isVideoActive() && desktopVisible && remote!=null && bounds!=null && format!=null)DetailRequest(remote,detailSession,rect,bounds,center ?: (rect.centerU to rect.centerV),videoQuality,videoMbps,fraction,nativeAreaPixels,detailTargetFps) else null
-        val reason=when {
-            !detailDiagnostics.get().enabled->"Normal full-desktop streaming"
-            rect==null->blockedReason
-            format==null->"Waiting for one combined desktop stream"
-            !renderingActive->"Paused: app hidden"
-            remote==null || bounds==null->"Waiting for host/layout"
-            else->if(nativeAreaPixels==0L)"$targeting · Auto $detailTargetFps fps" else "$targeting · %.2f MP native".format(java.util.Locale.ROOT,nativeAreaPixels/1e6)
-        }
-        val state=detailDiagnostics.updateAndGet{it.copy(candidate=rect,reason=reason,
-            gainX=if(rect!=null && format!=null)2048f/((rect.right-rect.left)*fraction*format.width) else 0f,
-            gainY=if(rect!=null && format!=null)1024f/((rect.bottom-rect.top)*fraction*format.height) else 0f)}
-        decoders[0]?.detailDebug(state)
-        if(request!=null && detailWorker==null)detailWorker=ViewedDetail({decoders[0]?.viewDestination()},{message->
-            val updated=detailDiagnostics.updateAndGet{it.copy(transport=message)};decoders[0]?.detailDebug(updated)
-            main.post{detailStatus.value=message}
-        },{send(Protocol.workspace("{\"type\":\"viewStop\"}"));askKeyframe()})
-        detailWorker?.update(request)
-        if(rect==null && format!=null && blockedReason=="No desktop in view" && detailDiagnostics.get().enabled && renderingActive)
-            send(Protocol.workspace("{\"type\":\"viewIdle\"}"))
+    fun detailDebug(showOverlay:Boolean,showResources:Boolean) {
+        if(detailDiagnostics.get().let{it.showOverlay==showOverlay && it.showResources==showResources})return
+        val state=detailDiagnostics.updateAndGet{it.copy(showOverlay=showOverlay,showResources=showResources)};decoders[0]?.detailDebug(state)
     }
     val focusResult=mutableStateOf<FocusResult?>(null)
     val focusBusy=mutableStateOf(false)
@@ -215,7 +179,6 @@ internal class DeskConnection(
         publishCursorMap(dev.floatdesk.client.CursorTopology())
         invalidateHostState()
         localResources?.close();localResources=null
-        detailWorker?.close();detailWorker=null
         running = false
         control?.close()
         beacon?.close()
@@ -261,7 +224,6 @@ internal class DeskConnection(
         if(desktopVisible==visible)return
         desktopVisible=visible
         sendRenderingState()
-        if(!visible)viewedDetail(null)
         decoders.values.forEach { it.setRenderingActive(isVideoActive() && visible) }
     }
 
@@ -269,7 +231,7 @@ internal class DeskConnection(
     @Synchronized
     fun setRenderingActive(active: Boolean) {
         renderingActive=active
-        if(!active){viewedDetail(null);cancelGazeFocus();publishCursorMap(dev.floatdesk.client.CursorTopology())}
+        if(!active){cancelGazeFocus();publishCursorMap(dev.floatdesk.client.CursorTopology())}
         applyVideoActivity()
     }
 
@@ -735,7 +697,6 @@ internal class DeskConnection(
         sendEncoderSettings()
         if (recovered) {
             invalidateHostState()
-            viewedDetail(null)
             detailSession = hello.sessionId
             decoders.values.forEach { it.punch(remote) }
             recoverRenderingOutputs()

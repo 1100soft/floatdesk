@@ -28,7 +28,7 @@ import dev.floatdesk.client.workspace.ViewLayers
 @androidx.compose.runtime.Composable
 internal fun DiagnosticsPanel(connection:dev.floatdesk.client.net.DeskConnection,
     viewer:java.util.concurrent.atomic.AtomicReference<dev.floatdesk.client.workspace.Pose?>,
-    units:()->Float,angles:()->FloatArray,resources:Boolean,quality:Boolean,qualityDebug:Boolean,spherical:Boolean,layoutMap:Boolean) {
+    units:()->Float,angles:()->FloatArray,resources:Boolean,qualityDebug:Boolean,spherical:Boolean,layoutMap:Boolean) {
     if(!qualityDebug && !layoutMap)return
     val thermalPaused by connection.thermalPaused
     if(thermalPaused)return
@@ -50,7 +50,7 @@ internal fun DiagnosticsPanel(connection:dev.floatdesk.client.net.DeskConnection
     val pose=head ?: return
     val fov=angles();val h=kotlin.math.round(fov[0]*100f)/100f;val v=kotlin.math.round(fov[1]*100f)/100f
     val patches=androidx.compose.runtime.remember(h,v,spherical,ViewLayers.DiagnosticsDistanceM){hudForegroundPatches(h,v,ViewLayers.DiagnosticsDistanceM,spherical)}
-    val state=androidx.compose.runtime.remember(snapshot,resources,quality,qualityDebug){snapshot.copy(frame=if(quality)snapshot.frame else null,state=snapshot.state.copy(enabled=quality,showOverlay=qualityDebug,showResources=resources))}
+    val state=androidx.compose.runtime.remember(snapshot,resources,qualityDebug){snapshot.copy(state=snapshot.state.copy(showOverlay=qualityDebug,showResources=resources))}
     val unit=units().takeIf{it.isFinite() && it>0f} ?: 1f
     // Only this parent follows the head. Text refreshes never update individual block poses.
     androidx.xr.compose.subspace.SpatialBox(modifier=placedPanel(pose,unit,unit,density,pixelDensity)){
@@ -154,14 +154,7 @@ internal object DiagnosticsCanvas {
         }
     }
     fun qualityText(snapshot:DiagnosticSnapshot):String{
-        val frame=snapshot.frame
-        if(frame==null || !frame.nativeCoveragePercent.isFinite())return snapshot.sampling.replace(" · ","\n").replace("effective ","Gain ").ifEmpty{"Waiting for video"}
-        val bg=frame.backgroundPixelPercent
-        val lines=if(bg.isFinite() && bg>0f)listOf(
-            String.format(java.util.Locale.ROOT,"BG pixels %.2f:1",100f/bg),
-            String.format(java.util.Locale.ROOT,"BG samples %.1f%%",bg)
-        )else listOf("BG off · full native")
-        return (lines+String.format(java.util.Locale.ROOT,"HD %.1f%% crop",frame.nativeCoveragePercent)+snapshot.sampling.substringBefore(" · ").takeIf{it.isNotEmpty()}).filterNotNull().joinToString("\n")
+        return snapshot.sampling.replace(" · ","\n").ifEmpty{"Waiting for video"}
     }
     fun drawCluster(canvas:Canvas,snapshot:DiagnosticSnapshot,screens:FloatArray,now:Long,index:Int){
         canvas.drawColor(Color.TRANSPARENT,PorterDuff.Mode.CLEAR)
@@ -173,7 +166,6 @@ internal object DiagnosticsCanvas {
         fun metric(text:String,label:String)=Regex(Regex.escape(label)+"\\s+([^\\s]+)").find(text)?.groupValues?.get(1) ?: "—"
         fun value(text:String,suffix:String)=Regex("[0-9.]+"+suffix).find(text)?.value ?: "—"
         val host=state.hostResources;val local=state.localResources
-        val transport=state.transport.split(" · ")
         val text=when(index){
             0->"CPU ${metric(host,"CPU(core)")} GPU ${metric(host,"GPU(proc)")}\n"+
                 "RAM ${metric(host,"RSS").replace("MiB","M")} free ${metric(host,"free").replace("MiB","M")}\n"+
@@ -182,9 +174,7 @@ internal object DiagnosticsCanvas {
                 "RAM ${metric(local,"PSS").replace("MiB","M")} Gfx ${metric(local,"gfx").replace("MiB","M")}\n"+
                 "Free ${metric(local,"free").replace("MiB","M")} T:${metric(local,"thermal").replace("unavailable","n/a")}\nImage ${metric(snapshot.presentation,"Image")}\n"+
                 "Draw ${metric(snapshot.presentation,"redraw").replace(".0fps","fps")} GL${metric(snapshot.presentation,"submit")}"
-            2->if(state.transport.contains("Normal density:"))"Normal stream\n${if(state.transport.contains("source already native"))"Source-native stream" else "Zoom in for detail"}\n${state.reason.substringBefore(" · ")}\nRX ${metric(state.transport,"RX")} err ${metric(state.transport,"errors")}" else "${if(snapshot.frame!=null)"VIEW" else "NORMAL"} · ${snapshot.frame?.let{"${now-it.capturedAt}ms"} ?: "n/a"}\n${state.reason}\n"+
-                (transport.firstOrNull{it.contains("HEVC") || it.contains("H264")}?.replace("native tiles ","") ?: transport.last())+
-                "\nRX ${metric(state.transport,"RX")} err ${metric(state.transport,"errors")}\n"+transport.last()
+            2->snapshot.presentation.replace(" · ","\n")
             else->qualityText(snapshot)
         }
         paint.style=Paint.Style.FILL;paint.color=when(index){0->Color.CYAN;1->Color.rgb(210,170,255);2->Color.rgb(150,255,190);else->Color.rgb(255,210,100)}
@@ -221,8 +211,6 @@ internal object DiagnosticsCanvas {
                 paint.style=Paint.Style.FILL;paint.textSize=24f;canvas.drawText("${i+1}",r.centerX()-8f,r.centerY()+10f,paint)
             }
             paint.style=Paint.Style.STROKE
-            state.candidate?.let{paint.color=Color.rgb(255,190,30);canvas.drawRect(rect(it),paint)}
-            snapshot.frame?.inner?.let{paint.color=Color.GREEN;canvas.drawRect(rect(it),paint)}
         }
     }
 }

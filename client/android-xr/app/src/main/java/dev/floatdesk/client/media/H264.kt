@@ -270,11 +270,8 @@ internal class MonitorDecoder(
     }
 
     fun diagnosticSnapshot()=compositor?.diagnosticSnapshot()
-    fun displayedQualityFocus():Pair<Float,Float>?=compositor?.displayedQualityFocus()
-    fun hasViewedDetail():Boolean=compositor?.hasViewedDetail()==true
     fun qualityOutputLimit():Int=compositor?.outputLimit ?: 4096
     fun windowRenderer():VideoCompositor?=compositor
-    fun viewDestination():dev.floatdesk.client.net.ViewDestination?=compositor?.let{renderer->dev.floatdesk.client.net.ViewDestination(renderer.viewInput,renderer::viewFrame,renderer::clearView)}
     fun projection(value:ViewProjection?) {projection.set(value);compositor?.projection(value)}
     fun presentation(value:ScreenPresentation) {presentation.set(value);compositor?.presentation(value)}
 
@@ -395,7 +392,6 @@ internal class MonitorDecoder(
             .onFailure { Log.e(TAG,"Live video compositor unavailable; using direct decode",it) }.getOrNull()
         compositor=renderer
         renderer?.sharpen(sharpness.get())
-        renderer?.onViewPresented(onFrame)
         renderer?.detailDebug(detailDiagnostics.get())
         renderer?.overlay(aim.get())
         renderer?.presentation(presentation.get())

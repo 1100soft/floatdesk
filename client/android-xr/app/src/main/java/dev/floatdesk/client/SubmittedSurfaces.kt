@@ -37,6 +37,8 @@ internal class SubmittedSurfaces(private val onGeometryChanged:()->Unit={}) {
 
     fun desktop(index:Int):SubmittedDesktop? = desktops[index]?.second
 
+    fun visibleDesktops():Map<Int,SubmittedDesktop> = desktops.mapValues{it.value.second}
+
     fun update(owner:Any,pane:SubmittedPane?,opaqueContentPresented:Boolean) {
         if(pane==null || !opaqueContentPresented)withdraw(owner)
         else {

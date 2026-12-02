@@ -185,6 +185,19 @@ fun main() {
     check(distance(gridEye,p)<gridClearance)
     check(ownerGrid.contains(gridEye,subtract(p,gridEye)))
  }
+ for(curved in listOf(false,true)){
+    val overlap=MagnifiedWindow(658,Pose(floatArrayOf(.52f,.20f,-.65f)),.32f,.36f,320,360,curved,
+        if(curved)MonitorMesh(.32f,.36f,floatArrayOf(-.52f,-.20f,.65f)) else null)
+    val clear=grid.inFrontOfPanes(Pose(gridEye),listOf(overlap),1f)
+    for(y in listOf(-.5f,.5f))for(x in listOf(-.5f,.5f)){
+        val original=transformPoint(grid.pose,floatArrayOf(x*grid.width,y*grid.height,0f))
+        val corner=transformPoint(clear.pose,floatArrayOf(x*clear.width,y*clear.height,0f))
+        check(distance(gridEye,corner)<paneFrontRadius(overlap,Pose(gridEye)))
+        check(distance(normalize3(original),normalize3(corner))<.00001f)
+    }
+    val unrelated=overlap.copy(pose=Pose(floatArrayOf(-1.2f,.2f,-.65f)),mesh=null)
+    check(grid.inFrontOfPanes(Pose(gridEye),listOf(unrelated),1f)===grid)
+ }
  val insetGrid=grid.insideViewSphere(gridEye,1f,1f)
  for(x in listOf(-.5f,.5f))for(y in listOf(-.5f,.5f)){
     val near=transformPoint(insetGrid.pose,floatArrayOf(x*insetGrid.width,y*insetGrid.height,0f))

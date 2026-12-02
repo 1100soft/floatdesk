@@ -442,6 +442,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         }
     }
     DisposableEffect(guideRenderer){val renderer=guideRenderer;onDispose{renderer?.close()}}
+    fun toolbarOccluders():List<MagnifiedWindow> = submittedSurfaces.visiblePanes()
+        .filter{includeSubmittedPane(it.key,workspace)}.map{it.geometry}
     fun toolbarStripFor(target:ToolbarTarget?):ToolbarStrip?{
         val unit=handTracking.unitsPerMeter
         val viewer=magnifierViewer.get() ?: return null
@@ -455,6 +457,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 Vector3(normal[0],normal[1],normal[2]),Vector3(up[0],up[1],up[2]))
             val apparent=distance(viewer.position,lifted).coerceIn(.20f*unit,maxOf(.20f*unit,range))
             return toolbarStrip(Pose(lifted,floatArrayOf(rotation.x,rotation.y,rotation.z,rotation.w)),apparent*.075f,magnifier)
+                .inFrontOfPanes(viewer,toolbarOccluders(),unit)
         }
         return when(target){
             is ToolbarTarget.Magnifier->{
@@ -2050,6 +2053,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 val gridOwner=(toolbarMagnifier ?: (toolbarTarget as? ToolbarTarget.Window)?.paneKey)
                     ?.let(submittedSurfaces::pane)?.geometry
                 val grid=if(viewer==null)nominal else nominal.gridInFrontOf(viewer,handTracking.desktopSphereRadius,gridOwner,unit)
+                    .inFrontOfPanes(viewer,toolbarOccluders(),unit)
                 shownGrid=grid
                 shownPanels+=grid
                 val ratio=grid.width/gridW

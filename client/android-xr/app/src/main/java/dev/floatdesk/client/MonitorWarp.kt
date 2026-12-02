@@ -121,6 +121,11 @@ internal class MonitorWarp(
     private var hoverGap=0L
     val outputSurface: Surface? get() = live?.getSurface()
     val displayEntity: SurfaceEntity? get()=input
+    fun submittedGeometry():SubmittedDesktop? {
+        val pose=input?.liveOrNull()?.getPose()?.toWorkspacePose() ?: return null
+        if(!shown || flatWidth<=0f || flatHeight<=0f)return null
+        return SubmittedDesktop(pose,flatWidth,flatHeight,mesh)
+    }
     fun matchesSize(placement: MonitorPlacement)=flatWidth==placement.physicalWidthM && flatHeight==placement.physicalHeightM &&
         (mesh?.center?.contentEquals(projectionCenter(placement)) ?: true)
     private fun projectionCenter(placement:MonitorPlacement)=monitorProjectionCenter(placement.physicalWidthM,placement.physicalHeightM,placement.viewCenterU,placement.viewCenterV)

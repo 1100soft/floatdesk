@@ -1,5 +1,7 @@
 package dev.floatdesk.client
 
+import dev.floatdesk.client.workspace.Pose
+
 /** Submitted pane geometry includes the visible aperture in pane coordinates. */
 internal data class SubmittedPane(
     val key:String,
@@ -12,9 +14,28 @@ internal data class SubmittedPane(
     val framePts:Long?=null,
 )
 
+internal data class SubmittedDesktop(
+    val pose:Pose,
+    val width:Float,
+    val height:Float,
+    val mesh:MonitorMesh?,
+)
+
 /** Scene-thread registry. A native owner publishes only after its producer presents. */
 internal class SubmittedSurfaces(private val onGeometryChanged:()->Unit={}) {
     private val presented=mutableMapOf<Any,SubmittedPane>()
+
+    private val desktops=mutableMapOf<Int,Pair<Any,SubmittedDesktop>>()
+
+    fun publishDesktop(index:Int,owner:Any,geometry:SubmittedDesktop) {
+        desktops[index]=owner to geometry
+    }
+
+    fun withdrawDesktop(index:Int,owner:Any) {
+        if(desktops[index]?.first===owner)desktops.remove(index)
+    }
+
+    fun desktop(index:Int):SubmittedDesktop? = desktops[index]?.second
 
     fun update(owner:Any,pane:SubmittedPane?,opaqueContentPresented:Boolean) {
         if(pane==null || !opaqueContentPresented)withdraw(owner)

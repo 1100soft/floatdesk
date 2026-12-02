@@ -476,13 +476,13 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 if(target.paneKey!=null)return null
                 val info=connection.workspaceInfo.value ?: return null
                 val source=info.windows.firstOrNull{it.id==target.id} ?: return null
-                val desktop=workspace.monitorAt(0) ?: return null;val b=info.bounds() ?: return null
+                val desktop=submittedSurfaces.desktop(0) ?: return null;val b=info.bounds() ?: return null
                 val bounds=FocusRect((source.x-b[0]).toFloat()/b[2],(source.y-b[1]).toFloat()/b[3],
                     (source.x+source.width-b[0]).toFloat()/b[2],(source.y+source.height-b[1]).toFloat()/b[3])
                 val top=info.visibleRects(bounds,workspace.screenSpacing).minWithOrNull(
                     compareBy<FocusRect>{it.top}.thenByDescending{it.right-it.left}) ?: return null
                 fun at(u:Float)=transformPoint(desktop.pose,pointerSurfacePoint(PointerTarget(0,u,top.top,FloatArray(3)),
-                    desktop.physicalWidthM,desktop.physicalHeightM,pointerControl.meshes[0]))
+                    desktop.width,desktop.height,desktop.mesh))
                 val delta=(top.right-top.left)*.24f
                 foreground(at(top.centerU),subtract(at(top.centerU+delta),at(top.centerU-delta)),false)
             }
@@ -1262,8 +1262,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             }
             dimPointer = workspace.handMouseActive && choice.mode == PointerMode.HAND
             fun mouseSurface(target:PointerTarget):MouseAimSurface?{
-                if(target.spaceKey=="desktop")return workspace.monitorAt(target.monitor)?.let{
-                    MouseAimSurface(it.pose,it.physicalWidthM,it.physicalHeightM,pointerControl.meshes[target.monitor])
+                if(target.spaceKey=="desktop")return submittedSurfaces.desktop(target.monitor)?.let{
+                    MouseAimSurface(it.pose,it.width,it.height,it.mesh)
                 }
                 return visibleMagnifiers.firstOrNull{it.first==target.spaceKey}?.second?.let{
                     MouseAimSurface(it.pose,it.width,it.height,it.mesh,it)

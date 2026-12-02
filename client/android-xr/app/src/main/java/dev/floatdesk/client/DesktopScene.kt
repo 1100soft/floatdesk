@@ -248,6 +248,7 @@ internal fun DeskContent(
                 if(output!=null && connection.desktopPresented(index,output))settleSurface("presented")
                 else if(SystemClock.uptimeMillis()>=surfaceDeadline)settleSurface("timeout")
                 if(controlsOpenNow.value) {
+                    submittedSurfaces.withdrawDesktop(index,warp)
                     warp.setVisible(false);cornerHandles.cancel()
                     hands.cancel();pointerControl.clearMonitor(index)
                     if(nativeMove || nativeResize)onManipulate(false)
@@ -401,6 +402,10 @@ internal fun DeskContent(
                             connection.attachSurface(index, display)
                         }
                     }
+                    val presentedOutput=videoSurface.get()
+                    val submitted=presentedOutput?.takeIf{connection.desktopPresented(index,it)}?.let{warp.submittedGeometry()}
+                    if(submitted==null)submittedSurfaces.withdrawDesktop(index,warp)
+                    else submittedSurfaces.publishDesktop(index,warp,submitted)
                     if(outputResizePending){connection.refreshOutput(index);outputResizePending=false}
                     warp.syncCurvedInput(current)
                 } catch (failure: kotlinx.coroutines.CancellationException) {
@@ -414,6 +419,7 @@ internal fun DeskContent(
                 }
             }
             } finally {
+                submittedSurfaces.withdrawDesktop(index,warp)
                 settleSurface("cancelled")
             }
         }
@@ -503,6 +509,7 @@ internal fun DeskContent(
         ) {
             onSurfaceCreated { surface ->
                 val current = session ?: return@onSurfaceCreated
+                submittedSurfaces.withdrawDesktop(index,warp)
                 videoSurface.getAndSet(null)?.let { connection.detachSurface(index,it) }
                 val display = warp.attach(current, surface, latest.value.monitorAt(index) ?: placement, pixelDensity, inputPolicy::onInputEvent,onHover={ side, point, flat, width, height ->
                     pointerControl.hover(index,side,point,flat,width,height,SystemClock.uptimeMillis())
@@ -513,6 +520,7 @@ internal fun DeskContent(
                 connection.attachSurface(index, display)
             }
             onSurfaceDestroyed {
+                submittedSurfaces.withdrawDesktop(index,warp)
                 cornerHandles.cancel()
                 nativeMove=false;nativeResize=false;angularHand=null;angularPending=null;angularDrag.clear();nativeGeometryPending=false
                 onManipulate(false)

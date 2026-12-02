@@ -92,6 +92,7 @@ internal fun DeskContent(
     onAddFixed:()->Unit,
     grabs: MutableMap<Int, TwoHandState>,
     handTracking: GrabTracking,
+    submittedSurfaces: SubmittedSurfaces,
     pointerControl: PointerControl,
     dimPointer: Boolean,
     panelFocused: PalmAction?,
@@ -277,7 +278,7 @@ internal fun DeskContent(
                         if(warp.qualityResolution(quality))outputResizePending=true
                     }
                     val eye=handTracking.points["VIEWER"] ?: handTracking.points["HEAD"]
-                    val panes=handTracking.submittedSurfaces.cutoutGeometry()
+                    val panes=submittedSurfaces.cutoutGeometry()
                     val samePose=maskPose?.let{it.position.contentEquals(screen.pose.position) &&
                         it.rotation.contentEquals(screen.pose.rotation)}==true
                     if(index!=0 || !file.sphericalWarp || eye==null || panes.isEmpty()){

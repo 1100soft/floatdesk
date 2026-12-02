@@ -357,8 +357,8 @@ impl Router {
             root,
         ))
     }
-    pub fn observe_root_warp(&mut self) {
-        if self.owner.as_deref() == Some("desktop") {
+    pub fn observe_root_warp(&mut self, root: [f64; 2], expected: Option<[f64; 2]>) {
+        if self.owner.as_deref() == Some("desktop") && expected != Some(root) {
             self.reset();
         }
     }
@@ -436,7 +436,7 @@ mod tests {
             .advance(&surfaces, [25., 50.], [0.5, 0.], [1., 1.])
             .unwrap();
         let point = router.virtual_position();
-        router.observe_root_warp();
+        router.observe_root_warp([10., 50.], None);
         router
             .advance(&surfaces, [10., 50.], [0., 0.], [1., 1.])
             .unwrap();
@@ -446,6 +446,21 @@ mod tests {
             .advance(&surfaces, [10., 50.], [-0.5, 0.], [1., 1.])
             .unwrap();
         assert_eq!(router.location(&surfaces).unwrap().0, "desktop");
+    }
+
+    #[test]
+    fn desktop_keeps_ownership_after_its_own_mirror_warp() {
+        let mut desktop = pane(0., 2., [0., 0., 100., 100.]);
+        desktop.key = "desktop".into();
+        let surfaces = [desktop];
+        let mut router = Router::default();
+        assert!(router.claim_exact(&surfaces, "desktop", [25., 50.]));
+        let point = router.virtual_position();
+        router.observe_root_warp([25., 50.], Some([25., 50.]));
+        assert_eq!(router.virtual_position(), point);
+        assert_eq!(router.location(&surfaces).unwrap().0, "desktop");
+        router.observe_root_warp([28., 50.], Some([25., 50.]));
+        assert!(router.location(&surfaces).is_none());
     }
 
     #[test]

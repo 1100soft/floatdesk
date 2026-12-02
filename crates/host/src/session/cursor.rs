@@ -12,12 +12,14 @@ pub(super) fn cursor_loop(shared: Arc<Shared>, socket: UdpSocket) {
     let mut router = cursor_map::Router::default();
     let mut last_root = None;
     let mut last_mirror = None;
+    let mut pending_mirror = None;
     let mut client_generation = None;
     let mut owner_sent = Instant::now() - Duration::from_secs(1);
     while !shared.stop.load(Ordering::Relaxed) {
         match cursor.poll() {
             Ok(sample) => {
                 let motion = cursor.take_motion();
+                let expected_root = pending_mirror.take();
                 let generation = shared
                     .client
                     .read()
@@ -57,7 +59,7 @@ pub(super) fn cursor_loop(shared: Arc<Shared>, socket: UdpSocket) {
                             && motion == [0.0, 0.0]
                             && last_root.is_some_and(|old| old != root)
                         {
-                            router.observe_root_warp();
+                            router.observe_root_warp(root, expected_root);
                         }
                         if !hand_driven && (motion != [0.0, 0.0] || router.has_point()) {
                             if let Some(target) =
@@ -72,8 +74,9 @@ pub(super) fn cursor_loop(shared: Arc<Shared>, socket: UdpSocket) {
                                     || motion != [0.0, 0.0]
                                     || last_root != Some(root))
                                     && (x, y) != (sample.root_x, sample.root_y)
+                                    && cursor.move_to(x, y).is_ok()
                                 {
-                                    let _ = cursor.move_to(x, y);
+                                    pending_mirror = Some([f64::from(x), f64::from(y)]);
                                 }
                                 last_mirror = Some(mirror);
                             }

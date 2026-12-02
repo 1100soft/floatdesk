@@ -55,7 +55,6 @@ internal class GrabGuideRenderer private constructor(
     private var closed = false
     private val nodeStates=java.util.IdentityHashMap<Entity,NativeNodeState>()
     private fun state(entity:Entity)=nodeStates.getOrPut(entity){NativeNodeState(entity)}
-    private var pointerPoint: SurfaceEntity? = null
     private var highlight:SurfaceEntity?=null
     private var nextInkAllocation=0L
     private val aimBeams=mutableMapOf<Int,SurfaceEntity>()
@@ -166,19 +165,6 @@ internal class GrabGuideRenderer private constructor(
         }
         for(i in contacts.size until grabContacts.size)state(grabContacts[i]).enabled(false)
 
-    }
-
-    fun updatePointer(parent:Entity,position:FloatArray?,eye:FloatArray?,unitsPerMeter:Float,desktopRange:Float?,ownerRange:Float?){
-        if(closed)return
-        if(position==null || eye==null){pointerPoint?.let{state(it).enabled(false)};return}
-        // Match the toolbar glow's foreground ordering, keeping the same view ray.
-        val baseline=foregroundGlowPoint(position,eye,unitsPerMeter,desktopRange)
-        val front=foregroundGlowPoint(baseline,eye,unitsPerMeter,ownerRange)
-        val range=distance(front,eye)
-        if(!range.isFinite() || range<.0001f){pointerPoint?.let{state(it).enabled(false)};return}
-        val marker=pointerPoint ?: newGlow(.42f)?.also{pointerPoint=it} ?: return
-        placeGlow(marker,parent,front,Quaternion.fromLookTowards(vector(eye)-vector(front),Vector3.Up),
-            range*.018f,1f)
     }
 
     fun updateHighlight(parent:Entity,position:FloatArray?,rotation:FloatArray,diameter:Float,pulse:Float){
@@ -300,7 +286,6 @@ internal class GrabGuideRenderer private constructor(
         }
         (aimBeams.values+grabBeams.values+grabContacts).forEach { if(!it.isDisposed){it.parent=null; it.dispose()} }
         aimBeams.clear();grabBeams.clear();grabContacts.clear()
-        pointerPoint?.let { if(!it.isDisposed){it.setEnabled(false);it.parent=null} }; pointerPoint = null
         highlight?.let { if(!it.isDisposed){it.parent=null; it.dispose()} }; highlight = null
         groups.clear()
         if(session.lifecycleOwner.lifecycle.currentState!=androidx.lifecycle.Lifecycle.State.DESTROYED)NativeJournal.native(NativeTag("guides"),"gltf-release","models=${models.size}"){models.forEach { it.close() }}

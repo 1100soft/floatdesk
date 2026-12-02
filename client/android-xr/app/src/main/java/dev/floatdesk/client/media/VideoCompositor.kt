@@ -21,11 +21,12 @@ internal data class VideoAim @JvmOverloads constructor(
     val segments: FloatArray = floatArrayOf(), val contacts: FloatArray = floatArrayOf(),
     val thickness: Float = 2f, val opacity: Float = .18f, val colors: FloatArray = floatArrayOf(),
     val keyLabel:VideoKeyLabel?=null,
+    val cursorGlow:dev.floatdesk.client.VideoCursorGlow?=null,
 )
 
 internal data class VideoKeyLabel(val text:String,val bounds:dev.floatdesk.client.FocusRect)
 
-internal fun VideoAim.sameInk(other:VideoAim)=keyLabel==other.keyLabel && thickness==other.thickness && opacity==other.opacity &&
+internal fun VideoAim.sameInk(other:VideoAim)=keyLabel==other.keyLabel && cursorGlow==other.cursorGlow && thickness==other.thickness && opacity==other.opacity &&
     segments.contentEquals(other.segments) && contacts.contentEquals(other.contacts) && colors.contentEquals(other.colors)
 
 internal data class VideoCrop(val left:Float,val top:Float,val right:Float,val bottom:Float,val aspect:Float)
@@ -44,7 +45,7 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
     private fun uniform(program:Int,name:String)=uniformLocations.getOrPut(program){mutableMapOf()}.getOrPut(name){GLES20.glGetUniformLocation(program,name)}
     private fun attribute(program:Int,name:String)=attributeLocations.getOrPut(program){mutableMapOf()}.getOrPut(name){GLES20.glGetAttribLocation(program,name)}
     // Bounded decoration geometry is rebuilt into reusable primitive storage, without boxing.
-    private val inkValues=FloatArray((256+2*24)*6*6)
+    private val inkValues=FloatArray((256+2*24+3*24)*6*6)
     private val inkBuffer=ByteBuffer.allocateDirect(inkValues.size*4).order(ByteOrder.nativeOrder()).asFloatBuffer()
     // Latch all available sources first, then submit once at the next display frame.
     private val afterDraw = linkedSetOf<() -> Unit>() // GL-thread owned.
@@ -619,7 +620,7 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
 
     private fun drawInk(width: Int,height: Int,overlay:VideoAim) {
         if(width<=0 || height<=0 || inkVertexBuffer==0)return
-        if(overlay.segments.isEmpty() && overlay.contacts.isEmpty()) return
+        if(overlay.segments.isEmpty() && overlay.contacts.isEmpty() && overlay.cursorGlow==null) return
         val values=inkValues;var valueCount=0
         fun vertex(x: Float,y: Float,alpha: Float,red: Float,green: Float,blue: Float) {
             values[valueCount++]=x/width*2f-1f;values[valueCount++]=1f-y/height*2f;values[valueCount++]=alpha
@@ -646,6 +647,21 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
                 val a=j*2.0*Math.PI/24; val b=(j+1)*2.0*Math.PI/24
                 line(x+kotlin.math.cos(a).toFloat()*5f,y+kotlin.math.sin(a).toFloat()*5f,
                     x+kotlin.math.cos(b).toFloat()*5f,y+kotlin.math.sin(b).toFloat()*5f,2f,.4f,.4236f,.9777f,1f)
+            }
+        }
+        overlay.cursorGlow?.let{glow->
+            val radii=floatArrayOf(0f,.35f,.7f,1f)
+            val alpha=floatArrayOf(.30f,.22f,.08f,0f)
+            fun glowVertex(ring:Int,angle:Double){
+                val x=(glow.u+kotlin.math.cos(angle).toFloat()*glow.radiusU*radii[ring])*width
+                val y=(glow.v+kotlin.math.sin(angle).toFloat()*glow.radiusV*radii[ring])*height
+                vertex(x,y,alpha[ring],.24f,.94f,1f)
+            }
+            for(ring in 0..2)for(slice in 0 until 24){
+                val a=slice*2.0*Math.PI/24
+                val b=(slice+1)*2.0*Math.PI/24
+                glowVertex(ring,a);glowVertex(ring+1,a);glowVertex(ring+1,b)
+                glowVertex(ring,a);glowVertex(ring+1,b);glowVertex(ring,b)
             }
         }
         if(valueCount==0) return

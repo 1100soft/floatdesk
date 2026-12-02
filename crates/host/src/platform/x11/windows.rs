@@ -58,28 +58,66 @@ fn thunderbird_compose_links(roles: &[(u32, u32, Vec<u8>)]) -> Vec<(u32, u32)> {
         .collect()
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BraveWindowRole {
+    Browser,
+    ExtensionPopup,
+    BitwardenPopup,
+}
+
+fn brave_window_role(instance: &[u8], role: &[u8]) -> Option<BraveWindowRole> {
+    match role {
+        b"browser" => Some(BraveWindowRole::Browser),
+        b"pop-up" if instance == b"crx_nngceckbapebfimnlniiiahkandclblb" => {
+            Some(BraveWindowRole::BitwardenPopup)
+        }
+        b"pop-up" if instance.starts_with(b"crx_") => Some(BraveWindowRole::ExtensionPopup),
+        _ => None,
+    }
+}
+
 /// Chromium also uses the extension popup role for detached top-level app windows.
-fn brave_extension_links(windows: &[(FocusWindow, u32, bool)]) -> Vec<(u32, u32)> {
+fn brave_extension_links(windows: &[(FocusWindow, u32, BraveWindowRole)]) -> Vec<(u32, u32)> {
     windows
         .iter()
-        .filter_map(|(popup, pid, extension)| {
-            if !extension {
+        .filter_map(|(popup, pid, role)| {
+            if *role == BraveWindowRole::Browser || popup.transient_for.is_some() {
                 return None;
             }
-            let mut owners = windows.iter().filter(|(owner, owner_pid, is_extension)| {
-                !is_extension
-                    && owner_pid == pid
-                    && owner.width > popup.width
+            let right = |window: &FocusWindow| i64::from(window.x) + i64::from(window.width);
+            let bottom = |window: &FocusWindow| i64::from(window.y) + i64::from(window.height);
+            let browsers = || {
+                windows.iter().filter_map(|(owner, owner_pid, role)| {
+                    (*role == BraveWindowRole::Browser && owner_pid == pid).then_some(owner)
+                })
+            };
+            let mut containing = browsers().filter(|owner| {
+                owner.width > popup.width
                     && owner.height > popup.height
                     && owner.x <= popup.x
                     && owner.y <= popup.y
-                    && i64::from(owner.x) + i64::from(owner.width)
-                        >= i64::from(popup.x) + i64::from(popup.width)
-                    && i64::from(owner.y) + i64::from(owner.height)
-                        >= i64::from(popup.y) + i64::from(popup.height)
+                    && right(owner) >= right(popup)
+                    && bottom(owner) >= bottom(popup)
             });
-            let owner = owners.next()?.0.id;
-            owners.next().is_none().then_some((popup.id, owner))
+            if let Some(owner) = containing.next() {
+                return containing.next().is_none().then_some((popup.id, owner.id));
+            }
+            if *role != BraveWindowRole::BitwardenPopup {
+                return None;
+            }
+            // Bitwarden places an extension popout 15 px inside the sender's right
+            // edge and 90 px below its top. A short browser can leave it overhanging
+            // below. Allow for the window manager's frame in the anchor comparison.
+            let mut anchored = browsers().filter(|owner| {
+                owner.width > popup.width
+                    && popup.x >= owner.x
+                    && i64::from(popup.y) < bottom(owner)
+                    && bottom(popup) > bottom(owner)
+                    && (right(owner) - right(popup) - 15).abs() <= 32
+                    && (i64::from(popup.y) - i64::from(owner.y) - 90).abs() <= 32
+            });
+            let owner = anchored.next()?;
+            anchored.next().is_none().then_some((popup.id, owner.id))
         })
         .collect()
 }
@@ -251,15 +289,16 @@ pub fn catalogue() -> Result<(bool, Vec<FocusWindow>)> {
                         .ok()
                         .and_then(|cookie| cookie.reply().ok())
                         .map(|reply| reply.value);
-                    let extension =
-                        instance.starts_with(b"crx_") && role.as_deref() == Some(b"pop-up");
-                    if extension || role.as_deref() == Some(b"browser") {
+                    if let Some(role) = role
+                        .as_deref()
+                        .and_then(|role| brave_window_role(instance, role))
+                    {
                         if let Some(pid) = values(&link, id, pid_atom, AtomEnum::CARDINAL)
                             .ok()
                             .and_then(|ids| ids.first().copied())
                             .filter(|id| *id != 0)
                         {
-                            brave_roles.push((window.clone(), pid, extension));
+                            brave_roles.push((window.clone(), pid, role));
                         }
                     }
                 }
@@ -1234,6 +1273,7 @@ pub fn window_action(value: &serde_json::Value) -> Result<()> {
     let (name, data) = match action {
         "close" => ("_NET_CLOSE_WINDOW", [x11rb::CURRENT_TIME, 2, 0, 0, 0]),
         "minimize" => ("WM_CHANGE_STATE", [3, 0, 0, 0, 0]),
+        "raise" => ("_NET_RESTACK_WINDOW", [2, 0, 0, 0, 0]),
         "maximize" => (
             "_NET_WM_STATE",
             [
@@ -1392,14 +1432,48 @@ mod tests {
             detached: false,
         };
         let mut windows = vec![
-            (row(1, 0, 0, 854, 533), 5, false),
-            (row(2, 1706, 2133, 854, 533), 5, false),
-            (row(3, 4236, 1078, 838, 522), 5, true),
-            (row(4, 1800, 2200, 400, 400), 5, true),
+            (row(1, 0, 0, 854, 533), 5, BraveWindowRole::Browser),
+            (row(2, 1706, 2133, 854, 533), 5, BraveWindowRole::Browser),
+            (
+                row(3, 4236, 1078, 838, 522),
+                5,
+                BraveWindowRole::ExtensionPopup,
+            ),
+            (
+                row(4, 1800, 2200, 400, 400),
+                5,
+                BraveWindowRole::ExtensionPopup,
+            ),
         ];
         assert_eq!(brave_extension_links(&windows), vec![(4, 2)]);
-        windows.push((row(5, 1710, 2140, 854, 533), 5, false));
+        windows.push((row(5, 1710, 2140, 854, 533), 5, BraveWindowRole::Browser));
         assert!(brave_extension_links(&windows).is_empty());
+
+        let mut anchored = vec![
+            (row(10, 100, 100, 800, 500), 5, BraveWindowRole::Browser),
+            (
+                row(11, 585, 190, 300, 570),
+                5,
+                BraveWindowRole::BitwardenPopup,
+            ),
+            (
+                row(12, 585, 190, 300, 570),
+                5,
+                BraveWindowRole::ExtensionPopup,
+            ),
+            (
+                row(13, 585, 190, 300, 570),
+                6,
+                BraveWindowRole::BitwardenPopup,
+            ),
+        ];
+        assert_eq!(brave_extension_links(&anchored), vec![(11, 10)]);
+        anchored[1].0.transient_for = Some(99);
+        assert!(brave_extension_links(&anchored).is_empty());
+        anchored[1].0.transient_for = None;
+        anchored.push((row(14, 101, 101, 800, 500), 5, BraveWindowRole::Browser));
+        assert!(brave_extension_links(&anchored).is_empty());
+        assert!(brave_window_role(b"bitwarden", b"browser-window").is_none());
     }
 
     #[test]
@@ -1764,6 +1838,15 @@ mod tests {
             (pointer.root_x, pointer.root_y),
             (after.root_x, after.root_y)
         );
+        window_action(&serde_json::json!({"windowId":ids[0],"action":"raise"})).unwrap();
+        wait(&|| {
+            values(&link, link.root, stacking, AtomEnum::WINDOW)
+                .unwrap()
+                .into_iter()
+                .filter(|id| ids.contains(id))
+                .last()
+                == Some(ids[0])
+        });
         let child = link.conn.generate_id().unwrap();
         link.conn
             .create_window(

@@ -35,7 +35,8 @@ internal class WindowCapturePool @JvmOverloads constructor(private val connectio
         return capturedBounds[id] ?: live
     }
     private val EmptyWindowCrop=VideoCrop(0f,0f,0f,0f,1f)
-    private class Member(var mirror:VideoMirror,val ready:()->Unit,val error:(String)->Unit,val output:WindowDestination?=null,val regionId:Long?=null,val previewBounds:DesktopWindow?=null,val expectedRegionSize:Pair<Int,Int>?=null){var crop:VideoCrop?=null;@Volatile var ink=VideoAim();val shown=AtomicBoolean();var missLogged=false;var layoutMissLogged=false;var cropMatchedLogged=false}
+    internal data class PresentedFrame(val pts:Long,val source:DesktopWindow)
+    private class Member(var mirror:VideoMirror,val ready:()->Unit,val error:(String)->Unit,val output:WindowDestination?=null,val regionId:Long?=null,val previewBounds:DesktopWindow?=null,val expectedRegionSize:Pair<Int,Int>?=null){var crop:VideoCrop?=null;var candidateFrame:PresentedFrame?=null;@Volatile var presentedFrame:PresentedFrame?=null;@Volatile var ink=VideoAim();val shown=AtomicBoolean();var missLogged=false;var layoutMissLogged=false;var cropMatchedLogged=false}
     private data class CaptureLayout(val meta:JSONObject,val owner:DesktopWindow,val regions:List<DesktopWindow>)
     private inner class Source(val id:Long){
         val members=ConcurrentHashMap<Any,Member>()
@@ -90,6 +91,7 @@ internal class WindowCapturePool @JvmOverloads constructor(private val connectio
         fun outputSize()=encodedSize
         fun update(){if(retired)return;video.mirrors(members.values.map{member->member.mirror.copy(before={pts->
             val output=member.output
+            member.candidateFrame=null
             val layout=frames[pts]
             val meta=layout?.meta
             if(output==null)member.crop=EmptyWindowCrop
@@ -109,6 +111,7 @@ internal class WindowCapturePool @JvmOverloads constructor(private val connectio
                     member.cropMatchedLogged=true
                     android.util.Log.i("Floatdesk","child crop matched capture=$id region=${member.regionId} extent=${region.width}x${region.height} surface=${System.identityHashCode(member.mirror.surface)}")
                 }
+                if(region!=null)member.candidateFrame=PresentedFrame(pts,region)
                 member.crop=if(output!=null)null else (region?.let{VideoCrop((it.x-x).toFloat()/sw,(it.y-y).toFloat()/sh,(it.x+it.width-x).toFloat()/sw,(it.y+it.height-y).toFloat()/sh,it.width.toFloat()/it.height)} ?: EmptyWindowCrop)
             }
             if(meta!=null)video.sourceAspect=meta.optInt("sourceWidth",width).toFloat()/meta.optInt("sourceHeight",height).coerceAtLeast(1)
@@ -121,12 +124,13 @@ internal class WindowCapturePool @JvmOverloads constructor(private val connectio
                     output.mask(pts,if(masks==null)floatArrayOf() else FloatArray(minOf(16,masks.length())*4){i->val r=masks.getJSONArray(i/4);when(i%4){0->(r.getInt(0)-b[0]).toFloat()/b[2];1->(r.getInt(1)-b[1]).toFloat()/b[3];2->(r.getInt(0)+r.getInt(2)-b[0]).toFloat()/b[2];else->(r.getInt(1)+r.getInt(3)-b[1]).toFloat()/b[3]}})
                 }
             }
-        },ink={member.ink},crop={member.crop},presented={if((member.regionId==null || member.crop?.let{it.right>it.left && it.bottom>it.top}==true) && member.shown.compareAndSet(false,true))main.post{if(!retired && member in members.values)member.ready()}})})}
+        },ink={member.ink},crop={member.crop},presented={member.presentedFrame=member.candidateFrame;if((member.regionId==null || member.crop?.let{it.right>it.left && it.bottom>it.top}==true) && member.shown.compareAndSet(false,true))main.post{if(!retired && member in members.values)member.ready()}})})}
         fun close(){stream?.close();video.close()}
     }
-    internal class Lease(private val shapeAction:((()->Unit)->Boolean),private val updateAction:(Float,Float,Boolean,Float)->Unit,private val closeAction:()->Unit,private val overlayAction:(VideoAim)->Unit):AutoCloseable{
+    internal class Lease(private val shapeAction:((()->Unit)->Boolean),private val updateAction:(Float,Float,Boolean,Float)->Unit,private val closeAction:()->Unit,private val overlayAction:(VideoAim)->Unit,private val lastFrame:()->PresentedFrame?):AutoCloseable{
         private var closed=false
         fun tryShapeUpdate(update:()->Unit)=!closed && shapeAction(update)
+        fun presentedFrame()=lastFrame()
         fun overlay(value:VideoAim){if(!closed)overlayAction(value)}
         fun update(padX:Float,padY:Float,pinned:Boolean,aspect:Float){if(!closed)updateAction(padX,padY,pinned,aspect)}
         override fun close(){if(!closed){closed=true;closeAction()}}
@@ -150,6 +154,6 @@ internal class WindowCapturePool @JvmOverloads constructor(private val connectio
                 member.ink=value
                 source.video.invalidateInk()
             }
-        })
+        },{member.presentedFrame})
     }
 }

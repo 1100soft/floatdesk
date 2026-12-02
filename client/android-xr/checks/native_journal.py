@@ -43,6 +43,18 @@ fun main() {
     NativeJournal.shape(tag.copy(generation=5),"mesh",1200)
     check(lines.last().contains("gen=5") && lines.last().contains("op=shape "))
 
+    val retire=NativeJournal.videoAllocated(tag)
+    val release=NativeJournal.videoAllocated(tag.copy(generation=4))
+    check(lines.last().contains("live=2 retired=0 released=0"))
+    retire(true)
+    check(lines.last().contains("live=1 retired=1 released=0"))
+    release(false)
+    val counts=lines.last()
+    check(counts.contains("live=0 retired=1 released=1"))
+    val countLines=lines.size
+    retire(true);release(false)
+    check(lines.size==countLines)
+
     repeat(NativeJournal.Capacity*3){NativeJournal.record(NativeTag("churn"),"create","i=$it")}
     val recent=NativeJournal.recent()
     check(recent.size==NativeJournal.Capacity && recent.last().endsWith("i=${NativeJournal.Capacity*3-1}"))

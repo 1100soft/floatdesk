@@ -551,9 +551,16 @@ internal fun stickyMagnifier(owner:MagnifiedWindow,source:DesktopWindow,popup:De
 internal fun foregroundMagnifierPopup(
     owner:MagnifiedWindow,popup:MagnifiedWindow,viewer:Pose,desktopRadius:Float?,
 ):MagnifiedWindow{
-    val ownerRadius=paneFrontRadius(owner,viewer).takeIf{it>.02f*owner.units}
+    val ownerOrigin=distance(owner.pose.position,viewer.position)
+    val ownerRadius=minOf(paneFrontRadius(owner,viewer),ownerOrigin).takeIf{it>.02f*owner.units}
     val radius=listOfNotNull(ownerRadius,desktopRadius?.takeIf{it.isFinite() && it>0f}).minOrNull()
     return placePaneInsideDesktop(popup,viewer,radius)
+}
+
+/** Match the fitted depth with a retained sphere without changing its apparent footprint. */
+internal fun retainedPaneDepthScale(pose:Pose,viewer:Pose,nativeSphere:MonitorMesh):Float {
+    val range=distance(pose.position,viewer.position)
+    return (range/nativeSphere.geometryRadius).takeIf{it.isFinite() && it>0f} ?: 1f
 }
 
 /** Restore compositor ordering only under a pane that has submitted an opaque frame. */

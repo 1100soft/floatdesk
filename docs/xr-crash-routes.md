@@ -80,6 +80,14 @@ On an established process (PID 21260), Restore reported success at 00:22:37.996 
 
 After the staged texture initialization build, the wearer reported that Reset support appears to have stopped crashing. The full stress sequence remains open.
 
+### Filament overflow during surface-count collection, 1 December 2026
+
+The T1.6 measurement build’s first process (PID 9599) ran about 35 minutes before a Filament backend command-stream overflow at 15:13:37 headset time. Filament reported 3,572,928 bytes used and 427,200 bytes overflow. The journal had rotated, leaving no preceding surface-count or lifecycle lines to attribute the abort. The restarted process was running when checked. This is an interrupted measurement run. Report: `.agent-artifacts/crash-reports/xr-crash-20261201-125446-pid9599.txt`.
+
+### Mountlet pointer entry after compositor glow change, 2 December 2026
+
+The wearer confirmed the cyan glow was visible throughout Mountlet Files and reported one crash while opening and moving into it. PID 6752 aborted in SplitEngine with unknown material 4256 at 02:47:15.948 headset time. The live cursor trace shows the first child copy presented and took physical cursor ownership. The second child copy attached its producer at 02:47:15.563, about 385 ms before the abort, and both copies logged producer detach before the abort. The live trace does not resolve material ownership. Reports: `.agent-artifacts/crash-reports/xr-crash-20261202-000123-pid6752.txt` and `.agent-artifacts/native-repro/physical-cursor-20261201T232520.log`. The wearer said the physical-mouse wobble improved and deferred further tuning.
+
 ## Reported routes to keep in the device matrix
 
 - Open and close Workspace, especially while a curved pane is visible. Enter Layout with guides and resize handles active. Toggle diagnostics during active streaming.

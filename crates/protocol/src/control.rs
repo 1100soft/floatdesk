@@ -591,7 +591,7 @@ pub fn decode_packet(bytes: &[u8]) -> Result<ControlPacket, ProtocolError> {
                 if count > 6 || p.len() < end + 1 + count * 4 {
                     return Err(ProtocolError::Payload(kind));
                 }
-                for v in p[end + 1..end + 1 + count * 4].chunks_exact(4) {
+                for v in p[end + 1..end + 1 + count * 4].as_chunks::<4>().0 {
                     let width = u16::from_le_bytes(v[..2].try_into().unwrap());
                     let height = u16::from_le_bytes(v[2..].try_into().unwrap());
                     if width < 160 || height < 160 {
@@ -600,7 +600,10 @@ pub fn decode_packet(bytes: &[u8]) -> Result<ControlPacket, ProtocolError> {
                     screens.push((width, height));
                 }
                 if p.len() >= end + 1 + count * 8 {
-                    for v in p[end + 1 + count * 4..end + 1 + count * 8].chunks_exact(4) {
+                    for v in p[end + 1 + count * 4..end + 1 + count * 8]
+                        .as_chunks::<4>()
+                        .0
+                    {
                         positions.push((
                             i16::from_le_bytes(v[..2].try_into().unwrap()),
                             i16::from_le_bytes(v[2..].try_into().unwrap()),

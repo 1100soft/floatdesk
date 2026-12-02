@@ -1843,8 +1843,7 @@ mod tests {
             values(&link, link.root, stacking, AtomEnum::WINDOW)
                 .unwrap()
                 .into_iter()
-                .filter(|id| ids.contains(id))
-                .last()
+                .rfind(|id| ids.contains(id))
                 == Some(ids[0])
         });
         let child = link.conn.generate_id().unwrap();

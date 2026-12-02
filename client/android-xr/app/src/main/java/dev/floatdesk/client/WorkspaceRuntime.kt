@@ -737,6 +737,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         var eyeRequestAt=SystemClock.uptimeMillis()
         var eyeNoticeShown = false
         var lastPointerMode: PointerMode? = null
+        var lastCursorTrace:CursorLocation?=null
+        var lastCursorTraceAt=0L
         var lastMouseDragging = false
         val lastMouseContact=mutableMapOf<String,Int>()
         var lastFocusGate="<initial>"
@@ -1407,6 +1409,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 workspace.aimToMagnify || workspace.gazeToFocus && eyeRays.isNotEmpty(),retain=true)
             if(activeMagnifier!=currentMagnifier){
                 inPlaceWindow=activeMagnifier
+                activeMagnifier?.let{connection.windowAction(it,"raise")}
                 if(activeMagnifier!=null && workspace.gazeToFocus && !autoFocusBlocked && !gazeBlockedByPane && handChild==null)connection.requestGazeFocus(activeMagnifier)
                 magnifierReady=false
                 magnifierHands.clear()
@@ -1557,41 +1560,36 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     }
                 }
                 if(index==0)connection.cursorWires["desktop"]?.let{wires->segments.addAll(wires.toList());repeat(wires.size/4){colors.addAll(listOf(.6f,.85f,1f))}}
-                connection.aimOverlay(index,dev.floatdesk.client.media.VideoAim(segments.toFloatArray(),floatArrayOf(),maxOf(2f,placement.pixelWidth*.001f),.85f,colors.toFloatArray(),keyCue))
+                val glow=connection.cursorLocation?.takeIf{index==0 && it.key=="desktop"}?.let{location->
+                    focusInfo?.bounds()?.let{bounds->
+                        cursorSourceUv(location,bounds[0].toFloat(),bounds[1].toFloat(),bounds[2].toFloat(),bounds[3].toFloat())
+                    }?.let{connection.presentation().extendedDisplayPoint(it.first,it.second)}?.let{uv->
+                        magnifierViewer.get()?.let{head->
+                            val mesh=pointerControl.meshes[index]
+                            val point=transformPoint(placement.pose,pointerSurfacePoint(
+                                PointerTarget(index,uv.first,uv.second,FloatArray(3)),placement.physicalWidthM,placement.physicalHeightM,mesh))
+                            videoCursorGlow(uv,FocusRect(0f,0f,1f,1f),mesh?.width ?: placement.physicalWidthM,
+                                mesh?.height ?: placement.physicalHeightM,distance(point,head.position))
+                        }
+                    }
+                }
+                connection.aimOverlay(index,dev.floatdesk.client.media.VideoAim(segments.toFloatArray(),floatArrayOf(),maxOf(2f,placement.pixelWidth*.001f),.85f,colors.toFloatArray(),keyCue,glow))
             }
             guideRenderer?.let { renderer ->
                 runCatching {
                     val guides=grabs.mapNotNull { (index,grab) -> workspace.monitorAt(index)?.let {grab.displayGuide(it,pointerControl.meshes[index])} ?: previews[index] } + handTracking.paneGuides.values
                     renderer.update(root,guides,handTracking.desktopSphereRadius)
                     val location=connection.cursorLocation
-                    val ownerPane=visibleMagnifiers.firstOrNull{it.first==location?.key}?.second
-                    val pointer=location?.let{location->
-                        val source=if(location.key=="desktop" || location.key=="reference")
-                            focusInfo?.bounds()?.let{dev.floatdesk.client.net.DesktopWindow(0,it[0],it[1],it[2],it[3])}
-                        else null
-                        val submittedSource=handTracking.submittedSurfaces.pane(location.key)?.source
-                        val uv=source?.let{cursorSourceUv(location,it.x.toFloat(),it.y.toFloat(),it.width.toFloat(),it.height.toFloat())}
-                            ?: submittedSource?.let{cursorSourceUv(location,it.left,it.top,it.right-it.left,it.bottom-it.top)}
-                        if(uv==null)null
-                        else if(location.key=="desktop"){
-                            workspace.monitorAt(0)?.let{pane->
-                                val point=connection.presentation().extendedDisplayPoint(uv.first,uv.second) ?: return@let null
-                                transformPoint(pane.pose,pointerSurfacePoint(PointerTarget(0,point.first,point.second,FloatArray(3)),
-                                    pane.physicalWidthM,pane.physicalHeightM,pointerControl.meshes[0]))
-                            }
-                        }else ownerPane?.let{pane->
-                            val point=if(location.key=="reference")
-                                connection.presentation().extendedDisplayPoint(uv.first,uv.second) ?: return@let null
-                            else uv
-                            magnifierCursorPoint(pane,point.first,point.second)
+                    if(location!=null && location!=lastCursorTrace){
+                        val now=handTracking.nowMs
+                        val old=lastCursorTrace
+                        if(now-lastCursorTraceAt>=1000L || old?.key!=location.key && now-lastCursorTraceAt>=200L){
+                            lastCursorTrace=location
+                            lastCursorTraceAt=now
+                            val submission=handTracking.submittedSurfaces.pane(location.key)
+                            Log.i("FloatdeskCursor","key=${location.key} mode=${choice.mode} source=${location.sourceX},${location.sourceY} uv=${location.u},${location.v} pane=${submission?.geometry?.id} frame=${submission?.framePts}")
                         }
                     }
-                    val pointerViewer=magnifierViewer.get()
-                    val ownerRange=if(pointer!=null && pointerViewer!=null)
-                        cursorForegroundRange(pointer,pointerViewer,ownerPane,visibleMagnifiers.map{it.second})
-                        else null
-                    renderer.updatePointer(root,pointer,pointerViewer?.position,handTracking.unitsPerMeter,
-                        handTracking.desktopSphereRadius,ownerRange)
                     val pulse=.5f+.5f*kotlin.math.sin(SystemClock.uptimeMillis()%2400L/2400f*2f*Math.PI.toFloat())
                     renderer.updateHighlight(root,highlightStrip?.pose?.position,highlightStrip?.pose?.rotation ?: floatArrayOf(0f,0f,0f,1f),highlightStrip?.cell ?: 0f,pulse)
                     val draw: ()->Unit = {

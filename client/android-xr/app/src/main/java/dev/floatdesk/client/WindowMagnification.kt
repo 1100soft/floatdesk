@@ -175,21 +175,6 @@ internal fun paneFrontRadius(pane:MagnifiedWindow,viewer:Pose):Float{
     return distance(nearest,localEye)
 }
 
-/** Clear the owning surface and any submitted panes crossing the marker's view ray. */
-internal fun cursorForegroundRange(
-    point:FloatArray,viewer:Pose,owner:MagnifiedWindow?,panes:List<MagnifiedWindow>,
-):Float? {
-    val ray=subtract(point,viewer.position)
-    fun clearance(pane:MagnifiedWindow)=minOf(paneFrontRadius(pane,viewer),distance(pane.pose.position,viewer.position))
-    var nearest=owner?.let(::clearance)?.takeIf{it.isFinite() && it>0f}
-    for(pane in panes){
-        if(pane===owner || surfaceRayDistance(pane.pose,pane.width,pane.height,pane.mesh,viewer.position,ray)==null)continue
-        val range=clearance(pane)
-        if(range.isFinite() && range>0f)nearest=minOf(nearest ?: range,range)
-    }
-    return nearest
-}
-
 /** Keep the supporting surface inside the desktop sphere along every overlapping eye ray. */
 internal fun placePaneInsideDesktop(window:MagnifiedWindow,viewer:Pose,desktopRadius:Float?,previous:MagnifiedWindow?=null):MagnifiedWindow {
     val radius=desktopRadius?.takeIf{it.isFinite() && it>0f} ?: return window
@@ -566,9 +551,16 @@ internal fun stickyMagnifier(owner:MagnifiedWindow,source:DesktopWindow,popup:De
 internal fun foregroundMagnifierPopup(
     owner:MagnifiedWindow,popup:MagnifiedWindow,viewer:Pose,desktopRadius:Float?,
 ):MagnifiedWindow{
-    val ownerRadius=paneFrontRadius(owner,viewer).takeIf{it>.02f*owner.units}
+    val ownerOrigin=distance(owner.pose.position,viewer.position)
+    val ownerRadius=minOf(paneFrontRadius(owner,viewer),ownerOrigin).takeIf{it>.02f*owner.units}
     val radius=listOfNotNull(ownerRadius,desktopRadius?.takeIf{it.isFinite() && it>0f}).minOrNull()
     return placePaneInsideDesktop(popup,viewer,radius)
+}
+
+/** Match the fitted depth with a retained sphere without changing its apparent footprint. */
+internal fun retainedPaneDepthScale(pose:Pose,viewer:Pose,nativeSphere:MonitorMesh):Float {
+    val range=distance(pose.position,viewer.position)
+    return (range/nativeSphere.geometryRadius).takeIf{it.isFinite() && it>0f} ?: 1f
 }
 
 /** Restore compositor ordering only under a pane that has submitted an opaque frame. */

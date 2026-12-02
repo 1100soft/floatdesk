@@ -122,6 +122,14 @@ fun main() {
         floatArrayOf(-foreground.width/2,-foreground.height/2,0f),floatArrayOf(foreground.width/2,-foreground.height/2,0f))
     check(outline.all{distance(transformPoint(foreground.pose,it),popupEye.position)<ownerNear})
     check(distance(normalize3(foreground.pose.position),normalize3(largePopup.pose.position))<1e-5f)
+    if(curved){
+        val retainedSphere=MonitorMesh(2.8f,2.8f,floatArrayOf(.1f,.2f,2.6f),columns=32,rows=20)
+        val scale=retainedPaneDepthScale(foreground.pose,popupEye,retainedSphere)
+        val placedSphere=retainedSphere.uniformlyScaled(scale)
+        val posed=aimRetainedPaneSphere(foreground.pose,placedSphere,popupEye)
+        check(placedSphere.geometryRadius<ownerNear)
+        check(distance(normalize3(posed.position),normalize3(foreground.pose.position))<1e-5f)
+    }
  }
 
  val parent=DesktopWindow(1,0,0,800,600)
@@ -168,13 +176,10 @@ fun main() {
      spherical=true,mesh=MonitorMesh(1f,1f,floatArrayOf(0f,0f,.7f)))
  val ownerGrid=grid.gridInFrontOf(Pose(gridEye),1.25f,curvedGridOwner,1f)
  val gridClearance=paneFrontRadius(curvedGridOwner,Pose(gridEye))
- val markerEye=Pose(floatArrayOf(0f,0f,0f))
- val overlapMarkerPoint=floatArrayOf(0f,0f,-2f)
- val underlay=curvedGridOwner.copy(pose=Pose(floatArrayOf(0f,0f,-2f)),spherical=false,mesh=null)
- val overlap=underlay.copy(pose=Pose(floatArrayOf(0f,0f,-.7f)))
- val elsewhere=overlap.copy(pose=Pose(floatArrayOf(4f,0f,-.3f)))
- check(abs(cursorForegroundRange(overlapMarkerPoint,markerEye,underlay,listOf(underlay,overlap,elsewhere))!!-.7f)<.0001f)
- check(abs(cursorForegroundRange(overlapMarkerPoint,markerEye,null,listOf(overlap,elsewhere))!!-.7f)<.0001f)
+ val videoGlow=videoCursorGlow(.25f to .75f,FocusRect(.25f,.1f,.75f,.9f),1f,2f,2f)!!
+ check(abs(videoGlow.u-.375f)<.0001f && abs(videoGlow.v-.70f)<.0001f)
+ check(abs(videoGlow.radiusU-.018f)<.0001f && abs(videoGlow.radiusV-.0144f)<.0001f)
+ check(videoCursorGlow(.25f to .75f,FocusRect(0f,0f,1f,1f),1f,2f,Float.NaN)==null)
  for(y in listOf(-.49f,0f,.49f))for(x in listOf(-.49f,0f,.49f)){
     val p=transformPoint(ownerGrid.pose,floatArrayOf(x*ownerGrid.width,y*ownerGrid.height,0f))
     check(distance(gridEye,p)<gridClearance)

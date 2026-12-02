@@ -1217,10 +1217,11 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 val mapped=connection.presentation().extendedDisplayPoint(sourceU,sourceV) ?: uv
                 return PointerTarget(0,mapped.first,mapped.second,floatArrayOf(0f,0f,0f),spaceKey=key,sourcePoint=sourceU.coerceIn(0f,1f) to sourceV.coerceIn(0f,1f))
             }
+            val submittedReference=submittedSurfaces.pane("reference")?.geometry
             val desktopHands=hoverHands.filterKeys{it !in magnifierHands}
             val panelHands=magnifierHands.mapNotNull { (side,uv) ->
                 val window=magnifierHands.window(side)
-                if(window==-1L)return@mapNotNull side to PointerTarget(0,uv.first,uv.second,floatArrayOf(0f,0f,0f),"reference")
+                if(window==-1L)return@mapNotNull submittedReference?.let{side to PointerTarget(0,uv.first,uv.second,floatArrayOf(0f,0f,0f),"reference")}
                 val owner=magnifierHands.owner(side) ?: return@mapNotNull null
                 val key=when {
                     owner.startsWith("system:")->"shell:$window"
@@ -1493,7 +1494,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 val uncertain=quality.overlapping && quality.continuousOwner==null
                 val grabUpdate=windowGrab.update(frame.at,workspace.windowGrabMode,gestureBlocked || uncertain || nativeManipulation,samples,focusHover,focusInfo)
                 if(windowGrab.engaged){
-                    val side=windowGrab.aimSide;val handSide=windowGrab.handSide;val hit=focusContacts[side];val hand=dragPoses[handSide];val reference=referencePane
+                    val side=windowGrab.aimSide;val handSide=windowGrab.handSide;val hit=focusContacts[side];val hand=dragPoses[handSide];val reference=submittedReference
                     val desktop=workspace.monitorAt(0)?.let{base->reference?.let{base.copy(pose=it.pose,physicalWidthM=it.width,physicalHeightM=it.height)}}
                     val source=windowGrab.source;val b=focusInfo?.bounds();val viewer=magnifierViewer.get()
                     if(side!=null && handSide!=null && hit!=null && hand!=null && desktop!=null && source!=null && b!=null && viewer!=null)windowDragRay.begin(handSide,hand,hit,desktop,reference?.mesh,viewer,source,b,handTracking.unitsPerMeter,side)

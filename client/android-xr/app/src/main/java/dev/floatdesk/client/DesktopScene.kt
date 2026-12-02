@@ -278,13 +278,18 @@ internal fun DeskContent(
                     }
                     val eye=handTracking.points["VIEWER"] ?: handTracking.points["HEAD"]
                     val panes=submittedSurfaces.cutoutGeometry()
-                    val samePose=maskPose?.let{it.position.contentEquals(screen.pose.position) &&
-                        it.rotation.contentEquals(screen.pose.rotation)}==true
-                    if(index!=0 || !file.sphericalWarp || eye==null || panes.isEmpty()){
+                    val renderedDesktop=submittedSurfaces.desktop(index)
+                    val renderedMesh=renderedDesktop?.mesh
+                    if(index!=0 || !file.sphericalWarp || eye==null || panes.isEmpty() || renderedMesh==null){
                         masks=emptyList();maskPose=null;maskPanes=emptyList()
-                    }else if(!samePose || maskPanes!=panes || cutoutsAt==Long.MIN_VALUE || projectionNow-cutoutsAt>=120){
-                        masks=desktopForegroundCutouts(screen.pose,eye,panes,warp.mesh)
-                        maskPose=screen.pose;maskPanes=panes;cutoutsAt=projectionNow
+                    }else{
+                        val pose=renderedDesktop.pose
+                        val samePose=maskPose?.let{it.position.contentEquals(pose.position) &&
+                            it.rotation.contentEquals(pose.rotation)}==true
+                        if(!samePose || maskPanes!=panes || cutoutsAt==Long.MIN_VALUE || projectionNow-cutoutsAt>=120){
+                            masks=desktopForegroundCutouts(pose,eye,panes,renderedMesh)
+                            maskPose=pose;maskPanes=panes;cutoutsAt=projectionNow
+                        }
                     }
                     if(outputResizePending || !hands.engaged || projectionNow-grabProjectionAt>=100) {
                         warp.update(current, root, handTracking.points["VIEWER"] ?: handTracking.points["HEAD"], screen, file.sphericalWarp,

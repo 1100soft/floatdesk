@@ -929,17 +929,17 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 hudGaze.hit(local,subtract(end,local),viewHalfAngles.get()[0],viewHalfAngles.get()[1],workspace.showResources && workspace.viewDetailDebug,workspace.viewDetailDebug || workspace.layoutModeActive,workspace.sphericalWarp)
             }
             val contentEyeRays=if(hudReading)emptyList() else eyeRays
-            val screen=workspace.monitorAt(0)
+            val renderedDesktop=submittedSurfaces.desktop(0)
             val currentEye=handTracking.points["VIEWER"] ?: candidateHead?.translation?.toArray()
-            val desktopGuideRange=if(screen!=null && currentEye!=null){
-                val localEye=viewerInMonitor(currentEye,screen.pose.position,screen.pose.rotation)
-                val mesh=pointerControl.meshes[0].takeIf{workspace.sphericalWarp}
+            val desktopGuideRange=if(renderedDesktop!=null && currentEye!=null){
+                val localEye=viewerInMonitor(currentEye,renderedDesktop.pose.position,renderedDesktop.pose.rotation)
+                val mesh=renderedDesktop.mesh
                 if(mesh!=null)(mesh.innerRadius-distance(localEye,mesh.eye)).takeIf{it>.02f*unitsPerMeter}
-                else if(!workspace.sphericalWarp){
-                    val closest=floatArrayOf(localEye[0].coerceIn(-screen.physicalWidthM*.5f,screen.physicalWidthM*.5f),
-                        localEye[1].coerceIn(-screen.physicalHeightM*.5f,screen.physicalHeightM*.5f),0f)
+                else {
+                    val closest=floatArrayOf(localEye[0].coerceIn(-renderedDesktop.width*.5f,renderedDesktop.width*.5f),
+                        localEye[1].coerceIn(-renderedDesktop.height*.5f,renderedDesktop.height*.5f),0f)
                     distance(localEye,closest).takeIf{it>.02f*unitsPerMeter}
-                }else null
+                }
             }else null
             handTracking.desktopSphereRadius=desktopGuideRange
             connection.detailDebug(workspace.viewDetailDebug,workspace.showResources)

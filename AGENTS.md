@@ -28,6 +28,7 @@ crates/host       `floatdesk` binary: X11 capture, GStreamer encode, session, tr
   platform/touchpad.rs    uinput two-contact touchpad for scrolling
 client/android-xr Jetpack XR app (Kotlin, SceneCore, Compose spatial panels)
   WorkspaceRuntime.kt     `FloatdeskApp` composable: lifecycle, scene epochs, almost all runtime state
+  SubmittedSurfaces.kt    presented-pane registry for cutouts, input and companion placement (T1.3)
   DesktopScene.kt         desktop presentation; MonitorMesh/MonitorWarp spherical geometry
   WindowMagnification.kt, WindowMagnifierPanel.kt   magnifier selection and pane rendering
   net/DeskConnection.kt   control channel, decoders, native mesh submission gate
@@ -45,7 +46,7 @@ Each item below exists because the alternative failed on the headset. Do not rev
 
 **Geometry and composition**
 - One geometry path. Startup, mode switches, source changes and layout preview all build geometry through the same `MonitorMesh`/`MonitorWarp`/`VideoGeometry` code. Spherical projection applies to every element that follows the flat/curved setting, with the viewer at the sphere center.
-- Submitted geometry is the truth. Visible bounds, hit testing, cursor placement, overlay depth and desktop cutouts must use the geometry a surface actually submitted. They must not use authored, provisional or guessed geometry. This contract is only partly centralized today (see Architect handoff state below).
+- Submitted geometry is the truth. Visible bounds, hit testing, cursor placement, overlay depth and desktop cutouts must use the geometry a surface actually submitted. They must not use authored, provisional or guessed geometry. Presented panes publish into `SubmittedSurfaces` (owned by `WorkspaceRuntime`, not `GrabTracking`); cutouts, gaze, companion placement and cursor topology read that registry. Authored geometry remains for layout edits and the initial native request. Desktop and desktop-reference mapping are not fully migrated yet (stability plan T1.3).
 - Depth sorting of separately composited external video does not work. Foreground panes are made visible by cutting apertures in the desktop mesh (`foregroundCutout`, `clippedVideoGeometry`). Only panes that have presented opaque content may cut a hole. Stale, pending or decorative surfaces must never punch passthrough.
 - Depth order is policy in `workspace/WorkspacePlacement.kt` `ViewLayers`: desktop farthest, then magnifiers, panels and menus, then diagnostics nearest. Layers step in diopters.
 
@@ -62,7 +63,8 @@ Each item below exists because the alternative failed on the headset. Do not rev
 
 **Identity and ownership**
 - Keys have different lifetimes: a layout slot or pane key (`menu:`, `popup:`, `system:` prefixes in `WorkspaceRuntime`), an X11 window ID, a captured region and a native surface. Never use one as another. A live child stays on the same native slot when siblings change. Depth comes from stacking order, not slot index.
-- Companion child panes are per magnifier. Geometry and input use a pane key that includes the magnifier root (`menu:<childId>:<magnifierKey>`), while capture stays shared on the owner. Do not collapse children to a single global `menu:<id>` slot across magnifiers. Publish companion bounds from the compositor's decoded-frame metadata, not from queued packet arrival, so crop layout matches a drawable frame. The exact-size crop check still protects input geometry.
+- Companion child panes are per magnifier. Geometry and input use a pane key that includes the magnifier root (`menu:<childId>:<magnifierKey>`), while capture stays shared on the owner. Do not collapse children to a single global `menu:<id>` slot across magnifiers. Publish companion bounds from the compositor's decoded-frame metadata, not from queued packet arrival, so crop layout matches a drawable frame. The exact-size crop check still protects input geometry. A companion waits for its owner's submitted record before placing.
+- `GrabTracking` stays pure hand/pose state for the JVM gesture harness. Do not hang Compose revision state or `SubmittedSurfaces` on it; keep the registry with runtime ownership and pass it explicitly.
 - Window grouping is explicit only. Use X11 transient ownership, plus the named exceptions in the requirements: Thunderbird Compose, Brave extension popups, and Blender secondary windows joining the only main Blender window. Each exception is a pure link function in `platform/x11/windows.rs` with its own test, and a new exception must follow that pattern. Never group by app class, PID, overlap or recency alone.
 - Every magnifier selection resolves to the owner, and a child is never magnified on its own. A child beyond `FarChildGap` (client `net/WorkspaceInfo.kt`) or `FAR_CHILD_GAP` (host `windows.rs`) is streamed from its own capture, flagged `detached`, and opens centered on the magnifier. The two constants are one rule and must change together. Out-of-parent context-menu presentation remains deferred (stability plan).
 - The cursor topology is an axis-aligned 2D workspace map, independent of head pose and curvature. Hand Mouse sends host root pixels taken from the captured source region. The host (`cursor_map.rs`) owns the real cursor's position and logical space, and reports its owner key. The headset draws a separate cyan marker on that owner's submitted pane, while the cursor sprite in the video is a mirrored image.
@@ -148,24 +150,27 @@ This section is for whoever holds the architect role next. Update it at the end 
 
 **State as of 2026-12-01 (architecture record after `d81bbb5`).** Companion children present per magnifier with shared owner capture. Wearer confirmed Mountlet Files in one magnifier and the two-magnifier build. Child surfaces use staged backing init under the existing ticket. Formal three-cycle Mountlet stress and out-of-parent context menus remain open. Details: [stability plan](docs/stability-plan.md) deferred-issue note and T1.4 status.
 
+**State as of 2026-12-02 (architecture record after `0953b70`).** T1.3 first migration: `SubmittedSurfaces` publishes presented pane geometry for cutouts, input, companion placement and cursor topology (`1215bed`). Correction `0953b70` keeps that registry off `GrabTracking` so the JVM gesture harness stays Compose-free. Desktop/desktop-reference mapping and authored-geometry fallback inventory remain open. Physical-mouse wobble remains unverified. Details: [stability plan](docs/stability-plan.md) T1.3 status.
+
 **What the headset has shown since the journal landed.**
 - Four SplitEngine aborts were attributed. All four followed curved surface creation with the producer attached before presentation, and the worst case was one Reset support press rebuilding four panes in one frame.
 - One Filament overflow followed many child-pane creations, but its journal tail had rotated out of logcat.
 - Later journaled startup aborts still recur under serialized allocation; see the crash-route inventory.
-- Mountlet companion presentation works for one and two magnifiers (2026-12-01). Formal stress runs are pending.
+- Mountlet companion presentation and registry checks confirmed on device; formal stress runs pending. Physical-mouse wobble remains unverified.
 - Several regressions the user deferred are listed in the plan's review section.
 
 **Open priorities.** The [stability plan](docs/stability-plan.md) is the ordered task list. The next order (revised on 2026-11-29) is:
 1. T1.5: the origin-relative layout model, landed in steps.
 2. T1.4: finish serialized native surface transactions and the headset stress gate (including Mountlet open/close cycles).
-3. T1.6: count retired surfaces, then bound them.
-4. T1.3: the submitted-surface registry.
+3. T1.6: bound retired surfaces after measurement.
+4. T1.3: finish the submitted-surface registry (desktop/reference mapping, remove authored fallbacks).
 5. T1.2 steps 2 and 3: the desktop on `NativeSurfaceLifecycle`, inside the T1.4 scheduler.
 6. T2.1/T2.2: the check harness and the `WorkspaceRuntime` decomposition.
 
 Keep the plan's status table current. T1.4 is complete only when ten consecutive Reset support presses and three Mountlet child open/close cycles pass on the headset.
 
 **Decision log.** Newest first. Each entry gives the date, the decision and why.
+- 2026-12-02: `SubmittedSurfaces` is owned by Compose runtime (`WorkspaceRuntime`) and passed explicitly into panes and the desktop. It must not live on `GrabTracking`, because that type is extracted into the pure-logic JVM gesture harness.
 - 2026-12-01: Companion child panes belong to each magnifier. Geometry and input identity key on the magnifier root while capture stays shared, so two magnifiers of the same owner can each show the child. Bounds come from decoded-frame metadata the compositor can crop; child surfaces take the same gated texture-size stage as other panes. Out-of-parent context menus stay deferred.
 - 2026-11-29: Records store depth as a diopter fraction of the nearest-to-farthest range, and store lateral position and size divided by that object's layer distance, measured from the eye. A single meter depth cannot do this, because changing the range scales each layer by a different ratio. The palm menu stays at 0.40 m.
 - 2026-11-29: Orientation independence is a defining principle, set by the user. Gravity and the world's vertical axis are never a reference, and re-seating uses the head's full orientation, roll included. This supersedes the earlier "heading and pitch without roll" choice, because the app must work reclining or lying down. Layout Align's world-vertical snap is the one known violation, and it is scheduled in T1.5.

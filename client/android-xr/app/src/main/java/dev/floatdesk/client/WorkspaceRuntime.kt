@@ -6,7 +6,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxWidth
 import android.util.Log
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.xr.arcore.Eye
 import androidx.xr.runtime.EyeTrackingMode
@@ -49,8 +48,6 @@ import androidx.xr.compose.spatial.Subspace
 import androidx.xr.compose.subspace.SpatialExternalSurface
 import androidx.xr.compose.subspace.SpatialPanel
 import androidx.xr.runtime.Config
-import androidx.xr.runtime.DeviceTrackingMode
-import androidx.xr.runtime.HandTrackingMode
 import androidx.xr.runtime.math.Vector3
 import androidx.xr.scenecore.Entity
 import androidx.xr.scenecore.Space
@@ -110,76 +107,21 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
     LaunchedEffect(startupWakeMac){
         if(startupWakeMac.isNotEmpty())kotlinx.coroutines.withContext(Dispatchers.IO){sendWakeOnLan(startupWakeMac)}
     }
-    val workspaceAtLifecycle=rememberUpdatedState(workspace)
     var pendingOriginSeat by remember {mutableStateOf<String?>("launch")}
-    var xrResumed by remember(session){mutableStateOf(false)}
-    var spatialUiAvailable by remember(session){mutableStateOf(false)}
-    val sceneCapabilities=remember{setOf(androidx.xr.scenecore.SpatialCapability.SPATIAL_UI,
-        androidx.xr.scenecore.SpatialCapability.SPATIAL_3D_CONTENT)}
-    DisposableEffect(session) {
-        val current = session
-        onSession(current)
-        val lifecycle=current?.lifecycleOwner?.lifecycle
-        xrResumed=lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED)==true
-        spatialUiAvailable=current?.scene?.spatialCapabilities?.containsAll(sceneCapabilities)==true
-        val observer = LifecycleEventObserver { _, event ->
-            if(event==Lifecycle.Event.ON_PAUSE || event==Lifecycle.Event.ON_STOP) store.save(workspaceAtLifecycle.value)
-            xrResumed=lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED)==true
-        }
-        val capabilities=java.util.function.Consumer<Set<androidx.xr.scenecore.SpatialCapability>> {
-            spatialUiAvailable=it.containsAll(sceneCapabilities)
-        }
-        lifecycle?.addObserver(observer)
-        current?.scene?.addSpatialCapabilitiesChangedListener(context.mainExecutor,capabilities)
-        onDispose {
-            lifecycle?.removeObserver(observer)
-            current?.scene?.removeSpatialCapabilitiesChangedListener(capabilities)
-            onSession(null)
-        }
-    }
-    LaunchedEffect(deviceInteractive,activityResumed,xrResumed) {
-        if((!deviceInteractive || !activityResumed || !xrResumed) && pendingOriginSeat==null)
-            pendingOriginSeat="wake"
-    }
-    LaunchedEffect(deviceInteractive,activityResumed,xrResumed,spatialUiAvailable) {
-        val ready=deviceInteractive && activityResumed && xrResumed && spatialUiAvailable
-        if(ready)delay(350) // Full Space capabilities can briefly flap during transition.
-        Log.i("FloatdeskWake","ready=$ready interactive=$deviceInteractive activity_resumed=$activityResumed xr_resumed=$xrResumed spatial_available=$spatialUiAvailable")
-        sceneActive=ready
-        connection.setRenderingActive(ready)
-    }
-    LaunchedEffect(session,deviceInteractive,activityResumed,spatialUiAvailable) {
-        val current=session ?: return@LaunchedEffect
-        if(!deviceInteractive || !activityResumed)return@LaunchedEffect
-        // RESUMED alone can describe the gray Home Space panel after wake.
-        // Request Full Space until the runtime actually grants spatial UI.
-        while(!sceneActive || !spatialUiAvailable) {
-            runCatching{current.scene.requestFullSpace()}.onFailure{Log.w("Floatdesk","Full-space recovery request failed",it)}
-            delay(1000)
-        }
-    }
-    LaunchedEffect(session,sceneActive) {
-        val current=session ?: return@LaunchedEffect
-        if(sceneActive) {
-            Log.i("Floatdesk","scene recovery generation=$sceneEpoch")
-            connection.recoverRenderingOutputs()
-            val hands=runCatching { current.configure(Config.Builder(current.config).setHandTracking(HandTrackingMode.BOTH).build()) }
-            val head=runCatching { current.configure(Config.Builder(current.config).setDeviceTracking(DeviceTrackingMode.SPATIAL).build()) }
-            Log.i("Floatdesk","tracking activation hands=$hands head=$head")
-            // Preserve native parents/materials over normal sleep. A replacement
-            // is only needed if SceneCore actually lost the Compose hierarchy.
-            delay(2500)
-            val root=deskSpace.get().liveOrNull()
-            val attached=root!=null && runCatching{root.getScale(Space.ACTIVITY)}.isSuccess
-            if(!attached){
-                deskSpace.set(null)
-                deskRootVersion++
-                sceneEpoch++
-                Log.w("Floatdesk","Rebuilding detached XR workspace after wake generation=$sceneEpoch")
-                connection.recoverRenderingOutputs()
-            }
-        }
-    }
+    val (xrResumed,spatialUiAvailable)=observeWorkspaceSession(session,onSession){store.save(workspace)}
+    CoordinateWorkspaceWake(
+        session,deviceInteractive,activityResumed,xrResumed,spatialUiAvailable,connection,
+        sceneActive={sceneActive},
+        onSuspended={if(pendingOriginSeat==null)pendingOriginSeat="wake"},
+        onSceneActive={sceneActive=it},
+        generation={sceneEpoch},
+        desktopRoot=deskSpace::get,
+        onDetachedRoot={
+            deskSpace.set(null)
+            deskRootVersion++
+            sceneEpoch++
+        },
+    )
     LaunchedEffect(workspace.screenSpacing) {connection.configurePresentation(workspace.screenSpacing)}
     LaunchedEffect(workspace.encoderQuality,workspace.encoderMbps,workspace.sharpening,workspace.detailTargetFps){connection.configureVideo(workspace.encoderQuality,workspace.encoderMbps,workspace.sharpening,workspace.detailTargetFps)}
     val pointerControl = remember { PointerControl() }

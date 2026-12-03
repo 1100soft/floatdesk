@@ -289,11 +289,13 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
 
             }
             val entity=resources.entity!!
-            val initialSphere=childSphere?.uniformlyScaled(initialScale)
+            val fixedCanvas=baseCanvas?.mesh?.takeIf{savedPaneSize!=null && companionOwnerId==null}
+            val initialPresentationScale=fixedCanvas?.let{retainedDesktopClearanceScale(requested,it,tracking.desktopSphereRadius)} ?: initialScale
+            val initialSphere=(childSphere ?: fixedCanvas?.takeIf{initialPresentationScale<1f})?.uniformlyScaled(initialPresentationScale)
             val initialPresentation=if(initialSphere!=null)target.copy(
                 pose=aimRetainedPaneSphere(requested.pose,initialSphere,projectionEye),
-                width=target.width*initialScale,height=target.height*initialScale,
-                mesh=target.mesh?.uniformlyScaled(initialScale),
+                width=target.width*initialPresentationScale,height=target.height*initialPresentationScale,
+                mesh=target.mesh?.uniformlyScaled(initialPresentationScale),
             ) else target
             val p=initialPresentation.pose;val q=p.rotation
             val targetPose=Pose(Vector3(p.position[0],p.position[1],p.position[2]),Quaternion(q[0],q[1],q[2],q[3]))
@@ -305,8 +307,8 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
             entity.parent=root;entity.setPose(targetPose)
             val submittedScale=if(savedPaneSize!=null && !sphericalFit)
                 Vector3(target.width/base.width,target.height/base.height,1f) else Vector3(1f,1f,1f)
-            entity.setScale(submittedScale*initialScale)
-            resources.presentationScale=initialScale
+            entity.setScale(submittedScale*initialPresentationScale)
+            resources.presentationScale=initialPresentationScale
             resources.presentedSphere=initialSphere
             logMagnifierSubmission(if(reusedSurface)"reuse" else "start",target,entity)
             if(receiveInput){
@@ -496,6 +498,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 val layerScale=when{
                     nativeSphere!=null && (resources.oneHandPlaced || childAperture || foregroundOwnerKey!=null)->
                         retainedPaneDepthScale(presented.pose,projectionEye,nativeSphere)
+                    fixedCanvas!=null->retainedDesktopClearanceScale(presented,fixedCanvas,tracking.desktopSphereRadius)
                     foregroundOwnerKey!=null->presented.width/target.width
                     else->1f
                 }

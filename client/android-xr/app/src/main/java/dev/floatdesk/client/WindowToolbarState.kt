@@ -54,6 +54,29 @@ internal fun ToolbarStrip.insideViewSphere(eye:FloatArray,radius:Float?,units:Fl
         width=width*scale,height=height*scale,cell=cell*scale,gap=gap*scale)
 }
 
+/** Fit the menu ahead of presented panes whose outlines overlap its view. */
+internal fun ToolbarStrip.inFrontOfPanes(viewer:Pose,panes:List<MagnifiedWindow>,units:Float):ToolbarStrip {
+    val eye=viewerInMonitor(viewer.position,pose.position,pose.rotation)
+    val limit=panes.mapNotNull{pane->
+        val outline=pane.mesh?.takeUnless{it.planar}?.outline ?: listOf(
+            floatArrayOf(-pane.width*.5f,-pane.height*.5f,0f),floatArrayOf(pane.width*.5f,-pane.height*.5f,0f),
+            floatArrayOf(-pane.width*.5f,pane.height*.5f,0f),floatArrayOf(pane.width*.5f,pane.height*.5f,0f))
+        val local=outline.map{viewerInMonitor(transformPoint(pane.pose,it),pose.position,pose.rotation)}
+        val visible=local.count{(eye[2]-it[2])*eye[2]>0f}
+        if(visible==0)return@mapNotNull null
+        val overlaps=visible!=local.size || run {
+            val projected=local.map{point->
+                val t=eye[2]/(eye[2]-point[2])
+                eye[0]+(point[0]-eye[0])*t to eye[1]+(point[1]-eye[1])*t
+            }
+            projected.minOf{it.first}<=width*.5f && projected.maxOf{it.first}>=-width*.5f &&
+                projected.minOf{it.second}<=height*.5f && projected.maxOf{it.second}>=-height*.5f
+        }
+        if(overlaps)paneFrontRadius(pane,viewer).takeIf{it.isFinite() && it>0f} else null
+    }.minOrNull()
+    return insideViewSphere(viewer.position,limit,units)
+}
+
 /** Keep every corner ahead of both the desktop and the window that opened the grid. */
 internal fun ToolbarStrip.gridInFrontOf(viewer:Pose,desktopRadius:Float?,owner:MagnifiedWindow?,units:Float):ToolbarStrip {
     val ownerRadius=owner?.let{paneFrontRadius(it,viewer)}?.takeIf{it.isFinite() && it>0f}

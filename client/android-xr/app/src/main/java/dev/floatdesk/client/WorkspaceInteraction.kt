@@ -243,19 +243,18 @@ internal fun openViewpoint(session: androidx.xr.runtime.Session): RenderViewpoin
         ?: runCatching { RenderViewpoint.right(session) }.getOrNull()
 }
 
-/** One coherent joint sample, expressed in the actual Compose root. */
-internal fun gazePointerTarget(origin: FloatArray, direction: FloatArray, workspace: WorkspaceFile,
-                              meshes: Map<Int, MonitorMesh?>): PointerTarget? {
+/** Intersect the ray with the last presented desktop geometry. */
+internal fun gazePointerTarget(origin: FloatArray, direction: FloatArray, desktops: Map<Int,SubmittedDesktop>): PointerTarget? {
     var best: PointerTarget? = null
     var nearest = Float.POSITIVE_INFINITY
-    for ((index,placement) in workspace.layouts[workspace.activeLayout].orEmpty().withIndex()) {
+    for ((index,placement) in desktops) {
         val localOrigin=viewerInMonitor(origin,placement.pose.position,placement.pose.rotation)
         val endpoint=viewerInMonitor(add(origin,direction),placement.pose.position,placement.pose.rotation)
-        val mesh=meshes[index]
-        val hit=monitorRayHit(localOrigin,subtract(endpoint,localOrigin),placement.physicalWidthM,placement.physicalHeightM,mesh) ?: continue
+        val mesh=placement.mesh
+        val hit=monitorRayHit(localOrigin,subtract(endpoint,localOrigin),placement.width,placement.height,mesh) ?: continue
         val flat=mesh?.unproject(hit) ?: hit
         val range=distance(localOrigin,hit)
-        val u=flat[0]/placement.physicalWidthM+.5f; val v=.5f-flat[1]/placement.physicalHeightM
+        val u=flat[0]/placement.width+.5f; val v=.5f-flat[1]/placement.height
         if(range<nearest && u in 0f..1f && v in 0f..1f) {
             nearest=range; best=PointerTarget(index,u,v,hit)
         }

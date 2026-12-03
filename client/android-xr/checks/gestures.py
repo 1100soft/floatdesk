@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 
-from production_sources import application_sources,marker
+from production_sources import ROOT,application_sources,marker
 source = application_sources()
 def section(start, end):
     start=start.replace('private ','internal ');end=end.replace('private ','internal ')
@@ -51,7 +51,9 @@ code += section('internal data class PalmPanelState', 'internal fun Vector3.toAr
 code += section('private fun palmRayPoint(', '/** Direct fingertip contact')
 code += section('private class PalmPoke', '/** Find the parent')
 code += '\n'.join(line for line in (Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client/GrabInteraction.kt').read_text().splitlines() if not line.startswith(('package ', 'import ')))
-code += section('private fun gazePointerTarget(', 'private class FollowLock(')
+registry_source=(ROOT/'SubmittedSurfaces.kt').read_text()
+code += registry_source[marker(registry_source,'internal data class SubmittedDesktop('):marker(registry_source,'/** Scene-thread registry')]
+code += section('internal fun gazePointerTarget(', 'private class FollowLock(')
 code += section('private fun palmNormal(', 'private fun openViewpoint(')
 code += section('private fun openPalm(', 'private fun readHand(')
 code += section('internal fun dot(a: FloatArray', 'private fun Pose.toRuntimePose(')
@@ -160,11 +162,16 @@ fun main() {
     idle.hover(0,"LEFT",l,l,.8f,.45f,0)
     idle.hover(0,"LEFT",null,null,.8f,.45f,10)
     check(idle.hands(setOf("LEFT"),100,mapOf("LEFT" to still.copy(rotation=floatArrayOf(0f,.1f,0f,.9949874f)))).isEmpty())
-    val rayScreen=MonitorPlacement(Pose(floatArrayOf(0f,0f,-1f)))
-    val rayWorkspace=WorkspaceFile(layouts=mapOf("Desk" to listOf(rayScreen)))
-    val gazeCenter=gazePointerTarget(floatArrayOf(0f,0f,0f),floatArrayOf(0f,0f,-1f),rayWorkspace,emptyMap())!!
-    check(kotlin.math.abs(gazeCenter.u-.5f)<.00001f && kotlin.math.abs(gazeCenter.v-.5f)<.00001f)
-    check(gazePointerTarget(floatArrayOf(0f,0f,0f),floatArrayOf(1f,0f,-1f),rayWorkspace,emptyMap()) == null)
+    val gazeOrigin=floatArrayOf(0f,0f,0f)
+    val forward=floatArrayOf(0f,0f,-1f)
+    val flat=SubmittedDesktop(Pose(floatArrayOf(0f,0f,-1f)),.8f,.45f,null)
+    val sphere=MonitorMesh(flat.width,flat.height,floatArrayOf(0f,0f,1f))
+    for(desktop in listOf(flat,flat.copy(mesh=sphere))){
+        val gazeCenter=gazePointerTarget(gazeOrigin,forward,mapOf(0 to desktop))!!
+        check(kotlin.math.abs(gazeCenter.u-.5f)<.00001f && kotlin.math.abs(gazeCenter.v-.5f)<.00001f)
+        check(gazePointerTarget(gazeOrigin,floatArrayOf(1f,0f,-1f),mapOf(0 to desktop))==null)
+    }
+    check(gazePointerTarget(gazeOrigin,forward,emptyMap())==null)
     val preview=previewGrabGuide(initial,l,r,tracking,null)!!
     near(preview.pinches[0],startL); near(preview.pinches[1],startR)
     val huge=initial.copy(physicalWidthM=20f,physicalHeightM=12.5f)

@@ -181,7 +181,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         }
     }
     LaunchedEffect(workspace.screenSpacing) {connection.configurePresentation(workspace.screenSpacing)}
-    LaunchedEffect(workspace.encoderQuality,workspace.encoderMbps,workspace.sharpening,workspace.detailAreaPixels,workspace.detailTargetFps){connection.configureVideo(workspace.encoderQuality,workspace.encoderMbps,workspace.sharpening,workspace.denseFraction,workspace.detailAreaPixels,workspace.detailTargetFps)}
+    LaunchedEffect(workspace.encoderQuality,workspace.encoderMbps,workspace.sharpening,workspace.detailTargetFps){connection.configureVideo(workspace.encoderQuality,workspace.encoderMbps,workspace.sharpening,workspace.detailTargetFps)}
     val pointerControl = remember { PointerControl() }
     val gazeStabilizer = remember { GazeStabilizer() }
     val gazeWindowFocus=remember{GazeWindowFocus()}
@@ -197,8 +197,6 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
     var magnifierReady by remember { mutableStateOf(false) }
     var magnifierFailed by remember { mutableStateOf(false) }
     val magnifierHands=remember { MagnifierContacts() }
-    val fixedWindows=remember { AtomicReference<List<Pair<String,MagnifiedWindow>>>(emptyList()) }
-    val systemWindows=remember {AtomicReference<List<MagnifiedWindow>>(emptyList())}
     val systemRuntime=remember {androidx.compose.runtime.mutableStateMapOf<Long,MagnifiedWindow>()}
     val systemPlacements=remember {mutableMapOf<String,dev.floatdesk.client.workspace.FixedMagnifierPlacement>()}
     val appliedDistances=remember {floatArrayOf(Float.NaN,Float.NaN)}
@@ -211,14 +209,10 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             systemPlacements.clear()
         }
     }
-    val systemReady=remember {androidx.compose.runtime.mutableStateMapOf<Long,Boolean>()}
     val fixedRuntime=remember { androidx.compose.runtime.mutableStateMapOf<String,MagnifiedWindow>() }
     val referenceInk=remember { AtomicReference(dev.floatdesk.client.media.VideoAim()) }
     var referencePane by remember { mutableStateOf<MagnifiedWindow?>(null) }
-    var referenceReady by remember { mutableStateOf(false) }
     val fixedPins=remember { androidx.compose.runtime.mutableStateMapOf<String,Long>() }
-    val fixedDisplayed=remember { androidx.compose.runtime.mutableStateMapOf<String,Long>() }
-    val fixedReady=remember { androidx.compose.runtime.mutableStateMapOf<String,Boolean>() }
     val fixedEditing=remember { mutableSetOf<String>() }
     var lastFixedWindow by remember { mutableStateOf<Long?>(null) }
     val toolbar=remember { HoverToolbarState() }
@@ -252,8 +246,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         if (!granted) android.widget.Toast.makeText(context,"Gaze permission was not granted. Hand pointing remains available.",android.widget.Toast.LENGTH_LONG).show()
     }
     val windowDetailAvailable=connection.workspaceInfo.value?.windowMagnify==true
-    LaunchedEffect(workspace.experimentalViewedDetail,workspace.sphericalWarp,workspace.gazeToFocus,workspace.magnifyWindow,windowDetailAvailable) {
-        if((workspace.experimentalViewedDetail || workspace.sphericalWarp || workspace.gazeToFocus || workspace.magnifyWindow || windowDetailAvailable) && context.checkSelfPermission("android.permission.EYE_TRACKING_FINE")!=android.content.pm.PackageManager.PERMISSION_GRANTED)
+    LaunchedEffect(workspace.sphericalWarp,workspace.gazeToFocus,workspace.magnifyWindow,windowDetailAvailable) {
+        if((workspace.sphericalWarp || workspace.gazeToFocus || workspace.magnifyWindow || windowDetailAvailable) && context.checkSelfPermission("android.permission.EYE_TRACKING_FINE")!=android.content.pm.PackageManager.PERMISSION_GRANTED)
             eyePermission.launch("android.permission.EYE_TRACKING_FINE")
     }
     val monitors by connection.monitors
@@ -448,6 +442,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         }
     }
     DisposableEffect(guideRenderer){val renderer=guideRenderer;onDispose{renderer?.close()}}
+    fun toolbarOccluders():List<MagnifiedWindow> = submittedSurfaces.visiblePanes()
+        .filter{includeSubmittedPane(it.key,workspace)}.map{it.geometry}
     fun toolbarStripFor(target:ToolbarTarget?):ToolbarStrip?{
         val unit=handTracking.unitsPerMeter
         val viewer=magnifierViewer.get() ?: return null
@@ -461,6 +457,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 Vector3(normal[0],normal[1],normal[2]),Vector3(up[0],up[1],up[2]))
             val apparent=distance(viewer.position,lifted).coerceIn(.20f*unit,maxOf(.20f*unit,range))
             return toolbarStrip(Pose(lifted,floatArrayOf(rotation.x,rotation.y,rotation.z,rotation.w)),apparent*.075f,magnifier)
+                .inFrontOfPanes(viewer,toolbarOccluders(),unit)
         }
         return when(target){
             is ToolbarTarget.Magnifier->{
@@ -482,13 +479,13 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 if(target.paneKey!=null)return null
                 val info=connection.workspaceInfo.value ?: return null
                 val source=info.windows.firstOrNull{it.id==target.id} ?: return null
-                val desktop=workspace.monitorAt(0) ?: return null;val b=info.bounds() ?: return null
+                val desktop=submittedSurfaces.desktop(0) ?: return null;val b=info.bounds() ?: return null
                 val bounds=FocusRect((source.x-b[0]).toFloat()/b[2],(source.y-b[1]).toFloat()/b[3],
                     (source.x+source.width-b[0]).toFloat()/b[2],(source.y+source.height-b[1]).toFloat()/b[3])
                 val top=info.visibleRects(bounds,workspace.screenSpacing).minWithOrNull(
                     compareBy<FocusRect>{it.top}.thenByDescending{it.right-it.left}) ?: return null
                 fun at(u:Float)=transformPoint(desktop.pose,pointerSurfacePoint(PointerTarget(0,u,top.top,FloatArray(3)),
-                    desktop.physicalWidthM,desktop.physicalHeightM,pointerControl.meshes[0]))
+                    desktop.width,desktop.height,desktop.mesh))
                 val delta=(top.right-top.left)*.24f
                 foreground(at(top.centerU),subtract(at(top.centerU+delta),at(top.centerU-delta)),false)
             }
@@ -571,8 +568,9 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                             PalmAction.FACE_USER->LayoutAdjustment.FACE
                             else->LayoutAdjustment.AUTO
                         }
-                        val visiblePanes=fixedWindows.get().mapNotNull{(key,_)->fixedRuntime[key]?.takeIf{fixedReady[key]==true && fixedDisplayed[key]==it.id}}+
-                            systemWindows.get().mapNotNull{pane->systemRuntime[pane.id]?.takeIf{systemReady[it.id]==true}}+listOfNotNull(referencePane.takeIf{workspace.desktopReference && referenceReady})
+                        val visiblePanes=submittedSurfaces.visiblePanes()
+                            .filter{!it.key.startsWith("menu:") && includeSubmittedPane(it.key,workspace)}
+                            .map{it.geometry}
                         val contentSizes=visiblePanes.mapNotNull{pane->pane.layoutFootprint?.id?.let{id->
                             val image=magnifierContentRect(pane)
                             id to (pane.width*(image.right-image.left) to pane.height*(image.bottom-image.top))
@@ -744,9 +742,6 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         var lastMouseDragging = false
         val lastMouseContact=mutableMapOf<String,Int>()
         var lastFocusGate="<initial>"
-        var lastDetailAt=0L
-        var detailPauseReason:String?=null
-        val qualityGaze=QualityGazeTracker()
         data class MouseAimSurface(val pose:Pose,val width:Float,val height:Float,val mesh:MonitorMesh?,val window:MagnifiedWindow?=null)
         data class MouseAimAnchor(val target:PointerTarget,val hand:FloatArray,val eye:FloatArray,val contact:FloatArray)
         val mouseAimAnchors=mutableMapOf<String,MouseAimAnchor>()
@@ -934,47 +929,20 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 hudGaze.hit(local,subtract(end,local),viewHalfAngles.get()[0],viewHalfAngles.get()[1],workspace.showResources && workspace.viewDetailDebug,workspace.viewDetailDebug || workspace.layoutModeActive,workspace.sphericalWarp)
             }
             val contentEyeRays=if(hudReading)emptyList() else eyeRays
-            val screen=workspace.monitorAt(0)
+            val renderedDesktop=submittedSurfaces.desktop(0)
             val currentEye=handTracking.points["VIEWER"] ?: candidateHead?.translation?.toArray()
-            val desktopGuideRange=if(screen!=null && currentEye!=null){
-                val localEye=viewerInMonitor(currentEye,screen.pose.position,screen.pose.rotation)
-                val mesh=pointerControl.meshes[0].takeIf{workspace.sphericalWarp}
+            val desktopGuideRange=if(renderedDesktop!=null && currentEye!=null){
+                val localEye=viewerInMonitor(currentEye,renderedDesktop.pose.position,renderedDesktop.pose.rotation)
+                val mesh=renderedDesktop.mesh
                 if(mesh!=null)(mesh.innerRadius-distance(localEye,mesh.eye)).takeIf{it>.02f*unitsPerMeter}
-                else if(!workspace.sphericalWarp){
-                    val closest=floatArrayOf(localEye[0].coerceIn(-screen.physicalWidthM*.5f,screen.physicalWidthM*.5f),
-                        localEye[1].coerceIn(-screen.physicalHeightM*.5f,screen.physicalHeightM*.5f),0f)
+                else {
+                    val closest=floatArrayOf(localEye[0].coerceIn(-renderedDesktop.width*.5f,renderedDesktop.width*.5f),
+                        localEye[1].coerceIn(-renderedDesktop.height*.5f,renderedDesktop.height*.5f),0f)
                     distance(localEye,closest).takeIf{it>.02f*unitsPerMeter}
-                }else null
+                }
             }else null
             handTracking.desktopSphereRadius=desktopGuideRange
-            val qualityTargets=if(!workspace.experimentalViewedDetail || connection.limitOptionalRendering || screen==null)emptyList() else eyeRays.mapNotNull{(origin,direction)->
-                val local=viewerInMonitor(origin,screen.pose.position,screen.pose.rotation)
-                val endpoint=viewerInMonitor(add(origin,direction),screen.pose.position,screen.pose.rotation)
-                extendedQualityTarget(local,subtract(endpoint,local),screen.physicalWidthM,screen.physicalHeightM,pointerControl.meshes[0])
-                    ?.let{connection.presentation().extendedDesktopPoint(it.first,it.second)}
-            }
-            val raw=if(qualityTargets.isEmpty())null else qualityTargets.map{it.first}.average().toFloat() to qualityTargets.map{it.second}.average().toFloat()
-            val sharedGaze=qualityGaze.update(raw,handTracking.nowMs)
-            connection.detailDebug(workspace.experimentalViewedDetail,workspace.viewDetailDebug,workspace.showResources)
-            if(displayControlsOpen || head==null || manipulating || !workspace.experimentalViewedDetail || connection.limitOptionalRendering) {
-                val reason=when {
-                    displayControlsOpen->"Paused: Workspace open"
-                    head==null->"Paused: head tracking unavailable"
-                    manipulating->"Paused: desktop manipulation"
-                    connection.limitOptionalRendering->"Paused: headset cooling"
-                    else->"Normal full-desktop streaming"
-                }
-                if(detailPauseReason!=reason){detailPauseReason=reason;connection.viewedDetail(null,reason)}
-            } else if(handTracking.nowMs-lastDetailAt>=50){
-                detailPauseReason=null
-                lastDetailAt=handTracking.nowMs
-                val angles=viewHalfAngles.get()
-                val view=if(screen==null)null else viewedRegion(screen.physicalWidthM,screen.physicalHeightM,pointerControl.meshes[0],angles[0],angles[1]) {point->
-                    viewerInMonitor(transformPoint(screen.pose,point),head.translation.toArray(),floatArrayOf(head.rotation.x,head.rotation.y,head.rotation.z,head.rotation.w))
-                }
-                connection.viewedDetail(view?.let{connection.presentation().desktopBounds(it)},center=sharedGaze,
-                    targeting=if(raw!=null)"GAZE" else if(sharedGaze!=null)"GAZE LOST: holding target" else "GAZE unavailable: initial view center")
-            }
+            connection.detailDebug(workspace.viewDetailDebug,workspace.showResources)
             var anyFist = false
             var anyOpen = false
             var palmShown = false
@@ -1222,10 +1190,11 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 val mapped=connection.presentation().extendedDisplayPoint(sourceU,sourceV) ?: uv
                 return PointerTarget(0,mapped.first,mapped.second,floatArrayOf(0f,0f,0f),spaceKey=key,sourcePoint=sourceU.coerceIn(0f,1f) to sourceV.coerceIn(0f,1f))
             }
+            val submittedReference=submittedSurfaces.pane("reference")?.geometry
             val desktopHands=hoverHands.filterKeys{it !in magnifierHands}
             val panelHands=magnifierHands.mapNotNull { (side,uv) ->
                 val window=magnifierHands.window(side)
-                if(window==-1L)return@mapNotNull side to PointerTarget(0,uv.first,uv.second,floatArrayOf(0f,0f,0f),"reference")
+                if(window==-1L)return@mapNotNull submittedReference?.let{side to PointerTarget(0,uv.first,uv.second,floatArrayOf(0f,0f,0f),"reference")}
                 val owner=magnifierHands.owner(side) ?: return@mapNotNull null
                 val key=when {
                     owner.startsWith("system:")->"shell:$window"
@@ -1235,8 +1204,15 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             }.toMap()
             val contextHands=if(workspace.handMouseActive)desktopHands+panelHands.filterValues{it.spaceKey!="reference"} else emptyMap()
             val nativeFocusGazeEnabled=(workspace.focusMode || workspace.windowGrabMode) && pointerControl.systemGazeEnabled
-            val nativeFocusGaze=if(nativeFocusGazeEnabled && !hudReading)pointerControl.systemGaze() else null
-            val gazeTargets=if(reliable && (nativeFocusGazeEnabled || connection.workspaceInfo.value?.windowMagnify==true || workspace.gazeToFocus)) contentEyeRays.mapNotNull { (origin,direction) -> gazePointerTarget(origin,direction,workspace,pointerControl.meshes) } else emptyList()
+            val desktopSubmissions=submittedSurfaces.visibleDesktops()
+            fun desktopContact(hit:PointerTarget):FloatArray?=desktopSubmissions[hit.monitor]?.let{desktop->
+                transformPoint(desktop.pose,pointerSurfacePoint(hit,desktop.width,desktop.height,desktop.mesh))
+            }
+            val nativeFocusGaze=if(nativeFocusGazeEnabled && !hudReading)
+                pointerControl.systemGaze()?.takeIf{it.monitor in desktopSubmissions} else null
+            val desktopGazeHits=contentEyeRays.map{(origin,direction)->gazePointerTarget(origin,direction,desktopSubmissions)}
+            val gazeTargets=if(reliable && (nativeFocusGazeEnabled || connection.workspaceInfo.value?.windowMagnify==true || workspace.gazeToFocus))
+                desktopGazeHits.filterNotNull() else emptyList()
             // Average binocular contacts on the same monitor; a valid single eye can still aim.
             val rawDesktopGazeTarget = gazeTargets.firstOrNull()?.let { first ->
                 val same = gazeTargets.filter { it.monitor == first.monitor }
@@ -1245,9 +1221,13 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             val visibleMagnifiers=submittedSurfaces.visiblePanes()
                 .filter{includeSubmittedPane(it.key,workspace)}
                 .map{it.key to it.geometry}
-            val paneGaze=visibleMagnifiers.mapNotNull{(key,window)->contentEyeRays.firstNotNullOfOrNull{(o,d)->
+            val paneGaze=visibleMagnifiers.mapNotNull{(key,window)->contentEyeRays.indices.firstNotNullOfOrNull{i->
+                val (o,d)=contentEyeRays[i]
                 val depth=surfaceRayDistance(window.pose,window.width,window.height,window.mesh,o,d)
-                val desktopDepth=gazePointerTarget(o,d,workspace,pointerControl.meshes)?.takeIf{connection.desktopPoint(it.monitor,it.u,it.v)!=null}?.let{hit->workspace.monitorAt(hit.monitor)?.let{surfaceRayDistance(it.pose,it.physicalWidthM,it.physicalHeightM,pointerControl.meshes[hit.monitor],o,d)}}
+                val desktopDepth=desktopGazeHits[i]?.takeIf{connection.desktopPoint(it.monitor,it.u,it.v)!=null}?.let{hit->
+                    val pose=desktopSubmissions.getValue(hit.monitor).pose
+                    distance(o,transformPoint(pose,hit.local))
+                }
                 if(depth==null || !key.startsWith("menu:") && desktopDepth!=null && desktopDepth+.002f*handTracking.unitsPerMeter<depth)null
                 else magnifierPoint(window,o,d)?.let{uv->depth to Triple(window,uv,key)}
             }}.minByOrNull{it.first}?.second
@@ -1266,8 +1246,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             }
             dimPointer = workspace.handMouseActive && choice.mode == PointerMode.HAND
             fun mouseSurface(target:PointerTarget):MouseAimSurface?{
-                if(target.spaceKey=="desktop")return workspace.monitorAt(target.monitor)?.let{
-                    MouseAimSurface(it.pose,it.physicalWidthM,it.physicalHeightM,pointerControl.meshes[target.monitor])
+                if(target.spaceKey=="desktop")return submittedSurfaces.desktop(target.monitor)?.let{
+                    MouseAimSurface(it.pose,it.width,it.height,it.mesh)
                 }
                 return visibleMagnifiers.firstOrNull{it.first==target.spaceKey}?.second?.let{
                     MouseAimSurface(it.pose,it.width,it.height,it.mesh,it)
@@ -1356,8 +1336,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             val gridGaze=gridSurface!=null && contentEyeRays.any{(origin,direction)->gridSurface.contains(origin,direction)}
             val gridAim=gridSurface!=null && desktopHands.any{(side,hit)->
                 val start=grips[side] ?: return@any false
-                val desktop=workspace.monitorAt(hit.monitor) ?: return@any false
-                val contact=transformPoint(desktop.pose,pointerSurfacePoint(hit,desktop.physicalWidthM,desktop.physicalHeightM,pointerControl.meshes[hit.monitor]))
+                val contact=desktopContact(hit) ?: return@any false
                 gridSurface.contains(start,subtract(contact,start))
             }
             if(snapGridExpanded){
@@ -1431,7 +1410,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             }.toMap() else emptyMap()
             // Gaze highlights only under system eye-and-hand aiming; with hand-only aiming the hand must hover.
             val eyeAiming=pointerControl.systemGazeEnabled
-            val magnifierHover=(if(eyeAiming)paneGaze?.third?.takeIf{key->fixedDisplayed.containsKey(key)} else null)
+            val magnifierHover=(if(eyeAiming)paneGaze?.third?.takeIf{key->workspace.fixedMagnifiers.any{it.id==key}} else null)
                 ?: magnifierPointerHover.entries.firstOrNull{(key,hover)->workspace.fixedMagnifiers.any{record->record.id==key} && (hover.first || eyeAiming && hover.second)}?.key
             fun windowAt(hit:PointerTarget?)=hit?.takeIf{it.monitor==0}?.let{connection.desktopPoint(it.monitor,it.u,it.v)}?.let{(u,v)->focusInfo?.hover(u,v,capturedChildren)?.window?.windowId}
             val systemGaze=if(hudReading)null else pointerControl.systemGaze()
@@ -1442,11 +1421,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 ?: hoverHands.filterKeys{it !in magnifierHands}.values.firstNotNullOfOrNull{windowAt(it)}
             val viewerPoint=handTracking.points["VIEWER"] ?: handTracking.points["HEAD"]
             val stripRays=contentEyeRays+listOfNotNull(systemGaze?.let{g->
-                val placement=workspace.monitorAt(g.monitor)
-                if(placement==null || viewerPoint==null)null else {
-                    val point=transformPoint(placement.pose,pointerSurfacePoint(g,placement.physicalWidthM,placement.physicalHeightM,pointerControl.meshes[g.monitor]))
-                    viewerPoint to subtract(point,viewerPoint)
-                }
+                desktopContact(g)?.let{point->viewerPoint?.let{it to subtract(point,it)}}
             })
             val openStrip=openToolbarStrip;val litStrip=toolbarStripFor(toolbar.highlight)
             val gazeStrip=when{
@@ -1461,7 +1436,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 openToolbarStrip=toolbarStripFor(opened)
                 openToolbarWindow=when(opened){
                     is ToolbarTarget.Window->opened.id
-                    is ToolbarTarget.Magnifier->fixedDisplayed[opened.key]
+                    is ToolbarTarget.Magnifier->submittedSurfaces.pane(opened.key)?.geometry?.id
                     null->null
                 }
                 toolbarTarget=opened
@@ -1498,7 +1473,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 val uncertain=quality.overlapping && quality.continuousOwner==null
                 val grabUpdate=windowGrab.update(frame.at,workspace.windowGrabMode,gestureBlocked || uncertain || nativeManipulation,samples,focusHover,focusInfo)
                 if(windowGrab.engaged){
-                    val side=windowGrab.aimSide;val handSide=windowGrab.handSide;val hit=focusContacts[side];val hand=dragPoses[handSide];val reference=referencePane
+                    val side=windowGrab.aimSide;val handSide=windowGrab.handSide;val hit=focusContacts[side];val hand=dragPoses[handSide];val reference=submittedReference
                     val desktop=workspace.monitorAt(0)?.let{base->reference?.let{base.copy(pose=it.pose,physicalWidthM=it.width,physicalHeightM=it.height)}}
                     val source=windowGrab.source;val b=focusInfo?.bounds();val viewer=magnifierViewer.get()
                     if(side!=null && handSide!=null && hit!=null && hand!=null && desktop!=null && source!=null && b!=null && viewer!=null)windowDragRay.begin(handSide,hand,hit,desktop,reference?.mesh,viewer,source,b,handTracking.unitsPerMeter,side)
@@ -1566,12 +1541,13 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     focusInfo?.bounds()?.let{bounds->
                         cursorSourceUv(location,bounds[0].toFloat(),bounds[1].toFloat(),bounds[2].toFloat(),bounds[3].toFloat())
                     }?.let{connection.presentation().extendedDisplayPoint(it.first,it.second)}?.let{uv->
-                        magnifierViewer.get()?.let{head->
-                            val mesh=pointerControl.meshes[index]
-                            val point=transformPoint(placement.pose,pointerSurfacePoint(
-                                PointerTarget(index,uv.first,uv.second,FloatArray(3)),placement.physicalWidthM,placement.physicalHeightM,mesh))
-                            videoCursorGlow(uv,FocusRect(0f,0f,1f,1f),mesh?.width ?: placement.physicalWidthM,
-                                mesh?.height ?: placement.physicalHeightM,distance(point,head.position))
+                        val desktop=desktopSubmissions[index]
+                        val head=magnifierViewer.get()
+                        if(desktop==null || head==null)null else {
+                            val hit=PointerTarget(index,uv.first,uv.second,FloatArray(3))
+                            desktopContact(hit)?.let{point->
+                                videoCursorGlow(uv,FocusRect(0f,0f,1f,1f),desktop.width,desktop.height,distance(point,head.position))
+                            }
                         }
                     }
                 }
@@ -1619,9 +1595,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                             }else{
                                 val hit=contactsNow[side] ?: return@mapNotNull null
                                 if(inToolbar && pointerControl.departed(side))return@mapNotNull null
-                                val placement=workspace.monitorAt(hit.monitor) ?: return@mapNotNull null
-                                transformPoint(placement.pose,pointerSurfacePoint(hit,placement.physicalWidthM,
-                                    placement.physicalHeightM,pointerControl.meshes[hit.monitor]))
+                                desktopContact(hit) ?: return@mapNotNull null
                             }
                             side to (origin to visibleGrabContact(contact,handTracking.points["VIEWER"] ?: handTracking.points["HEAD"],handTracking.unitsPerMeter))
                         }.toMap()
@@ -1755,12 +1729,12 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             val pane=fixedMagnifier(record,layoutBasis,source,fixedViewer,unit,
                 workspace.sphericalWarp && RenderPolicy.CustomMeshes,referencePane,updateGeometry=false)
             WindowMagnifierPanel(session,magnifierRoot,pane.takeIf{enabled},connection,false,magnifierViewer,{handTracking.unitsPerMeter},handTracking,submittedSurfaces,
-                {referenceReady=true},{message->referenceReady=false;Log.w("Floatdesk",message)},
+                {},{message->Log.w("Floatdesk",message)},
                 {side,uv->magnifierHands.update("reference",side,uv,-1,now=SystemClock.uptimeMillis())},{next,changed->
                     referencePane=next
                     if(changed && "reference" in fixedEditing)workspace=workspace.copy(referencePlacement=saveFixedMagnifier("reference",next,layoutBasis,unit))
                 },{moving->if(moving)fixedEditing.add("reference")else if(fixedEditing.remove("reference"))recordPlacement("reference gesture");magnifierMoving=fixedEditing.isNotEmpty()},
-                topologyKey="reference",onHidden={referenceReady=false},showFrame=false,
+                topologyKey="reference",showFrame=false,
                 allowManipulation=workspace.layoutModeActive,freeManipulation=workspace.layoutModeActive,desktopMirror=true,projectionMode=workspace.sphericalWarp,mirrorOverlay=referenceInk::get,placementRevision=layoutPlacementRevision)
         }
         val renderedFixed=mutableListOf<Pair<String,MagnifiedWindow>>()
@@ -1774,9 +1748,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 val paneEnabled=source!=null && source.id>0L && magnifierSurfacesAllowed(workspace.magnifyWindow,sceneActive && pendingOriginSeat==null,displayControlsOpen)
                 val pane=if(paneEnabled)fixedMagnifier(record,layoutBasis,source,fixedViewer,handTracking.unitsPerMeter,workspace.sphericalWarp && RenderPolicy.CustomMeshes,previous=fixedRuntime[record.id],updateGeometry=false)else fixedRuntime[record.id] ?: fixedMagnifier(record,layoutBasis,source,fixedViewer,handTracking.unitsPerMeter,false)
                 if(paneEnabled)renderedFixed.add(record.id to pane)
-                DisposableEffect(record.id,pane.id){fixedReady[record.id]=false;onDispose{fixedReady.remove(record.id);fixedDisplayed.remove(record.id)}}
                 WindowMagnifierPanel(session,magnifierRoot,pane.takeIf{paneEnabled},connection,record.id in fixedPins,magnifierViewer,{handTracking.unitsPerMeter},handTracking,submittedSurfaces,
-                    {magnifierReady=true},{message->fixedReady[record.id]=false;Log.w("Floatdesk",message)},
+                    {magnifierReady=true},{message->Log.w("Floatdesk",message)},
                     {side,uv->magnifierHands.update(record.id,side,uv,pane.id,now=SystemClock.uptimeMillis())},
                     {next,manipulated->
                         fixedRuntime[record.id]=next
@@ -1787,8 +1760,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     },{editing->
                         if(editing)fixedEditing.add(record.id)else if(fixedEditing.remove(record.id))recordPlacement("magnifier gesture")
                         magnifierMoving=fixedEditing.isNotEmpty()
-                    },{hands,gaze->if(gaze)pointerControl.noteSystemGaze();if(hands || gaze)magnifierPointerHover[record.id]=hands to gaze else magnifierPointerHover.remove(record.id)},allowManipulation=workspace.layoutModeActive,freeManipulation=workspace.layoutModeActive,topologyKey=record.id,onHidden={fixedReady[record.id]=false},
-                    projectionMode=workspace.sphericalWarp,retainLastFrame=true,savedPaneSize=record.widthM to record.heightM,placementRevision=layoutPlacementRevision,onDisplayed={id->fixedDisplayed[record.id]=id;fixedReady[record.id]=true})
+                    },{hands,gaze->if(gaze)pointerControl.noteSystemGaze();if(hands || gaze)magnifierPointerHover[record.id]=hands to gaze else magnifierPointerHover.remove(record.id)},allowManipulation=workspace.layoutModeActive,freeManipulation=workspace.layoutModeActive,topologyKey=record.id,
+                    projectionMode=workspace.sphericalWarp,retainLastFrame=true,savedPaneSize=record.widthM to record.heightM,placementRevision=layoutPlacementRevision)
             }
         }
         val renderedSystem=mutableListOf<MagnifiedWindow>()
@@ -1849,9 +1822,9 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     else fixedMagnifier(record,layoutBasis,source,fixedViewer,handTracking.unitsPerMeter,workspace.sphericalWarp && RenderPolicy.CustomMeshes,systemRuntime[live.id],dev.floatdesk.client.workspace.ViewLayers.ShellDistanceM,updateGeometry=false)
                 val enabled=row!=null && magnifierSurfacesAllowed(true,sceneActive && pendingOriginSeat==null,displayControlsOpen)
                 if(enabled)renderedSystem.add(pane)
-                DisposableEffect(live.id){onDispose{systemReady.remove(live.id);systemRuntime.remove(live.id)}}
+                DisposableEffect(live.id){onDispose{systemRuntime.remove(live.id)}}
                 WindowMagnifierPanel(session,magnifierRoot,pane.takeIf{enabled},connection,false,magnifierViewer,{handTracking.unitsPerMeter},handTracking,submittedSurfaces,
-                    {systemReady[live.id]=true},{message->systemReady[live.id]=false;Log.w("Floatdesk",message)},
+                    {},{message->Log.w("Floatdesk",message)},
                     {side,uv->magnifierHands.update("system:${live.id}",side,uv,pane.id,now=SystemClock.uptimeMillis())},
                     {next,manipulated->systemRuntime[live.id]=next
                         if(manipulated && "system:${live.id}" in fixedEditing){
@@ -1862,12 +1835,12 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     },{moving->
                         if(moving)fixedEditing.add("system:${live.id}")else if(fixedEditing.remove("system:${live.id}"))recordPlacement("panel gesture")
                         magnifierMoving=fixedEditing.isNotEmpty()
-                    },allowManipulation=workspace.layoutModeActive && live.panel,freeManipulation=workspace.layoutModeActive && live.panel,topologyKey="shell:${live.id}",projectionMode=workspace.sphericalWarp,transientSurface=!live.panel,previewBounds=row?.takeUnless{it.panel},placementViewer=workspace.cursorMapReference.takeIf{live.panel},placementRevision=layoutPlacementRevision,onHidden={systemReady[live.id]=false},showFrame=false)
+                    },allowManipulation=workspace.layoutModeActive && live.panel,freeManipulation=workspace.layoutModeActive && live.panel,topologyKey="shell:${live.id}",projectionMode=workspace.sphericalWarp,transientSurface=!live.panel,previewBounds=row?.takeUnless{it.panel},placementViewer=workspace.cursorMapReference.takeIf{live.panel},placementRevision=layoutPlacementRevision,showFrame=false)
             }}
         }
         if(session!=null && magnifierRoot!=null && sceneActive && !displayControlsOpen){
             WindowMagnifierPanel(session,magnifierRoot,dragProxy,connection,false,magnifierViewer,{handTracking.unitsPerMeter},handTracking,submittedSurfaces,
-                {},{message->Log.w("Floatdesk",message)},{_,_->},{_,_->},{},allowManipulation=false,showFrame=false,topologyKey="window-drag-preview",receiveInput=false,projectFrame=false,projectionMode=workspace.sphericalWarp)
+                {},{message->Log.w("Floatdesk",message)},{_,_->},{_,_->},{},allowManipulation=false,showFrame=false,topologyKey="window-drag-preview",receiveInput=false,projectFrame=false,projectionMode=workspace.sphericalWarp,foregroundOwnerKey="reference")
         }
         if(session!=null && magnifierRoot!=null && fixedViewer!=null && sceneActive && !displayControlsOpen){
             val submissions=remember(submittedPaneRevision){
@@ -1925,8 +1898,6 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 }
             }}
         }
-        SideEffect{systemWindows.set(renderedSystem)}
-        SideEffect{fixedWindows.set(renderedFixed)}
         LaunchedEffect(connection,sceneActive,workspace.cursorRemap,workspace.layoutModeActive,displayControlsOpen){
             if(!RenderPolicy.CursorTopology){connection.publishCursorMap(CursorTopology());return@LaunchedEffect}
             while(isActive){
@@ -2053,6 +2024,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 val gridOwner=(toolbarMagnifier ?: (toolbarTarget as? ToolbarTarget.Window)?.paneKey)
                     ?.let(submittedSurfaces::pane)?.geometry
                 val grid=if(viewer==null)nominal else nominal.gridInFrontOf(viewer,handTracking.desktopSphereRadius,gridOwner,unit)
+                    .inFrontOfPanes(viewer,toolbarOccluders(),unit)
                 shownGrid=grid
                 shownPanels+=grid
                 val ratio=grid.width/gridW

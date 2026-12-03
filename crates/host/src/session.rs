@@ -4,7 +4,6 @@
 
 mod cursor;
 mod cursor_map;
-mod detail;
 mod receiver;
 mod resources;
 mod streaming;
@@ -124,7 +123,6 @@ struct Shared {
     screens: RwLock<Vec<MonitorRect>>,
     client: RwLock<Option<ClientTarget>>,
     session_id: u64,
-    view_until_ns: AtomicU64,
     encoder_quality: AtomicU32,
     encoder_bitrate: AtomicU32,
     encoder_generation: AtomicU64,
@@ -390,7 +388,6 @@ fn run(
         }),
         client: RwLock::new(None),
         session_id,
-        view_until_ns: AtomicU64::new(0),
         encoder_quality: AtomicU32::new(0),
         encoder_bitrate: AtomicU32::new(opts.bitrate_bps),
         encoder_generation: AtomicU64::new(0),
@@ -421,13 +418,6 @@ fn run(
         stream_ssrc: std::array::from_fn(|_| AtomicU32::new(0)),
         stream_progress: std::array::from_fn(|_| AtomicU64::new(0)),
     });
-    let _detail_worker = detail::start(
-        Arc::clone(&shared),
-        opts.listen,
-        opts.encoder.clone(),
-        opts.fps,
-        opts.bitrate_bps,
-    );
     let _window_worker = opts.listen.port().checked_add(2).and_then(|port| {
         window::start(
             Arc::clone(&shared),
@@ -737,26 +727,6 @@ fn run(
                                         }
                                     }
                                     let _=socket.send_to(&ControlPacket::Workspace{json:serde_json::json!({"type":"encoderAck","quality":quality,"bitrate":rate}).to_string()}.encode(),from);
-                                }
-                                continue;
-                            }
-                            if value["type"] == "viewStop" || value["type"] == "viewIdle" {
-                                if shared
-                                    .client
-                                    .read()
-                                    .unwrap_or_else(|e| e.into_inner())
-                                    .as_ref()
-                                    .is_some_and(|c| c.control == from)
-                                {
-                                    shared.view_until_ns.store(
-                                        if value["type"] == "viewIdle" {
-                                            monotonic_ns() + 500_000_000
-                                        } else {
-                                            0
-                                        },
-                                        Ordering::Relaxed,
-                                    );
-                                    shared.keys[0].store(true, Ordering::Relaxed);
                                 }
                                 continue;
                             }

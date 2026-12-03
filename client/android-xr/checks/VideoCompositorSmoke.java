@@ -52,7 +52,7 @@ public final class VideoCompositorSmoke {
             java.nio.file.Files.write(workspaceFile.toPath(),saved.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
             var gazeStore=new WorkspaceStore(workspaceFile);
             require(gazeStore.load().getGazeToFocus(),"Gaze-to-focus preference was lost on reload");
-            require(gazeStore.load().getMagnifierMode().equals("fixed") && gazeStore.load().getFixedMagnifiers().size()==1,"Fixed magnifier settings lost");
+            require(gazeStore.load().getFixedMagnifiers().size()==1,"Fixed magnifier settings lost");
             gazeStore.save(gazeStore.load());
             var panel=new WorkspaceStore(workspaceFile).load().getSystemPanels().get(0);
             require(panel.getId().equals("panel:eDP-1:left") && panel.getPose().getPosition()[0]==.2f && panel.getWidthM()==.7f,"Panel desktop-relative placement lost on reload");
@@ -67,18 +67,17 @@ public final class VideoCompositorSmoke {
             java.nio.file.Files.write(workspaceFile.toPath(),saved.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
             require(reloaded.load().getFocusMode(),"Focus mode not restored");
             require(reloaded.load().getMagnifySystemPanels(),"Independent shell magnification setting not restored");
-            require(reloaded.load().getExperimentalViewedDetail(),"Experimental viewed detail setting not restored");
-            require(!reloaded.load().getViewDetailDebug(),"Independent quality diagnostics setting not restored");
+            require(!reloaded.load().getViewDetailDebug(),"Diagnostics setting not restored");
             require(reloaded.load().getPinchThresholds().getRightIndexMm()==9f,"Shared pinch settings not restored");
             require(Math.abs(reloaded.load().getLayouts().get("Desk").get(0).getViewCenterU()-.8f)<.00001f,"Selected spherical source center not restored");
             reloaded.save(reloaded.load());
-            require(reloaded.load().getEncoderQuality()==2 && reloaded.load().getEncoderMbps()==24.5f && reloaded.load().getSharpening()==.6f && reloaded.load().getDenseFraction()==.3f && !reloaded.load().getShowResources(),"Streaming settings not preserved on disk");
+            require(reloaded.load().getEncoderQuality()==2 && reloaded.load().getEncoderMbps()==24.5f && reloaded.load().getSharpening()==.6f && !reloaded.load().getShowResources(),"Streaming settings not preserved on disk");
             require(reloaded.load().getMagnifySystemPanels(),"Shell magnification setting not saved");
             require(reloaded.load().getPinchThresholds().getLeftMiddleMm()==10f,"Shared pinch settings not saved");
             require(Math.abs(reloaded.load().getLayouts().get("Desk").get(0).getViewCenterV()-.25f)<.00001f,"Selected source center not saved");
             saved.put("interaction_mode","WINDOW_GRAB").put("cursor_remap",false);
             java.nio.file.Files.write(workspaceFile.toPath(),saved.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            require(reloaded.load().getWindowGrabMode() && !reloaded.load().getFocusMode(),"Interaction modes were not exclusive");
+            require(reloaded.load().getWindowGrabMode() && reloaded.load().getFocusMode(),"Independent interaction modes did not restore");
             reloaded.save(reloaded.load());
             require(reloaded.load().getWindowGrabMode() && !reloaded.load().getCursorRemap(),"Window grab / topology preferences were lost");
         } finally {workspaceFile.delete();}

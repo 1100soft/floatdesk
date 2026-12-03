@@ -108,15 +108,13 @@ internal fun DeskContent(
     val handInputNow=rememberUpdatedState(handInputAllowed)
     val layout = workspace.reconcileMonitors(monitors.map { Triple(it.name,it.width,it.height) }).layouts[workspace.activeLayout].orEmpty()
     DiagnosticsPanel(connection,viewer,{handTracking.unitsPerMeter},{viewerAngles.get()},
-        workspace.showResources,workspace.experimentalViewedDetail,workspace.viewDetailDebug,workspace.sphericalWarp,workspace.layoutModeActive)
+        workspace.showResources,workspace.viewDetailDebug,workspace.sphericalWarp,workspace.layoutModeActive)
     var managerPage by remember{mutableStateOf("Settings")}
     val managerHeight=when(managerPage){"Settings"->.40f;"Focus & magnification"->.40f;"Pinches"->.48f;"Viewing distance"->.42f;"Virtual screen setup"->.38f;else->.65f}
     val managerScale=remember(displayControlsPose){settingsPanelScale(handTracking.unitsPerMeter)}
     if(displayControlsOpen) SpatialPanel(modifier=placedPanel(displayControlsPose,if(managerPage=="Workspace") .60f else .52f,managerHeight,density,pixelDensity,scale=managerScale)) {
         MonitorManagerPanel(connection,workspace.screenSpacing,{onWorkspace(workspace.copy(screenSpacing=it))},{store.save(latest.value)},onCloseDisplays,workspace.pinchThresholds,{profile->
             val next=latest.value.copy(pinchThresholds=profile);onWorkspace(next);store.save(next)
-        },workspace.experimentalViewedDetail,{enabled->
-            val next=latest.value.copy(experimentalViewedDetail=enabled);onWorkspace(next);store.save(next)
         },workspace.viewDetailDebug,{enabled->
             val next=latest.value.copy(viewDetailDebug=enabled);onWorkspace(next);store.save(next)
         },workspace,{next->store.save(next);onWorkspace(next)},onPage={managerPage=it},onAddFixed=onAddFixed,
@@ -248,6 +246,7 @@ internal fun DeskContent(
                 if(output!=null && connection.desktopPresented(index,output))settleSurface("presented")
                 else if(SystemClock.uptimeMillis()>=surfaceDeadline)settleSurface("timeout")
                 if(controlsOpenNow.value) {
+                    submittedSurfaces.withdrawDesktop(index,warp)
                     warp.setVisible(false);cornerHandles.cancel()
                     hands.cancel();pointerControl.clearMonitor(index)
                     if(nativeMove || nativeResize)onManipulate(false)
@@ -272,20 +271,25 @@ internal fun DeskContent(
                     val projectionNow=SystemClock.uptimeMillis()
                     if(connection.videoSurfaceTransactions.isIdle(projectionNow)) {
                         val sourceSize=connection.workspaceInfo.value?.bounds()
-                        val wantsQuality=file.experimentalViewedDetail && connection.hasViewedDetail() || connection.hasWindowDetail()
+                        val wantsQuality=connection.hasWindowDetail()
                         val quality=if(wantsQuality && sourceSize!=null)
                             qualityOutputSize(sourceSize[2],sourceSize[3],connection.qualityOutputLimit()) else null
                         if(warp.qualityResolution(quality))outputResizePending=true
                     }
                     val eye=handTracking.points["VIEWER"] ?: handTracking.points["HEAD"]
                     val panes=submittedSurfaces.cutoutGeometry()
-                    val samePose=maskPose?.let{it.position.contentEquals(screen.pose.position) &&
-                        it.rotation.contentEquals(screen.pose.rotation)}==true
-                    if(index!=0 || !file.sphericalWarp || eye==null || panes.isEmpty()){
+                    val renderedDesktop=submittedSurfaces.desktop(index)
+                    val renderedMesh=renderedDesktop?.mesh
+                    if(index!=0 || !file.sphericalWarp || eye==null || panes.isEmpty() || renderedMesh==null){
                         masks=emptyList();maskPose=null;maskPanes=emptyList()
-                    }else if(!samePose || maskPanes!=panes || cutoutsAt==Long.MIN_VALUE || projectionNow-cutoutsAt>=120){
-                        masks=desktopForegroundCutouts(screen.pose,eye,panes,warp.mesh)
-                        maskPose=screen.pose;maskPanes=panes;cutoutsAt=projectionNow
+                    }else{
+                        val pose=renderedDesktop.pose
+                        val samePose=maskPose?.let{it.position.contentEquals(pose.position) &&
+                            it.rotation.contentEquals(pose.rotation)}==true
+                        if(!samePose || maskPanes!=panes || cutoutsAt==Long.MIN_VALUE || projectionNow-cutoutsAt>=120){
+                            masks=desktopForegroundCutouts(pose,eye,panes,renderedMesh)
+                            maskPose=pose;maskPanes=panes;cutoutsAt=projectionNow
+                        }
                     }
                     if(outputResizePending || !hands.engaged || projectionNow-grabProjectionAt>=100) {
                         warp.update(current, root, handTracking.points["VIEWER"] ?: handTracking.points["HEAD"], screen, file.sphericalWarp,
@@ -367,7 +371,7 @@ internal fun DeskContent(
                     }
                     val handleEntity=warp.displayEntity
                     if(handleEntity!=null && file.layoutModeActive && !hands.engaged && handInputNow.value) {
-                        cornerHandles.update(current,handleEntity,screen.physicalWidthM,screen.physicalHeightM,handTracking.unitsPerMeter,ViewLayers.DesktopDistanceM,handTracking,pointerControl.aimedAt(index),warp.mesh,connection::tryNativeMeshUpdate) { active,factor ->
+                        cornerHandles.update(current,handleEntity,screen.physicalWidthM,screen.physicalHeightM,handTracking.unitsPerMeter,ViewLayers.DesktopDistanceM,handTracking,pointerControl.aimedAt(index),warp.mesh,connection::tryCornerMeshUpdate) { active,factor ->
                             if(!handInputNow.value || hands.engaged) { nativeResize=false; return@update }
                             val existing=latest.value.monitorAt(index) ?: return@update
                             if(active && !nativeResize) {
@@ -401,6 +405,10 @@ internal fun DeskContent(
                             connection.attachSurface(index, display)
                         }
                     }
+                    val presentedOutput=videoSurface.get()
+                    val submitted=presentedOutput?.takeIf{connection.desktopPresented(index,it)}?.let{warp.submittedGeometry()}
+                    if(submitted==null)submittedSurfaces.withdrawDesktop(index,warp)
+                    else submittedSurfaces.publishDesktop(index,warp,submitted)
                     if(outputResizePending){connection.refreshOutput(index);outputResizePending=false}
                     warp.syncCurvedInput(current)
                 } catch (failure: kotlinx.coroutines.CancellationException) {
@@ -414,6 +422,7 @@ internal fun DeskContent(
                 }
             }
             } finally {
+                submittedSurfaces.withdrawDesktop(index,warp)
                 settleSurface("cancelled")
             }
         }
@@ -503,6 +512,7 @@ internal fun DeskContent(
         ) {
             onSurfaceCreated { surface ->
                 val current = session ?: return@onSurfaceCreated
+                submittedSurfaces.withdrawDesktop(index,warp)
                 videoSurface.getAndSet(null)?.let { connection.detachSurface(index,it) }
                 val display = warp.attach(current, surface, latest.value.monitorAt(index) ?: placement, pixelDensity, inputPolicy::onInputEvent,onHover={ side, point, flat, width, height ->
                     pointerControl.hover(index,side,point,flat,width,height,SystemClock.uptimeMillis())
@@ -513,6 +523,7 @@ internal fun DeskContent(
                 connection.attachSurface(index, display)
             }
             onSurfaceDestroyed {
+                submittedSurfaces.withdrawDesktop(index,warp)
                 cornerHandles.cancel()
                 nativeMove=false;nativeResize=false;angularHand=null;angularPending=null;angularDrag.clear();nativeGeometryPending=false
                 onManipulate(false)

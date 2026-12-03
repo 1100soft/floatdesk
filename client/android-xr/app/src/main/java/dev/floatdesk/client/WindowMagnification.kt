@@ -552,7 +552,13 @@ internal fun foregroundMagnifierPopup(
     owner:MagnifiedWindow,popup:MagnifiedWindow,viewer:Pose,desktopRadius:Float?,
 ):MagnifiedWindow{
     val ownerOrigin=distance(owner.pose.position,viewer.position)
-    val ownerRadius=minOf(paneFrontRadius(owner,viewer),ownerOrigin).takeIf{it>.02f*owner.units}
+    val ownerFront=paneFrontRadius(owner,viewer)
+    val nativeCanvasNear=owner.mesh?.takeUnless{it.planar}?.canvasNearDistance(
+        viewerInMonitor(viewer.position,owner.pose.position,owner.pose.rotation))
+        ?.takeIf{it>.02f*owner.units} ?: ownerFront
+    // A transparent canvas can sort as a whole. Put the child ahead of its
+    // full bounds as well as the visible aperture's triangle depth.
+    val ownerRadius=minOf(ownerFront,nativeCanvasNear,ownerOrigin).takeIf{it>.02f*owner.units}
     val radius=listOfNotNull(ownerRadius,desktopRadius?.takeIf{it.isFinite() && it>0f}).minOrNull()
     return placePaneInsideDesktop(popup,viewer,radius)
 }

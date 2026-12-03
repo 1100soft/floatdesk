@@ -29,8 +29,10 @@ assert 'val authoredSize=savedPaneSize' in panel
 source = (root / 'WindowMagnification.kt').read_text()
 start = marker(source,'internal fun sameNativePaneExtent(')
 end = marker(source,'/** Parent-first traversal', start)
-registry = (root / 'SubmittedSurfaces.kt').read_text().split('\n',1)[1]
+registry = (root / 'SubmittedSurfaces.kt').read_text().split('\n',1)[1].replace('import dev.floatdesk.client.workspace.Pose', '')
 code = 'import kotlin.math.abs\n' + registry + '''
+internal class Pose
+internal class MonitorMesh
 internal data class FocusRect(val left:Float,val top:Float,val right:Float,val bottom:Float)
 internal data class MagnifiedWindow(val width:Float,val height:Float,val spherical:Boolean)
 ''' + source[start:end] + '''
@@ -46,6 +48,16 @@ fun main() {
     }
     var revisions=0
     val registry=SubmittedSurfaces { revisions++ }
+    val desktopOwner=Any()
+    val replacementOwner=Any()
+    val desktop=SubmittedDesktop(Pose(),1f,.8f,null)
+    check(registry.desktop(0)==null)
+    registry.publishDesktop(0,desktopOwner,desktop)
+    registry.publishDesktop(0,replacementOwner,desktop.copy(mesh=MonitorMesh()))
+    registry.withdrawDesktop(0,desktopOwner)
+    check(registry.desktop(0)?.mesh!=null)
+    registry.withdrawDesktop(0,replacementOwner)
+    check(registry.desktop(0)==null)
     val owner=Any()
     val geometry=MagnifiedWindow(1f,.8f,true)
     val submitted=SubmittedPane("menu:42:slot",41L,42L,1,2,geometry)

@@ -38,6 +38,13 @@ fun main() {
  check(fittedTall.forPaneExtent(1.6f,.8f)===nativeWide)
  val squareSphere=MonitorMesh(1.6f,1.6f,floatArrayOf(0f,0f,2f),columns=32,rows=20)
  val tallAperture=squareSphere.forSphericalAperture(.6f,1.5f)
+ val coarseCanvas=MonitorMesh(4f,4f,floatArrayOf(0f,0f,1.2f),columns=8,rows=8)
+ val shortAperture=coarseCanvas.forSphericalAperture(.55f,.18f)
+ val longAperture=coarseCanvas.forSphericalAperture(.55f,1.4f)
+ check(shortAperture.canvasNearDistance(coarseCanvas.eye)==longAperture.canvasNearDistance(coarseCanvas.eye))
+ check(shortAperture.canvasNearDistance(coarseCanvas.eye)<shortAperture.innerRadius)
+ check(shortAperture.innerRadius==coarseCanvas.innerRadius && longAperture.innerRadius==coarseCanvas.innerRadius)
+ check(abs(shortAperture.uniformlyScaled(.7f).innerRadius-coarseCanvas.innerRadius*.7f)<.00001f)
  check(tallAperture.eye.contentEquals(squareSphere.eye))
  check(tallAperture.geometryRadius==squareSphere.geometryRadius)
  for(sample in listOf(floatArrayOf(.2f,.65f,0f),floatArrayOf(-.25f,-.7f,0f))){
@@ -116,7 +123,9 @@ fun main() {
     val largePopup=MagnifiedWindow(71,Pose(floatArrayOf(.7f,.3f,-1.1f)),1.4f,1.3f,400,350,
         spherical=curved,mesh=if(curved)MonitorMesh(1.4f,1.3f,floatArrayOf(-.7f,-.3f,1.1f)) else null)
     val foreground=foregroundMagnifierPopup(popupOwner,largePopup,popupEye,2f)
-    val ownerNear=paneFrontRadius(popupOwner,popupEye)
+    val ownerNear=if(curved)minOf(paneFrontRadius(popupOwner,popupEye),
+        popupOwner.mesh!!.canvasNearDistance(viewerInMonitor(popupEye.position,popupOwner.pose.position,popupOwner.pose.rotation)))
+        else paneFrontRadius(popupOwner,popupEye)
     val outline=foreground.mesh?.outline ?: listOf(
         floatArrayOf(-foreground.width/2,foreground.height/2,0f),floatArrayOf(foreground.width/2,foreground.height/2,0f),
         floatArrayOf(-foreground.width/2,-foreground.height/2,0f),floatArrayOf(foreground.width/2,-foreground.height/2,0f))
@@ -184,6 +193,19 @@ fun main() {
     val p=transformPoint(ownerGrid.pose,floatArrayOf(x*ownerGrid.width,y*ownerGrid.height,0f))
     check(distance(gridEye,p)<gridClearance)
     check(ownerGrid.contains(gridEye,subtract(p,gridEye)))
+ }
+ for(curved in listOf(false,true)){
+    val overlap=MagnifiedWindow(658,Pose(floatArrayOf(.52f,.20f,-.65f)),.32f,.36f,320,360,curved,
+        if(curved)MonitorMesh(.32f,.36f,floatArrayOf(-.52f,-.20f,.65f)) else null)
+    val clear=grid.inFrontOfPanes(Pose(gridEye),listOf(overlap),1f)
+    for(y in listOf(-.5f,.5f))for(x in listOf(-.5f,.5f)){
+        val original=transformPoint(grid.pose,floatArrayOf(x*grid.width,y*grid.height,0f))
+        val corner=transformPoint(clear.pose,floatArrayOf(x*clear.width,y*clear.height,0f))
+        check(distance(gridEye,corner)<paneFrontRadius(overlap,Pose(gridEye)))
+        check(distance(normalize3(original),normalize3(corner))<.00001f)
+    }
+    val unrelated=overlap.copy(pose=Pose(floatArrayOf(-1.2f,.2f,-.65f)),mesh=null)
+    check(grid.inFrontOfPanes(Pose(gridEye),listOf(unrelated),1f)===grid)
  }
  val insetGrid=grid.insideViewSphere(gridEye,1f,1f)
  for(x in listOf(-.5f,.5f))for(y in listOf(-.5f,.5f)){

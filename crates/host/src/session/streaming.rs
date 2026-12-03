@@ -286,7 +286,6 @@ pub(super) fn monitor_thread(
             result
         });
         let result = (|| {
-            let mut view_was_active = false;
             let mut seen_generation = 0;
             let mut seen_cursor = 0;
             let mut last_capture = None;
@@ -317,18 +316,6 @@ pub(super) fn monitor_thread(
                 if paused {
                     thread::sleep(Duration::from_millis(100));
                     continue;
-                }
-                let view_active = rect.index == 0
-                    && monotonic_ns() < shared.view_until_ns.load(Ordering::Relaxed);
-                if view_active {
-                    view_was_active = true;
-                    thread::sleep(Duration::from_millis(5));
-                    continue;
-                }
-                if view_was_active {
-                    view_was_active = false;
-                    shared.keys[rect.index as usize].store(true, Ordering::Relaxed);
-                    capture.note_cursor();
                 }
                 let screens = shared
                     .screens

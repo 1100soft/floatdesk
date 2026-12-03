@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.sp
 import dev.floatdesk.client.net.DeskConnection
 
 @Composable
-internal fun MonitorManagerPanel(connection: DeskConnection,spacing:Float,onSpacing:(Float)->Unit,onSpacingFinished:()->Unit,onClose:()->Unit,pinches:PinchThresholds,onPinches:(PinchThresholds)->Unit,viewedDetail:Boolean,onViewedDetail:(Boolean)->Unit,viewDebug:Boolean,onViewDebug:(Boolean)->Unit,quality:dev.floatdesk.client.workspace.WorkspaceFile,onQuality:(dev.floatdesk.client.workspace.WorkspaceFile)->Unit,onPage:(String)->Unit={},onAddFixed:()->Unit={},onViewingDistances:(Float,Float,Boolean)->Unit={_,_,_->}) {
+internal fun MonitorManagerPanel(connection: DeskConnection,spacing:Float,onSpacing:(Float)->Unit,onSpacingFinished:()->Unit,onClose:()->Unit,pinches:PinchThresholds,onPinches:(PinchThresholds)->Unit,viewDebug:Boolean,onViewDebug:(Boolean)->Unit,quality:dev.floatdesk.client.workspace.WorkspaceFile,onQuality:(dev.floatdesk.client.workspace.WorkspaceFile)->Unit,onPage:(String)->Unit={},onAddFixed:()->Unit={},onViewingDistances:(Float,Float,Boolean)->Unit={_,_,_->}) {
     val monitors by connection.monitors
     val state by connection.displayState
     val busy by connection.displayBusy
@@ -69,7 +69,7 @@ internal fun MonitorManagerPanel(connection: DeskConnection,spacing:Float,onSpac
         if(section=="Workspace")monitors.firstOrNull()?.let {stream->
             val sourceWidth=if(sizes.isEmpty()) stream.width else sizes.indices.maxOf {positions[it].first+sizes[it].first}-positions.minOf {it.first}
             val percent=(100f*stream.width/sourceWidth.coerceAtLeast(1)).roundToInt()
-            Text("${if(viewedDetail) "Normal fallback" else "Stream"} ${stream.width} × ${stream.height} · $percent% scale",color=Color.White,fontSize=13.sp)
+            Text("Stream ${stream.width} × ${stream.height} · $percent% scale",color=Color.White,fontSize=13.sp)
         }
         if(section=="Workspace" && quality.showResources)Text(connection.resourceStatus.value,color=Color(0xFFB8D9EA),fontSize=11.sp,maxLines=3)
         if(section=="Workspace" && !state.ok) Text(state.message,color=Color(0xFFFFB4AB),fontSize=13.sp)
@@ -106,15 +106,9 @@ internal fun MonitorManagerPanel(connection: DeskConnection,spacing:Float,onSpac
         }
         if(section=="Streaming") {
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                listOf(false to "Normal",true to "Dynamic").forEach{(mode,label)->
-                    Button(enabled=!mode || RenderPolicy.DynamicQuality,onClick={onViewedDetail(mode)},colors=androidx.compose.material3.ButtonDefaults.buttonColors(containerColor=if(viewedDetail==mode)Color(0xFF396A9B)else Color(0xFF263344))){Text(if(viewedDetail==mode)"✓ $label" else label)}
-                }
-            }
-            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 androidx.compose.material3.Switch(checked=viewDebug,onCheckedChange=onViewDebug)
                 Text("Show diagnostics",color=Color.White)
             }
-            if(viewedDetail)Text(connection.detailStatus.value,color=Color(0xFFB8D9EA),fontSize=13.sp)
             StreamingSettings(quality,onQuality)
         }
         if(section=="Connection"){
@@ -263,29 +257,6 @@ private fun StreamingSettings(value:dev.floatdesk.client.workspace.WorkspaceFile
     var sharp by remember(value.sharpening){mutableStateOf(value.sharpening)}
     Text(String.format(Locale.ROOT,"Sharpening %.2f",sharp),color=Color.White)
     androidx.compose.material3.Slider(value=sharp,onValueChange={sharp=(it*20).roundToInt()/20f},onValueChangeFinished={onApply(value.copy(sharpening=sharp))},valueRange=0f..1.5f,steps=29)
-    if(value.experimentalViewedDetail) {
-    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-        Button(onClick={onApply(value.copy(detailAreaPixels=0))}){Text(if(value.detailAreaPixels==0L)"✓ Auto" else "Auto")}
-        Button(onClick={onApply(value.copy(detailAreaPixels=value.detailAreaPixels.takeIf{it>0} ?: 1_048_576))}){Text(if(value.detailAreaPixels>0)"✓ Fixed area" else "Fixed area")}
-    }
-    run{
-        var fps by remember(value.detailTargetFps){mutableStateOf(value.detailTargetFps.toString())}
-        Row(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically){
-            androidx.compose.material3.OutlinedTextField(fps,{fps=it},Modifier.weight(1f),label={Text("FPS target")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
-            val parsed=fps.toIntOrNull()?.takeIf{it in 5..120}
-            Button(enabled=parsed!=null,onClick={parsed?.let{onApply(value.copy(detailTargetFps=it))}}){Text("Apply")}
-        }
-    }
-    if(value.detailAreaPixels>0L){
-        var side by remember(value.detailAreaPixels){mutableStateOf(kotlin.math.sqrt(value.detailAreaPixels.toDouble()).toInt().toString())}
-        val parsed=side.toLongOrNull()?.takeIf{it in 64..4096}
-        Row(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically){
-            androidx.compose.material3.OutlinedTextField(side,{side=it},Modifier.weight(1f),label={Text("Native square side (px)")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
-            Button(enabled=parsed!=null,onClick={parsed?.let{onApply(value.copy(detailAreaPixels=it*it))}}){Text("Apply")}
-        }
-        Text(parsed?.let{String.format(Locale.ROOT,"%d × %d · %.2f MP patch",it,it,it*it/1e6)} ?: "64–4096 pixels per side",color=Color.White)
-    }
-    }
     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
         androidx.compose.material3.Switch(checked=value.showResources,onCheckedChange={onApply(value.copy(showResources=it))});Text("Live resources",color=Color.White)
     }

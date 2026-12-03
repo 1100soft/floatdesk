@@ -16,6 +16,8 @@ for namespace in ('androidx.xr.runtime.math.', 'androidx.xr.runtime.', 'androidx
 surface_input = surface_input.replace('dev.floatdesk.client.workspace.Pose', 'WorkspacePose')
 mesh += '\n' + surface_input
 mesh += '\n' + native_journal()
+registry = (folder/'SubmittedSurfaces.kt').read_text()
+mesh += registry[marker(registry,'internal data class SubmittedDesktop('):marker(registry,'/** Scene-thread registry')].replace('val pose:Pose','val pose:WorkspacePose')
 warp = (folder/'MonitorWarp.kt').read_text()
 warp = warp[marker(warp,'internal class MonitorWarp'):].replace('@SuppressLint("RestrictedApi")', '').replace('androidx.xr.runtime.math.IntSize2d','IntSize2d').replace('android.os.SystemClock','SystemClock')
 stubs = '''
@@ -350,6 +352,8 @@ suspend fun main() {
     val larger=screen.copy(physicalWidthM=screen.physicalWidthM*1.2f)
     warp.update(session,root,floatArrayOf(0f,0f,0f),larger,true,false,submitShape={_,_->false})
     check(warp.mesh===prior && !warp.matchesSize(larger))
+    val submitted=checkNotNull(warp.submittedGeometry())
+    check(submitted.mesh===prior && submitted.width==prior!!.width && submitted.height==prior.height)
     warp.update(session,root,floatArrayOf(0f,0f,0f),larger,true,false,submitShape={ bytes,submit->check(bytes>0);submit();true })
     check(warp.matchesSize(larger) && shown.pixelDimensions==originalPixels)
 

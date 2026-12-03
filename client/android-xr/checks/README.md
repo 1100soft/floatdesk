@@ -160,21 +160,11 @@ The Rust `catalogue_and_activation_private_x11` test requires private Xvfb and `
 
 Focus and mouse checks now exercise injected shared pinch profiles, release without a hold timer, incidental chords, rearming during blocks, fresh taps following a stale queue prefix and central-region framing. The device persistence check also round-trips the saved profile. Tracking recovery includes a vertical floor-origin jump; no test claims to relocate the OS viewer or disable boundaries.
 
-`viewed_detail.py` checks exact rendered-triangle frustum clipping for flat and spherical geometry, including large off-center spheres, out-of-view rejection and source mapping across visual gaps. `scripts/check-viewed-detail.py` starts private Xvfb and a release host, verifies actual center/peripheral H.264 pixels after crop changes, exact per-frame geometry, bounds, session rejection, full-desktop encoder suspension, handoff and idle lease expiry. It never reads the real desktop.
 
-The device compositor runner also generates a small synthetic H.264 atlas with ffmpeg. `ViewStreamSmoke` runs a real MediaCodec into the separate OES input, checks high-density/peripheral sampling and transparent pixels outside the view crop, rejects a deliberately mismatched presentation timestamp, and verifies baseline restoration. Font initialization in this offscreen app_process harness mirrors Android's app startup before drawing the debug HUD. The overlay shares the video compositor and creates no native input entity.
-
-Quality-gaze checks cover analytic flat/spherical targeting past desktop edges, spacing inversion outside the visible rectangle, held targets during tracking loss and bounded output-size selection. Warp checks verify that increasing/restoring output pixel dimensions does not change physical shape/pose or native input ownership. The private host test includes extreme off-desktop gaze targets to verify clipping rather than recentering or integer overflow. `OutputResolutionSmoke` passes a one-pixel black/white pattern through the hardware decoder and checks that a native-sized final buffer retains more contrast than a reduced intermediate. Diagnostics-off tests ensure the high-density stream remains active without its debug overlay.
-
-`SharpenSmoke` checks GPU luminance sharpening, zero-strength restoration, bounded flat regions and diagnostics leaving normal desktop pixels untouched on the headset. The compositor smoke check also round-trips quality/bitrate/sharpening/density/resource settings. `check-viewed-detail.py` verifies live encoder-setting acknowledgements, one-Hz telemetry and quality/density changes on a private Xvfb desktop. Warp checks preserve head-driven geometry behavior and a stable reference.
-
-The hardware view-stream check also repeats SurfaceTexture latches, waits beyond the former 300 ms timeout, rejects unmapped images, and requires a fresh baseline after handoff. The sharpening check verifies diagnostic canvas transparency outside glyphs/outlines.
-
-Dynamic view regressions now verify the cached atlas survives missing mappings and EGL output rebinding, holds through handoff, and gives way to a fresh baseline. Density tests cover auto-narrowing a full-view 50% crop to 32% for a 5120×3200 output while retaining requested fractions for closer views.
+`SharpenSmoke` checks GPU luminance sharpening, zero-strength restoration, bounded flat regions and diagnostics leaving normal desktop pixels untouched on the headset. The compositor smoke check also round-trips encoder effort, bitrate, sharpening and resource settings. `diagnostics_geometry.py` checks HUD geometry, output limits and screen-spacing inversion. Warp checks preserve head-driven geometry behavior and a stable reference.
 
 The idle-decoder device regression reattaches output canvases without another compressed frame, reproducing the dynamic-mode flat/curved handoff stall. It also checks hidden attaches do not render. Workspace regressions cover shared depth ordering, fixed-radius preservation of angular position/size, source-focus centering, depth-to-zoom conversion and scene-unit scaling.
 
-`ScreenAtlasSmoke` verifies distinct colors for four screens in the actual H.264/GPU path, isolates screen 3, adds visual spacing and returns to the combined view. The ignored Rust `server_capture_tracks_third_output_with_nonzero_desktop_origin` test writes only on a private 5120×4800 Xvfb and verifies changed pixels across retargets at y=3200. `viewed_detail.py` also bounds the entire HUD inside narrow and wide FOVs. Synthetic successes do not rule out a live VKMS/KDE issue.
 
 The host ignored test `unchanged_framebuffer_still_notifies_layout_consumers` requires private Xvfb and `FLOATDESK_SYNTHETIC_DISPLAY=1`. It verifies that a separate layout consumer receives final root geometry without a framebuffer resize, covering Plasma/Qt stale-monitor geometry recovery.
 
@@ -182,7 +172,6 @@ HUD projection checks now verify eye-level left-side placement with the full rec
 
 HUD regressions verify four non-overlapping text regions in one spherical surface fit narrow/wide FOVs and leave the center clear; hardware Canvas checks also require central alpha=0. Focus checks cover native gaze fallback, current hand priority, stale mouse-contact separation, cross-hand pinch selection, native gaze cancellation and unchanged mouse routing. The hardware H.264 check verifies that 100% uses dense colors even at crop edges, with no low-quality tile bleed.
 
-`PackedViewSmoke` validates hardware HEVC decoding, five-tile GPU reconstruction with different sampling densities, native 5120×3200 cache resizing and whole-view coverage. `scripts/check-viewed-detail.py` checks both protocols, exact 40/70/99/100% coverage, partition/density bounds and baseline leases. Optional `FLOATDESK_CHECK_SIZE=5120x3200 FLOATDESK_CHECK_ENCODER=vah264enc FLOATDESK_CHECK_FPS=60 FLOATDESK_PACKED_FRAMES=24` exercises native capture/encoding against a private Xvfb and reports response rate and host high-water RSS. These synthetic checks do not establish in-headset subjective quality or sustained network throughput. HUD geometry checks use the same inner bounds as Focus.
 
 The single-surface HUD checks also verify shared texture rectangles, constant-radius sphere vertices, stable FOV layout and transparent central/corner pixels through the real device Canvas. Focus recovery checks clear all spatial contacts and gesture gates after native mixed aiming is observed, then route fresh fine-eye targeting without another native hover or pinch. Lifecycle reset still clears the observed aiming mode; disabled mouse-eye routing remains disabled.
 
@@ -190,17 +179,12 @@ Dynamic-atlas tests now exercise tight packing, gaze-independent dimensions, nat
 
 `FLOATDESK_PACKED_QUALITY=2` requests the actual highest-effort HEVC preset for the private probe (default 0/Fast). The same-session resize regression lowers 100% back to 20% and checks that the encoder input shrinks when the desktop exceeds normal-stream density.
 
-`BudgetStreamSmoke` exercises the actual ViewedDetail network worker against a synthetic on-device TCP server: baseline without an auxiliary decoder, native AVC tile decoding, then fresh baseline restoration. It uses Kotlin stdlib from the Gradle cache during Java compilation. The private host integration checks frame-budget negotiation, wide-view baseline at 20%/100%, zoomed native AVC and normal RTP resumption. Large-sphere tests check a separating-plane bound for every triangle, rather than only vertex radii, plus UV inverse stability without increasing grid size. Flat-depth tests cover a large tilted plane while retaining projected angular size.
 
 Warp checks cover current eye updates beside/behind the flat reference plane and at its origin with an off-center valid sphere. `FLOATDESK_BASELINE_COMPARE=1` optionally compares warmed normal versus zoomed-out budget-mode RTP cadence on the private synthetic display.
 
-Native-area streaming checks cover fixed source-pixel density at different zooms and Auto reduction under injected latency (`scripts/check-viewed-detail.py`). Host unit tests cover area packing and feedback. `monitor_warp.py` verifies focus preservation through tiny off-center size corrections; `viewed_detail.py` checks finite spherical foreground HUD patch geometry and the empty focus center.
 
-Layout-independent region streaming: host `regions` tests cover unchanged density after adding off-view screens, exact nonoverlapping coverage and representative AVC packing; `scripts/check-viewed-detail.py` checks actual capture/decoded colors and sustained response time. `PackedViewSmoke` exercises a required peripheral tile beyond index 4.
 
-`GutterSmoke` checks padded tile reconstruction with sharpening and a contrasting atlas background. `BudgetStreamSmoke` accepts a valid metadata header beyond 4 KiB through the real worker. Regional pressure tests now require at least about 1 MP native detail and stable peripheral sampling instead of accepting progressive quality collapse.
 
-Contiguous-crop planner tests verify at most two rectangles, stable peripheral placement across gaze motion, cheaper single-native selection and off-view layout independence. The integration runner exercises both the single- and two-rectangle paths. `PackedViewSmoke` additionally decodes a real VA AVC frame at 3520 × 3200; `CodecCapacitySmoke` reports hardware decoder capabilities.
 
 Adaptive background checks preserve the native floor while lowering/recovering background sampling, including fixed-patch mode. Host tests verify 25% samples and 12.5% native crop coverage; `BudgetStreamSmoke` checks those per-frame values reach the real decoded-frame HUD as a 4:1 reduction and 12.5% HD coverage.
 

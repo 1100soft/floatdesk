@@ -94,6 +94,11 @@ fun main(){
   check(abs(restored.first-point.first)<.0001f && abs(restored.second-point.second)<.0001f)
  }
  check(abs(source.left)<.0001f && abs(source.right-.4f)<.0001f && abs(source.top)<.0001f && abs(source.bottom-1f)<.0001f)
+ val presented=ScreenPresentation.from(listOf(800 to 600,400 to 500),listOf(-800 to 0,0 to 100),.1f)
+ val regions=presented.sourceRegions()
+ check(regions.map{it.first}==listOf(FocusRect(-800f,0f,0f,600f),FocusRect(0f,100f,400f,600f)))
+ for((_,displayed) in regions)check(presented.desktopPoint(displayed.centerU,displayed.centerV)!=null)
+ check(presented.desktopPoint((regions[0].second.right+regions[1].second.left)*.5f,.5f)==null)
  println("PASS diagnostics geometry, output limits, and desktop spacing")
 }
 '''

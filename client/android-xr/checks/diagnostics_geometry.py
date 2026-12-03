@@ -4,8 +4,7 @@ from pathlib import Path
 import subprocess,sys,tempfile
 root=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client'
 def body(name):return '\n'.join(l for l in (root/name).read_text().splitlines() if not l.startswith(('package ','import ')))
-focus=body('FocusInteraction.kt').split('internal class FocusGestures')[0]
-code='import kotlin.math.*\n'+body('MonitorMesh.kt')+body('VideoGeometry.kt')+focus+body('PointerControl.kt')+body('GazeStabilizer.kt')+body('VideoOutputSize.kt')+body('DiagnosticsGeometry.kt')+body('media/ScreenPresentation.kt')+r'''
+code='import kotlin.math.*\n'+body('MonitorMesh.kt')+body('VideoGeometry.kt')+body('FocusRect.kt')+body('PointerControl.kt')+body('GazeStabilizer.kt')+body('VideoOutputSize.kt')+body('DiagnosticsGeometry.kt')+body('media/ScreenPresentation.kt')+r'''
 fun main(){
  for(h in listOf(.25f,.4f,.7f))for(v in listOf(.2f,.4f,.6f))for(d in listOf(.35f,.55f)){
   val focused=focusViewHalfAngles(h,v);val innerY=tan(focused.second)*d

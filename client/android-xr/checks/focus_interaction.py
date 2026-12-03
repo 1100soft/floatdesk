@@ -194,6 +194,15 @@ fun main() {
     check(distance(gridEye,p)<gridClearance)
     check(ownerGrid.contains(gridEye,subtract(p,gridEye)))
  }
+ val markerStrip=toolbarStrip(Pose(floatArrayOf(.25f,.15f,-.82f)),.06f,true)
+ val markerViewer=Pose(gridEye)
+ val markerRadius=.87f
+ val clearMarker=markerStrip.inFrontOfPanes(markerViewer,emptyList(),1f,markerRadius)
+ check(distance(gridEye,clearMarker.pose.position)+clearMarker.cell*.41f<markerRadius)
+ check(clearMarker.containsMarker(gridEye,markerStrip.pose.position))
+ check(distance(normalize3(clearMarker.pose.position),normalize3(markerStrip.pose.position))<.0001f)
+ check(abs(clearMarker.cell/distance(gridEye,clearMarker.pose.position)-
+     markerStrip.cell/distance(gridEye,markerStrip.pose.position))<.0001f)
  for(curved in listOf(false,true)){
     val overlap=MagnifiedWindow(658,Pose(floatArrayOf(.52f,.20f,-.65f)),.32f,.36f,320,360,curved,
         if(curved)MonitorMesh(.32f,.36f,floatArrayOf(-.52f,-.20f,.65f)) else null)

@@ -23,7 +23,6 @@ internal class GrabGuideRenderer private constructor(
     private var closed = false
     private val nodeStates=java.util.IdentityHashMap<Entity,NativeNodeState>()
     private fun state(entity:Entity)=nodeStates.getOrPut(entity){NativeNodeState(entity)}
-    private var highlight:SurfaceEntity?=null
     private var nextInkAllocation=0L
     private val aimBeams=mutableMapOf<Int,SurfaceEntity>()
     private val grabBeams=mutableMapOf<Int,SurfaceEntity>()
@@ -135,41 +134,6 @@ internal class GrabGuideRenderer private constructor(
 
     }
 
-    fun updateHighlight(parent:Entity,position:FloatArray?,rotation:FloatArray,diameter:Float,pulse:Float){
-        if(closed)return
-        if(position==null || diameter<=0f){highlight?.let{state(it).enabled(false)};return}
-        val marker=highlight ?: newGlow()?.also{highlight=it} ?: return
-        placeGlow(marker,parent,position,Quaternion(rotation[0],rotation[1],rotation[2],rotation[3]),
-            diameter*(.37f+.04f*pulse),.65f+.2f*pulse)
-    }
-
-    private fun newGlow(textureOpacity:Float=1f)=
-        ink(glowingSphere,0){paintSphereGlow(it,textureOpacity)}
-
-    private fun placeGlow(marker:SurfaceEntity,parent:Entity,position:FloatArray,rotation:Quaternion,radius:Float,opacity:Float){
-        state(marker).apply{
-            this.parent(parent)
-            pose(Pose(vector(position),rotation))
-            scale(radius)
-            alpha(opacity)
-            enabled(true)
-        }
-    }
-
-    private fun paintSphereGlow(canvas:android.graphics.Canvas,textureOpacity:Float){
-        val colors=intArrayOf(0x003EEFFF,0x003EEFFF,0x223EEFFF,0x806FEFFF.toInt(),0xB8E6FCFF.toInt())
-        for(i in colors.indices){
-            colors[i]=(colors[i] and 0x00FFFFFF) or (((colors[i] ushr 24)*textureOpacity).toInt() shl 24)
-        }
-        val paint=android.graphics.Paint().apply{
-            shader=android.graphics.LinearGradient(0f,0f,canvas.width.toFloat(),0f,
-                colors,
-                floatArrayOf(0f,.5f,.62f,.86f,1f),android.graphics.Shader.TileMode.CLAMP)
-        }
-        canvas.drawColor(android.graphics.Color.TRANSPARENT,android.graphics.PorterDuff.Mode.CLEAR)
-        canvas.drawPaint(paint)
-    }
-
     private fun ink(geometry:VideoGeometry,color:Int,painter:((android.graphics.Canvas)->Unit)?=null):SurfaceEntity? =
         ink({nativeVideoMesh(geometry)},color,painter)
 
@@ -254,18 +218,11 @@ internal class GrabGuideRenderer private constructor(
         }
         (aimBeams.values+grabBeams.values+grabContacts).forEach { if(!it.isDisposed){it.parent=null; it.dispose()} }
         aimBeams.clear();grabBeams.clear();grabContacts.clear()
-        highlight?.let { if(!it.isDisposed){it.parent=null; it.dispose()} }; highlight = null
         groups.clear()
         if(session.lifecycleOwner.lifecycle.currentState!=androidx.lifecycle.Lifecycle.State.DESTROYED)NativeJournal.native(NativeTag("guides"),"gltf-release","models=${models.size}"){models.forEach { it.close() }}
     }
 
     companion object {
-        private val glowingSphere=layoutOriginSphereGeometry().let{sphere->
-            val uv=FloatArray(sphere.texCoords.size){i->
-                if(i%2==0)(sphere.positions[i/2*3+2]+1f)*.5f else .5f
-            }
-            sphere.copy(texCoords=uv)
-        }
         private val beamGeometry=VideoGeometry(
             floatArrayOf(-.5f,-.5f,-.5f,-.5f,.5f,-.5f,.5f,.5f,-.5f,.5f,-.5f,-.5f,
                 -.5f,-.5f,.5f,-.5f,.5f,.5f,.5f,.5f,.5f,.5f,-.5f,.5f),

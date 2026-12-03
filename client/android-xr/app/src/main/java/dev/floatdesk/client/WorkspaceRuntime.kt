@@ -218,6 +218,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
     val toolbar=remember { HoverToolbarState() }
     var toolbarTarget by remember { mutableStateOf<ToolbarTarget?>(null) }
     var openToolbarStrip by remember { mutableStateOf<ToolbarStrip?>(null) }
+    val toolbarHighlight = remember { mutableStateOf<ToolbarStrip?>(null) }
     var openToolbarWindow by remember { mutableStateOf<Long?>(null) }
     var toolbarHovered by remember { mutableStateOf(false) }
     var snapGridHovered by remember { mutableStateOf(false) }
@@ -457,7 +458,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 Vector3(normal[0],normal[1],normal[2]),Vector3(up[0],up[1],up[2]))
             val apparent=distance(viewer.position,lifted).coerceIn(.20f*unit,maxOf(.20f*unit,range))
             return toolbarStrip(Pose(lifted,floatArrayOf(rotation.x,rotation.y,rotation.z,rotation.w)),apparent*.075f,magnifier)
-                .inFrontOfPanes(viewer,toolbarOccluders(),unit)
+                .inFrontOfPanes(viewer,toolbarOccluders(),unit,handTracking.desktopSphereRadius)
         }
         return when(target){
             is ToolbarTarget.Magnifier->{
@@ -808,8 +809,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                         guideRenderer?.update(parent,emptyList())
                         guideRenderer?.updateRays(parent,emptyMap(),null,1f,true)
                         guideRenderer?.updateLayoutOrigin(parent,null,handTracking.unitsPerMeter){}
-                        guideRenderer?.updateHighlight(parent,null,floatArrayOf(0f,0f,0f,1f),0f,0f)
                     }
+                    toolbarHighlight.value=null
                 }
                 inputWasResumed=false
                 delay(100);continue
@@ -1441,7 +1442,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 }
                 toolbarTarget=opened
             }
-            val highlightStrip=toolbarStripFor(toolbar.highlight?.takeIf{it!=toolbar.open})
+            toolbarHighlight.value=toolbarStripFor(toolbar.highlight?.takeIf{it!=toolbar.open})
             val focusGate=buildList {
                 if(magnifierMoving || toolbarEngaged)add("magnifier interaction")
                 if(choice.mode.reservesDesktop)add("two-hand manipulation")
@@ -1568,8 +1569,6 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                             Log.i("FloatdeskCursor","key=${location.key} mode=${choice.mode} source=${location.sourceX},${location.sourceY} uv=${location.u},${location.v} pane=${submission?.geometry?.id} frame=${submission?.framePts}")
                         }
                     }
-                    val pulse=.5f+.5f*kotlin.math.sin(SystemClock.uptimeMillis()%2400L/2400f*2f*Math.PI.toFloat())
-                    renderer.updateHighlight(root,highlightStrip?.pose?.position,highlightStrip?.pose?.rotation ?: floatArrayOf(0f,0f,0f,1f),highlightStrip?.cell ?: 0f,pulse)
                     val draw: ()->Unit = {
                         val contactsNow=pointerControl.hands(grips.keys,SystemClock.uptimeMillis(),aimPoses).filterValues {connection.desktopPoint(it.monitor,it.u,it.v)!=null}
                         val show=(!workspace.layoutModeActive || handPreviewMonitor(contactsNow)==null && handTracking.paneGuides.isEmpty()) &&
@@ -1960,6 +1959,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         }
         val toolbarMagnifier=(toolbarTarget as? ToolbarTarget.Magnifier)?.key
         val toolbarPinned=toolbarMagnifier in fixedPins
+        WindowToolbarIndicator(toolbarHighlight,density,pixelDensity)
         val toolbarStrip=openToolbarStrip.takeIf{toolbarTarget!=null && !workspace.layoutModeActive}
         val shownPanels=mutableListOf<ToolbarStrip>()
         var shownGrid:ToolbarStrip?=null

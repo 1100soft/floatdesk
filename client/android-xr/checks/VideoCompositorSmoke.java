@@ -177,6 +177,15 @@ public final class VideoCompositorSmoke {
                 require(pixel(image,1,24)[3]==0,"Visual spacing did not inset screen");
                 require(pixel(image,16,8)[0]>220,"Inset screen lost upright image");
             }
+            long mappingDeadline=SystemClock.uptimeMillis()+1000;
+            var presented=compositor.presentedMapping(first.getSurface());
+            while((presented==null || presented.getSpacing()!=.15f) && SystemClock.uptimeMillis()<mappingDeadline){
+                SystemClock.sleep(5);
+                presented=compositor.presentedMapping(first.getSurface());
+            }
+            require(presented!=null && presented.getSpacing()==.15f,"Presented mapping did not follow the swapped output");
+            require(presented.desktopPoint(.01f,.5f)==null,"Presented map treated a visible gap as clickable");
+            require(compositor.presentedMapping(second.getSurface())==null,"An output that never swapped advertised a mapping");
             Canvas black=compositor.getInput().lockCanvas(null);black.drawColor(Color.BLACK);
             compositor.getInput().unlockCanvasAndPost(black);
             try(Image image=frame(first)) {require(pixel(image,32,24)[3]>250,"Actual black desktop was made transparent");}

@@ -51,6 +51,17 @@ internal fun cursorPatches(key:String,pose:Pose,width:Float,height:Float,mesh:Mo
     val bottom=(-center[1]+(region.bottom-.5f)*height)/depth
     return listOf(CursorPatch(key,listOf(left to top,right to top,right to bottom,left to bottom),source,depth,front))
 }
+/** Screen seams share one affine desktop projection. Spacing affects video only. */
+internal fun CursorPatch.desktopScreens(sources:List<FocusRect>):List<CursorPatch> {
+    val width=source.right-source.left;val height=source.bottom-source.top
+    fun x(value:Float)=viewBounds.left+(value-source.left)/width*(viewBounds.right-viewBounds.left)
+    fun y(value:Float)=viewBounds.top+(value-source.top)/height*(viewBounds.bottom-viewBounds.top)
+    return sources.map{screen->
+        val left=x(screen.left);val right=x(screen.right);val top=y(screen.top);val bottom=y(screen.bottom)
+        copy(points=listOf(left to top,right to top,right to bottom,left to bottom),source=screen)
+    }
+}
+
 internal fun cursorMapScale(desktop:List<CursorPatch>):Pair<Float,Float>{
     if(desktop.isEmpty())return .001f to .001f
     val widths=desktop.mapNotNull{p->val w=p.source.right-p.source.left;(abs(p.points[1].first-p.points[0].first)/w).takeIf{it.isFinite() && it>0}}
@@ -98,9 +109,13 @@ internal fun CursorTopology.logicalPixels():CursorTopology {
     val sx=(base.source.right-base.source.left)/(b.right-b.left)
     val sy=(base.source.bottom-base.source.top)/(b.bottom-b.top)
     if(!sx.isFinite() || !sy.isFinite() || sx<=0f || sy<=0f)return CursorTopology()
-    return CursorTopology(valid.map{p->p.copy(points=p.points.map{(x,y)->
-        base.source.left+(x-b.left)*sx to base.source.top+(y-b.top)*sy
-    })}.filter{it.valid()},1f to 1f)
+    return CursorTopology(valid.map{p->
+        val mapped=if(p.key=="desktop")listOf(
+            p.source.left to p.source.top,p.source.right to p.source.top,
+            p.source.right to p.source.bottom,p.source.left to p.source.bottom)
+        else p.points.map{(x,y)->base.source.left+(x-b.left)*sx to base.source.top+(y-b.top)*sy}
+        p.copy(points=mapped)
+    }.filter{it.valid()},1f to 1f)
 }
 internal fun CursorTopology.debugSegments():FloatArray=patches.flatMap{p->(0..3).flatMap{i->
     val a=p.points[i];val b=p.points[(i+1)%4];listOf(a.first,a.second,b.first,b.second,if(p.front)1f else 0f)

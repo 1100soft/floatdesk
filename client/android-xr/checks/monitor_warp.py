@@ -15,7 +15,7 @@ for namespace in ('androidx.xr.runtime.math.', 'androidx.xr.runtime.', 'androidx
     surface_input = surface_input.replace(namespace, '')
 surface_input = surface_input.replace('dev.floatdesk.client.workspace.Pose', 'WorkspacePose')
 mesh += '\n' + surface_input
-mesh += '\n' + native_journal()
+mesh += '\n' + native_journal() + (folder/'NativeVideoSurface.kt').read_text().split('\n',1)[1]
 registry = (folder/'SubmittedSurfaces.kt').read_text()
 mesh += registry[marker(registry,'internal data class SubmittedDesktop('):marker(registry,'/** Scene-thread registry')].replace('val pose:Pose','val pose:WorkspacePose')
 warp = (folder/'MonitorWarp.kt').read_text()
@@ -152,7 +152,8 @@ suspend fun main() {
     input.parent = root; input.setPose(Pose(Vector3(.1f,0f,-1f))); input.setAlpha(.8f)
     var queueRetirement=true
     val retiring=mutableListOf<()->Unit>()
-    val warp = MonitorWarp { _,retire -> if(queueRetirement)retiring.add(retire) else retire() }
+    val detachedOutputs=mutableListOf<Surface>()
+    val warp = MonitorWarp(detachOutput={detachedOutputs.add(it)}) { _,retire -> if(queueRetirement)retiring.add(retire) else retire() }
     val output = warp.attach(session,input.getSurface(),screen)
     check(warp.coordinateParent===root)
     val video = session.scene.entities.single { it.getSurface() === output }
@@ -356,9 +357,11 @@ suspend fun main() {
     check(submitted.mesh===prior && submitted.width==prior!!.width && submitted.height==prior.height)
     warp.update(session,root,floatArrayOf(0f,0f,0f),larger,true,false,submitShape={ bytes,submit->check(bytes>0);submit();true })
     check(warp.matchesSize(larger) && shown.pixelDimensions==originalPixels)
-
-
+    val finalOutput=checkNotNull(warp.outputSurface)
+    warp.noteOutputBound(finalOutput)
+    warp.notePresented(finalOutput)
     warp.close()
+    check(detachedOutputs.lastOrNull()===finalOutput)
     val journal=NativeJournal.recent()
     check(journal.any{it.contains("pane=desktop") && it.contains("op=create") && it.contains("target=curved")})
     check(journal.indexOfLast{it.contains("op=parent") && it.contains("target=curved attached=false")}>journal.indexOfLast{it.contains("op=create") && it.contains("target=curved")})

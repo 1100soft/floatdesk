@@ -185,6 +185,12 @@ fun main() {
      spherical=true,mesh=MonitorMesh(1f,1f,floatArrayOf(0f,0f,.7f)))
  val ownerGrid=grid.gridInFrontOf(Pose(gridEye),1.25f,curvedGridOwner,1f)
  val gridClearance=paneFrontRadius(curvedGridOwner,Pose(gridEye))
+ val fullDesktopPatch=CursorPatch("desktop",listOf(-.8f to -.4f,.8f to -.4f,.8f to .4f,-.8f to .4f),
+    FocusRect(-800f,0f,400f,600f),2f,false)
+ val screenPatches=fullDesktopPatch.desktopScreens(listOf(FocusRect(-800f,0f,0f,600f),FocusRect(0f,100f,400f,600f)))
+ val logicalScreens=CursorTopology(screenPatches).logicalPixels().patches
+ check(logicalScreens[0].viewBounds.right==logicalScreens[1].viewBounds.left)
+ check(logicalScreens[1].sourceAt(25f to 250f)?.first?.let{abs(it-25f)<.0001f}==true)
  val videoGlow=videoCursorGlow(.25f to .75f,FocusRect(.25f,.1f,.75f,.9f),1f,2f,2f)!!
  check(abs(videoGlow.u-.375f)<.0001f && abs(videoGlow.v-.70f)<.0001f)
  check(abs(videoGlow.radiusU-.018f)<.0001f && abs(videoGlow.radiusV-.0144f)<.0001f)

@@ -216,7 +216,7 @@ internal fun DeskContent(
         var nativeResizeStartWidth by remember(index) { mutableStateOf(1f) }
         var nativeResizeStartHeight by remember(index) { mutableStateOf(1f) }
         val videoSurface = remember(index) { AtomicReference<Surface?>(null) }
-        val warp = remember(index, session) { MonitorWarp("desktop:$index",connection::queueDesktopRetirement) }
+        val warp = remember(index, session) { MonitorWarp("desktop:$index",detachOutput={output->connection.detachSurface(index,output)},retireSurface=connection::queueDesktopRetirement) }
         val cornerHandles=remember(index,session) { PaneCornerResize() }
         DisposableEffect(cornerHandles) { onDispose { cornerHandles.close();pointerControl.nativeManipulation(index,false) } }
         var frozenMonitor by remember(index) { mutableStateOf<FrozenMonitor?>(null) }
@@ -231,6 +231,7 @@ internal fun DeskContent(
             var surfaceTicket:Long?=null
             var surfaceDeadline=Long.MAX_VALUE
             var surfaceOutput:Surface?=null
+            var journaledOutput:Surface?=null
             var surfaceQueued=false
             val surfaceTag=NativeTag("desktop:$index",curved=true)
             fun settleSurface(reason:String){
@@ -246,6 +247,7 @@ internal fun DeskContent(
                 if(output!=null && connection.desktopPresented(index,output))settleSurface("presented")
                 else if(SystemClock.uptimeMillis()>=surfaceDeadline)settleSurface("timeout")
                 if(controlsOpenNow.value) {
+                    journaledOutput=null
                     submittedSurfaces.withdrawDesktop(index,warp)
                     warp.setVisible(false);cornerHandles.cancel()
                     hands.cancel();pointerControl.clearMonitor(index)
@@ -403,10 +405,15 @@ internal fun DeskContent(
                             videoSurface.set(display)
                             if(surfaceTicket!=null)surfaceOutput=display
                             connection.attachSurface(index, display)
+                            warp.noteOutputBound(display)
                         }
                     }
-                    val presentedOutput=videoSurface.get()
-                    val submitted=presentedOutput?.takeIf{connection.desktopPresented(index,it)}?.let{warp.submittedGeometry()}
+                    val presentedOutput=videoSurface.get()?.takeIf{connection.desktopPresented(index,it)}
+                    if(presentedOutput!=null && journaledOutput!==presentedOutput){
+                        warp.notePresented(presentedOutput)
+                        journaledOutput=presentedOutput
+                    }
+                    val submitted=presentedOutput?.let{warp.submittedGeometry()}
                     if(submitted==null)submittedSurfaces.withdrawDesktop(index,warp)
                     else submittedSurfaces.publishDesktop(index,warp,submitted)
                     if(outputResizePending){connection.refreshOutput(index);outputResizePending=false}
@@ -513,7 +520,7 @@ internal fun DeskContent(
             onSurfaceCreated { surface ->
                 val current = session ?: return@onSurfaceCreated
                 submittedSurfaces.withdrawDesktop(index,warp)
-                videoSurface.getAndSet(null)?.let { connection.detachSurface(index,it) }
+                videoSurface.getAndSet(null)?.let { connection.detachSurface(index,it);warp.noteOutputDetached(it) }
                 val display = warp.attach(current, surface, latest.value.monitorAt(index) ?: placement, pixelDensity, inputPolicy::onInputEvent,onHover={ side, point, flat, width, height ->
                     pointerControl.hover(index,side,point,flat,width,height,SystemClock.uptimeMillis())
                 },forwardGaze={latest.value.layoutModeActive},hideHandMarker={connection.cursorLocation?.key=="desktop"})
@@ -528,7 +535,7 @@ internal fun DeskContent(
                 nativeMove=false;nativeResize=false;angularHand=null;angularPending=null;angularDrag.clear();nativeGeometryPending=false
                 onManipulate(false)
                 val previousSurface=videoSurface.getAndSet(null)
-                if(previousSurface!=null)connection.detachSurface(index,previousSurface)
+                if(previousSurface!=null){connection.detachSurface(index,previousSurface);warp.noteOutputDetached(previousSurface)}
                 hands.cancel()
                 warp.close()
                 pointerControl.clearMonitor(index)

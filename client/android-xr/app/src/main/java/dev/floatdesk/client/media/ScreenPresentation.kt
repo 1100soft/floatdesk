@@ -1,6 +1,7 @@
 package dev.floatdesk.client.media
 
 import dev.floatdesk.client.FocusRect
+import kotlin.math.round
 
 /** Normalized top-left source rectangles; spacing scales content, never desktop geometry. */
 internal data class ScreenPresentation @JvmOverloads constructor(
@@ -16,7 +17,7 @@ internal data class ScreenPresentation @JvmOverloads constructor(
             val left=rects[n];val top=rects[n+1];val right=rects[n+2];val bottom=rects[n+3]
             val cx=(left+right)*.5f;val cy=(top+bottom)*.5f
             val width=bounds.right-bounds.left;val height=bounds.bottom-bounds.top
-            val source=FocusRect(bounds.left+left*width,bounds.top+top*height,bounds.left+right*width,bounds.top+bottom*height)
+            val source=FocusRect(round(bounds.left+left*width),round(bounds.top+top*height),round(bounds.left+right*width),round(bounds.top+bottom*height))
             val displayed=FocusRect(cx+(left-cx)*scale,cy+(top-cy)*scale,cx+(right-cx)*scale,cy+(bottom-cy)*scale)
             source to displayed
         }
@@ -67,7 +68,7 @@ internal data class ScreenPresentation @JvmOverloads constructor(
         }
         return result
     }
-    fun displayBounds(source:dev.floatdesk.client.FocusRect):dev.floatdesk.client.FocusRect? {
+    fun displayPieces(source:FocusRect):List<FocusRect> {
         val pieces=mutableListOf<dev.floatdesk.client.FocusRect>()
         val scale=1f-spacing.coerceIn(0f,.15f)
         for(i in 0 until rects.size/4){
@@ -75,6 +76,11 @@ internal data class ScreenPresentation @JvmOverloads constructor(
             val hit=r.intersect(source) ?: continue
             pieces.add(dev.floatdesk.client.FocusRect(r.centerU+(hit.left-r.centerU)*scale,r.centerV+(hit.top-r.centerV)*scale,r.centerU+(hit.right-r.centerU)*scale,r.centerV+(hit.bottom-r.centerV)*scale))
         }
+        return pieces
+    }
+
+    fun displayBounds(source:FocusRect):FocusRect? {
+        val pieces=displayPieces(source)
         return if(pieces.isEmpty())null else dev.floatdesk.client.FocusRect(pieces.minOf{it.left},pieces.minOf{it.top},pieces.maxOf{it.right},pieces.maxOf{it.bottom})
     }
     companion object {

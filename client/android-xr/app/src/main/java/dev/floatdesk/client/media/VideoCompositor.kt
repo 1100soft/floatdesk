@@ -223,8 +223,11 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
         failure?.let { close(); throw IllegalStateException("video compositor initialization failed",it) }
     }
 
-    @Volatile var lastPresentedSurface:Surface?=null
-        private set
+    private data class DesktopPresentation(val surface:Surface,val mapping:ScreenPresentation)
+    @Volatile private var presentedDesktop:DesktopPresentation?=null
+
+    fun presentedMapping(surface:Surface):ScreenPresentation? =
+        presentedDesktop?.takeIf{it.surface===surface}?.mapping
     @Volatile var lastPresentedAt=0L
         private set
 
@@ -237,7 +240,7 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
                 check(EGL14.eglMakeCurrent(display,pbuffer,pbuffer,context))
                 if(window!=EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display,window)
                 window=EGL14.EGL_NO_SURFACE; target=surface
-                lastPresentedSurface=null
+                presentedDesktop=null
                 if(surface!=null && surface.isValid) {
                     window=EGL14.eglCreateWindowSurface(display,config,surface,intArrayOf(EGL14.EGL_NONE),0)
                     check(window!=EGL14.EGL_NO_SURFACE) { "could not bind video output" }
@@ -269,7 +272,7 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
 
     fun presentation(value:ScreenPresentation) {
         val before=presentation
-        if(before.spacing==value.spacing && before.rects.contentEquals(value.rects)) return
+        if(before.spacing==value.spacing && before.sourceBounds==value.sourceBounds && before.rects.contentEquals(value.rects)) return
         presentation=value
         requestDraw()
     }
@@ -332,7 +335,8 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
         }
     }
     private fun drawSurface(mirror:Mirror?=null):Boolean {
-        if(window==EGL14.EGL_NO_SURFACE || target?.isValid!=true) return false
+        val output=target ?: return false
+        if(window==EGL14.EGL_NO_SURFACE || !output.isValid) return false
         val drawStarted=System.nanoTime()
         val w=IntArray(1); val h=IntArray(1)
         EGL14.eglQuerySurface(display,window,EGL14.EGL_WIDTH,w,0); EGL14.eglQuerySurface(display,window,EGL14.EGL_HEIGHT,h,0)
@@ -427,7 +431,9 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
         check(EGL14.eglSwapBuffers(display,window)) { "video swap failed" }
         if(activeMirror==null){
             lastPresentedAt=android.os.SystemClock.elapsedRealtime()
-            lastPresentedSurface=target
+            val previous=presentedDesktop
+            if(previous?.surface!==output || previous.mapping!==mapping)
+                presentedDesktop=DesktopPresentation(output,mapping)
         }
         lastDraw=System.nanoTime();submitNs+=lastDraw-drawStarted;swaps++;outputPresented?.invoke()
         return true

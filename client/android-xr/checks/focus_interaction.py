@@ -185,6 +185,41 @@ fun main() {
      spherical=true,mesh=MonitorMesh(1f,1f,floatArrayOf(0f,0f,.7f)))
  val ownerGrid=grid.gridInFrontOf(Pose(gridEye),1.25f,curvedGridOwner,1f)
  val gridClearance=paneFrontRadius(curvedGridOwner,Pose(gridEye))
+ val fullDesktopPatch=CursorPatch("desktop",listOf(-.8f to -.4f,.8f to -.4f,.8f to .4f,-.8f to .4f),
+    FocusRect(-800f,0f,400f,600f),2f,false)
+ val screenPatches=fullDesktopPatch.desktopScreens(listOf(FocusRect(-800f,0f,0f,600f),FocusRect(0f,100f,400f,600f)))
+ val logicalScreens=CursorTopology(screenPatches).logicalPixels().patches
+ check(logicalScreens[0].viewBounds.right==logicalScreens[1].viewBounds.left)
+ check(logicalScreens[1].sourceAt(25f to 250f)?.first?.let{abs(it-25f)<.0001f}==true)
+ // A contained magnifier uses a single desktop projection across its aperture.
+ val containedPose=Pose(floatArrayOf(.3f,.1f,-.7f))
+ val containedSource=FocusRect(0f,0f,200f,150f)
+ fun containedPatch(project:((FloatArray)->Pair<Float,Float>?)?=null)=
+     cursorPatches("mag",containedPose,.3f,.2f,null,containedSource,Pose(),
+         front=true,projectBounds=true,containedProjection=project).single()
+ val ordinary=containedPatch()
+ check(containedPatch{p->if(p[0]>.3f)null else 4f to 4f}==ordinary)
+ val largeDesktop=Pose(floatArrayOf(0f,0f,-1.4f))
+ val largeMesh=MonitorMesh(3.2f,1.8f,floatArrayOf(0f,0f,1.4f),focus=floatArrayOf(.7f,.1f))
+ val projection=containedCursorProjection(largeDesktop,largeMesh,Pose(),fullDesktopPatch.viewBounds){u,v->u to v}
+ val exact=containedPatch(projection)
+ check(exact!=ordinary)
+ val logicalOverlap=CursorTopology(screenPatches+exact).logicalPixels().patches.last()
+ check(logicalOverlap.viewBounds.left>fullDesktopPatch.source.left)
+ check(logicalOverlap.viewBounds.right<fullDesktopPatch.source.right)
+ for((key,source) in listOf(
+     "reference" to fullDesktopPatch.source,
+     "shell:7" to FocusRect(10f,20f,40f,200f),
+     "menu:8:mag" to FocusRect(60f,70f,180f,120f),
+ )){
+     val pane=cursorPatches(key,containedPose,.3f,.2f,null,source,Pose(),
+         front=true,projectBounds=true,containedProjection=projection).single()
+     check(pane.points==exact.points && pane.key==key && pane.source==source)
+     val patch=CursorTopology(screenPatches+pane).logicalPixels().patches.last()
+     check(patch.viewBounds==logicalOverlap.viewBounds)
+     val center=patch.sourceAt(patch.viewBounds.centerU to patch.viewBounds.centerV)!!
+     check(abs(center.first-source.centerU)<.001f && abs(center.second-source.centerV)<.001f)
+ }
  val videoGlow=videoCursorGlow(.25f to .75f,FocusRect(.25f,.1f,.75f,.9f),1f,2f,2f)!!
  check(abs(videoGlow.u-.375f)<.0001f && abs(videoGlow.v-.70f)<.0001f)
  check(abs(videoGlow.radiusU-.018f)<.0001f && abs(videoGlow.radiusV-.0144f)<.0001f)

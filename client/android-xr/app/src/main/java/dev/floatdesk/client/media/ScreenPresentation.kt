@@ -1,7 +1,27 @@
 package dev.floatdesk.client.media
 
+import dev.floatdesk.client.FocusRect
+import kotlin.math.round
+
 /** Normalized top-left source rectangles; spacing scales content, never desktop geometry. */
-internal data class ScreenPresentation(val rects:FloatArray=floatArrayOf(0f,0f,1f,1f),val spacing:Float=0f) {
+internal data class ScreenPresentation @JvmOverloads constructor(
+    val rects:FloatArray=floatArrayOf(0f,0f,1f,1f),
+    val spacing:Float=0f,
+    val sourceBounds:FocusRect?=null,
+) {
+    fun sourceRegions():List<Pair<FocusRect,FocusRect>> {
+        val bounds=sourceBounds ?: return emptyList()
+        val scale=1f-spacing.coerceIn(0f,.15f)
+        return (0 until rects.size/4).map{i->
+            val n=i*4
+            val left=rects[n];val top=rects[n+1];val right=rects[n+2];val bottom=rects[n+3]
+            val cx=(left+right)*.5f;val cy=(top+bottom)*.5f
+            val width=bounds.right-bounds.left;val height=bounds.bottom-bounds.top
+            val source=FocusRect(round(bounds.left+left*width),round(bounds.top+top*height),round(bounds.left+right*width),round(bounds.top+bottom*height))
+            val displayed=FocusRect(cx+(left-cx)*scale,cy+(top-cy)*scale,cx+(right-cx)*scale,cy+(bottom-cy)*scale)
+            source to displayed
+        }
+    }
     fun desktopPoint(u:Float,v:Float):Pair<Float,Float>? {
         if(!u.isFinite() || !v.isFinite()) return null
         val scale=1f-spacing.coerceIn(0f,.15f)
@@ -48,7 +68,7 @@ internal data class ScreenPresentation(val rects:FloatArray=floatArrayOf(0f,0f,1
         }
         return result
     }
-    fun displayBounds(source:dev.floatdesk.client.FocusRect):dev.floatdesk.client.FocusRect? {
+    fun displayPieces(source:FocusRect):List<FocusRect> {
         val pieces=mutableListOf<dev.floatdesk.client.FocusRect>()
         val scale=1f-spacing.coerceIn(0f,.15f)
         for(i in 0 until rects.size/4){
@@ -56,6 +76,11 @@ internal data class ScreenPresentation(val rects:FloatArray=floatArrayOf(0f,0f,1
             val hit=r.intersect(source) ?: continue
             pieces.add(dev.floatdesk.client.FocusRect(r.centerU+(hit.left-r.centerU)*scale,r.centerV+(hit.top-r.centerV)*scale,r.centerU+(hit.right-r.centerU)*scale,r.centerV+(hit.bottom-r.centerV)*scale))
         }
+        return pieces
+    }
+
+    fun displayBounds(source:FocusRect):FocusRect? {
+        val pieces=displayPieces(source)
         return if(pieces.isEmpty())null else dev.floatdesk.client.FocusRect(pieces.minOf{it.left},pieces.minOf{it.top},pieces.maxOf{it.right},pieces.maxOf{it.bottom})
     }
     companion object {
@@ -69,7 +94,8 @@ internal data class ScreenPresentation(val rects:FloatArray=floatArrayOf(0f,0f,1
                 val (x,y)=positions[i];val (w,h)=sizes[i]
                 listOf((x-left).toFloat()/width,(y-top).toFloat()/height,(x+w-left).toFloat()/width,(y+h-top).toFloat()/height)
             }.toFloatArray()
-            return ScreenPresentation(rects,spacing.coerceIn(0f,.15f))
+            return ScreenPresentation(rects,spacing.coerceIn(0f,.15f),
+                FocusRect(left.toFloat(),top.toFloat(),(left+width).toFloat(),(top+height).toFloat()))
         }
     }
 }

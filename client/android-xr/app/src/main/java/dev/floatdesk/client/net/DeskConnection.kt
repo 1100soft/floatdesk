@@ -436,8 +436,15 @@ internal class DeskConnection(
         screenPresentation.set(value);decoders.values.forEach {it.presentation(value)}
     }
     fun presentation():ScreenPresentation=screenPresentation.get()
+    fun presentedDesktopMapping(index:Int):ScreenPresentation? {
+        val renderer=decoders[index]?.windowRenderer() ?: return screenPresentation.get()
+        val output=activeSurfaces[index] ?: return null
+        return renderer.presentedMapping(output)
+    }
+
     fun desktopPoint(monitor:Int,u:Float,v:Float):Pair<Float,Float>? =
-        if(monitors.value.size==1 && monitor==0) screenPresentation.get().desktopPoint(u,v) else u to v
+        if(monitors.value.size==1 && monitor==0)presentedDesktopMapping(monitor)?.desktopPoint(u,v) else u to v
+
 
     @Synchronized
     fun projection(index:Int,value:ViewProjection?) {viewProjections[index]=value;decoders[index]?.projection(value)}
@@ -485,7 +492,7 @@ internal class DeskConnection(
     }
 
     fun desktopPresented(index:Int,surface:Surface):Boolean =
-        decoders[index]?.windowRenderer()?.lastPresentedSurface===surface
+        decoders[index]?.windowRenderer()?.presentedMapping(surface)!=null
 
     fun tryCornerMeshUpdate(submit:()->Boolean):Boolean {
         if(!videoSurfaceTransactions.isIdle(android.os.SystemClock.uptimeMillis()))return false

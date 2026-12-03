@@ -18,9 +18,20 @@ surface_hit=body('SurfaceInput.kt')
 surface_hit=surface_hit[marker(surface_hit,'internal fun surfaceInputHit'):marker(surface_hit,'internal fun updateSurfaceAimingIcon')].replace('dev.floatdesk.client.workspace.Pose','Pose')
 workspace=body('workspace/Workspace.kt');workspace=workspace[marker(workspace,'internal data class Pose'):marker(workspace,'internal class WorkspaceStore')]
 metadata=body('net/WorkspaceInfo.kt');metadata=metadata[:marker(metadata,'    companion object')]+'}\n'
-code='import kotlin.math.*\n'+body('MonitorMesh.kt')+surface_hit+body('PointerControl.kt')+body('PinchPolicy.kt')+body('MouseGestures.kt')+body('FocusInteraction.kt')+workspace+re.search(r'internal fun deskLayout\(.*?\n}',(root/'workspace/Workspace.kt').read_text(),re.S).group(0)+body('workspace/WorkspacePlacement.kt')+body('workspace/LayoutRecords.kt')+metadata+body('WindowMagnification.kt')+body('LayoutOrigin.kt')+body('LayoutAdjustment.kt')+body('LayoutGuideInk.kt')+body('WindowInteraction.kt').replace('dev.floatdesk.client.workspace.MonitorPlacement','MonitorPlacement')+body('WindowToolbarState.kt')+body('WindowMenuLayout.kt')+topology+body('VideoGeometry.kt')+body('MagnifierContacts.kt')+body('BoundedHistory.kt')+body('RenderPolicy.kt')+body('net/WindowCaptureRetry.kt')+body('net/WindowCaptureFormat.kt').replace('dev.floatdesk.client.RenderPolicy','RenderPolicy')+''.join(re.search(r'internal fun '+name+r'\(.*?\n}',application_sources(),re.S).group(0) for name in ('transformPoint','rotateVector','quaternionBetween','multiplyQuaternion','normalize3','normalize4'))+re.search(r'internal fun distance\(a: FloatArray.*?\n}',application_sources(),re.S).group(0)+'\n'+re.search(r'internal fun subtract\(a: FloatArray[^\n]*\n[^\n]*',application_sources()).group(0)+'\n'+re.search(r'internal fun dot\(a: FloatArray[^\n]*',application_sources()).group(0)+'\n'+re.search(r'internal fun cross3\(.*',application_sources()).group(0)+'\n'+r'''
+code='import kotlin.math.*\n'+body('MonitorMesh.kt')+surface_hit+body('PointerControl.kt')+body('PinchPolicy.kt')+body('MouseGestures.kt')+body('FocusInteraction.kt')+body('WorkspaceInputGate.kt')+workspace+re.search(r'internal fun deskLayout\(.*?\n}',(root/'workspace/Workspace.kt').read_text(),re.S).group(0)+body('workspace/WorkspacePlacement.kt')+body('workspace/LayoutRecords.kt')+metadata+body('WindowMagnification.kt')+body('LayoutOrigin.kt')+body('LayoutAdjustment.kt')+body('LayoutGuideInk.kt')+body('WindowInteraction.kt').replace('dev.floatdesk.client.workspace.MonitorPlacement','MonitorPlacement')+body('WindowToolbarState.kt')+body('WindowMenuLayout.kt')+topology+body('VideoGeometry.kt')+body('MagnifierContacts.kt')+body('BoundedHistory.kt')+body('RenderPolicy.kt')+body('net/WindowCaptureRetry.kt')+body('net/WindowCaptureFormat.kt').replace('dev.floatdesk.client.RenderPolicy','RenderPolicy')+''.join(re.search(r'internal fun '+name+r'\(.*?\n}',application_sources(),re.S).group(0) for name in ('transformPoint','rotateVector','quaternionBetween','multiplyQuaternion','normalize3','normalize4'))+re.search(r'internal fun distance\(a: FloatArray.*?\n}',application_sources(),re.S).group(0)+'\n'+re.search(r'internal fun subtract\(a: FloatArray[^\n]*\n[^\n]*',application_sources()).group(0)+'\n'+re.search(r'internal fun dot\(a: FloatArray[^\n]*',application_sources()).group(0)+'\n'+re.search(r'internal fun cross3\(.*',application_sources()).group(0)+'\n'+r'''
 fun add(a:FloatArray,b:FloatArray)=FloatArray(3){a[it]+b[it]}
 fun main() {
+ fun gate(thermal:Boolean=false,reserved:Boolean=false,hover:Boolean=false,ambiguous:Boolean=false)=
+    WorkspaceInputGate(thermal,false,false,false,false,false,false,false,hover,false,reserved,false,ambiguous)
+ check(gate().focusReasons(true,false).isEmpty())
+ check(gate(reserved=true).windowGrabBlocked)
+ check(gate(reserved=true).mouseBlocked(false,false,false))
+ check(!gate(reserved=true).mouseBlocked(false,true,false))
+ check(gate(hover=true).mouseBlocked(false,true,false))
+ check(gate(ambiguous=true).mouseBlocked(false,true,false))
+ check(!gate(ambiguous=true).mouseBlocked(true,true,false))
+ check(gate(thermal=true).mouseBlocked(true,true,false))
+ check(gate().focusReasons(false,true)=="hands unavailable,host request pending")
  val magnifyWhileAiming=WindowMagnification(dwellMs=100,travelMs=0)
  magnifyWhileAiming.update(1,true,false,11,false,true)
  check(magnifyWhileAiming.update(101,true,false,11,false,true)==11L)
@@ -116,6 +127,12 @@ fun main() {
  check(menuInfo.hover(onMenu.first,onMenu.second,mapOf(360L to listOf(contextMenu)))?.window?.windowId==360L)
  check(menuInfo.copy(windows=listOf(contextMenu,beneath,menuOwner)).hover(onMenu.first,onMenu.second,mapOf(360L to listOf(contextMenu)))?.window?.windowId==362L)
  check(menuInfo.hover(1500f/4000f,700f/2000f,mapOf(360L to listOf(contextMenu)))?.window?.windowId==361L)
+ val testRays=listOf(floatArrayOf(0f,0f,0f) to floatArrayOf(0f,0f,-1f))
+ val behind=MagnifiedWindow(68,Pose(floatArrayOf(0f,0f,-2f)),.5f,.5f,500,500)
+ val near=behind.copy(id=69,pose=Pose(floatArrayOf(0f,0f,-.7f)))
+ check(foregroundPaneGaze(listOf("behind" to behind),testRays,1f){1f}==null)
+ check(foregroundPaneGaze(listOf("behind" to behind,"reference" to near),testRays,1f){1f}?.third=="reference")
+ check(foregroundPaneGaze(listOf("menu:68" to behind),testRays,1f){1f}?.third=="menu:68")
  val popupEye=Pose()
  for(curved in listOf(false,true)){
     val popupOwner=MagnifiedWindow(70,Pose(floatArrayOf(.5f,.15f,-1.2f)),1.8f,1.2f,1200,800,

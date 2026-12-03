@@ -17,3 +17,21 @@ internal class MagnifierContacts(private val points:MutableMap<String,Pair<Float
 
 /** Presentation and hit routing share this policy, including pinned panes. */
 internal fun magnifierSurfacesAllowed(enabled:Boolean,sceneActive:Boolean,workspaceOpen:Boolean)=enabled && sceneActive && !workspaceOpen
+
+
+/** Resolve the nearest visible support pane, retaining the first valid eye contact per pane. */
+internal fun foregroundPaneGaze(
+    panes:List<Pair<String,MagnifiedWindow>>,
+    eyeRays:List<Pair<FloatArray,FloatArray>>,
+    units:Float,
+    desktopDepth:(Int)->Float?,
+):Triple<MagnifiedWindow,Pair<Float,Float>,String>? =
+    panes.mapNotNull{(key,window)->
+        eyeRays.indices.firstNotNullOfOrNull{i->
+            val (origin,direction)=eyeRays[i]
+            val depth=surfaceRayDistance(window.pose,window.width,window.height,window.mesh,origin,direction)
+                ?: return@firstNotNullOfOrNull null
+            val behindDesktop=!key.startsWith("menu:") && desktopDepth(i)?.let{it+.002f*units<depth}==true
+            if(behindDesktop)null else magnifierPoint(window,origin,direction)?.let{uv->depth to Triple(window,uv,key)}
+        }
+    }.minByOrNull{it.first}?.second

@@ -25,12 +25,15 @@ import java.nio.IntBuffer
 @OptIn(androidx.xr.scenecore.ExperimentalSurfaceEntityPixelDimensionsApi::class)
 internal class MonitorWarp(
     private val journalKey:String="desktop",
+    private val detachOutput:(Surface)->Unit={},
     private val retireSurface:(NativeTag,()->Unit)->Unit={_,retire->retire()},
 ) : AutoCloseable {
     var mesh: MonitorMesh? = null
         private set
     val needsCurvedSurface get()=retainedCurved==null
     private var curvedGeneration=0
+    private val curvedLifecycle=NativeSurfaceLifecycle{tag(true)}
+    private var curvedOutput:Surface?=null
     private fun tag(curved:Boolean=mesh!=null)=NativeTag(journalKey,generation=curvedGeneration,curved=curved)
     private fun Entity.show(target:String,value:Boolean)=NativeJournal.enabled(tag(target=="curved"),target,value){setEnabled(value)}
     private var qualitySize:Pair<Int,Int>?=null
@@ -76,6 +79,7 @@ internal class MonitorWarp(
     fun setVisible(visible:Boolean) {
         if(shown==visible)return
         shown=visible
+        if(!visible)curvedLifecycle.hide()
         applyVisibility()
     }
     private fun applyVisibility() {
@@ -121,6 +125,29 @@ internal class MonitorWarp(
     private var hoverGap=0L
     val outputSurface: Surface? get() = live?.getSurface()
     val displayEntity: SurfaceEntity? get()=input
+    fun noteOutputBound(surface:Surface) {
+        if(mesh!=null && outputSurface===surface){
+            check(curvedLifecycle.attachProducer())
+            curvedOutput=surface
+        }else if(curvedOutput!=null){
+            curvedLifecycle.producerDetached()
+            curvedLifecycle.hide()
+            curvedOutput=null
+        }
+    }
+
+    fun noteOutputDetached(surface:Surface) {
+        if(curvedOutput===surface){
+            curvedLifecycle.producerDetached()
+            curvedOutput=null
+        }
+    }
+
+    fun notePresented(surface:Surface) {
+        if(outputSurface!==surface)return
+        if(curvedOutput===surface && shown)check(curvedLifecycle.present())
+        NativeJournal.record(tag(),"presented","surface=${System.identityHashCode(surface)}")
+    }
     fun submittedGeometry():SubmittedDesktop? {
         val pose=input?.liveOrNull()?.getPose()?.toWorkspacePose() ?: return null
         if(!shown || flatWidth<=0f || flatHeight<=0f)return null
@@ -172,6 +199,7 @@ internal class MonitorWarp(
             return
         }
         val old = curvedInput
+        check(curvedLifecycle.attachInput())
         curvedInput = next
         curvedInputPlacement=NativeNodeState(next.entity,tag(),"collider")
         place()
@@ -400,18 +428,21 @@ internal class MonitorWarp(
                     // Creation already submits the initial mesh. Do not immediately replace it.
                     recentShapes.retain(shape)
                     curvedGeneration++
+                    check(curvedLifecycle.allocate())
                     journalShape(tag(true),shape)
-                    val created = NativeJournal.native(tag(true),"create","target=curved"){SurfaceEntity.create(session,
+                    val created = try { NativeJournal.native(tag(true),"create","target=curved"){SurfaceEntity.create(session,
                         shape = shape, pose = original.getPose(), parent = null,
                         superSampling = SurfaceEntity.SuperSampling.NONE,
                         mediaBlendingMode = SurfaceEntity.MediaBlendingMode.OPAQUE)}
+                    }catch(failure:Throwable){curvedLifecycle.allocationFailed();throw failure}
+                    curvedLifecycle.allocated()
+                    retainedCurved = created
+                    countRetiredCurved=NativeJournal.videoAllocated(tag(true))
                     created.show("curved",false)
                     created.setScale(original.getScale())
                     val pointer = SpatialPointerComponent.create(session)
                     NativeJournal.native(tag(true),"pointer-attach","target=curved"){check(created.addComponent(pointer))}
                     pointer.spatialPointerIcon = SpatialPointerIcon.NONE
-                    retainedCurved = created
-                    countRetiredCurved=NativeJournal.videoAllocated(tag(true))
                     curvedState = NativeNodeState(created,tag(true),"curved")
                     appliedShape = shape
                 }
@@ -421,6 +452,7 @@ internal class MonitorWarp(
             } else submit()
             val target = checkNotNull(retainedCurved)
             applyPixels(target, placement)
+            if(curvedLifecycle.state==NativeSurfaceState.TextureInit)check(curvedLifecycle.textureSettled())
             appliedCutouts=cutouts
             videoOrigin=origin
             live=target;syncCurvedPose(original);curvedState?.enabled(shown)
@@ -432,19 +464,25 @@ internal class MonitorWarp(
 
     @SuppressLint("RestrictedApi")
     override fun close() {
-        // The producer is detached by the desktop owner before closing the warp.
-        curvedInput?.detach(); curvedInput = null;curvedInputPlacement=null
         retainedCurved?.let { surface->
             val retiredTag=tag(true)
             val countRetired=countRetiredCurved
-            if(surface.isDisposed)countRetired?.invoke(false) else {
-                surface.show("curved",false)
-                retireSurface(retiredTag) {
-                    val retained=!surface.isDisposed
-                    if(retained)NativeJournal.native(retiredTag,"parent","target=curved attached=false"){surface.parent=null}
-                    countRetired?.invoke(retained)
+            curvedLifecycle.retire(object:NativeVideoPort{
+                override fun detachProducer(){curvedOutput?.let(detachOutput);curvedOutput=null}
+                override fun detachInput(){
+                    curvedInput?.detach();curvedInput=null;curvedInputPlacement=null
                 }
-            }
+                override fun releaseGeometry(){
+                    if(surface.isDisposed)countRetired?.invoke(false) else {
+                        surface.show("curved",false)
+                        retireSurface(retiredTag) {
+                            val retained=!surface.isDisposed
+                            if(retained)NativeJournal.native(retiredTag,"parent","target=curved attached=false"){surface.parent=null}
+                            countRetired?.invoke(retained)
+                        }
+                    }
+                }
+            })
         }
         retainedCurved=null;curvedState=null;countRetiredCurved=null
         pixelTarget=null;pixelSize=null

@@ -116,6 +116,12 @@ fun main() {
  check(menuInfo.hover(onMenu.first,onMenu.second,mapOf(360L to listOf(contextMenu)))?.window?.windowId==360L)
  check(menuInfo.copy(windows=listOf(contextMenu,beneath,menuOwner)).hover(onMenu.first,onMenu.second,mapOf(360L to listOf(contextMenu)))?.window?.windowId==362L)
  check(menuInfo.hover(1500f/4000f,700f/2000f,mapOf(360L to listOf(contextMenu)))?.window?.windowId==361L)
+ val testRays=listOf(floatArrayOf(0f,0f,0f) to floatArrayOf(0f,0f,-1f))
+ val behind=MagnifiedWindow(68,Pose(floatArrayOf(0f,0f,-2f)),.5f,.5f,500,500)
+ val near=behind.copy(id=69,pose=Pose(floatArrayOf(0f,0f,-.7f)))
+ check(foregroundPaneGaze(listOf("behind" to behind),testRays,1f){1f}==null)
+ check(foregroundPaneGaze(listOf("behind" to behind,"reference" to near),testRays,1f){1f}?.third=="reference")
+ check(foregroundPaneGaze(listOf("menu:68" to behind),testRays,1f){1f}?.third=="menu:68")
  val popupEye=Pose()
  for(curved in listOf(false,true)){
     val popupOwner=MagnifiedWindow(70,Pose(floatArrayOf(.5f,.15f,-1.2f)),1.8f,1.2f,1200,800,

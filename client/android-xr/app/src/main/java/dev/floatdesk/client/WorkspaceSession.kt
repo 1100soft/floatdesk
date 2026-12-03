@@ -1,7 +1,9 @@
 package dev.floatdesk.client
 
 import androidx.compose.runtime.Composable
+import android.util.Log
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -10,9 +12,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.xr.runtime.Config
+import androidx.xr.runtime.DeviceTrackingMode
+import androidx.xr.runtime.HandTrackingMode
 import androidx.xr.runtime.Session
+import androidx.xr.scenecore.Entity
+import androidx.xr.scenecore.Space
 import androidx.xr.scenecore.SpatialCapability
 import androidx.xr.scenecore.scene
+import dev.floatdesk.client.net.DeskConnection
+import kotlinx.coroutines.delay
 import java.util.function.Consumer
 
 internal data class WorkspaceSessionState(val resumed:Boolean,val spatialUiAvailable:Boolean)
@@ -48,4 +57,60 @@ internal fun observeWorkspaceSession(
         }
     }
     return WorkspaceSessionState(resumed,spatialUiAvailable)
+}
+
+
+/** Coordinate XR readiness, Full Space recovery and reuse of an attached workspace root. */
+@Composable
+internal fun CoordinateWorkspaceWake(
+    session:Session?,
+    deviceInteractive:Boolean,
+    activityResumed:Boolean,
+    xrResumed:Boolean,
+    spatialUiAvailable:Boolean,
+    connection:DeskConnection,
+    sceneActive:()->Boolean,
+    onSuspended:()->Unit,
+    onSceneActive:(Boolean)->Unit,
+    generation:()->Int,
+    desktopRoot:()->Entity?,
+    onDetachedRoot:()->Unit,
+) {
+    LaunchedEffect(deviceInteractive,activityResumed,xrResumed){
+        if(!deviceInteractive || !activityResumed || !xrResumed)onSuspended()
+    }
+    LaunchedEffect(deviceInteractive,activityResumed,xrResumed,spatialUiAvailable){
+        val ready=deviceInteractive && activityResumed && xrResumed && spatialUiAvailable
+        if(ready)delay(350) // Full Space capabilities can briefly flap during transition.
+        Log.i("FloatdeskWake","ready=$ready interactive=$deviceInteractive activity_resumed=$activityResumed xr_resumed=$xrResumed spatial_available=$spatialUiAvailable")
+        onSceneActive(ready)
+        connection.setRenderingActive(ready)
+    }
+    LaunchedEffect(session,deviceInteractive,activityResumed,spatialUiAvailable){
+        val current=session ?: return@LaunchedEffect
+        if(!deviceInteractive || !activityResumed)return@LaunchedEffect
+        // A resumed session can still be showing the Home Space panel.
+        while(!sceneActive() || !spatialUiAvailable){
+            runCatching{current.scene.requestFullSpace()}.onFailure{Log.w("Floatdesk","Full-space recovery request failed",it)}
+            delay(1000)
+        }
+    }
+    LaunchedEffect(session,sceneActive()){
+        val current=session ?: return@LaunchedEffect
+        if(!sceneActive())return@LaunchedEffect
+        Log.i("Floatdesk","scene recovery generation=${generation()}")
+        connection.recoverRenderingOutputs()
+        val hands=runCatching { current.configure(Config.Builder(current.config).setHandTracking(HandTrackingMode.BOTH).build()) }
+        val head=runCatching { current.configure(Config.Builder(current.config).setDeviceTracking(DeviceTrackingMode.SPATIAL).build()) }
+        Log.i("Floatdesk","tracking activation hands=$hands head=$head")
+        // Preserve native parents and materials when the original root survives.
+        delay(2500)
+        val root=desktopRoot().liveOrNull()
+        val attached=root!=null && runCatching{root.getScale(Space.ACTIVITY)}.isSuccess
+        if(!attached){
+            onDetachedRoot()
+            Log.w("Floatdesk","Rebuilding detached XR workspace after wake generation=${generation()}")
+            connection.recoverRenderingOutputs()
+        }
+    }
 }

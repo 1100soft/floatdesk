@@ -109,6 +109,13 @@ The wearer reported successful support rescaling, Reset support and magnifier re
 
 The compositor already serialized mesh submissions with EGL draws. Its primary output and mirror binding and teardown could still run alongside a submission. Those operations now share the draw lock. The XR thread retries on a later frame if the lock is held, and closed compositors decline submissions. This closes an identified race. The available crash stack cannot establish whether that race triggered the fault. On the installed build, the offscreen headset checks passed EGL output handoff, idle decoder switching and sharpening. The XR cold-start check observed desktop attachment, journal output and a presented pane in PID 25441. Report: `.agent-artifacts/headset-matrix/matrix-20261203T181525.md`. Wearer verification of curved desktop resizing and projection switching is pending.
 
+## Additional command-stream overflows, 3–4 December 2026 headset time
+
+- PID 21993 aborted at 21:14:26 on 3 December. Filament reported 3,185,024 bytes used and 39,296 bytes of overflow. Report: `.agent-artifacts/crash-reports/xr-crash-20261203-222907-pid21993.txt`.
+- PID 3605 aborted at 00:37:57 on 4 December. Filament reported 3,660,176 bytes used and 514,448 bytes of overflow. The process had passed the cold-start matrix before the failure. Report: `.agent-artifacts/crash-reports/xr-crash-20261203-222908-pid3605.txt`.
+
+The main buffer had rotated before either report was collected. The stacks identify Filament command-stream exhaustion. The preceding SceneCore operations and any wearer action are unknown. The later PID 9183 was running when the reports were collected.
+
 ## Reported routes to keep in the device matrix
 
 - Open and close Workspace, especially while a curved pane is visible. Enter Layout with guides and resize handles active. Toggle diagnostics during active streaming.

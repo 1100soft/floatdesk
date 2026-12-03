@@ -175,12 +175,23 @@ internal fun paneFrontRadius(pane:MagnifiedWindow,viewer:Pose):Float{
     return distance(nearest,localEye)
 }
 
-/** Keep the supporting surface inside the desktop sphere along every overlapping eye ray. */
-internal fun placePaneInsideDesktop(window:MagnifiedWindow,viewer:Pose,desktopRadius:Float?,previous:MagnifiedWindow?=null):MagnifiedWindow {
-    val radius=desktopRadius?.takeIf{it.isFinite() && it>0f} ?: return window
+private fun desktopPaneLimit(window:MagnifiedWindow,desktopRadius:Float?):Float? {
+    val radius=desktopRadius?.takeIf{it.isFinite() && it>0f} ?: return null
     val nominal=window.nominalLayerDistanceM ?: window.layerDistanceM
     val clearance=window.units*(ViewLayers.DesktopDistanceM-nominal).coerceAtLeast(.015f)
-    val limit=(radius-maxOf(clearance,radius*.035f)).coerceAtLeast(radius*.5f)
+    return (radius-maxOf(clearance,radius*.035f)).coerceAtLeast(radius*.5f)
+}
+
+/** Scale the centered retained sphere without changing its angular footprint. */
+internal fun retainedDesktopClearanceScale(window:MagnifiedWindow,canvas:MonitorMesh,desktopRadius:Float?):Float {
+    val limit=desktopPaneLimit(window,desktopRadius) ?: return 1f
+    return (limit/canvas.geometryRadius).coerceAtMost(1f)
+}
+
+/** Keep the supporting surface inside the desktop sphere along every overlapping eye ray. */
+internal fun placePaneInsideDesktop(window:MagnifiedWindow,viewer:Pose,desktopRadius:Float?,previous:MagnifiedWindow?=null):MagnifiedWindow {
+    val limit=desktopPaneLimit(window,desktopRadius) ?: return window
+    val nominal=window.nominalLayerDistanceM ?: window.layerDistanceM
     val ray=FloatArray(3){window.pose.position[it]-viewer.position[it]}
     val range=sqrt(ray.sumOf{(it*it).toDouble()}).toFloat()
     if(range<.0001f)return window

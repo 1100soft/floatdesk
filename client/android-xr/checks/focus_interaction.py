@@ -208,6 +208,22 @@ fun main() {
  val logicalScreens=CursorTopology(screenPatches).logicalPixels().patches
  check(logicalScreens[0].viewBounds.right==logicalScreens[1].viewBounds.left)
  check(logicalScreens[1].sourceAt(25f to 250f)?.first?.let{abs(it-25f)<.0001f}==true)
+ // A contained magnifier uses a single desktop projection across its aperture.
+ val containedPose=Pose(floatArrayOf(.3f,.1f,-.7f))
+ val containedSource=FocusRect(0f,0f,200f,150f)
+ fun containedPatch(project:((FloatArray)->Pair<Float,Float>?)?=null)=
+     cursorPatches("mag",containedPose,.3f,.2f,null,containedSource,Pose(),
+         front=true,projectBounds=true,containedProjection=project).single()
+ val ordinary=containedPatch()
+ check(containedPatch{p->if(p[0]>.3f)null else 4f to 4f}==ordinary)
+ val largeDesktop=Pose(floatArrayOf(0f,0f,-1.4f))
+ val largeMesh=MonitorMesh(3.2f,1.8f,floatArrayOf(0f,0f,1.4f),focus=floatArrayOf(.7f,.1f))
+ val projection=containedCursorProjection(largeDesktop,largeMesh,Pose(),fullDesktopPatch.viewBounds){u,v->u to v}
+ val exact=containedPatch(projection)
+ check(exact!=ordinary)
+ val logicalOverlap=CursorTopology(screenPatches+exact).logicalPixels().patches.last()
+ check(logicalOverlap.viewBounds.left>fullDesktopPatch.source.left)
+ check(logicalOverlap.viewBounds.right<fullDesktopPatch.source.right)
  val videoGlow=videoCursorGlow(.25f to .75f,FocusRect(.25f,.1f,.75f,.9f),1f,2f,2f)!!
  check(abs(videoGlow.u-.375f)<.0001f && abs(videoGlow.v-.70f)<.0001f)
  check(abs(videoGlow.radiusU-.018f)<.0001f && abs(videoGlow.radiusV-.0144f)<.0001f)

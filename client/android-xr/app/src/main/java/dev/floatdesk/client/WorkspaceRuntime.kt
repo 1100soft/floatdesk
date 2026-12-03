@@ -1870,24 +1870,27 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     continue
                 }
                 if(topologyEnabled && head!=null && desktop!=null && sourceBounds!=null && regions.isNotEmpty()){
-                    fun desktopPatches(view:Pose):List<CursorPatch> =
+                    fun desktopPatch(view:Pose):CursorPatch? =
                         cursorPatches("desktop",desktop.pose,desktop.width,desktop.height,desktop.mesh,sourceBounds,
-                            view,divisions=1,projectBounds=true).firstOrNull()
-                            ?.copy(depth=ViewLayers.DesktopDistanceM)
-                            ?.desktopScreens(regions.map{it.first}).orEmpty()
-                    val canonicalDesktop=desktopPatches(mapViewer ?: head).filter{it.valid()}
-                    if(canonicalDesktop.isEmpty()){
+                            view,divisions=1,projectBounds=true).firstOrNull()?.takeIf{it.valid()}
+                    val base=desktopPatch(mapViewer ?: head) ?: run{
                         mapViewer=head
-                        patches+=desktopPatches(head)
-                    }else patches+=canonicalDesktop
+                        desktopPatch(head)
+                    }
+                    val cursorView=mapViewer ?: head
+                    if(base!=null)patches+=base.copy(depth=ViewLayers.DesktopDistanceM).desktopScreens(regions.map{it.first})
+                    val containedProjection=if(base!=null && desktop.mesh!=null)
+                        containedCursorProjection(desktop.pose,desktop.mesh,cursorView,base.viewBounds,mapping::extendedDesktopPoint)
+                        else null
                     for(submission in submittedSurfaces.visiblePanes()){
                         val key=submission.key
                         val pane=submission.geometry
                         if(!includeSubmittedPane(key,workspace))continue
                         val source=if(key=="reference")mapping?.sourceBounds else submission.source
                         if(source==null)continue
-                        patches+=cursorPatches(key,pane.pose,pane.width,pane.height,pane.mesh,source,mapViewer!!,
-                            region=magnifierContentRect(pane),front=true,projectBounds=true).map{it.copy(depth=pane.layerDistanceM)}
+                        patches+=cursorPatches(key,pane.pose,pane.width,pane.height,pane.mesh,source,cursorView,
+                            region=magnifierContentRect(pane),front=true,projectBounds=true,
+                            containedProjection=containedProjection?.takeIf{workspace.fixedMagnifiers.any{it.id==key}}).map{it.copy(depth=pane.layerDistanceM)}
                     }
                 }
                 val topology=CursorTopology(patches).logicalPixels()

@@ -685,6 +685,35 @@ mod tests {
         assert_eq!(r.virtual_position(), Some([0.5, 2.]));
     }
     #[test]
+    fn physical_motion_enters_and_leaves_a_contained_foreground_pane() {
+        let desktop = Surface {
+            key: "desktop".into(),
+            points: [[0., 0.], [100., 0.], [100., 100.], [0., 100.]],
+            source: [0., 0., 100., 100.],
+            depth: 2.,
+        };
+        let magnifier = Surface {
+            key: "magnifier".into(),
+            points: [[30., 30.], [70., 30.], [70., 70.], [30., 70.]],
+            source: [0., 0., 100., 100.],
+            depth: 1.,
+        };
+        let surfaces = [desktop, magnifier];
+        let mut router = Router::default();
+        let root = [20., 50.];
+        assert!(router.claim_exact(&surfaces, "desktop", root));
+        router
+            .advance(&surfaces, root, [20., 0.], [1., 1.])
+            .unwrap();
+        assert_eq!(router.location(&surfaces).unwrap().0, "magnifier");
+        assert_eq!(router.virtual_position(), Some([40., 50.]));
+        router
+            .advance(&surfaces, root, [40., 0.], [1., 1.])
+            .unwrap();
+        assert_eq!(router.location(&surfaces).unwrap().0, "desktop");
+        assert_eq!(router.virtual_position(), Some([80., 50.]));
+    }
+    #[test]
     fn invalid_maps_rejected() {
         assert!(!pane(0., f64::NAN, [0., 0., 1., 1.]).valid());
     }

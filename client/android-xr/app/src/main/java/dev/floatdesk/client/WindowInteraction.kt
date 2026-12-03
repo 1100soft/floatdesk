@@ -16,7 +16,7 @@ internal object WindowInteractionPolicy {
     const val GridEdgeFraction=.12f
 }
 internal data class WindowMove(val id:Long,val x:Int,val y:Int,val width:Int?=null,val height:Int?=null)
-internal data class WindowGrabUpdate(val move:WindowMove?=null,val preview:WindowMove?=null)
+internal data class WindowGrabUpdate(val move:WindowMove?=null,val preview:WindowMove?=null,val suppressFocus:Boolean=false)
 internal fun snapWindowMove(window:DesktopWindow,x:Int,y:Int,info:WorkspaceInfo):WindowMove {
     val tolerance=(minOf(window.width,window.height)*WindowInteractionPolicy.SnapFraction).coerceAtLeast(1f)
     val xs=info.screens.flatMap{listOf(it.x,it.x+it.width/2,it.x+it.width)}+info.windows.filter{it.id!=window.id}.flatMap{listOf(it.x,it.x+it.width)}
@@ -29,7 +29,7 @@ internal fun snapWindowMove(window:DesktopWindow,x:Int,y:Int,info:WorkspaceInfo)
 }
 /** Shared saved pinch policy for dragging desktop windows; menus open on hover, not on a held pinch. */
 internal class WindowGrabController(private val thresholds:()->PinchThresholds){
-    private data class Hold(val side:String,val aimSide:String,val window:DesktopWindow,val u:Float,val v:Float,val at:Long,val layout:WorkspaceInfo,var outsideAt:Long?=null,var moved:Boolean=false,var candidate:WindowMove?=null)
+    private data class Hold(val side:String,val aimSide:String,val window:DesktopWindow,val u:Float,val v:Float,val at:Long,val layout:WorkspaceInfo,var outsideAt:Long?=null,var leftTapSlop:Boolean=false,var moved:Boolean=false,var candidate:WindowMove?=null)
     private var hold:Hold?=null
     private val closed=mutableMapOf<String,Boolean>()
     private val pending=mutableMapOf<String,Long>()
@@ -39,7 +39,7 @@ internal class WindowGrabController(private val thresholds:()->PinchThresholds){
     val aimSide get()=hold?.aimSide
     val handSide get()=hold?.side
     val preview get()=hold?.candidate
-    fun update(now:Long,enabled:Boolean,blocked:Boolean,samples:Map<String,FingerPinch>,hover:Map<String,FocusHover>,info:WorkspaceInfo?):WindowGrabUpdate {
+    fun update(now:Long,enabled:Boolean,blocked:Boolean,samples:Map<String,FingerPinch>,hover:Map<String,FocusHover>,info:WorkspaceInfo?,dragPoint:Pair<Float,Float>?=null):WindowGrabUpdate {
         closed.keys.retainAll(samples.keys)
         val presses=samples.mapValues{(side,sample)->
             val down=thresholds().indexClosed(side,sample.indexMetres)
@@ -52,20 +52,22 @@ internal class WindowGrabController(private val thresholds:()->PinchThresholds){
         val bounds=info.bounds() ?: return WindowGrabUpdate()
         hold?.let {h->
             if(h.side !in samples){hold=null;return WindowGrabUpdate()}
-            val contact=hover[h.aimSide]?.window ?: hover[h.aimSide]?.screen
+            val hovered=hover[h.aimSide]?.let { it.window ?: it.screen }
+            val contact=dragPoint ?: hovered?.let { it.contactU to it.contactV }
             val released=closed[h.side]!=true
             if(contact!=null && !released){
-                val dx=((contact.contactU-h.u)*bounds[2]).roundToInt()
-                val dy=((contact.contactV-h.v)*bounds[3]).roundToInt()
+                val dx=((contact.first-h.u)*bounds[2]).roundToInt()
+                val dy=((contact.second-h.v)*bounds[3]).roundToInt()
                 val slop=minOf(bounds[2],bounds[3])*WindowInteractionPolicy.SlopFraction
                 if(abs(dx)>slop || abs(dy)>slop){
+                    h.leftTapSlop=true
                     if(h.outsideAt==null)h.outsideAt=now
                     if(now-h.outsideAt!!>=WindowInteractionPolicy.MotionConfirmMs)h.moved=true
                 }else h.outsideAt=null
-                if(h.moved)h.candidate=snapWindowDrop(h.window,h.window.x+dx,h.window.y+dy,contact.contactU,contact.contactV,h.layout)
+                if(h.moved)h.candidate=snapWindowDrop(h.window,h.window.x+dx,h.window.y+dy,contact.first,contact.second,h.layout)
             }
-            if(released){hold=null;return WindowGrabUpdate(move=h.candidate)}
-            return WindowGrabUpdate(preview=h.candidate)
+            if(released){hold=null;return WindowGrabUpdate(move=h.candidate,suppressFocus=h.leftTapSlop)}
+            return WindowGrabUpdate(preview=h.candidate,suppressFocus=h.leftTapSlop)
         }
         for(side in pending.keys.toList()){
             val aiming=hover[side]?.let{side to it} ?: hover.entries.singleOrNull()?.let{it.key to it.value} ?: continue
@@ -133,7 +135,7 @@ internal class WindowDragRay {
         val center=transformPoint(desktop.pose,floatArrayOf((u-.5f)*desktop.physicalWidthM,(.5f-v)*desktop.physicalHeightM,.02f*units))
         val width=source.width.toFloat()/bounds[2]*desktop.physicalWidthM;val height=source.height.toFloat()/bounds[3]*desktop.physicalHeightM
         val pane=MagnifiedWindow(source.id,desktop.pose.copy(position=center),width,height,source.width,source.height,false,units=units,fixed=true,requestedPosition=center)
-        val contact=transformPoint(desktop.pose,hit.local)
+        val contact=transformPoint(desktop.pose,pointerSurfacePoint(hit,desktop.physicalWidthM,desktop.physicalHeightM,mesh))
         val direction=FloatArray(3){contact[it]-hand.position[it]}
         drag.begin(pane,viewer,hand.position,direction,contact,hand.position)
         anchor=Anchor(side,aimSide,desktop,viewer,hit.u,hit.v,project(center,desktop,viewer),pane,hit.spaceKey);this.pane=pane

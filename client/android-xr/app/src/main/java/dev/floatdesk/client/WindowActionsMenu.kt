@@ -21,24 +21,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 
-internal object WindowMenuLayout {
-    val grids = listOf(1 to 1, 2 to 1, 1 to 2, 2 to 2, 3 to 1, 1 to 3, 3 to 2, 2 to 3, 3 to 3)
-    const val columns = 3
-    const val cellM = .055f
-    const val gapM = .006f
-    val gridRows get() = (grids.size + columns - 1) / columns
-    fun toolbarButtons(magnifier: Boolean) = if (magnifier) 7 else 4
-    /** Sizes in units of one button cell, for a gap of [gap] cells. */
-    fun toolbarWidth(magnifier: Boolean, gap: Float) = toolbarButtons(magnifier) + (toolbarButtons(magnifier) + 1) * gap + if (magnifier) 2 * gap else 0f
-    fun buttonCenter(index:Int,magnifier:Boolean,gap:Float):Float {
-        val separator=if(magnifier && index>=3)2*gap else 0f
-        return gap+.5f+index*(1+gap)+separator-toolbarWidth(magnifier,gap)*.5f
-    }
-    fun toolbarHeight(gap: Float) = 1 + 2 * gap
-    fun gridWidth(gap: Float) = columns + (columns + 1) * gap
-    fun gridHeight(gap: Float) = gridRows + (gridRows + 1) * gap
-}
-
 internal data class WindowToolbarTooltip(val label:String,val index:Int)
 
 private val ToolbarSurface = Color(0xFF1B2229)

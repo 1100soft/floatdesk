@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 
-from production_sources import ROOT,application_sources,kotlin_body,marker
+from production_sources import application_sources,kotlin_body,marker,submitted_desktop
 source = application_sources()
 def section(start, end):
     start=start.replace('private ','internal ');end=end.replace('private ','internal ')
@@ -48,9 +48,9 @@ code += section('internal data class PalmPanelState', 'internal fun Vector3.toAr
 code += section('private fun palmRayPoint(', '/** Direct fingertip contact')
 code += section('private class PalmPoke', '/** Find the parent')
 code += '\n'.join(line for line in (Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client/GrabInteraction.kt').read_text().splitlines() if not line.startswith(('package ', 'import ')))
-registry_source=(ROOT/'SubmittedSurfaces.kt').read_text()
-code += registry_source[marker(registry_source,'internal data class SubmittedDesktop('):marker(registry_source,'/** Scene-thread registry')]
-code += section('internal fun gazePointerTarget(', 'private class FollowLock(')
+code += submitted_desktop()
+code += kotlin_body('DesktopSurfaceInteraction.kt')
+code += section('internal fun dot4(', 'private class FollowLock(')
 code += section('private fun palmNormal(', 'private fun openViewpoint(')
 code += section('private fun openPalm(', 'private fun readHand(')
 code += section('internal fun dot(a: FloatArray', 'private fun Pose.toRuntimePose(')

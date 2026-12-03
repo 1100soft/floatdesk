@@ -14,3 +14,11 @@ def application_sources():
 def native_journal():
     """The platform-free journal, compiled whole into any check whose production code records native operations."""
     return (ROOT/'NativeJournal.kt').read_text().split('\n',1)[1]+'\n'
+
+
+def kotlin_body(name):
+    """Include a whole Kotlin file in a check's package with its platform substitutes."""
+    source = (ROOT / name).read_text()
+    return "\n".join(
+        line for line in source.splitlines() if not line.startswith(("package ", "import "))
+    ) + "\n"

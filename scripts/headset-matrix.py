@@ -47,7 +47,7 @@ MANUAL = [
     ),
     (
         "child-open-resize-close",
-        "In Mountlet, open a child window, resize it with the corner handle, then close it. Repeat three times.",
+        "Open Mountlet Files, resize the magnifier while Files is open, then close Files. Check that Files stays in front and disappears on close. Repeat three times.",
     ),
     (
         "nested-menus",

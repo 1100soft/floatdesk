@@ -100,6 +100,13 @@ On 3 December the wearer saw no crash but reported that short Mountlet Files win
 
 A later run on 3 December reproduced the placement issue after the native chord fix. SplitEngine reported unknown material 423 at 04:12:23.229 headset time in PID 16310. Both retained children had hidden and detached their capture; a desktop shape summary immediately preceded the error. Ticket 20 reattached one existing child output after the error timestamp, with no new child canvas allocation recorded around the abort. The restarted process replaced both child canvases when the tall Files window opened, then paused video at Android thermal level 4 at 04:14:44.625. This verifies critical thermal pressure during the run. It does not isolate a cause for the pause. The wearer subsequently confirmed that fitting ahead of the parent's full retained canvas bounds put the short child in front. The crash and thermal routes still need investigation. Report: `.agent-artifacts/crash-reports/xr-crash-20261203-011716-pid16310.txt`.
 
+## Desktop shape crash follow-up, 3 December 2026
+
+The wearer reported successful support rescaling, Reset support and magnifier resizing with Mountlet Files open. The device crash buffer also held two earlier Floatdesk failures. The triggering actions are unknown.
+
+- PID 16757 aborted at 19:20:52 headset time. SplitEngine reported that renderable entity 1334 did not exist. Report: `.agent-artifacts/crash-reports/xr-crash-20261203-175211-pid16757.txt`.
+- PID 18468 faulted at 20:28:54 headset time with SIGSEGV in Impress while `MonitorWarp.applyShape` submitted a custom desktop mesh. The stack includes `DeskConnection.tryDesktopShapeUpdate` and `NativeMeshBudget.trySubmit`, confirming it used the existing gate. No native journal for that PID survived in the main buffer, so the mesh generation, preceding transactions and the user action are unknown. Report: `.agent-artifacts/crash-reports/xr-crash-20261203-175159-pid18468.txt`.
+
 ## Reported routes to keep in the device matrix
 
 - Open and close Workspace, especially while a curved pane is visible. Enter Layout with guides and resize handles active. Toggle diagnostics during active streaming.

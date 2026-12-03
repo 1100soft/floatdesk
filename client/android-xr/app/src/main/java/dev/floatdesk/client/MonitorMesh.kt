@@ -102,6 +102,29 @@ internal class MonitorMesh(
         }
         return sqrt((geometryRadius*geometryRadius-longestSquared/3f).coerceAtLeast(0f))
     }
+    // A retained aperture masks the canvas in the compositor. Its native
+    // bounding box still spans every triangle in the retained canvas.
+    private val canvasBounds:Pair<FloatArray,FloatArray> by lazy {
+        if(sphericalAperture)requireNotNull(nativeBase).canvasBounds else {
+            val low=FloatArray(3){Float.POSITIVE_INFINITY}
+            val high=FloatArray(3){Float.NEGATIVE_INFINITY}
+            for(i in positions.indices){
+                val axis=i%3
+                low[axis]=minOf(low[axis],positions[i])
+                high[axis]=maxOf(high[axis],positions[i])
+            }
+            low to high
+        }
+    }
+
+    fun canvasNearDistance(point:FloatArray):Float {
+        val (low,high)=canvasBounds
+        return sqrt(point.indices.sumOf{axis->
+            val delta=point[axis]-point[axis].coerceIn(low[axis],high[axis])
+            (delta*delta).toDouble()
+        }).toFloat()
+    }
+
     val outline: List<FloatArray>
     init {
         require(width > 0f && height > 0f && width.isFinite() && height.isFinite() &&

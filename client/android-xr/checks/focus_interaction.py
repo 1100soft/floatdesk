@@ -41,6 +41,8 @@ fun main() {
  val coarseCanvas=MonitorMesh(4f,4f,floatArrayOf(0f,0f,1.2f),columns=8,rows=8)
  val shortAperture=coarseCanvas.forSphericalAperture(.55f,.18f)
  val longAperture=coarseCanvas.forSphericalAperture(.55f,1.4f)
+ check(shortAperture.canvasNearDistance(coarseCanvas.eye)==longAperture.canvasNearDistance(coarseCanvas.eye))
+ check(shortAperture.canvasNearDistance(coarseCanvas.eye)<shortAperture.innerRadius)
  check(shortAperture.innerRadius==coarseCanvas.innerRadius && longAperture.innerRadius==coarseCanvas.innerRadius)
  check(abs(shortAperture.uniformlyScaled(.7f).innerRadius-coarseCanvas.innerRadius*.7f)<.00001f)
  check(tallAperture.eye.contentEquals(squareSphere.eye))
@@ -121,7 +123,9 @@ fun main() {
     val largePopup=MagnifiedWindow(71,Pose(floatArrayOf(.7f,.3f,-1.1f)),1.4f,1.3f,400,350,
         spherical=curved,mesh=if(curved)MonitorMesh(1.4f,1.3f,floatArrayOf(-.7f,-.3f,1.1f)) else null)
     val foreground=foregroundMagnifierPopup(popupOwner,largePopup,popupEye,2f)
-    val ownerNear=paneFrontRadius(popupOwner,popupEye)
+    val ownerNear=if(curved)minOf(paneFrontRadius(popupOwner,popupEye),
+        popupOwner.mesh!!.canvasNearDistance(viewerInMonitor(popupEye.position,popupOwner.pose.position,popupOwner.pose.rotation)))
+        else paneFrontRadius(popupOwner,popupEye)
     val outline=foreground.mesh?.outline ?: listOf(
         floatArrayOf(-foreground.width/2,foreground.height/2,0f),floatArrayOf(foreground.width/2,foreground.height/2,0f),
         floatArrayOf(-foreground.width/2,-foreground.height/2,0f),floatArrayOf(foreground.width/2,-foreground.height/2,0f))

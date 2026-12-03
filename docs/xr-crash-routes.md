@@ -98,6 +98,8 @@ PID 10829 logged a Filament backend command-stream overflow at 01:32:56.219 head
 
 On 3 December the wearer saw no crash but reported that short Mountlet Files windows rendered behind both magnifiers until a tall Files window opened. PID 14902 recorded both child canvases being replaced for the tall extent at 03:39:22–23 headset time. Shorter windows then reused the larger canvases. The aperture's foreground depth calculation previously used the smaller logical sampling grid, which could overestimate the nearest depth of the retained native triangles. It now uses the native canvas chord bound. Wearer verification is pending.
 
+A later run on 3 December reproduced the placement issue after the native chord fix. SplitEngine reported unknown material 423 at 04:12:23.229 headset time in PID 16310. Both retained children had hidden and detached their capture; a desktop shape summary immediately preceded the error. Ticket 20 reattached one existing child output after the error timestamp, with no new child canvas allocation recorded around the abort. The restarted process replaced both child canvases when the tall Files window opened, then paused video at Android thermal level 4 at 04:14:44.625. This verifies critical thermal pressure during the run. It does not isolate a cause for the pause. The next depth change accounts for the parent's full retained canvas bounds as well as the visible triangle depths. Report: `.agent-artifacts/crash-reports/xr-crash-20261203-011716-pid16310.txt`.
+
 ## Reported routes to keep in the device matrix
 
 - Open and close Workspace, especially while a curved pane is visible. Enter Layout with guides and resize handles active. Toggle diagnostics during active streaming.

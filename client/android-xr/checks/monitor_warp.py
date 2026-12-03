@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from production_sources import native_journal,marker
+from production_sources import native_journal,marker,submitted_desktop
 
 folder = Path(__file__).parents[1] / 'app/src/main/java/dev/floatdesk/client'
 mesh = (folder/'MonitorMesh.kt').read_text().split('\n', 1)[1]+'\n'+(folder/'VideoGeometry.kt').read_text().split('\n',1)[1]
@@ -16,8 +16,7 @@ for namespace in ('androidx.xr.runtime.math.', 'androidx.xr.runtime.', 'androidx
 surface_input = surface_input.replace('dev.floatdesk.client.workspace.Pose', 'WorkspacePose')
 mesh += '\n' + surface_input
 mesh += '\n' + native_journal() + (folder/'NativeVideoSurface.kt').read_text().split('\n',1)[1]
-registry = (folder/'SubmittedSurfaces.kt').read_text()
-mesh += registry[marker(registry,'internal data class SubmittedDesktop('):marker(registry,'/** Scene-thread registry')].replace('val pose:Pose','val pose:WorkspacePose')
+mesh += submitted_desktop("WorkspacePose")
 warp = (folder/'MonitorWarp.kt').read_text()
 warp = warp[marker(warp,'internal class MonitorWarp'):].replace('@SuppressLint("RestrictedApi")', '').replace('androidx.xr.runtime.math.IntSize2d','IntSize2d').replace('android.os.SystemClock','SystemClock')
 stubs = '''

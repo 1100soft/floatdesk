@@ -14,3 +14,12 @@ def application_sources():
 def native_journal():
     """The platform-free journal, compiled whole into any check whose production code records native operations."""
     return (ROOT/'NativeJournal.kt').read_text().split('\n',1)[1]+'\n'
+
+
+def submitted_desktop(pose_type="Pose"):
+    """Compile the entire platform-free desktop record with the check's pose type."""
+    source = (ROOT / "SubmittedDesktop.kt").read_text()
+    declaration = "\n".join(
+        line for line in source.splitlines() if not line.startswith(("package ", "import "))
+    )
+    return declaration.replace("val pose:Pose", f"val pose:{pose_type}") + "\n"

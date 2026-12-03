@@ -97,7 +97,7 @@ Each item below exists because the alternative failed on the headset. Do not rev
 ## Assumptions that have been wrong
 
 - "The build passes and frames decode, so it works." Composition, depth, hit areas and input need a headset observation. Report them as unverified otherwise.
-- "`adb devices` is empty, so the headset is unplugged." See `.cursor/rules/adb-headset.mdc`: restart the server and check `lsusb` first.
+- An empty ADB list is a host observation. Restart ADB and check USB enumeration as described in [the headset connection rule](.cursor/rules/adb-headset.mdc). Even when both are empty, report that the host cannot see the headset. The wearer confirms the physical cable state.
 - "A pane reporting ready means its geometry is final." Readiness, first presentation and the cutout update are separate steps, and the cutout is deferred deliberately (`deferNativeMeshUpdates`).
 - "One crash fix covers the signature." The same SplitEngine abort has occurred on cold start, wake, child spawn and resize. Record each recurrence as the crash-route inventory describes.
 - "An X11 window ID identifies a pane." IDs change. Layout slots and pane keys persist.

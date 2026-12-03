@@ -114,12 +114,16 @@ def ensure_device(device):
     listed = device.call("devices", "-l")
     if "\tdevice" in listed or " device " in listed:
         return "adb had dropped the headset; restarting the server recovered it"
+    if any(state in listed.split() for state in ("unauthorized", "offline")):
+        raise SystemExit("ADB lists a device but its transport is unauthorized or offline.")
     usb = subprocess.run(["lsusb"], capture_output=True, text=True).stdout
-    if re.search(r"SM_I610|xrvst2|Galaxy XR", usb):
+    if re.search(r"SM_I610|xrvst2|Galaxy XR|04e8:6860", usb, re.IGNORECASE):
         raise SystemExit(
-            "The headset is on USB but adb does not list it. Check USB debugging authorization."
+            "USB lists the headset or a Samsung device in MTP mode, but ADB has no usable transport."
         )
-    raise SystemExit("The headset is absent from both adb and lsusb: it is unplugged.")
+    raise SystemExit(
+        "This host cannot see the headset in ADB or USB enumeration. Installation and device checks are blocked."
+    )
 
 
 def wait_for(device, pid, pattern, seconds):

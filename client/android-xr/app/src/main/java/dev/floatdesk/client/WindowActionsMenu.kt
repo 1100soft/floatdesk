@@ -1,5 +1,10 @@
 package dev.floatdesk.client
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.Canvas
@@ -13,36 +18,50 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-
-internal object WindowMenuLayout {
-    val grids = listOf(1 to 1, 2 to 1, 1 to 2, 2 to 2, 3 to 1, 1 to 3, 3 to 2, 2 to 3, 3 to 3)
-    const val columns = 3
-    const val cellM = .055f
-    const val gapM = .006f
-    val gridRows get() = (grids.size + columns - 1) / columns
-    fun toolbarButtons(magnifier: Boolean) = if (magnifier) 7 else 4
-    /** Sizes in units of one button cell, for a gap of [gap] cells. */
-    fun toolbarWidth(magnifier: Boolean, gap: Float) = toolbarButtons(magnifier) + (toolbarButtons(magnifier) + 1) * gap + if (magnifier) 2 * gap else 0f
-    fun buttonCenter(index:Int,magnifier:Boolean,gap:Float):Float {
-        val separator=if(magnifier && index>=3)2*gap else 0f
-        return gap+.5f+index*(1+gap)+separator-toolbarWidth(magnifier,gap)*.5f
-    }
-    fun toolbarHeight(gap: Float) = 1 + 2 * gap
-    fun gridWidth(gap: Float) = columns + (columns + 1) * gap
-    fun gridHeight(gap: Float) = gridRows + (gridRows + 1) * gap
-}
+import androidx.xr.compose.spatial.Subspace
+import androidx.xr.compose.subspace.SpatialPanel
+import androidx.xr.scenecore.PixelDensity
 
 internal data class WindowToolbarTooltip(val label:String,val index:Int)
 
 private val ToolbarSurface = Color(0xFF1B2229)
 private val SelectedCell = Color(0xFF2F7FA6)
+
+/** Draw the highlight in the same spatial UI layer as the toolbar it opens. */
+@Composable
+internal fun WindowToolbarIndicator(highlight: State<ToolbarStrip?>, density: Density, pixels: PixelDensity) {
+    val strip = highlight.value ?: return
+    Subspace {
+        SpatialPanel(modifier = placedPanel(strip.pose, strip.cell, strip.cell, density, pixels)) {
+            val phase by rememberInfiniteTransition(label = "Menu indicator").animateFloat(
+                initialValue = 0f, targetValue = 2f * Math.PI.toFloat(),
+                animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing)),
+                label = "Glow pulse",
+            )
+            Canvas(Modifier.fillMaxSize()) {
+                val pulse = .5f + .5f * kotlin.math.sin(phase)
+                val radius = size.minDimension * (.37f + .04f * pulse)
+                val glow = Brush.radialGradient(
+                    0f to Color(0xB8E6FCFF),
+                    .694f to Color(0x806FEFFF),
+                    .971f to Color(0x223EEFFF),
+                    1f to Color(0x003EEFFF),
+                    center = center, radius = radius,
+                )
+                drawCircle(glow, radius = radius, alpha = .65f + .2f * pulse)
+            }
+        }
+    }
+}
 
 /** One row above a window or magnifier; snap expands into [SnapGridMenu] below this row. */
 @Composable

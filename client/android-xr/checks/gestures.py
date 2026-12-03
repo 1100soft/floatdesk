@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 
-from production_sources import ROOT,application_sources,marker
+from production_sources import ROOT,application_sources,kotlin_body,marker
 source = application_sources()
 def section(start, end):
     start=start.replace('private ','internal ');end=end.replace('private ','internal ')
@@ -32,17 +32,14 @@ private class InputEvent { enum class Action { DOWN, MOVE, UP, CANCEL }; enum cl
 private data class SpatialInputEvent(val pointerType: String, val action: InputEvent.Action, val hitPosition: Vector3?, val source: InputEvent.Source = InputEvent.Source.HANDS)
 private object Log { fun i(tag: String, message: String) {} }
 '''
-guide_source = (Path(__file__).parents[1] / 'app/src/main/java/dev/floatdesk/client/GrabGuideRenderer.kt').read_text()
-stub += guide_source[marker(guide_source,'internal data class GrabGuide'):marker(guide_source,'/** Native meshes')]
+stub += kotlin_body('GrabGuide.kt')
 mesh_source = (Path(__file__).parents[1] / 'app/src/main/java/dev/floatdesk/client/MonitorMesh.kt').read_text().split('\n', 1)[1]
 guard_source = (Path(__file__).parents[1] / 'app/src/main/java/dev/floatdesk/client/TrackingGuard.kt').read_text().split('\n',1)[1]
 pointer_source = (Path(__file__).parents[1] / 'app/src/main/java/dev/floatdesk/client/PointerControl.kt').read_text().split('\n',1)[1]
 pinch_source=(Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client/MouseGestures.kt').read_text()
 stub=stub.replace("private ","internal ")
 code = mesh_source + guard_source + (Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client/PinchPolicy.kt').read_text().split('\n',1)[1] + pinch_source[marker(pinch_source,'internal fun mouseIndexContactMetres'):marker(pinch_source,'internal fun mouseMiddleContactMetres')] + stub + pointer_source
-window_menu=(Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client/WindowActionsMenu.kt').read_text()
 palm_menu=(Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client/PalmMenu.kt').read_text()
-code += window_menu[marker(window_menu,'internal object WindowMenuLayout'):marker(window_menu,'private val ToolbarSurface')]
 code += palm_menu[marker(palm_menu,'internal enum class PalmAction'):marker(palm_menu,'internal fun palmActionEnabled')]
 palm_editor=(Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client/PalmMenuEditor.kt').read_text()
 code += palm_editor[marker(palm_editor,'private const val PalmGridM'):marker(palm_editor,'    fun encode():String')].replace('abs(', 'kotlin.math.abs(')+ '}\n'

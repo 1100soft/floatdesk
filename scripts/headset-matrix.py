@@ -47,7 +47,7 @@ MANUAL = [
     ),
     (
         "child-open-resize-close",
-        "In Mountlet, open a child window, resize it with the corner handle, then close it. Repeat three times.",
+        "Open Mountlet Files, resize the magnifier while Files is open, then close Files. Check that Files stays in front and disappears on close. Repeat three times.",
     ),
     (
         "nested-menus",
@@ -115,7 +115,9 @@ def ensure_device(device):
     if "\tdevice" in listed or " device " in listed:
         return "adb had dropped the headset; restarting the server recovered it"
     if any(state in listed.split() for state in ("unauthorized", "offline")):
-        raise SystemExit("ADB lists a device but its transport is unauthorized or offline.")
+        raise SystemExit(
+            "ADB lists a device but its transport is unauthorized or offline."
+        )
     usb = subprocess.run(["lsusb"], capture_output=True, text=True).stdout
     if re.search(r"SM_I610|xrvst2|Galaxy XR|04e8:6860", usb, re.IGNORECASE):
         raise SystemExit(

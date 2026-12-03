@@ -14,3 +14,5 @@ Before telling the user the headset is not connected:
 3. Report what the host can see. If USB and ADB are both empty, say the headset did not enumerate on this host and installation is blocked. A connected cable can still fail to enumerate. If ADB reports `unauthorized` or `offline`, report that state. A cable's physical state comes from the wearer.
 
 Use `~/Android/Sdk/platform-tools/adb`. These commands need to run outside the sandbox so they can see USB.
+
+If enumeration is missing, check the host kernel log for the previously identified headset USB port. On 3 December 2026, port `3-5.2` repeatedly detected a device but failed descriptor or address setup with error `-71`, even after the kernel retried and power-cycled the port. This occurs before ADB starts. Report the enumeration error and the affected port.

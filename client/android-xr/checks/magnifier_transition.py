@@ -11,6 +11,8 @@ panel = (root / 'WindowMagnifierPanel.kt').read_text()
 assert 'entity.shape=' not in panel.replace(' ', '')
 assert 'resources.curvedInput?.entity ?: resources.entity' in panel
 assert 'curvedInput?.detach()' in panel
+assert 'requested.width/initialScale' in panel and 'requested.height/initialScale' in panel
+assert 'requested.width/scale<=canvas.width && requested.height/scale<=canvas.height' in panel
 assert panel.count('.updateGeometry(') == 1
 assert 'forSphericalAperture' in panel
 assert 'transparentFit=sphericalFit' in panel

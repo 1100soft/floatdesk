@@ -4,11 +4,10 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from production_sources import kotlin_body,marker
-root=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client'
+from production_sources import kotlin_body
 source='import kotlin.math.abs\nimport kotlin.math.round\n'+kotlin_body('ScreenArrangement.kt')+kotlin_body('media/ScreenPresentation.kt')
-focus=(root/'FocusInteraction.kt').read_text();source=source.replace('dev.floatdesk.client.FocusRect','FocusRect')+'\n'+focus[marker(focus,'internal data class FocusRect'):marker(focus,'internal data class FocusTarget')]
-code=source+'''
+source += kotlin_body('FocusRect.kt')
+code=source.replace('dev.floatdesk.client.FocusRect','FocusRect')+'''
 fun main() {
  val drop=ArrangementDropHistory()
  val a=DesktopScreen(100,0,100,100);val b=a.copy(x=150);val jitter=b.copy(x=158,y=8)

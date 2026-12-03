@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from production_sources import marker,submitted_desktop
+from production_sources import kotlin_body,marker,submitted_desktop
 
 root = Path(__file__).parents[1] / 'app/src/main/java/dev/floatdesk/client'
 panel = (root / 'WindowMagnifierPanel.kt').read_text()
@@ -32,10 +32,9 @@ source = (root / 'WindowMagnification.kt').read_text()
 start = marker(source,'internal fun sameNativePaneExtent(')
 end = marker(source,'/** Parent-first traversal', start)
 registry = (root / 'SubmittedSurfaces.kt').read_text().split('\n',1)[1]
-code = 'import kotlin.math.abs\n' + submitted_desktop() + registry + '''
+code = 'import kotlin.math.abs\n' + submitted_desktop() + kotlin_body('FocusRect.kt') + registry + '''
 internal class Pose
 internal class MonitorMesh
-internal data class FocusRect(val left:Float,val top:Float,val right:Float,val bottom:Float)
 internal data class MagnifiedWindow(val width:Float,val height:Float,val spherical:Boolean)
 ''' + source[start:end] + '''
 fun main() {

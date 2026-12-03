@@ -89,7 +89,10 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
             requested.mesh!=null && RenderPolicy.CustomMeshes
         val old=resources.rendered
         fun canKeepGeometry(requested:MagnifiedWindow)=resources.entity!=null && when {
-            usesChildAperture(requested)->resources.baseGeometry?.let{requested.width<=it.width && requested.height<=it.height}==true
+            usesChildAperture(requested)->resources.baseGeometry?.let{canvas->
+                val scale=retainedPaneDepthScale(requested.pose,projectionEye,requireNotNull(canvas.mesh))
+                requested.width/scale<=canvas.width && requested.height/scale<=canvas.height
+            }==true
             savedPaneSize!=null->resources.authoredSize==authoredSize
             else->sameNativePaneExtent(old,requested)
         }
@@ -136,11 +139,15 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                     requested.copy(width=extent,height=extent,mesh=MonitorMesh(extent,extent,eye,columns=32,rows=20))
                 }
             }else null
+            val childSphere=baseCanvas?.mesh?.takeIf{childAperture}
+            val initialScale=childSphere?.let{retainedPaneDepthScale(requested.pose,projectionEye,it)} ?: 1f
             val target=if(baseCanvas!=null){
                 val extent=baseCanvas.width-.01f*baseCanvas.units
                 val aspect=requested.sourceWidth.toFloat()/requested.sourceHeight.coerceAtLeast(1)
-                val width=if(childAperture)requested.width else extent*minOf(1f,aspect)
-                val height=if(childAperture)requested.height else extent*minOf(1f,1f/aspect)
+                // Fit returned world dimensions. The compositor and collider
+                // take canvas-local dimensions before SceneCore applies scale.
+                val width=if(childAperture)requested.width/initialScale else extent*minOf(1f,aspect)
+                val height=if(childAperture)requested.height/initialScale else extent*minOf(1f,1f/aspect)
                 val sphere=requireNotNull(baseCanvas.mesh)
                 requested.copy(pose=if(requested.anchoredPlacement)aimRetainedPaneSphere(requested.pose,sphere,projectionEye)
                     else centerPaneSphere(requested.pose,sphere,projectionEye),width=width,height=height,
@@ -282,8 +289,6 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
 
             }
             val entity=resources.entity!!
-            val childSphere=baseCanvas?.mesh?.takeIf{childAperture}
-            val initialScale=childSphere?.let{retainedPaneDepthScale(requested.pose,projectionEye,it)} ?: 1f
             val initialSphere=childSphere?.uniformlyScaled(initialScale)
             val initialPresentation=if(initialSphere!=null)target.copy(
                 pose=aimRetainedPaneSphere(requested.pose,initialSphere,projectionEye),

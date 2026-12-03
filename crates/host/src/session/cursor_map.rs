@@ -226,6 +226,36 @@ impl Router {
 
             return None;
         }
+        if self
+            .owner
+            .as_ref()
+            .is_some_and(|key| !surfaces.iter().any(|s| &s.key == key))
+        {
+            // A pane can disappear temporarily while its capture restarts.
+            // Preserve its logical point until the physical mouse moves again.
+            if delta == [0.0, 0.0] {
+                return None;
+            }
+            self.owner = None;
+            if self.point.is_some_and(|point| {
+                !surfaces
+                    .iter()
+                    .any(|surface| surface.map(point, false).is_some())
+            }) {
+                self.point = surfaces
+                    .iter()
+                    .filter(|surface| surface.key == "desktop")
+                    .filter_map(|surface| {
+                        let [left, top, right, bottom] = surface.source;
+                        let clamped = [root[0].clamp(left, right), root[1].clamp(top, bottom)];
+                        let distance =
+                            (clamped[0] - root[0]).powi(2) + (clamped[1] - root[1]).powi(2);
+                        surface.map(clamped, true).map(|point| (distance, point))
+                    })
+                    .min_by(|a, b| a.0.total_cmp(&b.0))
+                    .map(|(_, point)| point);
+            }
+        }
         let mut point = self.point.or_else(|| {
             surfaces
                 .iter()
@@ -264,14 +294,6 @@ impl Router {
                     self.point = Some(p);
                 }
             }
-        }
-        if delta == [0.0, 0.0]
-            && self
-                .owner
-                .as_ref()
-                .is_some_and(|key| !surfaces.iter().any(|s| &s.key == key))
-        {
-            return None;
         }
         if delta == [0.0, 0.0] {
             if let Some(key) = self.owner.as_deref().filter(|key| *key != "desktop") {
@@ -551,6 +573,34 @@ mod tests {
             Some([1100., 1200.])
         );
         assert_eq!(router.virtual_position(), Some([400., 1400.]));
+    }
+    #[test]
+    fn first_motion_recovers_desktop_after_the_owning_pane_closes() {
+        let desktop = Surface {
+            key: "desktop".into(),
+            points: [[0., 0.], [100., 0.], [100., 100.], [0., 100.]],
+            source: [0., 0., 100., 100.],
+            depth: 2.,
+        };
+        let pane = Surface {
+            key: "magnifier".into(),
+            points: [[120., 0.], [220., 0.], [220., 100.], [120., 100.]],
+            source: [0., 0., 100., 100.],
+            depth: 1.,
+        };
+        let surfaces = [desktop, pane];
+        let mut router = Router::default();
+        let root = [40., 50.];
+        assert!(router.claim_exact(&surfaces, "magnifier", root));
+        assert!(router
+            .advance(&surfaces[..1], root, [0., 0.], [1., 1.])
+            .is_none());
+        assert_eq!(router.virtual_position(), Some([160., 50.]));
+        assert_eq!(
+            router.advance(&surfaces[..1], root, [1., 0.], [1., 1.]),
+            Some([41., 50.])
+        );
+        assert_eq!(router.location(&surfaces[..1]).unwrap().0, "desktop");
     }
     #[test]
     fn sleep_retains_virtual_cursor_until_physical_desktop_use() {

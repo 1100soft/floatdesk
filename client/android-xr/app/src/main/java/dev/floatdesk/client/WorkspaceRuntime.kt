@@ -1379,24 +1379,29 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 toolbarTarget=opened
             }
             val highlightStrip=toolbarStripFor(toolbar.highlight?.takeIf{it!=toolbar.open})
-            val focusGate=buildList {
-                if(magnifierMoving || toolbarEngaged)add("magnifier interaction")
-                if(choice.mode.reservesDesktop)add("two-hand manipulation")
-                if(mouseSamples.isEmpty())add("hands unavailable")
-                if(displayControlsOpen)add("workspace panel")
-                if(palmPanel!=null)add("palm panel")
-                if(nativeManipulation)add("native handle")
-                if(connection.focusBusy.value)add("host request pending")
-                if(quality.overlapping && quality.continuousOwner==null)add("ambiguous hand identities")
-            }.joinToString(",")
+            val paneGrabPreview=workspace.layoutModeActive && magnifierHands.owner("LEFT")?.let{it==magnifierHands.owner("RIGHT")}==true
+            val inputGate=WorkspaceInputGate(
+                thermalPaused=connection.thermalPaused.value,
+                layoutMode=workspace.layoutModeActive,
+                movingMagnifier=magnifierMoving,
+                workspacePanel=displayControlsOpen,
+                palmPanel=palmPanel!=null,
+                editingPalm=palmEditing,
+                paneGrabPreview=paneGrabPreview,
+                toolbarEngaged=toolbarEngaged,
+                toolbarHovered=toolbarHovered,
+                snapGridDragging=snapGridDragging,
+                desktopReserved=choice.mode.reservesDesktop,
+                nativeManipulation=nativeManipulation,
+                ambiguousHands=quality.overlapping && quality.continuousOwner==null,
+            )
+            val focusGate=inputGate.focusReasons(mouseSamples.isNotEmpty(),connection.focusBusy.value)
             val focusGateKey="$focusGate|${workspace.pinchThresholds}"
             if(workspace.focusMode && focusGateKey!=lastFocusGate) {
                 Log.i("Floatdesk","focus input gate=${focusGate.ifEmpty{"open"}} thresholds=${workspace.pinchThresholds}")
                 lastFocusGate=focusGateKey
             }
-            val paneGrabPreview=workspace.layoutModeActive && magnifierHands.owner("LEFT")?.let{it==magnifierHands.owner("RIGHT")}==true
-            val hardInputBlock=connection.thermalPaused.value || workspace.layoutModeActive || magnifierMoving || displayControlsOpen || palmPanel!=null || palmEditing
-            val gestureBlocked=hardInputBlock || paneGrabPreview || toolbarEngaged || choice.mode.reservesDesktop
+            val gestureBlocked=inputGate.gestureBlocked
             for(frame in pinchFrames.drain(handTracking.nowMs)) {
                 val samples=frame.samples.filterKeys { it in mouseSamples }.mapValues { (side,sample) ->
                     val basis=mouseSamples.getValue(side)
@@ -1407,8 +1412,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     if(lastMouseContact.put(side,contact)!=contact) Log.i("Floatdesk",
                         "mouse contact side=$side fingers=$contact indexMm=${sample.indexMetres*1000} middleMm=${sample.middleMetres*1000} accepted=${side in samples} blocked=$gestureBlocked sampleAge=${handTracking.nowMs-frame.at}")
                 }
-                val uncertain=quality.overlapping && quality.continuousOwner==null
-                val grabUpdate=windowGrab.update(frame.at,workspace.windowGrabMode,gestureBlocked || uncertain || nativeManipulation,samples,focusHover,focusInfo)
+                val grabUpdate=windowGrab.update(frame.at,workspace.windowGrabMode,inputGate.windowGrabBlocked,samples,focusHover,focusInfo)
                 if(windowGrab.engaged){
                     val side=windowGrab.aimSide;val handSide=windowGrab.handSide;val hit=focusContacts[side];val hand=dragPoses[handSide];val reference=submittedReference
                     val desktop=workspace.monitorAt(0)?.let{base->reference?.let{base.copy(pose=it.pose,physicalWidthM=it.width,physicalHeightM=it.height)}}
@@ -1423,9 +1427,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 else if(selected!=null)requestFocus(selected)
                 val mouseEngaged=mouseGestures.engaged
                 val supportAim=mouseAim?.sourcePoint!=null
-                val mouseBlocked=if(supportAim)hardInputBlock || paneGrabPreview || toolbarHovered || snapGridDragging else gestureBlocked
                 val mouse=mouseGestures.update(frame.at,workspace.handMouseActive,
-                    hardInputBlock || !mouseEngaged && (mouseBlocked || uncertain || referenceFocus.isNotEmpty() && mouseAim==null),
+                    inputGate.mouseBlocked(mouseEngaged,supportAim,referenceFocus.isNotEmpty() && mouseAim==null),
                     if(mouseEngaged)samples else samples.filterKeys{it !in referenceFocus},mouseAim)
                 mouse.scroll?.let {
                     if(it.fingers==0) Log.i("Floatdesk","mouse scroll released at=${frame.at}")

@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 
-from production_sources import ROOT,application_sources,marker
+from production_sources import ROOT,application_sources,kotlin_body,marker
 source = application_sources()
 def section(start, end):
     start=start.replace('private ','internal ');end=end.replace('private ','internal ')
@@ -32,8 +32,7 @@ private class InputEvent { enum class Action { DOWN, MOVE, UP, CANCEL }; enum cl
 private data class SpatialInputEvent(val pointerType: String, val action: InputEvent.Action, val hitPosition: Vector3?, val source: InputEvent.Source = InputEvent.Source.HANDS)
 private object Log { fun i(tag: String, message: String) {} }
 '''
-guide_source = (Path(__file__).parents[1] / 'app/src/main/java/dev/floatdesk/client/GrabGuideRenderer.kt').read_text()
-stub += guide_source[marker(guide_source,'internal data class GrabGuide'):marker(guide_source,'/** Native meshes')]
+stub += kotlin_body('GrabGuide.kt')
 mesh_source = (Path(__file__).parents[1] / 'app/src/main/java/dev/floatdesk/client/MonitorMesh.kt').read_text().split('\n', 1)[1]
 guard_source = (Path(__file__).parents[1] / 'app/src/main/java/dev/floatdesk/client/TrackingGuard.kt').read_text().split('\n',1)[1]
 pointer_source = (Path(__file__).parents[1] / 'app/src/main/java/dev/floatdesk/client/PointerControl.kt').read_text().split('\n',1)[1]

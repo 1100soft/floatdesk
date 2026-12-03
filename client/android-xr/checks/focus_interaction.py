@@ -208,6 +208,22 @@ fun main() {
  val logicalScreens=CursorTopology(screenPatches).logicalPixels().patches
  check(logicalScreens[0].viewBounds.right==logicalScreens[1].viewBounds.left)
  check(logicalScreens[1].sourceAt(25f to 250f)?.first?.let{abs(it-25f)<.0001f}==true)
+ // A sightline through the enlarged desktop must map to its submitted pixel.
+ val overlapViewer=Pose(floatArrayOf(.3f,.1f,0f))
+ val cursorDesktop=Pose(floatArrayOf(0f,0f,-1.4f))
+ for(curved in listOf(false,true)){
+   val eyeInDesktop=viewerInMonitor(overlapViewer.position,cursorDesktop.position,cursorDesktop.rotation)
+   val desktopMesh=if(curved)MonitorMesh(3.2f,1.8f,eyeInDesktop,focus=floatArrayOf(.8f,.2f)) else null
+   val exact=cursorDesktopProjection(cursorDesktop,3.2f,1.8f,desktopMesh,overlapViewer,fullDesktopPatch.viewBounds){u,v->
+       ((u-.5f)/.9f+.5f) to ((v-.5f)/.9f+.5f)
+   }
+   val local=floatArrayOf(.8f,.36f,0f)
+   val desktopPoint=transformPoint(cursorDesktop,desktopMesh?.project(local,onTriangles=true) ?: local)
+   val foreground=FloatArray(3){(overlapViewer.position[it]+desktopPoint[it])*.5f}
+   val mapped=checkNotNull(exact(foreground))
+   val normalized=fullDesktopPatch.sourceAt(mapped)!!
+   check(abs(normalized.first-133.3333f)<.02f && abs(normalized.second-166.6667f)<.02f)
+ }
  val videoGlow=videoCursorGlow(.25f to .75f,FocusRect(.25f,.1f,.75f,.9f),1f,2f,2f)!!
  check(abs(videoGlow.u-.375f)<.0001f && abs(videoGlow.v-.70f)<.0001f)
  check(abs(videoGlow.radiusU-.018f)<.0001f && abs(videoGlow.radiusV-.0144f)<.0001f)

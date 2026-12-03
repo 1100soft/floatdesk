@@ -14,6 +14,8 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import android.view.Choreographer
 
 /** Normalized top-left video coordinates. At most 256 colored border segments and two contacts. */
@@ -40,6 +42,7 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
     private val thread=HandlerThread("floatdesk-video-gl").also { it.start() }
     private val handler=Handler(thread.looper)
     private val ready=CountDownLatch(1)
+    private val outputLock = ReentrantLock()
     private val uniformLocations=mutableMapOf<Int,MutableMap<String,Int>>()
     private val attributeLocations=mutableMapOf<Int,MutableMap<String,Int>>()
     private fun uniform(program:Int,name:String)=uniformLocations.getOrPut(program){mutableMapOf()}.getOrPut(name){GLES20.glGetUniformLocation(program,name)}
@@ -124,15 +127,29 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
     private data class Mirror(val value:VideoMirror,val egl:android.opengl.EGLSurface,var lastDraw:Long=0L,var placeholderLogged:Boolean=false)
     private var mirrors=emptyList<Mirror>()
     private var activeMirror:VideoMirror?=null
-    fun mirrors(values:List<VideoMirror>){if(!closed)handler.post{if(!closed)guard{
-        check(EGL14.eglMakeCurrent(display,pbuffer,pbuffer,context))
-        val previous=mirrors
-        if(values.any{!it.surface.isValid})Log.w("Floatdesk","video mirror skipped: surface invalid (${values.count{!it.surface.isValid}} of ${values.size})")
-        mirrors=values.filter{it.surface.isValid}.map{value->previous.firstOrNull{it.value.surface===value.surface}?.copy(value=value,lastDraw=0L)
-            ?: Mirror(value,EGL14.eglCreateWindowSurface(display,config,value.surface,intArrayOf(EGL14.EGL_NONE),0))}
-        previous.filter{old->mirrors.none{it.egl===old.egl}}.forEach{EGL14.eglDestroySurface(display,it.egl)}
-        requestDraw()
-    }}}
+    fun mirrors(values: List<VideoMirror>) {
+        if (closed) return
+        handler.post {
+            outputLock.withLock {
+                if (closed) return@withLock
+                guard {
+                    check(EGL14.eglMakeCurrent(display,pbuffer,pbuffer,context))
+                    val previous = mirrors
+                    if (values.any { !it.surface.isValid }) {
+                        Log.w("Floatdesk", "video mirror skipped: surface invalid (${values.count { !it.surface.isValid }} of ${values.size})")
+                    }
+                    mirrors = values.filter { it.surface.isValid }.map { value ->
+                        previous.firstOrNull { it.value.surface === value.surface }?.copy(value = value, lastDraw = 0L)
+                            ?: Mirror(value, EGL14.eglCreateWindowSurface(display,config,value.surface,intArrayOf(EGL14.EGL_NONE),0))
+                    }
+                    previous.filter { old -> mirrors.none { it.egl === old.egl } }.forEach {
+                        EGL14.eglDestroySurface(display,it.egl)
+                    }
+                    requestDraw()
+                }
+            }
+        }
+    }
     /** Finish queued output detach operations before the XR owner frees a native canvas. */
     fun flushOutputs(){
         if(closed || android.os.Looper.myLooper()==handler.looper)return
@@ -235,17 +252,19 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
     fun output(surface: Surface?,force:Boolean=false) {
         if(closed) return
         handler.post {
-            if(closed || target===surface && !force && (surface==null || window!=EGL14.EGL_NO_SURFACE)) return@post
-            guard {
-                check(EGL14.eglMakeCurrent(display,pbuffer,pbuffer,context))
-                if(window!=EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display,window)
-                window=EGL14.EGL_NO_SURFACE; target=surface
-                presentedDesktop=null
-                if(surface!=null && surface.isValid) {
-                    window=EGL14.eglCreateWindowSurface(display,config,surface,intArrayOf(EGL14.EGL_NONE),0)
-                    check(window!=EGL14.EGL_NO_SURFACE) { "could not bind video output" }
-                    check(EGL14.eglMakeCurrent(display,window,window,context))
-                    requestDraw()
+            outputLock.withLock {
+                if(closed || target===surface && !force && (surface==null || window!=EGL14.EGL_NO_SURFACE)) return@withLock
+                guard {
+                    check(EGL14.eglMakeCurrent(display,pbuffer,pbuffer,context))
+                    if(window!=EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display,window)
+                    window=EGL14.EGL_NO_SURFACE; target=surface
+                    presentedDesktop=null
+                    if(surface!=null && surface.isValid) {
+                        window=EGL14.eglCreateWindowSurface(display,config,surface,intArrayOf(EGL14.EGL_NONE),0)
+                        check(window!=EGL14.EGL_NO_SURFACE) { "could not bind video output" }
+                        check(EGL14.eglMakeCurrent(display,window,window,context))
+                        requestDraw()
+                    }
                 }
             }
         }
@@ -287,19 +306,19 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
         try { block() } catch(error: Exception) { Log.e("Floatdesk","live video compositor failed",error) }
     }
 
-    private val shapeDrawLock=java.util.concurrent.locks.ReentrantLock()
-
-    /** Never block the UI waiting for an EGL submission. Retry the shape next frame. */
-    fun tryShapeUpdate(update:()->Unit):Boolean {
-        if(!shapeDrawLock.tryLock())return false
-        try { update() } finally { shapeDrawLock.unlock() }
-        return true
+    /** Retry on the next frame when EGL is drawing or changing output surfaces. */
+    fun tryShapeUpdate(update: () -> Unit): Boolean {
+        if (!outputLock.tryLock()) return false
+        try {
+            if (closed) return false
+            update()
+            return true
+        } finally {
+            outputLock.unlock()
+        }
     }
 
-    private fun draw() {
-        shapeDrawLock.lock()
-        try { drawLocked() } finally { shapeDrawLock.unlock() }
-    }
+    private fun draw() = outputLock.withLock { drawLocked() }
 
     private fun drawLocked() {
         val primaryWindow=window;val primaryTarget=target
@@ -588,17 +607,19 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
     override fun close() {
         closed=true
         handler.post {
-            mirrors.forEach{EGL14.eglDestroySurface(display,it.egl)};mirrors=emptyList()
-            if(::windowInputSurface.isInitialized)windowInputSurface.release()
-            if(::windowTexture.isInitialized)windowTexture.release()
-            if(::input.isInitialized) input.release()
-            if(::texture.isInitialized) texture.release()
-            if(display!=EGL14.EGL_NO_DISPLAY) {
-                EGL14.eglMakeCurrent(display,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_CONTEXT)
-                if(window!=EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display,window)
-                if(pbuffer!=EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display,pbuffer)
-                if(context!=EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display,context)
-                EGL14.eglTerminate(display)
+            outputLock.withLock {
+                mirrors.forEach{EGL14.eglDestroySurface(display,it.egl)};mirrors=emptyList()
+                if(::windowInputSurface.isInitialized)windowInputSurface.release()
+                if(::windowTexture.isInitialized)windowTexture.release()
+                if(::input.isInitialized) input.release()
+                if(::texture.isInitialized) texture.release()
+                if(display!=EGL14.EGL_NO_DISPLAY) {
+                    EGL14.eglMakeCurrent(display,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_CONTEXT)
+                    if(window!=EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display,window)
+                    if(pbuffer!=EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display,pbuffer)
+                    if(context!=EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display,context)
+                    EGL14.eglTerminate(display)
+                }
             }
             thread.quitSafely()
         }

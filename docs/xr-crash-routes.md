@@ -107,6 +107,8 @@ The wearer reported successful support rescaling, Reset support and magnifier re
 - PID 16757 aborted at 19:20:52 headset time. SplitEngine reported that renderable entity 1334 did not exist. Report: `.agent-artifacts/crash-reports/xr-crash-20261203-175211-pid16757.txt`.
 - PID 18468 faulted at 20:28:54 headset time with SIGSEGV in Impress while `MonitorWarp.applyShape` submitted a custom desktop mesh. The stack includes `DeskConnection.tryDesktopShapeUpdate` and `NativeMeshBudget.trySubmit`, confirming it used the existing gate. No native journal for that PID survived in the main buffer, so the mesh generation, preceding transactions and the user action are unknown. Report: `.agent-artifacts/crash-reports/xr-crash-20261203-175159-pid18468.txt`.
 
+The compositor already serialized mesh submissions with EGL draws. Its primary output and mirror binding and teardown could still run alongside a submission. Those operations now share the draw lock. The XR thread retries on a later frame if the lock is held, and closed compositors decline submissions. This closes an identified race. The available crash stack cannot establish whether that race triggered the fault. On the installed build, the offscreen headset checks passed EGL output handoff, idle decoder switching and sharpening. The XR cold-start check observed desktop attachment, journal output and a presented pane in PID 25441. Report: `.agent-artifacts/headset-matrix/matrix-20261203T181525.md`. Wearer verification of curved desktop resizing and projection switching is pending.
+
 ## Reported routes to keep in the device matrix
 
 - Open and close Workspace, especially while a curved pane is visible. Enter Layout with guides and resize handles active. Toggle diagnostics during active streaming.

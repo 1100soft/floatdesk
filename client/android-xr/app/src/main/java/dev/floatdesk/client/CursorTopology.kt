@@ -24,8 +24,7 @@ internal data class CursorTopology(val patches:List<CursorPatch> = emptyList(),v
 }
 /** Logical content rectangles. Orientation/curvature never skew a cursor space. */
 internal fun cursorPatches(key:String,pose:Pose,width:Float,height:Float,mesh:MonitorMesh?,source:FocusRect,viewer:Pose,
-    region:FocusRect=FocusRect(0f,0f,1f,1f),front:Boolean=false,divisions:Int=4,projectBounds:Boolean=false,
-    mapPoint:((FloatArray)->Pair<Float,Float>?)?=null):List<CursorPatch>{
+    region:FocusRect=FocusRect(0f,0f,1f,1f),front:Boolean=false,divisions:Int=4,projectBounds:Boolean=false):List<CursorPatch>{
     val center=viewerInMonitor(pose.position,viewer.position,viewer.rotation)
     val depth=-center[2]
     if(depth<=.001f || center.any{!it.isFinite()} || width<=0 || height<=0)return emptyList()
@@ -38,7 +37,7 @@ internal fun cursorPatches(key:String,pose:Pose,width:Float,height:Float,mesh:Mo
                 val flat=floatArrayOf((u-.5f)*width,(.5f-v)*height,0f)
                 val world=transformPoint(pose,mesh?.project(flat,onTriangles=true) ?: flat)
                 val local=viewerInMonitor(world,viewer.position,viewer.rotation)
-                if(local[2]<-.001f)add(mapPoint?.invoke(world) ?: (local[0]/-local[2] to local[1]/local[2]))
+                if(local[2]<-.001f)add(local[0]/-local[2] to local[1]/local[2])
             }
         }
         if(points.isEmpty())return emptyList()
@@ -52,34 +51,6 @@ internal fun cursorPatches(key:String,pose:Pose,width:Float,height:Float,mesh:Mo
     val bottom=(-center[1]+(region.bottom-.5f)*height)/depth
     return listOf(CursorPatch(key,listOf(left to top,right to top,right to bottom,left to bottom),source,depth,front))
 }
-/** Map foreground sightlines through the submitted image before assigning desktop pixels. */
-internal fun cursorDesktopProjection(
-    pose: Pose,
-    width: Float,
-    height: Float,
-    mesh: MonitorMesh?,
-    viewer: Pose,
-    bounds: FocusRect,
-    sourceUv: (Float, Float) -> Pair<Float, Float>?,
-): (FloatArray) -> Pair<Float, Float>? {
-    val eye = viewerInMonitor(viewer.position, pose.position, pose.rotation)
-    return map@{ world ->
-        val point = viewerInMonitor(world, pose.position, pose.rotation)
-        val ray = FloatArray(3) { point[it] - eye[it] }
-        val flat = if (mesh != null) {
-            meshRayHit(mesh, eye, ray)?.let { mesh.unproject(it) } ?: return@map null
-        } else {
-            if (abs(ray[2]) < 1e-6f) return@map null
-            val t = -eye[2] / ray[2]
-            if (t <= 0f) return@map null
-            FloatArray(2) { eye[it] + ray[it] * t }
-        }
-        val uv = sourceUv(flat[0] / width + .5f, .5f - flat[1] / height) ?: return@map null
-        (bounds.left + uv.first * (bounds.right - bounds.left)) to
-            (bounds.top + uv.second * (bounds.bottom - bounds.top))
-    }
-}
-
 /** Screen seams share one affine desktop projection. Spacing affects video only. */
 internal fun CursorPatch.desktopScreens(sources:List<FocusRect>):List<CursorPatch> {
     val width=source.right-source.left;val height=source.bottom-source.top

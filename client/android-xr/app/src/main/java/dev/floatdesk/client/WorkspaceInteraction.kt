@@ -243,32 +243,6 @@ internal fun openViewpoint(session: androidx.xr.runtime.Session): RenderViewpoin
         ?: runCatching { RenderViewpoint.right(session) }.getOrNull()
 }
 
-/** Intersect the ray with the last presented desktop geometry. */
-internal fun gazePointerTarget(origin: FloatArray, direction: FloatArray, desktops: Map<Int,SubmittedDesktop>): PointerTarget? {
-    var best: PointerTarget? = null
-    var nearest = Float.POSITIVE_INFINITY
-    for ((index,placement) in desktops) {
-        val localOrigin=viewerInMonitor(origin,placement.pose.position,placement.pose.rotation)
-        val endpoint=viewerInMonitor(add(origin,direction),placement.pose.position,placement.pose.rotation)
-        val mesh=placement.mesh
-        val hit=monitorRayHit(localOrigin,subtract(endpoint,localOrigin),placement.width,placement.height,mesh) ?: continue
-        val flat=mesh?.unproject(hit) ?: hit
-        val range=distance(localOrigin,hit)
-        val u=flat[0]/placement.width+.5f; val v=.5f-flat[1]/placement.height
-        if(range<nearest && u in 0f..1f && v in 0f..1f) {
-            nearest=range; best=PointerTarget(index,u,v,hit)
-        }
-    }
-    return best
-}
-
-/** Apply only the native gesture delta; native Start must not replace a saved monitor pose. */
-internal fun nativeRelativePose(before: Pose, after: Pose, held: Pose): Pose {
-    val inverse = floatArrayOf(-before.rotation[0],-before.rotation[1],-before.rotation[2],before.rotation[3])
-    val turn = multiplyQuaternion(after.rotation,inverse)
-    val translation = subtract(after.position,before.position)
-    return Pose(add(held.position,translation),multiplyQuaternion(turn,held.rotation))
-}
 internal fun dot4(a: FloatArray,b: FloatArray): Float = (0..3).sumOf { (a[it]*b[it]).toDouble() }.toFloat()
 
 internal fun eventMeters(point: Vector3, pixelDensity: PixelDensity): FloatArray {

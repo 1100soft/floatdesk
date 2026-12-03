@@ -11,15 +11,17 @@ def marker(source,text,start=0):
     return at
 def application_sources():
     return '\n'.join((ROOT/name).read_text() for name in ('MainActivity.kt','WorkspaceRuntime.kt','DesktopScene.kt','WorkspaceInteraction.kt'))
+def kotlin_body(name):
+    """Include a whole Kotlin file in a check's package with its platform substitutes."""
+    source = (ROOT / name).read_text()
+    return "\n".join(
+        line for line in source.splitlines() if not line.startswith(("package ", "import "))
+    ) + "\n"
+
+
 def native_journal():
-    """The platform-free journal, compiled whole into any check whose production code records native operations."""
-    return (ROOT/'NativeJournal.kt').read_text().split('\n',1)[1]+'\n'
+    return kotlin_body("NativeJournal.kt")
 
 
 def submitted_desktop(pose_type="Pose"):
-    """Compile the entire platform-free desktop record with the check's pose type."""
-    source = (ROOT / "SubmittedDesktop.kt").read_text()
-    declaration = "\n".join(
-        line for line in source.splitlines() if not line.startswith(("package ", "import "))
-    )
-    return declaration.replace("val pose:Pose", f"val pose:{pose_type}") + "\n"
+    return kotlin_body("SubmittedDesktop.kt").replace("val pose:Pose", f"val pose:{pose_type}")

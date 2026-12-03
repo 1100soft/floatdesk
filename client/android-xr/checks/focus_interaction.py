@@ -590,6 +590,23 @@ fun main() {
    check(!strip.contains(floatArrayOf(0f,.98f,0f),floatArrayOf(0f,0f,-1f)) && !strip.contains(floatArrayOf(.2f,strip.pose.position[1],0f),floatArrayOf(0f,0f,-1f)))
    check(toolbarStrip(Pose(),.05f,true).width>strip.width)
    val y=strip.pose.position[1];check(strip.containsMarker(floatArrayOf(.035f,y,0f),floatArrayOf(0f,0f,-1f)) && !strip.containsMarker(floatArrayOf(.06f,y,0f),floatArrayOf(0f,0f,-1f)) && strip.contains(floatArrayOf(.06f,y,0f),floatArrayOf(0f,0f,-1f)))
+   val acrossGap=WindowGrabController{PinchThresholds.Default}
+   val open=mapOf("LEFT" to FingerPinch(.1f,.1f))
+   val pinch=mapOf("LEFT" to FingerPinch(.001f,.1f))
+   val aim=mapOf("LEFT" to info.hover(.2f,.2f)!!)
+   acrossGap.update(0,true,false,open,aim,info)
+   acrossGap.update(1,true,false,pinch,aim,info)
+   check(acrossGap.update(20,true,false,pinch,emptyMap(),info,.35f to .35f).suppressFocus)
+   val gapPreview=acrossGap.update(130,true,false,pinch,emptyMap(),info,.35f to .35f)
+   check(gapPreview.preview!=null && gapPreview.suppressFocus)
+   val drop=acrossGap.update(140,true,false,open,emptyMap(),info)
+   check(drop.move==gapPreview.preview && drop.suppressFocus)
+   acrossGap.update(150,true,false,pinch,aim,info)
+   check(!acrossGap.update(160,true,false,open,aim,info).suppressFocus)
+   acrossGap.update(170,true,false,pinch,aim,info)
+   acrossGap.update(180,true,false,pinch,emptyMap(),info,.35f to .35f)
+   val unconfirmed=acrossGap.update(190,true,false,open,emptyMap(),info)
+   check(unconfirmed.move==null && unconfirmed.suppressFocus)
    val delayed=WindowGrabController{PinchThresholds.Default}
    val opened=mapOf("LEFT" to FingerPinch(.1f,.1f));val pinched=mapOf("LEFT" to FingerPinch(.001f,.1f))
    delayed.update(0,true,false,opened,emptyMap(),info)
@@ -619,6 +636,21 @@ fun main() {
    other.begin("RIGHT",transformedHand,PointerTarget(0,.5f,.5f,floatArrayOf(0f,0f,0f)),movedDesk,null,frame,DesktopWindow(42,250,250,500,500),intArrayOf(0,0,1000,1000),1f,"GAZE")
    val movedPoint=other.point(mapOf("RIGHT" to transformedHand.copy(position=transformPoint(frame,floatArrayOf(.02f,0f,-.5f)))))!!
    check(movedPoint.first=="GAZE" && abs(movedPoint.second.u-p.u)<.001f && abs(movedPoint.second.v-p.v)<.001f)
+   for (mesh in listOf(null, MonitorMesh(4f,4f,floatArrayOf(0f,0f,2f)))) {
+     val hit=PointerTarget(0,.76f,.23f,FloatArray(3),"reference")
+     val contact=transformPoint(desktop.pose,pointerSurfacePoint(hit,4f,4f,mesh))
+     val source=DesktopWindow(42,250,250,500,500)
+     val ray=WindowDragRay()
+     ray.begin("LEFT",hand,hit,desktop,mesh,Pose(),source,intArrayOf(0,0,1000,1000),1f)
+     val initial=checkNotNull(ray.pane)
+     val stationary=checkNotNull(ray.point(mapOf("LEFT" to hand))).second
+     check(abs(stationary.u-hit.u)<.0001f && abs(stationary.v-hit.v)<.0001f)
+     val nextHand=floatArrayOf(.02f,.01f,-.5f)
+     val expected=MagnifierRayDrag()
+     expected.begin(initial,Pose(),hand.position,subtract(contact,hand.position),contact,hand.position)
+     ray.point(mapOf("LEFT" to hand.copy(position=nextHand)))
+     check(distance(checkNotNull(ray.pane).pose.position,checkNotNull(expected.moveHand(Pose(),nextHand)))<.0001f)
+   }
    ray.clear();check(ray.point(mapOf("LEFT" to hand))==null)
  }
 

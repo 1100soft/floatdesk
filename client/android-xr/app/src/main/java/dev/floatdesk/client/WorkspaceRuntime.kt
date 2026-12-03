@@ -1403,7 +1403,11 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             val referenceGaze=paneGaze?.takeIf{referenceFocusEnabled && it.third=="reference"}?.second?.let{uv->PointerTarget(0,uv.first,uv.second,floatArrayOf(0f,0f,0f),"reference")}
             val liveFocusContacts=focusAimContacts(referenceFocus,if(nativeFocusGazeEnabled && !hudReading)referenceGaze else null)
             val dragPoses=grips.filterKeys{it=="LEFT" || it=="RIGHT"}.mapValues{(_,point)->HandAimPose(point,floatArrayOf(0f,0f,0f,1f))}
-            val focusContacts=if(windowGrab.engaged)windowDragRay.point(dragPoses)?.let{mapOf(it)} ?: liveFocusContacts else liveFocusContacts
+            val heldDragContact=if(windowGrab.engaged)windowDragRay.point(dragPoses) else null
+            val focusContacts=heldDragContact?.let{mapOf(it)} ?: liveFocusContacts
+            val dragPoint=heldDragContact?.second?.let{hit->
+                connection.presentedDesktopMapping(hit.monitor)?.extendedDesktopPoint(hit.u,hit.v)
+            }
             val focusHover=if((workspace.focusMode || workspace.windowGrabMode) && focusInfo!=null)focusContacts.mapNotNull {(side,hit)->
                 if(hit.monitor!=0)return@mapNotNull null
                 connection.desktopPoint(hit.monitor,hit.u,hit.v)?.let{(u,v)->focusInfo.hover(u,v,capturedChildren)}?.let{side to it}
@@ -1471,7 +1475,9 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                         "mouse contact side=$side fingers=$contact indexMm=${sample.indexMetres*1000} middleMm=${sample.middleMetres*1000} accepted=${side in samples} blocked=$gestureBlocked sampleAge=${handTracking.nowMs-frame.at}")
                 }
                 val uncertain=quality.overlapping && quality.continuousOwner==null
-                val grabUpdate=windowGrab.update(frame.at,workspace.windowGrabMode,gestureBlocked || uncertain || nativeManipulation,samples,focusHover,focusInfo)
+                val wasGrabbing=windowGrab.engaged
+                val grabUpdate=windowGrab.update(frame.at,workspace.windowGrabMode,gestureBlocked || uncertain || nativeManipulation,samples,focusHover,focusInfo,dragPoint)
+                if(wasGrabbing!=windowGrab.engaged)Log.i("Floatdesk","reference drag engaged=${windowGrab.engaged} aim=${windowGrab.aimSide} tracked=${dragPoint!=null} blocked=${gestureBlocked || uncertain || nativeManipulation} moved=${grabUpdate.move!=null} suppressFocus=${grabUpdate.suppressFocus}")
                 if(windowGrab.engaged){
                     val side=windowGrab.aimSide;val handSide=windowGrab.handSide;val hit=focusContacts[side];val hand=dragPoses[handSide];val reference=submittedReference
                     val desktop=workspace.monitorAt(0)?.let{base->reference?.let{base.copy(pose=it.pose,physicalWidthM=it.width,physicalHeightM=it.height)}}
@@ -1481,7 +1487,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 dragProxy=windowDragRay.pane
                 grabUpdate.move?.let{connection.windowAction(it.id,if(it.width!=null)"geometry" else "move",it)}
                 val selected=focusGestures.update(workspace.focusMode,
-                    focusGate.isNotEmpty(),samples,focusHover).takeUnless{grabUpdate.move!=null || windowGrab.preview!=null}
+                    focusGate.isNotEmpty() || grabUpdate.suppressFocus,samples,focusHover)
                 if(selected?.resetDesktop==true)resetDesk()
                 else if(selected!=null)requestFocus(selected)
                 val mouseEngaged=mouseGestures.engaged
@@ -1575,7 +1581,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                             (palmPanel==null || workspace.layoutModeActive) && !monitorGrab && !nativeManipulation
                         val inToolbar=toolbarHovered || snapGridHovered
                         val heldAimSide=lastMouseAimSide.takeIf{workspace.handMouseActive && mouseGestures.engaged}
-                        val aimingHands=if(show)(contactsNow.keys+magnifierHands.keys+listOfNotNull(heldAimSide)) else emptySet()
+                        val dragHand=windowGrab.handSide
+                        val aimingHands=if(show)(contactsNow.keys+magnifierHands.keys+listOfNotNull(heldAimSide,dragHand)) else emptySet()
                         val rays=aimingHands.mapNotNull{side->
                             val origin=grips[side] ?: return@mapNotNull null
                             val owner=magnifierHands.owner(side)
@@ -1586,7 +1593,10 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                             }
                             val pane=visibleMagnifiers.firstOrNull{it.first==key}?.second
                             val uv=magnifierHands[side]
-                            val contact=if(side==heldAimSide){
+                            val contact=if(side==dragHand && heldDragContact!=null && submittedReference!=null){
+                                val ref=submittedReference
+                                transformPoint(ref.pose,pointerSurfacePoint(heldDragContact.second,ref.width,ref.height,ref.mesh))
+                            }else if(side==heldAimSide){
                                 mouseBeamContact ?: return@mapNotNull null
                             }else if(pane!=null && uv!=null){
                                 val flat=floatArrayOf((uv.first-.5f)*pane.width,(.5f-uv.second)*pane.height,0f)

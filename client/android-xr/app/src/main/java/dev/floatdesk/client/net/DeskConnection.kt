@@ -436,13 +436,15 @@ internal class DeskConnection(
         screenPresentation.set(value);decoders.values.forEach {it.presentation(value)}
     }
     fun presentation():ScreenPresentation=screenPresentation.get()
-    fun desktopPoint(monitor:Int,u:Float,v:Float):Pair<Float,Float>? {
-        if(monitors.value.size!=1 || monitor!=0)return u to v
-        val renderer=decoders[monitor]?.windowRenderer()
-        if(renderer==null)return screenPresentation.get().desktopPoint(u,v)
-        val output=activeSurfaces[monitor] ?: return null
-        return renderer.presentedMapping(output)?.desktopPoint(u,v)
+    fun presentedDesktopMapping(index:Int):ScreenPresentation? {
+        val renderer=decoders[index]?.windowRenderer() ?: return screenPresentation.get()
+        val output=activeSurfaces[index] ?: return null
+        return renderer.presentedMapping(output)
     }
+
+    fun desktopPoint(monitor:Int,u:Float,v:Float):Pair<Float,Float>? =
+        if(monitors.value.size==1 && monitor==0)presentedDesktopMapping(monitor)?.desktopPoint(u,v) else u to v
+
 
     @Synchronized
     fun projection(index:Int,value:ViewProjection?) {viewProjections[index]=value;decoders[index]?.projection(value)}

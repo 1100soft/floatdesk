@@ -1903,7 +1903,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             while(isActive){
                 val head=magnifierViewer.get()
                 val desktop=submittedSurfaces.desktop(0)
-                val info=connection.workspaceInfo.value
+                val mapping=connection.presentedDesktopMapping(0)
+                val regions=mapping?.sourceRegions().orEmpty()
                 val patches=mutableListOf<CursorPatch>()
                 var mapViewer=workspace.cursorMapReference ?: (workspace.layoutOrigin ?: desktop?.pose)?.let{
                     Pose(transformPoint(it,floatArrayOf(0f,0f,ViewLayers.DesktopDistanceM*handTracking.unitsPerMeter)),it.rotation)
@@ -1912,17 +1913,13 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     (workspace.cursorRemap || workspace.layoutModeActive) && !displayControlsOpen
                 // Keep the existing host lease during a brief output handoff.
                 // Publishing an empty map here would drop physical cursor ownership.
-                if(topologyEnabled && workspace.cursorRemap && desktop==null){
+                if(topologyEnabled && workspace.cursorRemap && (desktop==null || regions.isEmpty())){
                     delay(200)
                     continue
                 }
-                if(topologyEnabled && head!=null && desktop!=null && info!=null){
+                if(topologyEnabled && head!=null && desktop!=null && regions.isNotEmpty()){
                     fun desktopPatches(view:Pose):List<CursorPatch> = buildList {
-                        val bounds=info.bounds() ?: return@buildList
-                        for(screen in info.screens){
-                            val source=FocusRect(screen.x.toFloat(),screen.y.toFloat(),(screen.x+screen.width).toFloat(),(screen.y+screen.height).toFloat())
-                            val logical=FocusRect((screen.x-bounds[0]).toFloat()/bounds[2],(screen.y-bounds[1]).toFloat()/bounds[3],(screen.x+screen.width-bounds[0]).toFloat()/bounds[2],(screen.y+screen.height-bounds[1]).toFloat()/bounds[3])
-                            val region=info.visibleRects(logical,workspace.screenSpacing).firstOrNull() ?: continue
+                        for((source,region) in regions){
                             addAll(cursorPatches("desktop",desktop.pose,desktop.width,desktop.height,
                                 desktop.mesh,source,view,region,divisions=1,projectBounds=true).map{it.copy(depth=ViewLayers.DesktopDistanceM)})
                         }
@@ -1936,9 +1933,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                         val key=submission.key
                         val pane=submission.geometry
                         if(!includeSubmittedPane(key,workspace))continue
-                        val source=if(key=="reference")info.bounds()?.let{
-                            FocusRect(it[0].toFloat(),it[1].toFloat(),it[0].toFloat()+it[2],it[1].toFloat()+it[3])
-                        }else submission.source
+                        val source=if(key=="reference")mapping?.sourceBounds else submission.source
                         if(source==null)continue
                         patches+=cursorPatches(key,pane.pose,pane.width,pane.height,pane.mesh,source,mapViewer!!,
                             region=magnifierContentRect(pane),front=true,projectBounds=true).map{it.copy(depth=pane.layerDistanceM)}

@@ -272,7 +272,7 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
 
     fun presentation(value:ScreenPresentation) {
         val before=presentation
-        if(before.spacing==value.spacing && before.rects.contentEquals(value.rects)) return
+        if(before.spacing==value.spacing && before.sourceBounds==value.sourceBounds && before.rects.contentEquals(value.rects)) return
         presentation=value
         requestDraw()
     }

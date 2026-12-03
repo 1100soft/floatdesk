@@ -55,6 +55,24 @@ impl Surface {
             && self.source[3] > self.source[1]
     }
 }
+fn nearest_point<'a>(
+    surfaces: impl Iterator<Item = &'a Surface>,
+    point: [f64; 2],
+) -> Option<[f64; 2]> {
+    surfaces
+        .map(|surface| {
+            let candidate = [0, 1].map(|axis| {
+                let first = surface.points[0][axis];
+                let last = surface.points[2][axis];
+                point[axis].clamp(first.min(last), first.max(last))
+            });
+            let distance = (candidate[0] - point[0]).powi(2) + (candidate[1] - point[1]).powi(2);
+            (distance, candidate)
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, point)| point)
+}
+
 fn overlaps(a: &Surface, b: &Surface) -> [f64; 2] {
     [0, 1].map(|axis| {
         a.points[2][axis].min(b.points[2][axis]) - a.points[0][axis].max(b.points[0][axis])
@@ -237,23 +255,8 @@ impl Router {
                 return None;
             }
             self.owner = None;
-            if self.point.is_some_and(|point| {
-                !surfaces
-                    .iter()
-                    .any(|surface| surface.map(point, false).is_some())
-            }) {
-                self.point = surfaces
-                    .iter()
-                    .filter(|surface| surface.key == "desktop")
-                    .filter_map(|surface| {
-                        let [left, top, right, bottom] = surface.source;
-                        let clamped = [root[0].clamp(left, right), root[1].clamp(top, bottom)];
-                        let distance =
-                            (clamped[0] - root[0]).powi(2) + (clamped[1] - root[1]).powi(2);
-                        surface.map(clamped, true).map(|point| (distance, point))
-                    })
-                    .min_by(|a, b| a.0.total_cmp(&b.0))
-                    .map(|(_, point)| point);
+            if let Some(point) = self.point {
+                self.point = nearest_point(surfaces.iter(), point);
             }
         }
         let mut point = self.point.or_else(|| {
@@ -268,28 +271,7 @@ impl Router {
         if let Some(key) = self.owner.as_ref() {
             let owned: Vec<_> = surfaces.iter().filter(|s| &s.key == key).collect();
             if !owned.is_empty() && !owned.iter().any(|s| s.map(point, false).is_some()) {
-                if let Some(p) = owned
-                    .iter()
-                    .map(|s| {
-                        let left = s.points.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min);
-                        let right = s
-                            .points
-                            .iter()
-                            .map(|p| p[0])
-                            .fold(f64::NEG_INFINITY, f64::max);
-                        let top = s.points.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
-                        let bottom = s
-                            .points
-                            .iter()
-                            .map(|p| p[1])
-                            .fold(f64::NEG_INFINITY, f64::max);
-                        [point[0].clamp(left, right), point[1].clamp(top, bottom)]
-                    })
-                    .min_by(|a, b| {
-                        ((a[0] - point[0]).powi(2) + (a[1] - point[1]).powi(2))
-                            .total_cmp(&((b[0] - point[0]).powi(2) + (b[1] - point[1]).powi(2)))
-                    })
-                {
+                if let Some(p) = nearest_point(owned.into_iter(), point) {
                     point = p;
                     self.point = Some(p);
                 }
@@ -575,7 +557,7 @@ mod tests {
         assert_eq!(router.virtual_position(), Some([400., 1400.]));
     }
     #[test]
-    fn first_motion_recovers_desktop_after_the_owning_pane_closes() {
+    fn first_motion_recovers_at_nearest_surface_after_the_owning_pane_closes() {
         let desktop = Surface {
             key: "desktop".into(),
             points: [[0., 0.], [100., 0.], [100., 100.], [0., 100.]],
@@ -588,19 +570,33 @@ mod tests {
             source: [0., 0., 100., 100.],
             depth: 1.,
         };
-        let surfaces = [desktop, pane];
+        let panel = Surface {
+            key: "panel".into(),
+            points: [[175., 0.], [275., 0.], [275., 100.], [175., 100.]],
+            source: [0., 0., 100., 100.],
+            depth: 1.,
+        };
+        let surfaces = [desktop, panel, pane];
         let mut router = Router::default();
         let root = [40., 50.];
         assert!(router.claim_exact(&surfaces, "magnifier", root));
         assert!(router
-            .advance(&surfaces[..1], root, [0., 0.], [1., 1.])
+            .advance(&surfaces[..2], root, [0., 0.], [1., 1.])
             .is_none());
         assert_eq!(router.virtual_position(), Some([160., 50.]));
+
+        let mut desktop_only = Router::default();
+        assert!(desktop_only.claim_exact(&surfaces, "magnifier", root));
         assert_eq!(
-            router.advance(&surfaces[..1], root, [1., 0.], [1., 1.]),
-            Some([41., 50.])
+            desktop_only.advance(&surfaces[..1], root, [-1., 0.], [1., 1.]),
+            Some([99., 50.])
         );
-        assert_eq!(router.location(&surfaces[..1]).unwrap().0, "desktop");
+        assert_eq!(
+            router.advance(&surfaces[..2], root, [1., 0.], [1., 1.]),
+            Some([1., 50.])
+        );
+        assert_eq!(router.virtual_position(), Some([176., 50.]));
+        assert_eq!(router.location(&surfaces[..2]).unwrap().0, "panel");
     }
     #[test]
     fn sleep_retains_virtual_cursor_until_physical_desktop_use() {

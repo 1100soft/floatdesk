@@ -16,7 +16,7 @@ internal object WindowInteractionPolicy {
     const val GridEdgeFraction=.12f
 }
 internal data class WindowMove(val id:Long,val x:Int,val y:Int,val width:Int?=null,val height:Int?=null)
-internal data class WindowGrabUpdate(val move:WindowMove?=null,val preview:WindowMove?=null,val suppressFocus:Boolean=false)
+internal data class WindowGrabUpdate(val move:WindowMove?=null,val preview:WindowMove?=null,val suppressFocus:Boolean=false,val raiseWindowId:Long?=null)
 internal fun snapWindowMove(window:DesktopWindow,x:Int,y:Int,info:WorkspaceInfo):WindowMove {
     val tolerance=(minOf(window.width,window.height)*WindowInteractionPolicy.SnapFraction).coerceAtLeast(1f)
     val xs=info.screens.flatMap{listOf(it.x,it.x+it.width/2,it.x+it.width)}+info.windows.filter{it.id!=window.id}.flatMap{listOf(it.x,it.x+it.width)}
@@ -52,8 +52,8 @@ internal class WindowGrabController(private val thresholds:()->PinchThresholds){
         val bounds=info.bounds() ?: return WindowGrabUpdate()
         hold?.let {h->
             if(h.side !in samples){hold=null;return WindowGrabUpdate()}
-            val hovered=hover[h.aimSide]?.let { it.window ?: it.screen }
-            val contact=dragPoint ?: hovered?.let { it.contactU to it.contactV }
+            val wasMoving=h.moved
+            val contact=dragPoint
             val released=closed[h.side]!=true
             if(contact!=null && !released){
                 val dx=((contact.first-h.u)*bounds[2]).roundToInt()
@@ -67,7 +67,7 @@ internal class WindowGrabController(private val thresholds:()->PinchThresholds){
                 if(h.moved)h.candidate=snapWindowDrop(h.window,h.window.x+dx,h.window.y+dy,contact.first,contact.second,h.layout)
             }
             if(released){hold=null;return WindowGrabUpdate(move=h.candidate,suppressFocus=h.leftTapSlop)}
-            return WindowGrabUpdate(preview=h.candidate,suppressFocus=h.leftTapSlop)
+            return WindowGrabUpdate(preview=h.candidate,suppressFocus=h.leftTapSlop,raiseWindowId=h.window.id.takeIf{h.moved && !wasMoving})
         }
         for(side in pending.keys.toList()){
             val aiming=hover[side]?.let{side to it} ?: hover.entries.singleOrNull()?.let{it.key to it.value} ?: continue

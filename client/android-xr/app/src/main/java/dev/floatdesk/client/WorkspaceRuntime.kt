@@ -182,8 +182,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
     var panelEyePermissionAsked by remember { mutableStateOf(false) }
     val clickView=LocalView.current
     LaunchedEffect(feedbackAt) { if(feedbackAt>0) { delay(180); panelPressed=null } }
-    var handInputAllowed by remember { mutableStateOf(true) }
-    var palmInteractionEpoch by remember { mutableIntStateOf(0) }
+    var palmInputEpoch by remember { mutableStateOf(PalmInputEpoch()) }
     var dimPointer by remember { mutableStateOf(false) }
     val eyePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (!granted) android.widget.Toast.makeText(context,"Gaze permission was not granted. Hand pointing remains available.",android.widget.Toast.LENGTH_LONG).show()
@@ -446,7 +445,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
     var lastPalmAction by remember { mutableStateOf(0L) }
     val palmAction: (PalmAction) -> Unit = { action ->
         val now = SystemClock.uptimeMillis()
-        val eligible=!palmEditing && handInputAllowed && palmPanel!=null && now-lastPalmAction>450 &&
+        val eligible=!palmEditing && palmInputEpoch.allowed && palmPanel!=null && now-lastPalmAction>450 &&
             palmActionEnabled(action,workspace,connection.workspaceInfo.value)
         val traceAction=action==PalmAction.UNDO || action==PalmAction.REDO || action==PalmAction.RESET_SUPPORT ||
             action in PalmAction.LOAD_1..PalmAction.LOAD_3
@@ -735,8 +734,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     originGrab.clear();originDownAt=null;manipulating=false
                     windowGrab.cancel();windowDragRay.clear();dragProxy=null;toolbar.clear();toolbarTarget=null
                     pinchFrames.drain(SystemClock.uptimeMillis())
-                    if(handInputAllowed) palmInteractionEpoch++
-                    handInputAllowed=false
+                    palmInputEpoch = palmInputEpoch.update(false)
                     val release=mouseGestures.update(SystemClock.uptimeMillis(),false,true,emptyMap(),null)
                     release.target?.let {target->
                         target.hostPoint(connection::desktopPoint)?.let{(u,v)->
@@ -923,8 +921,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             }.toMap()
             val quality=handQuality.update(handTracking.nowMs,handSamples)
             val allowed=quality.rejected.isEmpty() && handSamples.isNotEmpty()
-            if(handInputAllowed && !allowed) palmInteractionEpoch++
-            handInputAllowed=allowed
+            palmInputEpoch = palmInputEpoch.update(allowed)
             for(side in quality.rejected) pointerControl.rejectHand(side)
             if(quality.rejected!=lastHandRejection || quality.overlapping!=lastHandOverlap) {
                 Log.i("Floatdesk","hand quality rejected=${quality.rejected} overlap=${quality.overlapping} owner=${quality.continuousOwner} reasons=${quality.reasons}")
@@ -1057,7 +1054,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 val side=event.pointerType.toString()
                 when(event.action){
                     androidx.xr.scenecore.InputEvent.Action.DOWN->{
-                        if(!workspace.layoutModeActive || displayControlsOpen || manipulating || !handInputAllowed)return@updateLayoutOrigin
+                        if(!workspace.layoutModeActive || displayControlsOpen || manipulating || !palmInputEpoch.allowed)return@updateLayoutOrigin
                         val origin=workspace.layoutOrigin ?: return@updateLayoutOrigin
                         val view=magnifierViewer.get() ?: return@updateLayoutOrigin
                         val handSide=side.takeIf{it=="LEFT" || it=="RIGHT"} ?: handTracking.pinched.singleOrNull()
@@ -1609,7 +1606,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
     }
 
     if (session != null && pixelDensity != null) {
-        val actionEpoch=palmInteractionEpoch
+        val actionEpoch=palmInputEpoch.generation
         val desk: @Composable () -> Unit = {
             DeskContent(
                 connection = connection,
@@ -1628,8 +1625,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 pixelDensity = pixelDensity,
                 palmPanel = palmEdit?.let{it.panel.copy(customLayout=it.draft)} ?: palmPanel,
                 latchedFollow = latchedFollow,
-                onPalmAction = { action-> if(actionEpoch==palmInteractionEpoch) palmAction(action) },
-                handInputAllowed = handInputAllowed,
+                onPalmAction = { action-> if(palmInputEpoch.accepts(actionEpoch)) palmAction(action) },
+                handInputAllowed = palmInputEpoch.allowed,
                 displayControlsOpen=displayControlsOpen,
                 displayControlsPose=displayControlsPose,
                 onCloseDisplays={displayControlsOpen=false},

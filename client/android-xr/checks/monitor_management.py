@@ -12,9 +12,8 @@ workspace = (root / 'workspace/Workspace.kt').read_text()
 # Compile the pure data/layout portion without Android or JSON persistence.
 data = workspace[marker(workspace,'internal data class Pose'):marker(workspace,'internal class WorkspaceStore')]
 layout = kotlin_body('workspace/DeskLayout.kt')
-reconcile = workspace[marker(workspace,'/** Reconcile stable source'):]
 layers = 'internal object ViewLayers { const val DefaultNearestM=.9f; const val DefaultFarthestM=1.2f }\n'
-code = protocol + '\n' + (root/'PinchPolicy.kt').read_text().split('\n',1)[1] + '\n' + layers + data + layout.replace('max(', 'kotlin.math.max(') + reconcile + '''
+code = protocol + '\n' + (root/'PinchPolicy.kt').read_text().split('\n',1)[1] + '\n' + layers + data + layout.replace('max(', 'kotlin.math.max(') + '''
 fun main(args:Array<String>) {
     java.io.File(args[0]).writeBytes(Protocol.monitorCommand(-1,1,0,1920,1080))
     val status=java.io.File(args[1]).readBytes()

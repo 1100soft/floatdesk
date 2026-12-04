@@ -434,20 +434,3 @@ private fun floatArray(json: JSONObject, name: String, size: Int): FloatArray {
 
 private fun encodePlacements(rows:List<FixedMagnifierPlacement>)=JSONArray(rows.map{p->JSONObject().put("id",p.id).put("pose",JSONObject().put("position",JSONArray(p.pose.position.toList())).put("rotation",JSONArray(p.pose.rotation.toList()))).put("width_m",p.widthM).put("height_m",p.heightM).put("free_pose",p.freePose)})
 private fun decodePlacements(array:JSONArray?):List<FixedMagnifierPlacement> = array?.let{a->(0 until a.length()).mapNotNull{i->runCatching{val p=a.getJSONObject(i);val pose=p.getJSONObject("pose");val w=p.getDouble("width_m").toFloat();val h=p.getDouble("height_m").toFloat();require(w.isFinite() && h.isFinite() && w>0f && h>0f);FixedMagnifierPlacement(p.getString("id"),Pose(floatArray(pose,"position",3),floatArray(pose,"rotation",4)),w,h,p.optBoolean("free_pose",false))}.getOrNull()}} ?: emptyList()
-
-/** Reconcile stable source identities without resetting poses when a display is added or removed. */
-internal fun WorkspaceFile.reconcileMonitors(sources:List<Triple<String,Int,Int>>): WorkspaceFile {
-    val old=layouts[activeLayout].orEmpty()
-    val defaults=deskLayout(sources)
-    var right=old.maxOfOrNull { it.pose.position[0]+it.physicalWidthM*.5f } ?: -.34f
-    val next=sources.mapIndexed { index,(id,w,h) ->
-        val prior=old.firstOrNull { it.hostSourceId==id }
-        if(prior!=null) prior.copy(pixelWidth=w,pixelHeight=h,physicalHeightM=prior.physicalWidthM*h/w.coerceAtLeast(1)) else {
-            val fresh=defaults[index]
-            val x=right+.04f+fresh.physicalWidthM*.5f;right=x+fresh.physicalWidthM*.5f
-            fresh.copy(pose=Pose(floatArrayOf(x,0f,-1.2f)))
-        }
-    }.toMutableList()
-    if(old==next) return this
-    return copy(layouts=layouts.toMutableMap().also { it[activeLayout]=next })
-}

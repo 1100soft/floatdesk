@@ -50,12 +50,10 @@ code += section('private class PalmPoke', '/** Find the parent')
 code += '\n'.join(line for line in (Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client/GrabInteraction.kt').read_text().splitlines() if not line.startswith(('package ', 'import ')))
 code += submitted_desktop()
 code += kotlin_body('DesktopSurfaceInteraction.kt')
-code += section('internal fun dot4(', 'private class FollowLock(')
+code += section('internal fun eventMeters(', 'private class FollowLock(')
 code += section('private fun palmNormal(', 'private fun openViewpoint(')
 code += section('private fun openPalm(', 'private fun readHand(')
-code += section('internal fun dot(a: FloatArray', 'private fun Pose.toRuntimePose(')
-code += section('internal fun rotateVector(', 'internal fun subtract(')
-code += source[marker(source,'internal fun subtract('):]
+code += kotlin_body('PoseMath.kt')
 code += '''
 private fun near(a: FloatArray, b: FloatArray) { check(distance(a,b) < 0.0001f) { "${a.contentToString()} != ${b.contentToString()}" } }
 private fun point(m: MonitorPlacement, local: FloatArray, scale: Float = 1f) = transformPoint(m.pose, local, scale)

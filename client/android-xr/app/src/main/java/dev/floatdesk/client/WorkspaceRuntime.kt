@@ -681,8 +681,6 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         var lastCursorTrace:CursorLocation?=null
         var lastCursorTraceAt=0L
         var lastMouseDragging = false
-        var lastMouseDragPath: String? = null
-        var mouseDragTraceSamples = 0
         var lastDragBeamContact: FloatArray? = null
         val lastMouseContact=mutableMapOf<String,Int>()
         var lastFocusGate="<initial>"
@@ -1455,18 +1453,15 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     lastMouseDragging=mouse.dragging
                     if(!mouse.dragging)mouseReleasedThisTick=true
                     else if(mouse.target!==mouseAim)lastDragBeamContact=null
-                    mouseDragTraceSamples=0
-                    lastMouseDragPath=null
                 }
-                mouse.target?.let {target->target.hostPoint(connection::desktopPoint)?.let {(u,v)->
-                    if(dragEdge || mouse.dragging && mouseDragTraceSamples<8 &&
-                        (mouseDragTraceSamples<3 || mouseAimPath!=lastMouseDragPath)){
-                        Log.i("FloatdeskCursor","drag=${mouse.dragging} path=$mouseAimPath aim=${mouseAim?.u},${mouseAim?.v} target=${target.u},${target.v} host=$u,$v key=${target.spaceKey}")
-                        mouseDragTraceSamples++
-                        lastMouseDragPath=mouseAimPath
-                    }
-                    connection.movePointer(target.monitor,u,v,mouse.dragging,target.spaceKey)
-                }}
+                val target = mouse.target
+                val hostPoint = target?.hostPoint(connection::desktopPoint)
+                if(dragEdge || mouse.dragging){
+                    Log.i("FloatdeskDrag","dispatch down=${mouse.dragging} edge=$dragEdge sample_ms=${frame.at} aim_ms=${handTracking.nowMs} path=$mouseAimPath aim=${mouseAim?.u},${mouseAim?.v} target=${target?.u},${target?.v} host=${hostPoint?.first},${hostPoint?.second} key=${target?.spaceKey}")
+                }
+                if(target!=null && hostPoint!=null){
+                    connection.movePointer(target.monitor,hostPoint.first,hostPoint.second,mouse.dragging,target.spaceKey)
+                }
                 mouse.click?.let {
                     if(it.button==3) clickView.playSoundEffect(android.view.SoundEffectConstants.CLICK)
                     Log.i("Floatdesk","mouse click button=${it.button}")

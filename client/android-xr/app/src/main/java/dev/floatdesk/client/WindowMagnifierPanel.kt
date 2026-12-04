@@ -248,6 +248,10 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                     val side=if(handInput && pointerSide=="DEFAULT" && pointerEventContinues(event.action))
                         resources.capturedHands.singleOrNull() ?: pointerSide else pointerSide
                     if(handInput){
+                        if(event.action==InputEvent.Action.DOWN || side in resources.capturedHands && pointerEventContinues(event.action)){
+                            traceNativeDrag(topologyNow.value ?: "pane:${active.id}",side,event.action.toString(),event.timestamp.toString(),
+                                hit!=null,hit?.hitPosition!=null,uv?.first,uv?.second)
+                        }
                         if(event.action==InputEvent.Action.DOWN && local!=null && side in setOf("LEFT","RIGHT"))resources.capturedHands.add(side)
                         if(event.action==InputEvent.Action.UP || event.action==InputEvent.Action.CANCEL)resources.capturedHands.remove(side)
                     }

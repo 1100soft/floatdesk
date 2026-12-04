@@ -46,3 +46,10 @@ internal fun pointerEventContinues(action:androidx.xr.scenecore.InputEvent.Actio
     androidx.xr.scenecore.InputEvent.Action.CANCEL->true
     else->false
 }
+
+internal fun traceNativeDrag(
+    surface: String, side: String, action: String, eventTime: String,
+    hasHit: Boolean, hasHitPosition: Boolean, u: Float?, v: Float?,
+) {
+    Log.i("FloatdeskDrag","native surface=$surface side=$side action=$action event_time=$eventTime hit=$hasHit position=$hasHitPosition uv=$u,$v")
+}

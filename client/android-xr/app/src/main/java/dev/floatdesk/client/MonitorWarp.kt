@@ -298,7 +298,12 @@ internal class MonitorWarp(
                 if (event.source == InputEvent.Source.HANDS || gazeSource) {
                     val point=if(event.action==InputEvent.Action.CANCEL) null else local
                     // A release can omit HitInfo; keep a still-hovered gaze target for repeated taps.
-                    if(!gazeSource || point!=null)onHover?.invoke(side,point,point?.let { mesh?.unproject(it) ?: it },flatWidth,flatHeight)
+                    val flat=point?.let { mesh?.unproject(it) ?: it }
+                    if(event.source==InputEvent.Source.HANDS && (event.action==InputEvent.Action.DOWN || pointerEventContinues(event.action))){
+                        traceNativeDrag(journalKey,side,event.action.toString(),event.timestamp.toString(),
+                            info!=null,hit!=null,flat?.let{it[0]/flatWidth+.5f},flat?.let{.5f-it[1]/flatHeight})
+                    }
+                    if(!gazeSource || point!=null)onHover?.invoke(side,point,flat,flatWidth,flatHeight)
                 }
                 if(gazeSource && !forwardGaze()){
                     if(event.action==InputEvent.Action.UP || event.action==InputEvent.Action.CANCEL)sequences.remove(side)

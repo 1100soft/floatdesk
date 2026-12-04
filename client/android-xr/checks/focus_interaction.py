@@ -578,7 +578,7 @@ fun main() {
    val drag=WindowGrabController{PinchThresholds.Default}
    fun step(at:Long,closed:Boolean,u:Float=.2f,v:Float=.2f,blocked:Boolean=false)=drag.update(at,true,blocked,
        mapOf("LEFT" to FingerPinch(if(closed).001f else .1f,.1f)),
-       mapOf("LEFT" to info.hover(u,v)!!),info)
+       mapOf("LEFT" to info.hover(u,v)!!),info,u to v)
    step(0,false);step(1,true)
    check(step(100,true,.25f,.25f).preview==null)
    val moving=step(210,true,.25f,.25f);check(moving.move==null && moving.preview==WindowMove(77,150,150))
@@ -615,7 +615,10 @@ fun main() {
    check(acrossGap.update(20,true,false,pinch,emptyMap(),info,.35f to .35f).suppressFocus)
    val gapPreview=acrossGap.update(130,true,false,pinch,emptyMap(),info,.35f to .35f)
    check(gapPreview.preview!=null && gapPreview.suppressFocus)
-   val drop=acrossGap.update(140,true,false,open,emptyMap(),info)
+   val unrelatedHover=mapOf("LEFT" to info.hover(.95f,.95f)!!)
+   val missing=acrossGap.update(135,true,false,pinch,unrelatedHover,info)
+   check(missing.preview==gapPreview.preview && missing.suppressFocus)
+   val drop=acrossGap.update(140,true,false,open,unrelatedHover,info)
    check(drop.move==gapPreview.preview && drop.suppressFocus)
    acrossGap.update(150,true,false,pinch,aim,info)
    check(!acrossGap.update(160,true,false,open,aim,info).suppressFocus)

@@ -52,8 +52,7 @@ internal class WindowGrabController(private val thresholds:()->PinchThresholds){
         val bounds=info.bounds() ?: return WindowGrabUpdate()
         hold?.let {h->
             if(h.side !in samples){hold=null;return WindowGrabUpdate()}
-            val hovered=hover[h.aimSide]?.let { it.window ?: it.screen }
-            val contact=dragPoint ?: hovered?.let { it.contactU to it.contactV }
+            val contact=dragPoint
             val released=closed[h.side]!=true
             if(contact!=null && !released){
                 val dx=((contact.first-h.u)*bounds[2]).roundToInt()

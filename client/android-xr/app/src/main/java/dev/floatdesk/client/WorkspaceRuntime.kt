@@ -1421,6 +1421,10 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 }
                 val wasGrabbing=windowGrab.engaged
                 val grabUpdate=windowGrab.update(frame.at,workspace.windowGrabMode,inputGate.windowGrabBlocked,samples,focusHover,focusInfo,dragPoint)
+                if(wasGrabbing || windowGrab.engaged){
+                    val hit=heldDragContact?.second
+                    Log.i("FloatdeskDrag","reference sample_ms=${frame.at} held=${windowGrab.engaged} uv=${hit?.u},${hit?.v} mapped=${dragPoint?.first},${dragPoint?.second} preview=${grabUpdate.preview} move=${grabUpdate.move}")
+                }
                 if(wasGrabbing!=windowGrab.engaged)Log.i("Floatdesk","reference drag engaged=${windowGrab.engaged} aim=${windowGrab.aimSide} tracked=${dragPoint!=null} blocked=${inputGate.windowGrabBlocked} moved=${grabUpdate.move!=null} suppressFocus=${grabUpdate.suppressFocus}")
                 if(windowGrab.engaged){
                     val side=windowGrab.aimSide;val handSide=windowGrab.handSide;val hit=focusContacts[side];val hand=dragPoses[handSide];val reference=submittedReference
@@ -1549,9 +1553,11 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                             }
                             val pane=visibleMagnifiers.firstOrNull{it.first==key}?.second
                             val uv=magnifierHands[side]
-                            val contact=if(side==dragHand && heldDragContact!=null && submittedReference!=null){
-                                val ref=submittedReference
-                                transformPoint(ref.pose,pointerSurfacePoint(heldDragContact.second,ref.width,ref.height,ref.mesh))
+                            val contact=if(side==dragHand){
+                                val ref=submittedReference ?: return@mapNotNull null
+                                val hit=heldDragContact?.second ?: return@mapNotNull null
+                                val bounded=hit.copy(u=hit.u.coerceIn(0f,1f),v=hit.v.coerceIn(0f,1f))
+                                transformPoint(ref.pose,pointerSurfacePoint(bounded,ref.width,ref.height,ref.mesh))
                             }else if(side==heldAimSide){
                                 heldBeamContact ?: return@mapNotNull null
                             }else if(pane!=null && uv!=null){

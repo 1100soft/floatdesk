@@ -5,13 +5,13 @@ import struct
 import subprocess
 import sys
 import tempfile
-from production_sources import marker
+from production_sources import kotlin_body,marker
 root = Path(__file__).parents[1] / 'app/src/main/java/dev/floatdesk/client'
 protocol = (root / 'net/Protocol.kt').read_text().split('\n', 1)[1]
 workspace = (root / 'workspace/Workspace.kt').read_text()
 # Compile the pure data/layout portion without Android or JSON persistence.
 data = workspace[marker(workspace,'internal data class Pose'):marker(workspace,'internal class WorkspaceStore')]
-layout = workspace[marker(workspace,'internal fun deskLayout'):marker(workspace,'internal fun WorkspaceFile.monitorPlaced')]
+layout = kotlin_body('workspace/DeskLayout.kt')
 reconcile = workspace[marker(workspace,'/** Reconcile stable source'):]
 layers = 'internal object ViewLayers { const val DefaultNearestM=.9f; const val DefaultFarthestM=1.2f }\n'
 code = protocol + '\n' + (root/'PinchPolicy.kt').read_text().split('\n',1)[1] + '\n' + layers + data + layout.replace('max(', 'kotlin.math.max(') + reconcile + '''

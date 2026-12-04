@@ -31,6 +31,7 @@ client/android-xr Jetpack XR app (Kotlin, SceneCore, Compose spatial panels)
   WorkspaceSession.kt     XR session observation and wake/Full Space coordination (T2.2)
   WorkspaceInputGate.kt   focus, window-grab and Hand Mouse activation gates (T2.2)
   WorkspaceCursorPublication.kt  cursor topology publication and host lease handoff (T2.2)
+  PalmInputEpoch.kt       palm-callback generation guard when hand tracking drops (T2.1)
   FocusRect.kt            logical desktop coordinates shared by focus, topology and checks (T2.1)
   SubmittedSurfaces.kt, SubmittedDesktop.kt   presented pane/desktop registry (T1.3)
   SurfaceHit.kt           submitted-surface hit testing compiled whole by JVM checks (T2.1)
@@ -40,6 +41,8 @@ client/android-xr Jetpack XR app (Kotlin, SceneCore, Compose spatial panels)
   GrabGuide.kt            pure grab-guide and foreground-glow geometry (T2.1); renderer stays separate
   WindowMenuLayout.kt     shared window-menu layout compiled whole by JVM checks (T2.1)
   net/DeskConnection.kt   control channel, decoders, native mesh submission gate
+  net/PointerDispatch.kt  outgoing pointer/pad coalescing and reconnect epoch isolation (T2.1)
+  net/DisplayRequests.kt  single in-flight display mutation with retained operation IDs (T2.1)
   media/VideoCompositor.kt  EGL compositor: crops, cutouts, cursor/typing ink, overlays
   workspace/              persisted workspace, placement, ViewLayers depth policy; DeskLayout.kt default monitor layout (T2.1)
   checks/                 JVM and device regression scripts (see Verification)
@@ -95,8 +98,8 @@ Each item below exists because the alternative failed on the headset. Do not rev
 - The control protocol stays at `VERSION 1`. New fields are appended as length-checked trailing extensions (see the `MonitorStatus` decoder in `crates/protocol/src/control.rs`). Since 2026-11-27 both decoders (Rust and `net/Protocol.kt`) validate the fields they know and ignore any trailing bytes after them. `Cursor` is the exception, because its tail is pixel data, and `Workspace` is JSON. `MonitorStatus` extensions are tagged: tag 1 is the primary mask, roles and names, and an unknown tag is skipped. Builds from before that date still reject tails, so a new field reaches an older peer only once both sides run the tolerant decoders. Cover every extension in `compatibility_tests` in `control.rs` and in `checks/monitor_management.py`.
 
 **Input**
-- Resolve the owner and contact before interpreting a gesture. Pinch thresholds come from `PinchPolicy` and are shared by mouse, focus and grab. Palm buttons have separate tuning. A captured drag keeps its owner through hover loss and always releases the host button on cancel or pause.
-- Gesture threshold tuning is deferred at the user's request. Do not retune constants as a side effect of other work. Two-hand grab acquisition must not migrate onto a render-loop desktop submission alone; a future change needs a contact and geometry snapshot from the same native frame ([gesture issues](docs/gesture-issues.md)).
+- Resolve the owner and contact before interpreting a gesture. Pinch thresholds come from `PinchPolicy` and are shared by mouse, focus and grab. Palm buttons have separate tuning. A captured drag keeps its owner through hover loss and always releases the host button on cancel or pause. Palm menu callbacks use `PalmInputEpoch`: bump the generation when hand tracking becomes unavailable and reject stale callback generations. Outgoing pointer and touchpad datagrams go through `PointerDispatch`, which coalesces moves, preserves press/release edges, and clears queued input across connection epochs.
+- Gesture threshold tuning is deferred at the user's request. Do not retune constants as a side effect of other work. Two-hand grab acquisition must not migrate onto a render-loop desktop submission alone; a future change needs a contact and geometry snapshot from the same native frame ([gesture issues](docs/gesture-issues.md)). Display add/remove/refresh requests use `DisplayRequests`: at most one in-flight operation, retries keep the original operation ID, and a timed-out mutation reconciles by querying host state rather than assuming failure.
 
 **Host**
 - Never create or remove XInput master devices. Removing one crashed the Plasma session.
@@ -176,6 +179,8 @@ This section is for whoever holds the architect role next. Update it at the end 
 
 **State as of 2026-12-04 (architecture record after `83201ff`).** Merge of reviewed DeskLayout/SurfaceHit whole-file checks (`999f90a`) onto the WorkspaceCursorPublication tip (`420a3c6`). `workspace/DeskLayout.kt` and `SurfaceHit.kt` are T2.1 compile units alongside NativePaneReuse; cursor publication ownership from `ef74383` remains in force. Details: [stability plan](docs/stability-plan.md) T2.1/T2.2.
 
+**State as of 2026-12-04 (architecture record after `184ad06`).** Merge of pointer transport, display-request dispatch and palm-input epoch extracts (`81b0228` and ancestors) onto the DeskLayout tip. `PointerDispatch`, `DisplayRequests` and `PalmInputEpoch` are T2.1 ownership units; DeskConnection wires them. Wearer confirmed Settings → Workspace refresh. Details: [stability plan](docs/stability-plan.md) T2.1.
+
 **What the headset has shown since the journal landed.**
 - Four SplitEngine aborts were attributed. All four followed curved surface creation with the producer attached before presentation, and the worst case was one Reset support press rebuilding four panes in one frame.
 - One Filament overflow followed many child-pane creations, but its journal tail had rotated out of logcat.
@@ -196,6 +201,9 @@ This section is for whoever holds the architect role next. Update it at the end 
 Keep the plan's status table current. T1.4 is complete only when ten consecutive Reset support presses and three Mountlet child open/close cycles pass on the headset.
 
 **Decision log.** Newest first. Each entry gives the date, the decision and why.
+- 2026-12-04: Outgoing pointer and touchpad transport lives in `PointerDispatch`. Coalesce moves, preserve press/release edges, and clear queued input across connection epochs (T2.1).
+- 2026-12-04: Display add/remove/refresh uses `DisplayRequests` with at most one in-flight operation. Retries keep the original operation ID; a timed-out mutation reconciles by querying the host (T2.1).
+- 2026-12-04: Palm menu callbacks are gated by `PalmInputEpoch`. Bump the generation when hand tracking becomes unavailable and reject stale callback generations (T2.1).
 - 2026-12-04: Default desktop monitor placement lives in `workspace/DeskLayout.kt`. JVM checks compile that file whole (T2.1) instead of splicing `deskLayout` out of `Workspace.kt`.
 - 2026-12-04: Submitted-surface hit testing lives in `SurfaceHit.kt` for whole-file JVM checks (T2.1).
 - 2026-12-04: Cursor topology publication lives in `WorkspaceCursorPublication.kt`; `WorkspaceRuntime` wires it only (T2.2). During a brief output handoff, keep the existing host lease rather than publishing an empty map.

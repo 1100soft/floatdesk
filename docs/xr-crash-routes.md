@@ -122,6 +122,8 @@ The wearer reported that Floatdesk briefly resumed and closed. Android recorded 
 
 Crash report: `.agent-artifacts/crash-reports/xr-crash-20261204-014243-pid9183.txt`. System and activity timeline: `.agent-artifacts/wake-traces/20261204-pid9183.log`.
 
+The next wearer run on 4 December recovered from full standby. Android logged a wake from `Asleep` at 09:41:03.431 headset time. PID 14518 recovered scene generation 0 at 09:41:11.745 and reacquired tracking. The desktop reference presented at 09:41:12.266, followed by both magnifiers and the shell panels. The wearer confirmed successful resume. The same process and scene generation survived this attempt. The earlier missing-renderable abort remains intermittent. Trace: `.agent-artifacts/wake-traces/20261204-success-pid14518.log`.
+
 ## Reported routes to keep in the device matrix
 
 - Open and close Workspace, especially while a curved pane is visible. Enter Layout with guides and resize handles active. Toggle diagnostics during active streaming.

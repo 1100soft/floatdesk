@@ -579,9 +579,12 @@ fun main() {
    fun step(at:Long,closed:Boolean,u:Float=.2f,v:Float=.2f,blocked:Boolean=false)=drag.update(at,true,blocked,
        mapOf("LEFT" to FingerPinch(if(closed).001f else .1f,.1f)),
        mapOf("LEFT" to info.hover(u,v)!!),info,u to v)
-   step(0,false);step(1,true)
-   check(step(100,true,.25f,.25f).preview==null)
-   val moving=step(210,true,.25f,.25f);check(moving.move==null && moving.preview==WindowMove(77,150,150))
+   step(0,false);check(step(1,true).raiseWindowId==null)
+   val unconfirmedMotion=step(100,true,.25f,.25f)
+   check(unconfirmedMotion.preview==null && unconfirmedMotion.raiseWindowId==null)
+   val moving=step(210,true,.25f,.25f)
+   check(moving.move==null && moving.preview==WindowMove(77,150,150) && moving.raiseWindowId==77L)
+   check(step(215,true,.25f,.25f).raiseWindowId==null)
    check(step(220,false,.26f,.26f).move==WindowMove(77,150,150))
    check(!drag.engaged)
    step(300,true);check(step(1001,true)==WindowGrabUpdate());step(1101,false)

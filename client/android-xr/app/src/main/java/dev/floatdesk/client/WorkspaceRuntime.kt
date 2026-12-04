@@ -1433,6 +1433,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     if(side!=null && handSide!=null && hit!=null && hand!=null && desktop!=null && source!=null && b!=null && viewer!=null)windowDragRay.begin(handSide,hand,hit,desktop,reference?.mesh,viewer,source,b,handTracking.unitsPerMeter,side)
                 }else windowDragRay.clear()
                 dragProxy=windowDragRay.pane
+                grabUpdate.raiseWindowId?.let{connection.windowAction(it,"raise")}
                 grabUpdate.move?.let{connection.windowAction(it.id,if(it.width!=null)"geometry" else "move",it)}
                 val selected=focusGestures.update(workspace.focusMode,
                     focusGate.isNotEmpty() || grabUpdate.suppressFocus,samples,focusHover)

@@ -13,15 +13,8 @@ internal data class CursorPatch(val key:String,val points:List<Pair<Float,Float>
         source.right>source.left && source.bottom>source.top
 
 }
-internal data class CursorTopology(val patches:List<CursorPatch> = emptyList(),val scale:Pair<Float,Float> = .001f to .001f){
-    fun json():String {
-        fun number(v:Float)=kotlin.math.round(v*10000f)/10000f
-        val rows=patches.map{p->org.json.JSONObject().put("key",p.key).put("points",org.json.JSONArray(p.points.map{org.json.JSONArray(listOf(number(it.first),number(it.second)))}))
-            .put("source",org.json.JSONArray(listOf(p.source.left,p.source.top,p.source.right,p.source.bottom)))
-            .put("depth",p.depth)}
-        return org.json.JSONObject().put("type","cursorMap").put("scale",org.json.JSONArray(listOf(scale.first,scale.second))).put("surfaces",org.json.JSONArray(rows)).toString()
-    }
-}
+internal data class CursorTopology(val patches:List<CursorPatch> = emptyList(),val scale:Pair<Float,Float> = .001f to .001f)
+
 /** Logical content rectangles. Orientation/curvature never skew a cursor space. */
 internal fun cursorPatches(key:String,pose:Pose,width:Float,height:Float,mesh:MonitorMesh?,source:FocusRect,viewer:Pose,
     region:FocusRect=FocusRect(0f,0f,1f,1f),front:Boolean=false,divisions:Int=4,projectBounds:Boolean=false,

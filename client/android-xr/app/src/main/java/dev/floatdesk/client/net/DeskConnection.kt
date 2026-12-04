@@ -353,11 +353,11 @@ internal class DeskConnection(
             return
         }
         var actual=map
-        var json=actual.json()
+        var json=actual.toCursorMapJson()
         while(json.toByteArray(Charsets.UTF_8).size>60000){
             val next=actual.coarsened()
             actual=if(next.patches.size<actual.patches.size)next else dev.floatdesk.client.CursorTopology()
-            json=actual.json()
+            json=actual.toCursorMapJson()
         }
         if(actual.patches.isEmpty())cursorLocation=null
         cursorTopology=actual

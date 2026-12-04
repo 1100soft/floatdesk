@@ -1,19 +1,10 @@
 #!/usr/bin/env python3
 """Focus pinch arbitration, window stacking, spacing and view-fit geometry without XR dependencies."""
 from pathlib import Path
-from production_sources import marker
 import subprocess,sys,tempfile
 root=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client'
 def body(path):return '\n'.join(l for l in (root/path).read_text().splitlines() if not l.startswith(('import ','package ')))
-topology=body('CursorTopology.kt')
-start=marker(topology,'    fun json():String {')
-end=start;depth=0;opened=False
-while end<len(topology):
-    if topology[end]=='{':depth+=1;opened=True
-    elif topology[end]=='}':depth-=1
-    end+=1
-    if opened and depth==0:break
-topology=topology[:start]+topology[end:]
+topology=body('CursorTopology.kt')+'\n'
 surface_hit=body('SurfaceHit.kt').replace('dev.floatdesk.client.workspace.Pose','Pose')+'\n'
 workspace=body('workspace/WorkspaceModel.kt')
 metadata=body('net/WorkspaceInfo.kt')+'\n'

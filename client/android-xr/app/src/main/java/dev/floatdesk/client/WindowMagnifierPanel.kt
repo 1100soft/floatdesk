@@ -91,7 +91,8 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
         fun canKeepGeometry(requested:MagnifiedWindow)=resources.entity!=null && when {
             usesChildAperture(requested)->resources.baseGeometry?.let{canvas->
                 val scale=retainedPaneDepthScale(requested.pose,projectionEye,requireNotNull(canvas.mesh))
-                requested.width/scale<=canvas.width && requested.height/scale<=canvas.height
+                val (width,height)=companionApertureSize(requested.width,requested.height,scale)
+                width<=canvas.width && height<=canvas.height
             }==true
             savedPaneSize!=null->resources.authoredSize==authoredSize
             else->sameNativePaneExtent(old,requested)
@@ -146,8 +147,8 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 val aspect=requested.sourceWidth.toFloat()/requested.sourceHeight.coerceAtLeast(1)
                 // Fit returned world dimensions. The compositor and collider
                 // take canvas-local dimensions before SceneCore applies scale.
-                val width=if(childAperture)requested.width/initialScale else extent*minOf(1f,aspect)
-                val height=if(childAperture)requested.height/initialScale else extent*minOf(1f,1f/aspect)
+                val (width,height)=if(childAperture)companionApertureSize(requested.width,requested.height,initialScale)
+                    else (extent*minOf(1f,aspect)) to (extent*minOf(1f,1f/aspect))
                 val sphere=requireNotNull(baseCanvas.mesh)
                 requested.copy(pose=if(requested.anchoredPlacement)aimRetainedPaneSphere(requested.pose,sphere,projectionEye)
                     else centerPaneSphere(requested.pose,sphere,projectionEye),width=width,height=height,

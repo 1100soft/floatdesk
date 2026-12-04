@@ -116,22 +116,6 @@ internal fun samePaneGeometry(previous:MagnifiedWindow,next:MagnifiedWindow):Boo
         a.positions.indices.none{abs(a.positions[it]-b.positions[it])>.0005f}
 }
 
-/** A live native canvas retains its triangle mesh across visibility and pose changes. */
-internal fun sameNativePaneExtent(current:MagnifiedWindow?,requested:MagnifiedWindow):Boolean =
-    current!=null && current.spherical==requested.spherical &&
-        abs(current.width-requested.width)<.003f && abs(current.height-requested.height)<.003f
-
-/** Keep existing children on their native slots when X11 changes stacking order. */
-internal fun retainedChildSlots(previous:List<Long?>,children:List<Long>):List<Long?> {
-    val remaining=children.toMutableSet()
-    val slots=previous.map{it?.takeIf(remaining::remove)}.toMutableList()
-    for(id in remaining){
-        val empty=slots.indexOf(null)
-        if(empty<0)slots.add(id) else slots[empty]=id
-    }
-    return slots
-}
-
 /** Parent-first traversal of one capture atlas, retaining sibling stacking order. */
 internal fun childPaneOrder(owner:Long,windows:List<DesktopWindow>):List<DesktopWindow> {
     val children=windows.groupBy{it.transientFor ?: owner}

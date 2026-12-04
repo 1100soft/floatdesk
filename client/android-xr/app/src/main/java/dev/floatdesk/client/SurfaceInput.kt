@@ -33,13 +33,6 @@ internal fun surfaceInputRay(session:androidx.xr.runtime.Session,root:androidx.x
     return origin to subtract(point(event.origin+event.direction),origin)
 }
 
-internal fun surfaceInputHit(ray:Pair<FloatArray,FloatArray>,pose:dev.floatdesk.client.workspace.Pose,
-                             width:Float,height:Float,mesh:MonitorMesh?):FloatArray?{
-    val origin=viewerInMonitor(ray.first,pose.position,pose.rotation)
-    val end=viewerInMonitor(add(ray.first,ray.second),pose.position,pose.rotation)
-    return monitorRayHit(origin,subtract(end,origin),width,height,mesh)
-}
-
 internal fun updateSurfaceAimingIcon(entity:androidx.xr.scenecore.Entity?,gaze:Boolean) {
     val icon=if(gaze)androidx.xr.scenecore.SpatialPointerIcon.NONE else androidx.xr.scenecore.SpatialPointerIcon.DEFAULT
     entity?.getComponentsOfType(androidx.xr.scenecore.SpatialPointerComponent::class.java)?.forEach {

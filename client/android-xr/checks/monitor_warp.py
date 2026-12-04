@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from production_sources import native_journal,marker,submitted_desktop
+from production_sources import kotlin_body,native_journal,marker,submitted_desktop
 
 folder = Path(__file__).parents[1] / 'app/src/main/java/dev/floatdesk/client'
 mesh = (folder/'MonitorMesh.kt').read_text().split('\n', 1)[1]+'\n'+(folder/'VideoGeometry.kt').read_text().split('\n',1)[1]
@@ -14,7 +14,7 @@ surface_input = surface_input[marker(surface_input,'/** SceneCore may omit HitIn
 for namespace in ('androidx.xr.runtime.math.', 'androidx.xr.runtime.', 'androidx.xr.scenecore.'):
     surface_input = surface_input.replace(namespace, '')
 surface_input = surface_input.replace('dev.floatdesk.client.workspace.Pose', 'WorkspacePose')
-mesh += '\n' + surface_input
+mesh += '\n' + surface_input + kotlin_body('SurfaceHit.kt').replace('dev.floatdesk.client.workspace.Pose', 'WorkspacePose')
 mesh += '\n' + native_journal() + (folder/'NativeVideoSurface.kt').read_text().split('\n',1)[1]
 mesh += submitted_desktop("WorkspacePose")
 warp = (folder/'MonitorWarp.kt').read_text()

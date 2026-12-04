@@ -5,9 +5,8 @@ import subprocess,sys,tempfile
 from production_sources import kotlin_body,marker
 root=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client'
 source=(root/'MonitorMesh.kt').read_text().split('\n',1)[1]+'\n'+(root/'VideoGeometry.kt').read_text().split('\n',1)[1]
-w=(root/'workspace/Workspace.kt').read_text()
 source+='\n'+(root/'PinchPolicy.kt').read_text().split('\n',1)[1]
-source+='\n'+w[marker(w,'internal data class Pose'):marker(w,'internal class WorkspaceStore')]
+source+='\n'+kotlin_body('workspace/WorkspaceModel.kt')
 source += '\n' + kotlin_body('workspace/DeskLayout.kt').replace('max(', 'kotlin.math.max(')
 source+='\n'+'\n'.join(line for line in (root/'workspace/WorkspacePlacement.kt').read_text().splitlines() if not line.startswith(('package ','import ')))
 source+='\n'+(root/'workspace/LayoutRecords.kt').read_text().split('\n',1)[1]

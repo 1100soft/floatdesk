@@ -33,6 +33,7 @@ client/android-xr Jetpack XR app (Kotlin, SceneCore, Compose spatial panels)
   WorkspaceCursorPublication.kt  cursor topology publication and host lease handoff (T2.2)
   FocusRect.kt            logical desktop coordinates shared by focus, topology and checks (T2.1)
   SubmittedSurfaces.kt, SubmittedDesktop.kt   presented pane/desktop registry (T1.3)
+  SurfaceHit.kt           submitted-surface hit testing compiled whole by JVM checks (T2.1)
   DesktopScene.kt         desktop presentation; MonitorMesh/MonitorWarp spherical geometry
   WindowMagnification.kt, WindowMagnifierPanel.kt   magnifier selection and pane rendering
   NativePaneReuse.kt      pane extent reuse, child slot retention, companion aperture size (T2.1)
@@ -40,7 +41,7 @@ client/android-xr Jetpack XR app (Kotlin, SceneCore, Compose spatial panels)
   WindowMenuLayout.kt     shared window-menu layout compiled whole by JVM checks (T2.1)
   net/DeskConnection.kt   control channel, decoders, native mesh submission gate
   media/VideoCompositor.kt  EGL compositor: crops, cutouts, cursor/typing ink, overlays
-  workspace/              persisted workspace, placement, ViewLayers depth policy
+  workspace/              persisted workspace, placement, ViewLayers depth policy; DeskLayout.kt default monitor layout (T2.1)
   checks/                 JVM and device regression scripts (see Verification)
 scripts/          verify.py, host service management, tray, setup, integration checks
 ```
@@ -173,6 +174,8 @@ This section is for whoever holds the architect role next. Update it at the end 
 
 **State as of 2026-12-04 (architecture record after `ef74383`).** Merge of reviewed wake/cursor verification (`545e641`) onto `origin/wip` keeps `NativePaneReuse` T2.1 status and records `WorkspaceCursorPublication` ownership with wearer-confirmed pane-edge cursor handoff. Full standby still has an intermittent missing-renderable abort, with one confirmed same-process recovery. Details: [stability plan](docs/stability-plan.md) T2.2, [crash-route inventory](docs/xr-crash-routes.md#full-standby-wake-abort-4-december-2026).
 
+**State as of 2026-12-04 (architecture record after `83201ff`).** Merge of reviewed DeskLayout/SurfaceHit whole-file checks (`999f90a`) onto the WorkspaceCursorPublication tip (`420a3c6`). `workspace/DeskLayout.kt` and `SurfaceHit.kt` are T2.1 compile units alongside NativePaneReuse; cursor publication ownership from `ef74383` remains in force. Details: [stability plan](docs/stability-plan.md) T2.1/T2.2.
+
 **What the headset has shown since the journal landed.**
 - Four SplitEngine aborts were attributed. All four followed curved surface creation with the producer attached before presentation, and the worst case was one Reset support press rebuilding four panes in one frame.
 - One Filament overflow followed many child-pane creations, but its journal tail had rotated out of logcat.
@@ -193,6 +196,8 @@ This section is for whoever holds the architect role next. Update it at the end 
 Keep the plan's status table current. T1.4 is complete only when ten consecutive Reset support presses and three Mountlet child open/close cycles pass on the headset.
 
 **Decision log.** Newest first. Each entry gives the date, the decision and why.
+- 2026-12-04: Default desktop monitor placement lives in `workspace/DeskLayout.kt`. JVM checks compile that file whole (T2.1) instead of splicing `deskLayout` out of `Workspace.kt`.
+- 2026-12-04: Submitted-surface hit testing lives in `SurfaceHit.kt` for whole-file JVM checks (T2.1).
 - 2026-12-04: Cursor topology publication lives in `WorkspaceCursorPublication.kt`; `WorkspaceRuntime` wires it only (T2.2). During a brief output handoff, keep the existing host lease rather than publishing an empty map.
 - 2026-12-04: Pane extent reuse, retained child slots and companion aperture sizing live in `NativePaneReuse.kt`. JVM checks compile that file whole (T2.1); canvas-local aperture math stays one function.
 - 2026-12-03: `FocusRect` lives in its own source file so JVM checks compile the shared logical-desktop rectangle directly (T2.1). Keep focus, topology and presentation on that type rather than redefining it in checks.

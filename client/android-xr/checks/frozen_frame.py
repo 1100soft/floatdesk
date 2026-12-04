@@ -8,11 +8,10 @@ import subprocess
 import sys
 import tempfile
 import zlib
-from production_sources import marker
+from production_sources import kotlin_body
 
-source = (Path(__file__).parents[1] / 'app/src/main/java/dev/floatdesk/client/FrozenMonitor.kt').read_text()
-writer = source[marker(source,'internal fun frozenFrameGlb'):]
-mesh_source = (Path(__file__).parents[1] / 'app/src/main/java/dev/floatdesk/client/MonitorMesh.kt').read_text().split('\n',1)[1]
+writer = kotlin_body('FrozenFrameGlb.kt')
+mesh_source = kotlin_body('MonitorMesh.kt')
 lib = Path(sys.argv[1]); stdlib = next(lib.glob('kotlin-stdlib-*.jar'))
 def chunk(kind, data):
     return struct.pack('>I',len(data))+kind+data+struct.pack('>I',zlib.crc32(kind+data)&0xffffffff)
@@ -21,7 +20,7 @@ png = b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',2,2,8,6,0,0,0))
 png += chunk(b'IDAT',zlib.compress(b'\0\xff\0\0\xff\0\xff\0\xff\0\0\0\xff\xff\xff\xff\0\xff'))+chunk(b'IEND',b'')
 with tempfile.TemporaryDirectory(prefix='floatdesk-snapshot-') as directory:
     folder = Path(directory); (folder/'frame.png').write_bytes(png)
-    harness = 'import java.nio.ByteBuffer\nimport java.nio.ByteOrder\n'+mesh_source+'\n'+writer+'\nfun main(args: Array<String>) { val png = java.io.File(args[0]).readBytes(); java.io.File(args[1]).writeBytes(frozenFrameGlb(png)); java.io.File(args[2]).writeBytes(frozenFrameGlb(png, MonitorMesh(1.8f,1.1f,floatArrayOf(.3f,-.2f,1.2f),focus=floatArrayOf(.8f,.2f)))); java.io.File(args[4]).writeBytes(frozenFrameGlb(png,transparent=true)); java.io.File(args[3]).writeBytes(frozenFrameGlb(png, MonitorMesh(1.8f,1.1f,floatArrayOf(.3f,-.2f,1.2f),focus=floatArrayOf(.8f,.2f)),true)); java.io.File(args[5]).writeBytes(interactionGridGlb(png)); java.io.File(args[6]).writeBytes(snapshotGridGlb(png)) }\n'
+    harness = 'import java.nio.ByteBuffer\nimport java.nio.ByteOrder\nimport kotlin.math.sqrt\n'+mesh_source+'\n'+writer+'\nfun main(args: Array<String>) { val png = java.io.File(args[0]).readBytes(); java.io.File(args[1]).writeBytes(frozenFrameGlb(png)); java.io.File(args[2]).writeBytes(frozenFrameGlb(png, MonitorMesh(1.8f,1.1f,floatArrayOf(.3f,-.2f,1.2f),focus=floatArrayOf(.8f,.2f)))); java.io.File(args[4]).writeBytes(frozenFrameGlb(png,transparent=true)); java.io.File(args[3]).writeBytes(frozenFrameGlb(png, MonitorMesh(1.8f,1.1f,floatArrayOf(.3f,-.2f,1.2f),focus=floatArrayOf(.8f,.2f)),true)); java.io.File(args[5]).writeBytes(interactionGridGlb(png)); java.io.File(args[6]).writeBytes(snapshotGridGlb(png)) }\n'
     test = folder/'FrozenFrameCheck.kt'; test.write_text(harness)
     subprocess.run(['java','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',directory,str(test)],check=True)
     subprocess.run(['java','-cp',directory+':'+str(stdlib),'FrozenFrameCheckKt',str(folder/'frame.png'),str(folder/'frame.glb'),str(folder/'curved.glb'),str(folder/'input.glb'),str(folder/'transparent.glb'),str(folder/'grid.glb'),str(folder/'snapshot-grid.glb')],check=True)

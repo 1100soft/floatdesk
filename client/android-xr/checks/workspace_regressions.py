@@ -2,7 +2,7 @@
 """Verify opaque geometry holes and viewer-relative restart persistence math."""
 from pathlib import Path
 import subprocess,sys,tempfile
-from production_sources import kotlin_body,marker
+from production_sources import kotlin_body
 root=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client'
 source=(root/'MonitorMesh.kt').read_text().split('\n',1)[1]+'\n'+(root/'VideoGeometry.kt').read_text().split('\n',1)[1]
 source+='\n'+(root/'PinchPolicy.kt').read_text().split('\n',1)[1]
@@ -10,13 +10,7 @@ source+='\n'+kotlin_body('workspace/WorkspaceModel.kt')
 source += '\n' + kotlin_body('workspace/DeskLayout.kt').replace('max(', 'kotlin.math.max(')
 source+='\n'+'\n'.join(line for line in (root/'workspace/WorkspacePlacement.kt').read_text().splitlines() if not line.startswith(('package ','import ')))
 source+='\n'+(root/'workspace/LayoutRecords.kt').read_text().split('\n',1)[1]
-interaction=(root/'WorkspaceInteraction.kt').read_text()
-for name in ('quaternionBetween','normalize3'):
-    start=marker(interaction,f'internal fun {name}(')
-    source+='\n'+interaction[start:interaction.index('\n}',start)+2]
-for name in ('dot(a: FloatArray','cross3('):
-    start=marker(interaction,f'internal fun {name}')
-    source+='\n'+interaction[start:interaction.index('\n',start)]
+source+='\n'+kotlin_body('PoseMath.kt')
 code=source+'''
 fun main() {
  val seat=LayoutSeat()

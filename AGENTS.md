@@ -28,9 +28,13 @@ crates/host       `floatdesk` binary: X11 capture, GStreamer encode, session, tr
   platform/touchpad.rs    uinput two-contact touchpad for scrolling
 client/android-xr Jetpack XR app (Kotlin, SceneCore, Compose spatial panels)
   WorkspaceRuntime.kt     `FloatdeskApp` composable: lifecycle, scene epochs, almost all runtime state
-  SubmittedSurfaces.kt    presented-pane registry for cutouts, input and companion placement (T1.3)
+  WorkspaceSession.kt     XR session observation and wake/Full Space coordination (T2.2)
+  WorkspaceInputGate.kt   focus, window-grab and Hand Mouse activation gates (T2.2)
+  FocusRect.kt            logical desktop coordinates shared by focus, topology and checks (T2.1)
+  SubmittedSurfaces.kt, SubmittedDesktop.kt   presented pane/desktop registry (T1.3)
   DesktopScene.kt         desktop presentation; MonitorMesh/MonitorWarp spherical geometry
   WindowMagnification.kt, WindowMagnifierPanel.kt   magnifier selection and pane rendering
+  NativePaneReuse.kt      pane extent reuse, child slot retention, companion aperture size (T2.1)
   GrabGuide.kt            pure grab-guide and foreground-glow geometry (T2.1); renderer stays separate
   WindowMenuLayout.kt     shared window-menu layout compiled whole by JVM checks (T2.1)
   net/DeskConnection.kt   control channel, decoders, native mesh submission gate
@@ -58,7 +62,7 @@ Each item below exists because the alternative failed on the headset. Do not rev
 - Reuse surfaces across hide/show, ordinary pose updates and source changes. Curved panes keep a retained spherical canvas and move a transparent aperture inside it. Allocate a new immutable canvas only for a material size increase, authored resize or projection change.
 - All native mesh submissions, including desktop curved-surface creation, go through `DeskConnection.tryNativeMeshUpdate`. It paces submissions across decoders and pauses them under thermal limits. `nativeVideoMesh` validates arrays and uploads independent triangles on purpose, because the indexed SDK path faulted.
 - Every native create, shape, texture size, visibility, producer, collider and release call is recorded through `NativeJournal` (log tag `FloatdeskNative`) before it runs. A native abort kills the process, so only lines already in logcat survive. A new native call without a journal line is a review failure.
-- Magnifier and companion panes go through `NativeSurfaceLifecycle` (`NativeVideoSurface.kt`): allocate, texture settle, attach, present, hide, retire. Retirement detaches the producer, then input, then geometry. The desktop does not use it yet (see the stability plan). Child region surfaces take the same gated texture-size stage before collider and producer attachment; skipping it left a 1×1 placeholder that never presented.
+- Magnifier and companion panes go through `NativeSurfaceLifecycle` (`NativeVideoSurface.kt`): allocate, texture settle, attach, present, hide, retire. Retirement detaches the producer, then input, then geometry. Curved desktop surfaces in `MonitorWarp` track the same lifecycle inside the T1.4 scheduler; the Compose-owned flat output keeps its existing path (stability plan T1.2). Child region surfaces take the same gated texture-size stage before collider and producer attachment; skipping it left a 1×1 placeholder that never presented.
 - Surface creation bursts are the leading crash route. Every journaled SplitEngine abort so far came 200 to 300 ms after new curved surfaces were created and their producers attached, before they presented. Never create, retire or replace several surfaces in the same frame. Pane and curved-desktop paths share a transaction scheduler (stability plan T1.4); formal Reset support and Mountlet stress runs remain open.
 - Retired surfaces are unparented and never disposed, because disposing while SceneCore may hold the material crashed. They currently accumulate (stability plan T1.6). Do not add an immediate `dispose()` to fix that.
 - `NativeNodeState` caches app-owned submissions. Invalidate it around native system manipulation.
@@ -164,6 +168,8 @@ This section is for whoever holds the architect role next. Update it at the end 
 
 **State as of 2026-12-03 (architecture record after `6e56986`).** Integration merge joins the companion-aperture / contained-cursor / Ruff-format line (`262e79f` and ancestors) onto GrabGuide ownership at `df8083e`. Canvas-local companion aperture sizing and contained desktop-image cursor projection remain in force with the GrabGuide T2.1 extract.
 
+**State as of 2026-12-04 (architecture record after `fe3edd1`).** `NativePaneReuse.kt` holds pane extent reuse, retained child slots and `companionApertureSize` so `magnifier_transition` compiles them whole (T2.1). Restores missing upstream ownership for `FocusRect`, `WorkspaceSession`/`WorkspaceInputGate`, and curved-desktop `NativeSurfaceLifecycle` tracking that were present in code but not ancestors of the reconcile tip. Details: [stability plan](docs/stability-plan.md) T2.1/T2.2.
+
 **What the headset has shown since the journal landed.**
 - Four SplitEngine aborts were attributed. All four followed curved surface creation with the producer attached before presentation, and the worst case was one Reset support press rebuilding four panes in one frame.
 - One Filament overflow followed many child-pane creations, but its journal tail had rotated out of logcat.
@@ -172,16 +178,20 @@ This section is for whoever holds the architect role next. Update it at the end 
 - Several regressions the user deferred are listed in the plan's review section.
 
 **Open priorities.** The [stability plan](docs/stability-plan.md) is the ordered task list. The next order (revised on 2026-11-29) is:
-1. T1.5: the origin-relative layout model, landed in steps.
+1. T1.5: finish remaining origin-relative verification gaps called out in the plan.
 2. T1.4: finish serialized native surface transactions and the headset stress gate (including Mountlet open/close cycles).
 3. T1.6: bound retired surfaces after measurement.
-4. T1.3: finish remaining desktop consumers (source mapping, two-hand/focus previews) and remove authored fallbacks.
-5. T1.2 steps 2 and 3: the desktop on `NativeSurfaceLifecycle`, inside the T1.4 scheduler.
-6. T2.1/T2.2: continue whole-file check extraction and the `WorkspaceRuntime` decomposition.
+4. T1.3: finish two-hand/focus previews and remove authored fallbacks.
+5. T1.2: finish headset verification of the curved-desktop lifecycle path.
+6. T2.1/T2.2: continue whole-file check extraction and `WorkspaceRuntime` decomposition.
 
 Keep the plan's status table current. T1.4 is complete only when ten consecutive Reset support presses and three Mountlet child open/close cycles pass on the headset.
 
 **Decision log.** Newest first. Each entry gives the date, the decision and why.
+- 2026-12-04: Pane extent reuse, retained child slots and companion aperture sizing live in `NativePaneReuse.kt`. JVM checks compile that file whole (T2.1); canvas-local aperture math stays one function.
+- 2026-12-03: `FocusRect` lives in its own source file so JVM checks compile the shared logical-desktop rectangle directly (T2.1). Keep focus, topology and presentation on that type rather than redefining it in checks.
+- 2026-12-03: XR session observation and wake/Full Space coordination live in `WorkspaceSession.kt`; `WorkspaceRuntime` wires those helpers only. Preserve attached native roots across wake; remount only when detached (T2.2).
+- 2026-12-03: Curved desktop surfaces track `NativeSurfaceLifecycle` in `MonitorWarp` under the shared T1.4 scheduler.
 - 2026-12-03: Retained companion apertures size width/height in canvas coordinates before SceneCore depth scale; world-fit dimensions must not be stored as canvas size.
 - 2026-12-03: A submitted cursor pane fully contained in the curved desktop routes through one desktop image projection onto source pixels, including magnifiers, reference, panels and companions. Preserve exact logical screen seams.
 - 2026-12-03: Grab-guide and foreground-glow placement live in `GrabGuide.kt`, separate from native rendering. Decoration lift along the view ray without moving the logical held pixel, and stay clear of desktop triangles. JVM checks compile that file whole (T2.1).

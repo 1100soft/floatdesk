@@ -1194,17 +1194,21 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 aimPoses[side]?.position?.let{point->
                     deskPose(current,root,androidx.xr.runtime.math.Pose(Vector3(point[0],point[1],point[2])))
                         .translation.toArray()
-                } ?: grips[side]
-            fun captureMouseAnchor(side:String,target:PointerTarget):MouseAimAnchor?{
+                }
+            fun mouseWorldContact(side:String,target:PointerTarget):FloatArray?{
                 val surface=mouseSurface(target) ?: return null
-                val hand=mouseWristInDesk(side) ?: return null
-                val eye=magnifierViewer.get()?.position ?: return null
                 val uv=if(surface.window==null)target.u to target.v else magnifierHands[side]?.let{
                     val rect=magnifierContentRect(surface.window)
                     (rect.left+it.first*(rect.right-rect.left)) to (rect.top+it.second*(rect.bottom-rect.top))
                 } ?: return null
                 val local=pointerSurfacePoint(target.copy(u=uv.first,v=uv.second),surface.width,surface.height,surface.mesh)
-                return MouseAimAnchor(target,hand.copyOf(),eye.copyOf(),transformPoint(surface.pose,local))
+                return transformPoint(surface.pose,local)
+            }
+            fun captureMouseAnchor(side:String,target:PointerTarget):MouseAimAnchor?{
+                val hand=mouseWristInDesk(side) ?: return null
+                val eye=magnifierViewer.get()?.position ?: return null
+                val contact=mouseWorldContact(side,target) ?: return null
+                return MouseAimAnchor(target,hand.copyOf(),eye.copyOf(),contact)
             }
             var mouseBeamContact:FloatArray?=null
             var mouseAimPath = "hover"
@@ -1227,26 +1231,21 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     native
                 }else{
                     val side=lastMouseAimSide
-                    val anchor=mouseAimAnchors[side]
-                    val native=lockedMouseContact(mouseGestures.heldTarget,contextHands[side])
-                    val eventAt=if(native?.spaceKey=="desktop")pointerControl.contactTime(side) else magnifierHands.contactTime(side)
-                    if(native!=null && eventAt!=null &&
-                        useHeldNativeContact(anchor?.target,native,eventAt,lastMouseAimAt,handTracking.nowMs)){
+                    val held=mouseGestures.heldTarget
+                    val anchor=mouseAimAnchors[side]?.takeIf{it.target===held}
+                    if(anchor==null){
                         mouseAimPath = "native"
-                        if(side!=null)captureMouseAnchor(side,native)?.let{
-                            mouseBeamContact=it.contact
-                            if(movedMouseContact(anchor?.target,native)){
-                                mouseAimAnchors[side]=it
-                                lastMouseAimAt=maxOf(lastMouseAimAt,eventAt)
-                            }
+                        val native=lockedMouseContact(held,contextHands[side])
+                        val eventAt=if(native?.spaceKey=="desktop")pointerControl.contactTime(side) else magnifierHands.contactTime(side)
+                        native?.takeIf{eventAt!=null && handTracking.nowMs-eventAt<=85L}?.also{
+                            if(side!=null)mouseBeamContact=mouseWorldContact(side,it)
                         }
-                        native
                     }else{
                         mouseAimPath = "wrist"
                         val hand=mouseWristInDesk(side)
-                        if(anchor==null || hand==null)null else mouseSurface(anchor.target)?.let{surface->
+                        if(hand==null)null else mouseSurface(anchor.target)?.let{surface->
                             val gain=distance(anchor.eye,anchor.contact)/distance(anchor.eye,anchor.hand).coerceAtLeast(.1f*unitsPerMeter)
-                            val contact=FloatArray(3){anchor.contact[it]+(hand[it]-anchor.hand[it])*gain}
+                            val contact=heldWristContact(anchor.contact,anchor.hand,hand,gain)
                             val point=surfaceInputHit(anchor.eye to subtract(contact,anchor.eye),surface.pose,surface.width,surface.height,surface.mesh)
                                 ?: return@let null
                             val flat=if(surface.mesh==null)point else surface.mesh.unproject(point) ?: return@let null

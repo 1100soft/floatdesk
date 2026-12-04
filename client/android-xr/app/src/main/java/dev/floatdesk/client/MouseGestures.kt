@@ -17,15 +17,9 @@ internal fun mouseMiddleContactMetres(side:String)=PinchThresholds.Default.middl
 internal fun lockedMouseContact(held:PointerTarget?,candidate:PointerTarget?):PointerTarget? =
     candidate?.takeIf{held!=null && it.spaceKey==held.spaceKey && it.monitor==held.monitor}
 
-/** Repeated reports of the same hit are not evidence that a captured ray has moved. */
-internal fun movedMouseContact(previous:PointerTarget?,next:PointerTarget):Boolean =
-    previous==null || hypot(next.u-previous.u,next.v-previous.v)>.0001f
-
-/** Keep a fresh native contact through repeated samples before falling back to wrist motion. */
-internal fun useHeldNativeContact(
-    anchor: PointerTarget?, candidate: PointerTarget, eventAt: Long, lastMoveAt: Long, now: Long,
-): Boolean = now - eventAt <= 85L &&
-    (movedMouseContact(anchor, candidate) || now - lastMoveAt <= 85L)
+/** An anchored hold follows wrist displacement in the same coordinate frame as its press. */
+internal fun heldWristContact(contact: FloatArray, start: FloatArray, wrist: FloatArray, gain: Float): FloatArray =
+    FloatArray(3) { contact[it] + (wrist[it] - start[it]) * gain }
 
 /** Raw finger gestures are independent of which hand supplies the aiming ray. */
 internal class MouseGestures(private val thresholds:()->PinchThresholds={PinchThresholds.Default},private val diagnostic: (String)->Unit = {}) {

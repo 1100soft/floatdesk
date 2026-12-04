@@ -116,6 +116,12 @@ The compositor already serialized mesh submissions with EGL draws. Its primary o
 
 The main buffer had rotated before either report was collected. The stacks identify Filament command-stream exhaustion. The preceding SceneCore operations and any wearer action are unknown. The later PID 9183 was running when the reports were collected.
 
+## Full standby wake abort, 4 December 2026
+
+The wearer reported that Floatdesk briefly resumed and closed. Android recorded a wake from `Asleep` at 04:40:25.583 headset time, after a brief don/doff transition. PID 9183 resumed its activity at 04:40:31.458 and aborted about 0.59 seconds later on the Impress worker. SplitEngine reported `Renderable doesn't exist for entity: 1397`. Android then recorded a native crash and process death. This is the same missing-renderable signature as PID 16757, now with a confirmed full-standby wake sequence. The app's main buffer had already rotated. The entity's app owner and the native operation leading to the abort remain unknown.
+
+Crash report: `.agent-artifacts/crash-reports/xr-crash-20261204-014243-pid9183.txt`. System and activity timeline: `.agent-artifacts/wake-traces/20261204-pid9183.log`.
+
 ## Reported routes to keep in the device matrix
 
 - Open and close Workspace, especially while a curved pane is visible. Enter Layout with guides and resize handles active. Toggle diagnostics during active streaming.

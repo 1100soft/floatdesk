@@ -62,7 +62,7 @@ internal class MouseGestures(private val thresholds:()->PinchThresholds={PinchTh
     }
 
     fun update(nowMs: Long, enabled: Boolean, blocked: Boolean, samples: Map<String,FingerPinch>,
-               target: PointerTarget?): MouseGestureOutput {
+               target: PointerTarget?, aimSamples: Map<String,FingerPinch> = samples): MouseGestureOutput {
         indexClosed.retainAll(samples.keys); middleClosed.retainAll(samples.keys); chordClosed.retainAll(samples.keys); armed.keys.retainAll(samples.keys)
         val policy=thresholds()
         for((side,sample) in samples) {
@@ -78,7 +78,14 @@ internal class MouseGestures(private val thresholds:()->PinchThresholds={PinchTh
             if(enabled)armOpenContacts(samples.keys)
             return MouseGestureOutput(release,scroll=endScroll())
         }
-        if(target != null) { lastTarget=target; lastTargetAt=nowMs }
+        // A buffered closed sample can be older than the latest aim's release pose.
+        val aimingHold=hold?.takeIf{it.button==1}
+        val currentAim=target.takeIf {
+            aimingHold==null || aimSamples[aimingHold.side]?.let { sample->
+                policy.indexClosed(aimingHold.side,sample.indexMetres)
+            }==true
+        }
+        if(currentAim != null) { lastTarget=currentAim; lastTargetAt=nowMs }
         armOpenContacts(samples.keys)
         var current=hold
         if(current != null) {
@@ -128,7 +135,7 @@ internal class MouseGestures(private val thresholds:()->PinchThresholds={PinchTh
                     scrollAt=nowMs
                     return MouseGestureOutput(current.target,scroll=TouchpadFrame(2,(.5f+scrollEmitted[0]/.25f).coerceIn(.15f,.85f),(.5f-scrollEmitted[1]/.15f).coerceIn(.1f,.9f)))
                 }
-                val contact=lockedMouseContact(current.target,target)
+                val contact=lockedMouseContact(current.target,currentAim)
                 val moved=contact!=null && hypot(contact.u-current.target.u,contact.v-current.target.v)>.004f
                 if(current.button==1 && !dragging && (moved || nowMs-current.began>=350)) {
                     dragging=true

@@ -4,21 +4,20 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from production_sources import kotlin_body,native_journal,marker,submitted_desktop
+from production_sources import kotlin_body,native_journal,submitted_desktop
 
 folder = Path(__file__).parents[1] / 'app/src/main/java/dev/floatdesk/client'
 mesh = (folder/'MonitorMesh.kt').read_text().split('\n', 1)[1]+'\n'+(folder/'VideoGeometry.kt').read_text().split('\n',1)[1]
 mesh+='\n'+''.join('\n'.join(l for l in (folder/n).read_text().splitlines() if not l.startswith(('package ','import ','@android.annotation.SuppressLint')))+'\n' for n in ('BoundedHistory.kt','NativeSurfaceResources.kt','NativeNodeState.kt'))
-surface_input = (folder/'SurfaceInput.kt').read_text()
-surface_input = surface_input[marker(surface_input,'/** SceneCore may omit HitInfo'):]
+surface_input = kotlin_body('SurfaceInput.kt')
 for namespace in ('androidx.xr.runtime.math.', 'androidx.xr.runtime.', 'androidx.xr.scenecore.'):
     surface_input = surface_input.replace(namespace, '')
-surface_input = surface_input.replace('dev.floatdesk.client.workspace.Pose', 'WorkspacePose')
 mesh += '\n' + surface_input + kotlin_body('SurfaceHit.kt').replace('dev.floatdesk.client.workspace.Pose', 'WorkspacePose')
 mesh += '\n' + native_journal() + (folder/'NativeVideoSurface.kt').read_text().split('\n',1)[1]
 mesh += submitted_desktop("WorkspacePose")
-warp = (folder/'MonitorWarp.kt').read_text()
-warp = warp[marker(warp,'internal class MonitorWarp'):].replace('@SuppressLint("RestrictedApi")', '').replace('androidx.xr.runtime.math.IntSize2d','IntSize2d').replace('android.os.SystemClock','SystemClock')
+warp = kotlin_body('MonitorWarp.kt')
+warp = warp.replace('@OptIn(androidx.xr.scenecore.ExperimentalSurfaceEntityPixelDimensionsApi::class)', '')
+warp = warp.replace('@SuppressLint("RestrictedApi")', '').replace('androidx.xr.runtime.math.IntSize2d','IntSize2d').replace('android.os.SystemClock','SystemClock')
 stubs = '''
 internal object RenderPolicy {var CustomMeshes=true}
 
@@ -42,7 +41,7 @@ internal data class Vector3(val x: Float, val y: Float, val z: Float) {
 internal data class Quaternion(val x: Float=0f,val y: Float=0f,val z: Float=0f,val w: Float=1f)
 internal data class Pose(val translation: Vector3 = Vector3(0f,0f,0f),val rotation: Quaternion=Quaternion()) { fun compose(other:Pose)=Pose(Vector3(translation.x+other.translation.x,translation.y+other.translation.y,translation.z+other.translation.z),rotation) }
 internal enum class Space { PARENT, ACTIVITY }
-internal object Log { fun i(tag: String,message: String) {} }
+internal object Log { fun i(tag: String,message: String) {}; fun w(tag: String,message: String,error: Throwable) {} }
 internal data class IntSize2d(val width: Int,val height: Int)
 internal data class FloatSize2d(val width: Float, val height: Float)
 internal data class WorkspacePose(val position: FloatArray=floatArrayOf(.1f,0f,-1f),val rotation: FloatArray=floatArrayOf(0f,0f,0f,1f))

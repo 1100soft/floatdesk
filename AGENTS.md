@@ -30,6 +30,7 @@ client/android-xr Jetpack XR app (Kotlin, SceneCore, Compose spatial panels)
   WorkspaceRuntime.kt     `FloatdeskApp` composable: lifecycle, scene epochs, almost all runtime state
   WorkspaceSession.kt     XR session observation and wake/Full Space coordination (T2.2)
   WorkspaceInputGate.kt   focus, window-grab and Hand Mouse activation gates (T2.2)
+  WorkspaceCursorPublication.kt  cursor topology publication and host lease handoff (T2.2)
   FocusRect.kt            logical desktop coordinates shared by focus, topology and checks (T2.1)
   SubmittedSurfaces.kt, SubmittedDesktop.kt   presented pane/desktop registry (T1.3)
   DesktopScene.kt         desktop presentation; MonitorMesh/MonitorWarp spherical geometry
@@ -74,7 +75,7 @@ Each item below exists because the alternative failed on the headset. Do not rev
 - `GrabTracking` stays pure hand/pose state for the JVM gesture harness. Do not hang Compose revision state or `SubmittedSurfaces` on it; keep the registry with runtime ownership and pass it explicitly.
 - Window grouping is explicit only. Use X11 transient ownership, plus the named exceptions in the requirements: Thunderbird Compose, Brave extension popups, and Blender secondary windows joining the only main Blender window. Each exception is a pure link function in `platform/x11/windows.rs` with its own test, and a new exception must follow that pattern. Never group by app class, PID, overlap or recency alone.
 - Every magnifier selection resolves to the owner, and a child is never magnified on its own. A child beyond `FarChildGap` (client `net/WorkspaceInfo.kt`) or `FAR_CHILD_GAP` (host `windows.rs`) is streamed from its own capture, flagged `detached`, and opens centered on the magnifier. The two constants are one rule and must change together. Out-of-parent context-menu presentation remains deferred (stability plan).
-- The cursor topology is an axis-aligned 2D workspace map, independent of head pose and curvature. Hand Mouse sends host root pixels taken from the captured source region. The host (`cursor_map.rs`) owns the real cursor's position and logical space, and reports its owner key. The headset draws a separate cyan marker on that owner's submitted pane, while the cursor sprite in the video is a mirrored image. While an owning pane is temporarily absent (for example during capture restart), keep a stationary cursor's logical point. On the next physical move without that owner, continue from the nearest point on a surviving surface in the logical map; when the owner returns with new bounds, clamp to the nearest point in that pane if needed. A submitted cursor pane fully contained in the curved desktop routes through one desktop image projection onto source pixels (magnifiers, reference, panels and companions), preserving exact logical screen seams.
+- The cursor topology is an axis-aligned 2D workspace map, independent of head pose and curvature. Hand Mouse sends host root pixels taken from the captured source region. The host (`cursor_map.rs`) owns the real cursor's position and logical space, and reports its owner key. The headset draws a separate cyan marker on that owner's submitted pane, while the cursor sprite in the video is a mirrored image. While an owning pane is temporarily absent (for example during capture restart), keep a stationary cursor's logical point. On the next physical move without that owner, continue from the nearest point on a surviving surface in the logical map; when the owner returns with new bounds, clamp to the nearest point in that pane if needed. A submitted cursor pane fully contained in the curved desktop routes through one desktop image projection onto source pixels (magnifiers, reference, panels and companions), preserving exact logical screen seams. Cursor map publication lives in `WorkspaceCursorPublication.kt`; `WorkspaceRuntime` wires it only. During a brief output handoff, keep the existing host lease rather than publishing an empty map.
 
 **Placement and persistence**
 - Target model, decided on 2026-11-29 (stability plan T1.5):
@@ -170,11 +171,15 @@ This section is for whoever holds the architect role next. Update it at the end 
 
 **State as of 2026-12-04 (architecture record after `fe3edd1`).** `NativePaneReuse.kt` holds pane extent reuse, retained child slots and `companionApertureSize` so `magnifier_transition` compiles them whole (T2.1). Restores missing upstream ownership for `FocusRect`, `WorkspaceSession`/`WorkspaceInputGate`, and curved-desktop `NativeSurfaceLifecycle` tracking that were present in code but not ancestors of the reconcile tip. Details: [stability plan](docs/stability-plan.md) T2.1/T2.2.
 
+**State as of 2026-12-04 (architecture record after `ef74383`).** Merge of reviewed wake/cursor verification (`545e641`) onto `origin/wip` keeps `NativePaneReuse` T2.1 status and records `WorkspaceCursorPublication` ownership with wearer-confirmed pane-edge cursor handoff. Full standby still has an intermittent missing-renderable abort, with one confirmed same-process recovery. Details: [stability plan](docs/stability-plan.md) T2.2, [crash-route inventory](docs/xr-crash-routes.md#full-standby-wake-abort-4-december-2026).
+
 **What the headset has shown since the journal landed.**
 - Four SplitEngine aborts were attributed. All four followed curved surface creation with the producer attached before presentation, and the worst case was one Reset support press rebuilding four panes in one frame.
 - One Filament overflow followed many child-pane creations, but its journal tail had rotated out of logcat.
 - Later journaled startup aborts and Filament overflows still recur around child canvas replacement and Layout resize; see the crash-route inventory. Corner allocation during video transactions was deferred after a Layout resize abort.
 - Mountlet companion presentation and short-child foreground depth confirmed; formal stress runs and child-transition crash/thermal attribution remain open.
+- Full standby on 4 December produced one missing-renderable abort and one wearer-confirmed recovery in the same process and scene generation; the abort remains intermittent.
+- Wearer confirmed physical cursor transfers both ways at the visible pane edge without jumping after the cursor-publication extract.
 - Several regressions the user deferred are listed in the plan's review section.
 
 **Open priorities.** The [stability plan](docs/stability-plan.md) is the ordered task list. The next order (revised on 2026-11-29) is:
@@ -188,6 +193,7 @@ This section is for whoever holds the architect role next. Update it at the end 
 Keep the plan's status table current. T1.4 is complete only when ten consecutive Reset support presses and three Mountlet child open/close cycles pass on the headset.
 
 **Decision log.** Newest first. Each entry gives the date, the decision and why.
+- 2026-12-04: Cursor topology publication lives in `WorkspaceCursorPublication.kt`; `WorkspaceRuntime` wires it only (T2.2). During a brief output handoff, keep the existing host lease rather than publishing an empty map.
 - 2026-12-04: Pane extent reuse, retained child slots and companion aperture sizing live in `NativePaneReuse.kt`. JVM checks compile that file whole (T2.1); canvas-local aperture math stays one function.
 - 2026-12-03: `FocusRect` lives in its own source file so JVM checks compile the shared logical-desktop rectangle directly (T2.1). Keep focus, topology and presentation on that type rather than redefining it in checks.
 - 2026-12-03: XR session observation and wake/Full Space coordination live in `WorkspaceSession.kt`; `WorkspaceRuntime` wires those helpers only. Preserve attached native roots across wake; remount only when detached (T2.2).

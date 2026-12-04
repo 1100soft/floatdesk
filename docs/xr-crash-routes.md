@@ -124,6 +124,10 @@ Crash report: `.agent-artifacts/crash-reports/xr-crash-20261204-014243-pid9183.t
 
 The next wearer run on 4 December recovered from full standby. Android logged a wake from `Asleep` at 09:41:03.431 headset time. PID 14518 recovered scene generation 0 at 09:41:11.745 and reacquired tracking. The desktop reference presented at 09:41:12.266, followed by both magnifiers and the shell panels. The wearer confirmed successful resume. The same process and scene generation survived this attempt. The earlier missing-renderable abort remains intermittent. Trace: `.agent-artifacts/wake-traces/20261204-success-pid14518.log`.
 
+## Full standby reference collider overflow, 4 December 2026
+
+Headset wake from `Asleep` began at 16:11:22.180 headset time. PID 25677 resumed at 16:11:29.224 and aborted at 16:11:30.238. Filament reported 3,897,904 bytes used and 752,176 bytes of overflow. Reference ticket 19 retired generation 3, created the curved generation 4 canvas, set its texture size, disabled the video collider and began creating the separate curved collider 3 ms before the abort. Other pane replacements were queued. The reference had yet to present. This is a captured recurrence near collider creation within a serialized replacement. The journal does not identify which preceding renderer commands filled the buffer. Report: `.agent-artifacts/crash-reports/xr-crash-20261204-131915-pid25677.txt`.
+
 ## Reported routes to keep in the device matrix
 
 - Open and close Workspace, especially while a curved pane is visible. Enter Layout with guides and resize handles active. Toggle diagnostics during active streaming.

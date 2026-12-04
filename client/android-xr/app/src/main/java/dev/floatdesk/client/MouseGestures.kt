@@ -17,9 +17,9 @@ internal fun mouseMiddleContactMetres(side:String)=PinchThresholds.Default.middl
 internal fun lockedMouseContact(held:PointerTarget?,candidate:PointerTarget?):PointerTarget? =
     candidate?.takeIf{held!=null && it.spaceKey==held.spaceKey && it.monitor==held.monitor}
 
-/** Repeated reports of the same hit are not evidence that a captured ray has moved. */
-internal fun movedMouseContact(previous:PointerTarget?,next:PointerTarget):Boolean =
-    previous==null || hypot(next.u-previous.u,next.v-previous.v)>.0001f
+/** An anchored hold follows wrist displacement in the same coordinate frame as its press. */
+internal fun heldWristContact(contact: FloatArray, start: FloatArray, wrist: FloatArray, gain: Float): FloatArray =
+    FloatArray(3) { contact[it] + (wrist[it] - start[it]) * gain }
 
 /** Raw finger gestures are independent of which hand supplies the aiming ray. */
 internal class MouseGestures(private val thresholds:()->PinchThresholds={PinchThresholds.Default},private val diagnostic: (String)->Unit = {}) {
@@ -62,7 +62,7 @@ internal class MouseGestures(private val thresholds:()->PinchThresholds={PinchTh
     }
 
     fun update(nowMs: Long, enabled: Boolean, blocked: Boolean, samples: Map<String,FingerPinch>,
-               target: PointerTarget?): MouseGestureOutput {
+               target: PointerTarget?, aimSamples: Map<String,FingerPinch> = samples): MouseGestureOutput {
         indexClosed.retainAll(samples.keys); middleClosed.retainAll(samples.keys); chordClosed.retainAll(samples.keys); armed.keys.retainAll(samples.keys)
         val policy=thresholds()
         for((side,sample) in samples) {
@@ -78,7 +78,14 @@ internal class MouseGestures(private val thresholds:()->PinchThresholds={PinchTh
             if(enabled)armOpenContacts(samples.keys)
             return MouseGestureOutput(release,scroll=endScroll())
         }
-        if(target != null) { lastTarget=target; lastTargetAt=nowMs }
+        // A buffered closed sample can be older than the latest aim's release pose.
+        val aimingHold=hold?.takeIf{it.button==1}
+        val currentAim=target.takeIf {
+            aimingHold==null || aimSamples[aimingHold.side]?.let { sample->
+                policy.indexClosed(aimingHold.side,sample.indexMetres)
+            }==true
+        }
+        if(currentAim != null) { lastTarget=currentAim; lastTargetAt=nowMs }
         armOpenContacts(samples.keys)
         var current=hold
         if(current != null) {
@@ -128,7 +135,7 @@ internal class MouseGestures(private val thresholds:()->PinchThresholds={PinchTh
                     scrollAt=nowMs
                     return MouseGestureOutput(current.target,scroll=TouchpadFrame(2,(.5f+scrollEmitted[0]/.25f).coerceIn(.15f,.85f),(.5f-scrollEmitted[1]/.15f).coerceIn(.1f,.9f)))
                 }
-                val contact=lockedMouseContact(current.target,target)
+                val contact=lockedMouseContact(current.target,currentAim)
                 val moved=contact!=null && hypot(contact.u-current.target.u,contact.v-current.target.v)>.004f
                 if(current.button==1 && !dragging && (moved || nowMs-current.began>=350)) {
                     dragging=true

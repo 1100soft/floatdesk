@@ -4,12 +4,8 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from production_sources import marker
-root=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client'
-protocol=(root/'net/Protocol.kt').read_text().split('\n',1)[1]
-source=(root/'net/DeskConnection.kt').read_text()
-method=source[marker(source,'    fun requestDisplays('):marker(source,'    fun requestArrangement(')]+source[marker(source,'    private fun submitDisplayRequest('):marker(source,'    private val windowCapturesLazy')]
-code=protocol+'''
+from production_sources import kotlin_body
+code='import java.util.concurrent.atomic.AtomicInteger\nimport java.nio.ByteBuffer\nimport java.nio.ByteOrder\n'+kotlin_body('net/Protocol.kt')+kotlin_body('net/DisplayRequests.kt')+'''
 class State<T>(var value:T)
 class Handler {
  data class Task(val at:Long,val run:()->Unit)
@@ -33,8 +29,20 @@ internal class Connection {
  val displayState=State(Packet.MonitorStatus(0,true,0,0,""))
  val sent=mutableListOf<ByteArray>()
  fun send(packet:ByteArray){sent.add(packet)}
- fun monitorCommand(id:Int,action:Int,index:Int,width:Int,height:Int)=Protocol.monitorCommand(id,action,index,width,height)
-'''+method+'''
+ private val requests=DisplayRequests(
+  monitorPending,monitorSequence,{displayBusy.value=true},::send,
+  {delay,run->main.postDelayed(run,delay)},
+  {message->displayState.value=displayState.value.copy(ok=true,message=message)},
+  {requestDisplays(0)},
+ )
+ fun requestDisplays(action:Int) {
+  val handler=outgoing ?: return
+  if(lastAcceptedHello==0L)return
+  val id=requests.begin() ?: return
+  requests.submit(id,Protocol.monitorCommand(id,action,0,1920,1080),action==0, {delay,run->
+   if(delay==0L)handler.post(run) else handler.postDelayed(run,delay)
+  })
+ }
 }
 fun main() {
  val disconnected=Connection()

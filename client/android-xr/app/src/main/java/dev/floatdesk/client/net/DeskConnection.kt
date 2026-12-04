@@ -266,19 +266,24 @@ internal class DeskConnection(
         main.post{windowCaptureEpoch.intValue++;recover(0)}
     }
 
+    private val displayRequests=DisplayRequests(
+        monitorPending,monitorSequence,{displayBusy.value=true},::send,
+        {delay,run->main.postDelayed({run()},delay)},
+        {message->displayState.value=displayState.value.copy(ok=true,message=message)},
+        {requestDisplays()},
+    )
+
     fun requestDisplays(action:Int=0,index:Int=0,width:Int=1920,height:Int=1080) {
         if (lastAcceptedHello == 0L || outgoing == null) return
-        if(!monitorPending.compareAndSet(0,-1)) return
-        val id=monitorSequence.incrementAndGet()
-        monitorPending.set(id);displayBusy.value=true
+        val id=displayRequests.begin() ?: return
         submitDisplayRequest(id,monitorCommand(id,action,index,width,height),action==0)
     }
 
     fun requestArrangement(positions:List<Pair<Int,Int>>) {
         if (lastAcceptedHello == 0L) return
         val info=workspaceInfo.value ?: return
-        if(positions.size!=info.screens.size || outgoing==null || !monitorPending.compareAndSet(0,-1))return
-        val id=monitorSequence.incrementAndGet();monitorPending.set(id);displayBusy.value=true
+        if(positions.size!=info.screens.size || outgoing==null)return
+        val id=displayRequests.begin() ?: return
         val rows=org.json.JSONArray()
         info.screens.forEachIndexed {i,s->rows.put(org.json.JSONObject().put("name",s.name).put("x",positions[i].first).put("y",positions[i].second).put("width",s.width).put("height",s.height))}
         val packet=Protocol.workspace(org.json.JSONObject().put("type","command").put("action",5).put("requestId",id).put("positions",rows).toString())
@@ -287,18 +292,9 @@ internal class DeskConnection(
 
     private fun submitDisplayRequest(id:Int,packet:ByteArray,readOnly:Boolean) {
         val handler=outgoing ?: return
-        handler.post { if(monitorPending.get()==id) send(packet) }
-        for(delay in listOf(300L,900L,1800L,3000L,5000L,8000L,12000L,18000L)) handler.postDelayed({ if(monitorPending.get()==id) send(packet) },delay)
-        main.postDelayed({ if(monitorPending.get()==id) {
-            displayState.value=displayState.value.copy(ok=true,message=if(readOnly) "Checking screen state…" else "Applying screen changes…")
-        } },3000)
-        main.postDelayed({ if(monitorPending.compareAndSet(id,0)) {
-            // An uncertain mutation is never reissued under a new ID. Reconcile
-            // with a read-only query automatically when the host responds again.
-            displayState.value=displayState.value.copy(ok=true,message="Waiting for the host; checking screen state…")
-            requestDisplays()
-        } },25000)
-
+        displayRequests.submit(id,packet,readOnly){delay,run->
+            if(delay==0L)handler.post{run()} else handler.postDelayed({run()},delay)
+        }
     }
 
     private val windowCapturesLazy=lazy{WindowCapturePool(this)}

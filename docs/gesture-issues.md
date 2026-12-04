@@ -47,6 +47,10 @@ Headset logs showed recognized index contacts and drag-down transitions while th
 
 The Android build and JVM input replay passed. Physical dragging across flat and curved desktops, magnifiers and panels, keyboard-driven label editing, and the large-desktop foreground composition still need in-headset acceptance.
 
+## 4 December Hand Mouse drag jump
+
+The wearer confirmed a title-bar drag moves and releases the window. They also reported a cursor jump when holding the pinch. The observed drag edges reached the host. The trace showed repeated switches between native contact and wrist fallback, with jumps already present in the outgoing coordinates. A held native contact now remains authoritative within its existing freshness window, including repeated samples. Wrist fallback still resumes when native contact stops updating. Wearer verification is pending. Trace: `.agent-artifacts/cursor-traces/20261204-hand-drag.log`.
+
 ## Resume investigation only when requested
 
 1. Preserve the working stream/coordinate/native-handle baseline before editing. Ignored `.agent-artifacts/` contains local APK/source checkpoints, including `confirmed-smooth-stream-and-input-2026-11-09`; they are not committed or portable test fixtures.

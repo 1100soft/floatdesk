@@ -182,8 +182,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
     var panelEyePermissionAsked by remember { mutableStateOf(false) }
     val clickView=LocalView.current
     LaunchedEffect(feedbackAt) { if(feedbackAt>0) { delay(180); panelPressed=null } }
-    var handInputAllowed by remember { mutableStateOf(true) }
-    var palmInteractionEpoch by remember { mutableIntStateOf(0) }
+    var palmInputEpoch by remember { mutableStateOf(PalmInputEpoch()) }
     var dimPointer by remember { mutableStateOf(false) }
     val eyePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (!granted) android.widget.Toast.makeText(context,"Gaze permission was not granted. Hand pointing remains available.",android.widget.Toast.LENGTH_LONG).show()
@@ -446,7 +445,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
     var lastPalmAction by remember { mutableStateOf(0L) }
     val palmAction: (PalmAction) -> Unit = { action ->
         val now = SystemClock.uptimeMillis()
-        val eligible=!palmEditing && handInputAllowed && palmPanel!=null && now-lastPalmAction>450 &&
+        val eligible=!palmEditing && palmInputEpoch.allowed && palmPanel!=null && now-lastPalmAction>450 &&
             palmActionEnabled(action,workspace,connection.workspaceInfo.value)
         val traceAction=action==PalmAction.UNDO || action==PalmAction.REDO || action==PalmAction.RESET_SUPPORT ||
             action in PalmAction.LOAD_1..PalmAction.LOAD_3
@@ -682,6 +681,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         var lastCursorTrace:CursorLocation?=null
         var lastCursorTraceAt=0L
         var lastMouseDragging = false
+        var lastMouseDragPath: String? = null
+        var mouseDragTraceSamples = 0
         val lastMouseContact=mutableMapOf<String,Int>()
         var lastFocusGate="<initial>"
         data class MouseAimSurface(val pose:Pose,val width:Float,val height:Float,val mesh:MonitorMesh?,val window:MagnifiedWindow?=null)
@@ -735,8 +736,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     originGrab.clear();originDownAt=null;manipulating=false
                     windowGrab.cancel();windowDragRay.clear();dragProxy=null;toolbar.clear();toolbarTarget=null
                     pinchFrames.drain(SystemClock.uptimeMillis())
-                    if(handInputAllowed) palmInteractionEpoch++
-                    handInputAllowed=false
+                    palmInputEpoch = palmInputEpoch.update(false)
                     val release=mouseGestures.update(SystemClock.uptimeMillis(),false,true,emptyMap(),null)
                     release.target?.let {target->
                         target.hostPoint(connection::desktopPoint)?.let{(u,v)->
@@ -923,8 +923,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             }.toMap()
             val quality=handQuality.update(handTracking.nowMs,handSamples)
             val allowed=quality.rejected.isEmpty() && handSamples.isNotEmpty()
-            if(handInputAllowed && !allowed) palmInteractionEpoch++
-            handInputAllowed=allowed
+            palmInputEpoch = palmInputEpoch.update(allowed)
             for(side in quality.rejected) pointerControl.rejectHand(side)
             if(quality.rejected!=lastHandRejection || quality.overlapping!=lastHandOverlap) {
                 Log.i("Floatdesk","hand quality rejected=${quality.rejected} overlap=${quality.overlapping} owner=${quality.continuousOwner} reasons=${quality.reasons}")
@@ -1057,7 +1056,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 val side=event.pointerType.toString()
                 when(event.action){
                     androidx.xr.scenecore.InputEvent.Action.DOWN->{
-                        if(!workspace.layoutModeActive || displayControlsOpen || manipulating || !handInputAllowed)return@updateLayoutOrigin
+                        if(!workspace.layoutModeActive || displayControlsOpen || manipulating || !palmInputEpoch.allowed)return@updateLayoutOrigin
                         val origin=workspace.layoutOrigin ?: return@updateLayoutOrigin
                         val view=magnifierViewer.get() ?: return@updateLayoutOrigin
                         val handSide=side.takeIf{it=="LEFT" || it=="RIGHT"} ?: handTracking.pinched.singleOrNull()
@@ -1208,6 +1207,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 return MouseAimAnchor(target,hand.copyOf(),eye.copyOf(),transformPoint(surface.pose,local))
             }
             var mouseBeamContact:FloatArray?=null
+            var mouseAimPath = "hover"
             val mouseAim=if(workspace.handMouseActive){
                 if(!mouseGestures.engaged){
                     if(handTracking.nowMs-lastMouseAimAt>180L)mouseAimAnchors.clear()
@@ -1230,17 +1230,19 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     val anchor=mouseAimAnchors[side]
                     val native=lockedMouseContact(mouseGestures.heldTarget,contextHands[side])
                     val eventAt=if(native?.spaceKey=="desktop")pointerControl.contactTime(side) else magnifierHands.contactTime(side)
-                    if(native!=null && eventAt!=null && handTracking.nowMs-eventAt<=85L &&
-                        movedMouseContact(anchor?.target,native)){
+                    if(native!=null && eventAt!=null &&
+                        useHeldNativeContact(anchor?.target,native,eventAt,lastMouseAimAt,handTracking.nowMs)){
+                        mouseAimPath = "native"
                         if(side!=null)captureMouseAnchor(side,native)?.let{
                             mouseBeamContact=it.contact
-                            if(eventAt>lastMouseAimAt){
+                            if(movedMouseContact(anchor?.target,native)){
                                 mouseAimAnchors[side]=it
-                                lastMouseAimAt=eventAt
+                                lastMouseAimAt=maxOf(lastMouseAimAt,eventAt)
                             }
                         }
                         native
                     }else{
+                        mouseAimPath = "wrist"
                         val hand=mouseWristInDesk(side)
                         if(anchor==null || hand==null)null else mouseSurface(anchor.target)?.let{surface->
                             val gain=distance(anchor.eye,anchor.contact)/distance(anchor.eye,anchor.hand).coerceAtLeast(.1f*unitsPerMeter)
@@ -1441,11 +1443,20 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     if(it.fingers==0) Log.i("Floatdesk","mouse scroll released at=${frame.at}")
                     connection.touchpad(it.fingers,if(workspace.reverseHandScroll)1f-it.x else it.x,if(workspace.reverseHandScroll)1f-it.y else it.y)
                 }
-                if(mouse.dragging != lastMouseDragging) {
+                val dragEdge = mouse.dragging != lastMouseDragging
+                if(dragEdge) {
                     Log.i("Floatdesk","mouse drag=${mouse.dragging}")
                     lastMouseDragging=mouse.dragging
+                    mouseDragTraceSamples=0
+                    lastMouseDragPath=null
                 }
                 mouse.target?.let {target->target.hostPoint(connection::desktopPoint)?.let {(u,v)->
+                    if(dragEdge || mouse.dragging && mouseDragTraceSamples<8 &&
+                        (mouseDragTraceSamples<3 || mouseAimPath!=lastMouseDragPath)){
+                        Log.i("FloatdeskCursor","drag=${mouse.dragging} path=$mouseAimPath aim=${mouseAim?.u},${mouseAim?.v} target=${target.u},${target.v} host=$u,$v key=${target.spaceKey}")
+                        mouseDragTraceSamples++
+                        lastMouseDragPath=mouseAimPath
+                    }
                     connection.movePointer(target.monitor,u,v,mouse.dragging,target.spaceKey)
                 }}
                 mouse.click?.let {
@@ -1609,7 +1620,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
     }
 
     if (session != null && pixelDensity != null) {
-        val actionEpoch=palmInteractionEpoch
+        val actionEpoch=palmInputEpoch.generation
         val desk: @Composable () -> Unit = {
             DeskContent(
                 connection = connection,
@@ -1628,8 +1639,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 pixelDensity = pixelDensity,
                 palmPanel = palmEdit?.let{it.panel.copy(customLayout=it.draft)} ?: palmPanel,
                 latchedFollow = latchedFollow,
-                onPalmAction = { action-> if(actionEpoch==palmInteractionEpoch) palmAction(action) },
-                handInputAllowed = handInputAllowed,
+                onPalmAction = { action-> if(palmInputEpoch.accepts(actionEpoch)) palmAction(action) },
+                handInputAllowed = palmInputEpoch.allowed,
                 displayControlsOpen=displayControlsOpen,
                 displayControlsPose=displayControlsPose,
                 onCloseDisplays={displayControlsOpen=false},
@@ -1848,56 +1859,16 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 }
             }}
         }
-        LaunchedEffect(connection,sceneActive,workspace.cursorRemap,workspace.layoutModeActive,displayControlsOpen){
-            if(!RenderPolicy.CursorTopology){connection.publishCursorMap(CursorTopology());return@LaunchedEffect}
-            while(isActive){
-                val head=magnifierViewer.get()
-                val desktop=submittedSurfaces.desktop(0)
-                val mapping=connection.presentedDesktopMapping(0)
-                val regions=mapping?.sourceRegions().orEmpty()
-                val sourceBounds=mapping?.sourceBounds
-                val patches=mutableListOf<CursorPatch>()
-                var mapViewer=workspace.cursorMapReference ?: (workspace.layoutOrigin ?: desktop?.pose)?.let{
-                    Pose(transformPoint(it,floatArrayOf(0f,0f,ViewLayers.DesktopDistanceM*handTracking.unitsPerMeter)),it.rotation)
-                }
-                val topologyEnabled=sceneActive && pendingOriginSeat==null &&
-                    (workspace.cursorRemap || workspace.layoutModeActive) && !displayControlsOpen
-                // Keep the existing host lease during a brief output handoff.
-                // Publishing an empty map here would drop physical cursor ownership.
-                if(topologyEnabled && workspace.cursorRemap && (desktop==null || regions.isEmpty())){
-                    delay(200)
-                    continue
-                }
-                if(topologyEnabled && head!=null && desktop!=null && sourceBounds!=null && regions.isNotEmpty()){
-                    fun desktopPatch(view:Pose):CursorPatch? =
-                        cursorPatches("desktop",desktop.pose,desktop.width,desktop.height,desktop.mesh,sourceBounds,
-                            view,divisions=1,projectBounds=true).firstOrNull()?.takeIf{it.valid()}
-                    val base=desktopPatch(mapViewer ?: head) ?: run{
-                        mapViewer=head
-                        desktopPatch(head)
-                    }
-                    val cursorView=mapViewer ?: head
-                    if(base!=null)patches+=base.copy(depth=ViewLayers.DesktopDistanceM).desktopScreens(regions.map{it.first})
-                    val containedProjection=if(base!=null && desktop.mesh!=null)
-                        containedCursorProjection(desktop.pose,desktop.mesh,cursorView,base.viewBounds,mapping::extendedDesktopPoint)
-                        else null
-                    for(submission in submittedSurfaces.visiblePanes()){
-                        val key=submission.key
-                        val pane=submission.geometry
-                        if(!includeSubmittedPane(key,workspace))continue
-                        val source=if(key=="reference")mapping?.sourceBounds else submission.source
-                        if(source==null)continue
-                        patches+=cursorPatches(key,pane.pose,pane.width,pane.height,pane.mesh,source,cursorView,
-                            region=magnifierContentRect(pane),front=true,projectBounds=true,
-                            containedProjection=containedProjection).map{it.copy(depth=pane.layerDistanceM)}
-                    }
-                }
-                val topology=CursorTopology(patches).logicalPixels()
-                connection.layoutMapDebug=if(workspace.layoutModeActive)topology.debugSegments() else floatArrayOf()
-                connection.publishCursorMap(if(workspace.cursorRemap)topology else CursorTopology())
-                delay(200)
-            }
-        }
+        PublishWorkspaceCursorTopology(
+            connection, submittedSurfaces,
+            workspace = { workspace },
+            sceneActive = { sceneActive },
+            displaysOpen = { displayControlsOpen },
+            originPending = { pendingOriginSeat != null },
+            viewer = magnifierViewer::get,
+            unitsPerMeter = { handTracking.unitsPerMeter },
+            includePane = ::includeSubmittedPane,
+        )
 
         val toolbarWindow=openToolbarWindow
         val toolbarSource=systemInfo?.windows?.firstOrNull{it.id==toolbarWindow}

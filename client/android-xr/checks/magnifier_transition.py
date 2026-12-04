@@ -11,8 +11,6 @@ panel = (root / 'WindowMagnifierPanel.kt').read_text()
 assert 'entity.shape=' not in panel.replace(' ', '')
 assert 'resources.curvedInput?.entity ?: resources.entity' in panel
 assert 'curvedInput?.detach()' in panel
-assert 'requested.width/initialScale' in panel and 'requested.height/initialScale' in panel
-assert 'requested.width/scale<=canvas.width && requested.height/scale<=canvas.height' in panel
 assert panel.count('.updateGeometry(') == 1
 assert 'forSphericalAperture' in panel
 assert 'transparentFit=sphericalFit' in panel
@@ -28,16 +26,16 @@ assert 'if(regionId!=null)connection.deferNativeMeshUpdates()' in panel
 assert 'transientSurface && regionId==null' in panel
 assert 'resources.authoredSize==authoredSize' in panel
 assert 'val authoredSize=savedPaneSize' in panel
-source = (root / 'WindowMagnification.kt').read_text()
-start = marker(source,'internal fun sameNativePaneExtent(')
-end = marker(source,'/** Parent-first traversal', start)
-registry = (root / 'SubmittedSurfaces.kt').read_text().split('\n',1)[1]
-code = 'import kotlin.math.abs\n' + submitted_desktop() + kotlin_body('FocusRect.kt') + registry + '''
+code = 'import kotlin.math.abs\n' + submitted_desktop() + kotlin_body('FocusRect.kt') + kotlin_body('SubmittedSurfaces.kt') + '''
 internal class Pose
 internal class MonitorMesh
 internal data class MagnifiedWindow(val width:Float,val height:Float,val spherical:Boolean)
-''' + source[start:end] + '''
+''' + kotlin_body('NativePaneReuse.kt') + '''
 fun main() {
+    val (width,height)=companionApertureSize(.4f,.8f,.5f)
+    check(width==.8f && height==1.6f)
+    check(width*.5f==.4f && height*.5f==.8f)
+    check(width<=1f && height>1f) // A narrow but tall aperture requires a larger canvas.
     for(curved in listOf(false,true)){
         val pane=MagnifiedWindow(1.2f,.8f,curved)
         check(sameNativePaneExtent(pane,pane.copy()))

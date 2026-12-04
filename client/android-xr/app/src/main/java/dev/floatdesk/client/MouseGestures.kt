@@ -21,6 +21,12 @@ internal fun lockedMouseContact(held:PointerTarget?,candidate:PointerTarget?):Po
 internal fun movedMouseContact(previous:PointerTarget?,next:PointerTarget):Boolean =
     previous==null || hypot(next.u-previous.u,next.v-previous.v)>.0001f
 
+/** Keep a fresh native contact through repeated samples before falling back to wrist motion. */
+internal fun useHeldNativeContact(
+    anchor: PointerTarget?, candidate: PointerTarget, eventAt: Long, lastMoveAt: Long, now: Long,
+): Boolean = now - eventAt <= 85L &&
+    (movedMouseContact(anchor, candidate) || now - lastMoveAt <= 85L)
+
 /** Raw finger gestures are independent of which hand supplies the aiming ray. */
 internal class MouseGestures(private val thresholds:()->PinchThresholds={PinchThresholds.Default},private val diagnostic: (String)->Unit = {}) {
     private data class Hold(val side: String, val button: Int, val began: Long, val target: PointerTarget)

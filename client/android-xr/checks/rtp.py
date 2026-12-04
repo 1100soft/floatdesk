@@ -4,10 +4,9 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from production_sources import marker
+from production_sources import kotlin_body
 
-source = (Path(__file__).parents[1] / 'app/src/main/java/dev/floatdesk/client/media/H264.kt').read_text()
-code = source[marker(source,'internal class H264Depacketizer'):marker(source,'internal class MonitorDecoder')]
+code = kotlin_body('media/H264Depacketizer.kt')
 code += '''
 fun packet(seq: Int, marker: Boolean, vararg payload: Int): ByteArray {
     val b = ByteArray(12 + payload.size)

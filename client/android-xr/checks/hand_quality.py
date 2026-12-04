@@ -10,24 +10,18 @@ for name in ['HandTrackingQuality.kt','MonitorMesh.kt','PointerControl.kt','Pinc
     lines=(folder/name).read_text().splitlines()
     imports += [line for line in lines if line.startswith('import ')]
     sources.append('\n'.join(line for line in lines if not line.startswith(('package ','import '))))
-from production_sources import application_sources,marker
-main=application_sources()
-callback=next(line.split('onPalmAction = ',1)[1].strip().removesuffix(',') for line in main.splitlines() if 'onPalmAction = { action-> if(actionEpoch==' in line)
-a=marker(main,'            if(handInputAllowed && !allowed) palmInteractionEpoch++')
-b=marker(main,'            for(side in quality.rejected)',a)
-transition=main[a:b]
+from production_sources import kotlin_body
+sources.append(kotlin_body('PalmInputEpoch.kt'))
 sources.append("""
 private class PanelCallbackHarness {
-    var handInputAllowed=true
-    var palmInteractionEpoch=0
-    val actions=mutableListOf<Int>()
-    fun palmAction(action:Int) { actions.add(action) }
-    fun callback(): (Int)->Unit {
-        val actionEpoch=palmInteractionEpoch
-        return """+callback+"""
+    private var input = PalmInputEpoch()
+    val actions = mutableListOf<Int>()
+    fun callback(): (Int) -> Unit {
+        val generation = input.generation
+        return { action -> if (input.accepts(generation)) actions.add(action) }
     }
-    fun update(allowed:Boolean) {
-"""+transition+"""
+    fun update(allowed: Boolean) {
+        input = input.update(allowed)
     }
 }
 """)

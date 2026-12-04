@@ -4,12 +4,10 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from production_sources import marker
+from production_sources import kotlin_body
 
-folder = Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client/net'
-protocol = (folder/'Protocol.kt').read_text().split('\n',1)[1]
-connection = (folder/'DeskConnection.kt').read_text()
-methods = connection[marker(connection,'    fun movePointer('):]
+protocol = kotlin_body('net/Protocol.kt')
+dispatch = kotlin_body('net/PointerDispatch.kt')
 stub = '''
 private val uiThread = Thread.currentThread()
 private object Looper {
@@ -17,8 +15,8 @@ private object Looper {
     fun getMainLooper() = main
     fun myLooper(): Any? = if(Thread.currentThread() === uiThread) main else null
 }
-private object Log { fun w(tag: String,message: String,error: Throwable) { throw error }; fun i(tag: String,message: String) = 0 }
-private class Handler {
+internal object Log { fun w(tag: String,message: String,error: Throwable) { throw error }; fun i(tag: String,message: String) = 0 }
+internal class Handler {
     val gate = java.util.concurrent.CountDownLatch(1)
     val pool = java.util.concurrent.ThreadPoolExecutor(1,1,0,java.util.concurrent.TimeUnit.SECONDS,
         java.util.concurrent.LinkedBlockingQueue<Runnable>())
@@ -31,25 +29,21 @@ private class CheckedSocket: java.net.DatagramSocket() {
         super.send(packet)
     }
 }
-private class Box<T>(val value: T)
 private class Sender(port: Int) {
     val outgoing = Handler()
-    val monitors = Box(listOf(MonitorHello(0,2560,1600,48000,1,"test")))
     val control: java.net.DatagramSocket = CheckedSocket()
-    val pendingRemote = java.net.InetSocketAddress("127.0.0.1",port)
-    var lastAcceptedHello = 1L
     val inputEpoch = java.util.concurrent.atomic.AtomicInteger()
-    var pointerDragging=false
-    val clickSeq=java.util.concurrent.atomic.AtomicInteger()
-    val pointerSeq = java.util.concurrent.atomic.AtomicInteger()
-    val pendingPointer = java.util.concurrent.atomic.AtomicReference<ByteArray?>(null)
-    val pointerFlushPosted = java.util.concurrent.atomic.AtomicBoolean(false)
-    val padSeq=java.util.concurrent.atomic.AtomicInteger()
-    val pendingPad=java.util.concurrent.atomic.AtomicReference<ByteArray?>(null)
-    val padFlushPosted=java.util.concurrent.atomic.AtomicBoolean(false)
-    var padFingers=0
     var running = true
-    fun requestKeyframe() { send(Protocol.keyframeRequest(0)) }
+    private val dispatch = PointerDispatch(
+        {outgoing}, {true}, {it==0}, inputEpoch, {running}, {control},
+        {java.net.InetSocketAddress("127.0.0.1",port)},
+    )
+    fun movePointer(monitor:Int,u:Float,v:Float,dragging:Boolean=false,spaceKey:String?=null) =
+        dispatch.movePointer(monitor,u,v,dragging,spaceKey)
+    fun clickPointer(monitor:Int,u:Float,v:Float,button:Int) = dispatch.clickPointer(monitor,u,v,button)
+    fun touchpad(fingers:Int,x:Float,y:Float) = dispatch.touchpad(fingers,x,y)
+    fun requestKeyframe() { dispatch.send(Protocol.keyframeRequest(0)) }
+}
 '''
 checks = '''
 fun main() {
@@ -165,7 +159,7 @@ lib = Path(sys.argv[1])
 stdlib = next(lib.glob('kotlin-stdlib-*.jar'))
 with tempfile.TemporaryDirectory(prefix='floatdesk-dispatch-') as temp:
     source = Path(temp)/'PointerDispatchCheck.kt'
-    source.write_text('import java.net.DatagramPacket\n'+protocol+stub+methods+checks)
+    source.write_text('import java.net.*\nimport java.nio.ByteBuffer\nimport java.nio.ByteOrder\nimport java.util.concurrent.atomic.*\n'+protocol+stub+dispatch+checks)
     # Android supplies JSONObject at runtime. Substitute the scalar values used by this check.
     json_stub = Path(temp)/'JSONObject.kt'
     json_stub.write_text(r"""

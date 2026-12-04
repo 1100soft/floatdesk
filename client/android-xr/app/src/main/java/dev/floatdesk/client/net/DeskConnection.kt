@@ -112,16 +112,16 @@ internal class DeskConnection(
     private val viewProjections=HashMap<Int,ViewProjection?>()
     private val pendingCursors = ConcurrentHashMap<Int, CursorView>()
     private val cursorSeq = AtomicInteger()
-    private val pointerSeq = AtomicInteger()
-    private val clickSeq = AtomicInteger()
-    private var pointerDragging = false
-    private val padSeq=AtomicInteger()
-    private val pendingPad=AtomicReference<ByteArray?>(null)
-    private val padFlushPosted=AtomicBoolean(false)
-    private var padFingers=0
-    private val pendingPointer = AtomicReference<ByteArray?>(null)
-    private val pointerFlushPosted = AtomicBoolean(false)
     @Volatile private var outgoing: Handler? = null
+    private val pointerDispatch = PointerDispatch(
+        outgoing = { outgoing },
+        connected = { lastAcceptedHello != 0L },
+        hasMonitor = { monitor -> monitors.value.any { it.index == monitor } },
+        inputEpoch = inputEpoch,
+        running = { running },
+        control = { control },
+        remote = { pendingRemote },
+    )
     private var outgoingThread: HandlerThread? = null
     private val cursorFlushPosted = AtomicBoolean(false)
     private var lastGapAsk = 0L
@@ -182,14 +182,12 @@ internal class DeskConnection(
         running = false
         control?.close()
         beacon?.close()
-        pendingPointer.set(null)
-        pointerDragging = false
-        pendingPad.set(null); padFingers=0; padFlushPosted.set(false)
+        pointerDispatch.reset()
         outgoing = null
         outgoingThread?.quitSafely()
         outgoingThread?.join(500)
         outgoingThread = null
-        pointerFlushPosted.set(false)
+        pointerDispatch.resetPointerFlush()
         decoders.values.forEach { it.stop() }
         decoders.clear()
         currentMonitors=emptyList()
@@ -513,8 +511,7 @@ internal class DeskConnection(
     private fun invalidateHostState() {
         inputEpoch.incrementAndGet()
         windowRequests.clear()
-        pendingPointer.set(null)
-        pendingPad.set(null)
+        pointerDispatch.clearPending()
         cursorLocation = null
         pendingCursors.clear()
         assembler = CursorAssembler()
@@ -527,8 +524,7 @@ internal class DeskConnection(
         val epoch = inputEpoch.get()
         main.post {
             if (inputEpoch.get() != epoch) return@post
-            pointerDragging = false
-            padFingers = 0
+            pointerDispatch.resetEdges()
             cursors.value = emptyMap()
             displayBusy.value = false
             focusBusy.value = false
@@ -786,87 +782,14 @@ internal class DeskConnection(
         send(Protocol.keyframeRequest(0xff))
     }
 
-    fun movePointer(monitor: Int,x: Float,y: Float,dragging: Boolean = false,spaceKey:String?=null) {
-        if (lastAcceptedHello == 0L || monitors.value.none { it.index == monitor }) return
-        val sequence=pointerSeq.incrementAndGet()
-        val packet=if(spaceKey==null)Protocol.pointerMove(monitor,x,y,sequence,dragging) else
-            Protocol.workspace(org.json.JSONObject().put("type","handPointer").put("monitor",monitor)
-                .put("u",x).put("v",y).put("sequence",sequence).put("dragging",dragging).put("key",spaceKey).toString())
-        if(dragging != pointerDragging) {
-            pointerDragging=dragging
-            pendingPointer.set(null)
-            // Button edges must not disappear into a newer coalesced motion frame.
-            val epoch = inputEpoch.get()
-            outgoing?.post { if (inputEpoch.get() == epoch) send(packet) }
-        } else {
-            pendingPointer.set(packet)
-            schedulePointerFlush()
-        }
-    }
+    fun movePointer(monitor: Int,x: Float,y: Float,dragging: Boolean = false,spaceKey:String?=null) =
+        pointerDispatch.movePointer(monitor,x,y,dragging,spaceKey)
 
-    fun clickPointer(monitor: Int,x: Float,y: Float,button: Int) {
-        if (lastAcceptedHello == 0L || monitors.value.none { it.index == monitor }) return
-        val sequence=clickSeq.incrementAndGet()
-        val epoch = inputEpoch.get()
-        val requestedAt=System.nanoTime()/1_000_000
-        val packet=Protocol.pointerClick(monitor,x,y,button,sequence)
-        val handler=outgoing ?: return
-        // Atomic click commands are deduplicated by the host. Retries cannot become extra clicks.
-        handler.post {
-            if (inputEpoch.get() != epoch) return@post
-            if(button==3) Log.i("Floatdesk","right click sent sequence=$sequence queueMs=${System.nanoTime()/1_000_000-requestedAt}")
-            send(packet)
-        }
-        handler.postDelayed({ if (inputEpoch.get() == epoch) send(packet) },20)
-        handler.postDelayed({ if (inputEpoch.get() == epoch) send(packet) },60)
-    }
+    fun clickPointer(monitor: Int,x: Float,y: Float,button: Int) =
+        pointerDispatch.clickPointer(monitor,x,y,button)
 
-    fun touchpad(fingers: Int,x: Float,y: Float) {
-        if (lastAcceptedHello == 0L) return
-        val epoch = inputEpoch.get()
-        val packet=Protocol.touchpad(fingers,x,y,padSeq.incrementAndGet())
-        val handler=outgoing ?: return
-        if(fingers!=padFingers) {
-            padFingers=fingers; pendingPad.set(null)
-            handler.post { if (inputEpoch.get() == epoch) send(packet) }
-            if(fingers==0) {
-                for (delay in listOf(20L, 60L)) handler.postDelayed({ if (inputEpoch.get() == epoch) send(packet) }, delay)
-            }
-        } else {
-            pendingPad.set(packet)
-            schedulePadFlush()
-        }
-    }
+    fun touchpad(fingers: Int,x: Float,y: Float) =
+        pointerDispatch.touchpad(fingers,x,y)
 
-    private fun schedulePadFlush() {
-        val handler=outgoing ?: return
-        if(padFlushPosted.compareAndSet(false,true)) handler.post {
-            if(running) pendingPad.getAndSet(null)?.let { send(it) }
-            padFlushPosted.set(false)
-            if(pendingPad.get()!=null) schedulePadFlush()
-        }
-    }
-
-    private fun schedulePointerFlush() {
-        val handler = outgoing ?: return
-        if (pointerFlushPosted.compareAndSet(false,true)) handler.post { flushPointer() }
-    }
-
-    private fun flushPointer() {
-        if(running) pendingPointer.getAndSet(null)?.let { send(it) }
-        pointerFlushPosted.set(false)
-        if (pendingPointer.get() != null) schedulePointerFlush()
-    }
-
-    private fun send(bytes: ByteArray) {
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            val epoch = inputEpoch.get()
-            outgoing?.post { if (inputEpoch.get() == epoch) send(bytes) }
-            return
-        }
-        val socket = control ?: return
-        val address = pendingRemote ?: return
-        runCatching { socket.send(DatagramPacket(bytes, bytes.size, address)) }
-            .onFailure { if (running) Log.w("Floatdesk","Control datagram send failed",it) }
-    }
+    private fun send(bytes: ByteArray) = pointerDispatch.send(bytes)
 }

@@ -1,0 +1,1210 @@
+#!/usr/bin/env python3
+"""Focus pinch arbitration, window stacking, spacing and view-fit geometry without XR dependencies."""
+from pathlib import Path
+from production_sources import application_sources,marker
+import subprocess,sys,tempfile,re
+root=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client'
+def body(path):return '\n'.join(l for l in (root/path).read_text().splitlines() if not l.startswith(('import ','package ')))
+topology=body('CursorTopology.kt')
+start=marker(topology,'    fun json():String {')
+end=start;depth=0;opened=False
+while end<len(topology):
+    if topology[end]=='{':depth+=1;opened=True
+    elif topology[end]=='}':depth-=1
+    end+=1
+    if opened and depth==0:break
+topology=topology[:start]+topology[end:]
+surface_hit=body('SurfaceHit.kt').replace('dev.floatdesk.client.workspace.Pose','Pose')+'\n'
+workspace=body('workspace/Workspace.kt');workspace=workspace[marker(workspace,'internal data class Pose'):marker(workspace,'internal class WorkspaceStore')]
+metadata=body('net/WorkspaceInfo.kt');metadata=metadata[:marker(metadata,'    companion object')]+'}\n'
+code='import kotlin.math.*\n'+body('MonitorMesh.kt')+surface_hit+body('PointerControl.kt')+body('PinchPolicy.kt')+body('MouseGestures.kt')+body('FocusRect.kt')+body('FocusInteraction.kt')+body('WorkspaceInputGate.kt')+workspace+body('workspace/DeskLayout.kt')+body('workspace/WorkspacePlacement.kt')+body('workspace/LayoutRecords.kt')+metadata+body('WindowMagnification.kt')+body('LayoutOrigin.kt')+body('LayoutAdjustment.kt')+body('LayoutGuideInk.kt')+body('WindowInteraction.kt').replace('dev.floatdesk.client.workspace.MonitorPlacement','MonitorPlacement')+body('WindowToolbarState.kt')+body('WindowMenuLayout.kt')+topology+body('VideoGeometry.kt')+body('MagnifierContacts.kt')+body('BoundedHistory.kt')+body('RenderPolicy.kt')+body('net/WindowCaptureRetry.kt')+body('net/WindowCaptureFormat.kt').replace('dev.floatdesk.client.RenderPolicy','RenderPolicy')+''.join(re.search(r'internal fun '+name+r'\(.*?\n}',application_sources(),re.S).group(0) for name in ('transformPoint','rotateVector','quaternionBetween','multiplyQuaternion','normalize3','normalize4'))+re.search(r'internal fun distance\(a: FloatArray.*?\n}',application_sources(),re.S).group(0)+'\n'+re.search(r'internal fun subtract\(a: FloatArray[^\n]*\n[^\n]*',application_sources()).group(0)+'\n'+re.search(r'internal fun dot\(a: FloatArray[^\n]*',application_sources()).group(0)+'\n'+re.search(r'internal fun cross3\(.*',application_sources()).group(0)+'\n'+r'''
+fun add(a:FloatArray,b:FloatArray)=FloatArray(3){a[it]+b[it]}
+fun main() {
+ fun gate(thermal:Boolean=false,reserved:Boolean=false,hover:Boolean=false,ambiguous:Boolean=false)=
+    WorkspaceInputGate(thermal,false,false,false,false,false,false,false,hover,false,reserved,false,ambiguous)
+ check(gate().focusReasons(true,false).isEmpty())
+ check(gate(reserved=true).windowGrabBlocked)
+ check(gate(reserved=true).mouseBlocked(false,false,false))
+ check(!gate(reserved=true).mouseBlocked(false,true,false))
+ check(gate(hover=true).mouseBlocked(false,true,false))
+ check(gate(ambiguous=true).mouseBlocked(false,true,false))
+ check(!gate(ambiguous=true).mouseBlocked(true,true,false))
+ check(gate(thermal=true).mouseBlocked(true,true,false))
+ check(gate().focusReasons(false,true)=="hands unavailable,host request pending")
+ val magnifyWhileAiming=WindowMagnification(dwellMs=100,travelMs=0)
+ magnifyWhileAiming.update(1,true,false,11,false,true)
+ check(magnifyWhileAiming.update(101,true,false,11,false,true)==11L)
+ check(magnifyWhileAiming.update(102,true,false,12,true,true)==11L)
+ check(magnifyWhileAiming.update(202,true,false,12,true,true)==12L)
+
+ val nativeWide=MonitorMesh(1.6f,.8f,floatArrayOf(0f,0f,2f),columns=8,rows=8)
+ val fittedTall=nativeWide.forPaneExtent(.6f,1.5f)
+ check(fittedTall.width==.6f && fittedTall.height==1.5f)
+ check(fittedTall.texCoords.contentEquals(nativeWide.texCoords))
+ val picked=floatArrayOf(.18f,-.4f,0f)
+ val curvedHit=fittedTall.project(picked,onTriangles=true)
+ check(distance(fittedTall.unproject(curvedHit)!!,picked)<.0001f)
+ check(distance(meshRayHit(fittedTall,fittedTall.eye,subtract(curvedHit,fittedTall.eye))!!,curvedHit)<.0001f)
+ check(fittedTall.forPaneExtent(1.6f,.8f)===nativeWide)
+ val squareSphere=MonitorMesh(1.6f,1.6f,floatArrayOf(0f,0f,2f),columns=32,rows=20)
+ val tallAperture=squareSphere.forSphericalAperture(.6f,1.5f)
+ val coarseCanvas=MonitorMesh(4f,4f,floatArrayOf(0f,0f,1.2f),columns=8,rows=8)
+ val shortAperture=coarseCanvas.forSphericalAperture(.55f,.18f)
+ val longAperture=coarseCanvas.forSphericalAperture(.55f,1.4f)
+ check(shortAperture.canvasNearDistance(coarseCanvas.eye)==longAperture.canvasNearDistance(coarseCanvas.eye))
+ check(shortAperture.canvasNearDistance(coarseCanvas.eye)<shortAperture.innerRadius)
+ check(shortAperture.innerRadius==coarseCanvas.innerRadius && longAperture.innerRadius==coarseCanvas.innerRadius)
+ check(abs(shortAperture.uniformlyScaled(.7f).innerRadius-coarseCanvas.innerRadius*.7f)<.00001f)
+ check(tallAperture.eye.contentEquals(squareSphere.eye))
+ check(tallAperture.geometryRadius==squareSphere.geometryRadius)
+ for(sample in listOf(floatArrayOf(.2f,.65f,0f),floatArrayOf(-.25f,-.7f,0f))){
+    val spherePoint=tallAperture.project(sample,onTriangles=true)
+    check(abs(distance(spherePoint,tallAperture.eye)-squareSphere.radius)<.002f)
+    check(distance(tallAperture.unproject(spherePoint)!!,sample)<.0001f)
+ }
+ val movedEye=Pose(floatArrayOf(.4f,.2f,.1f))
+ val recentered=centerPaneSphere(Pose(),tallAperture,movedEye)
+ check(distance(transformPoint(recentered,tallAperture.eye),movedEye.position)<.0001f)
+ val authoredPanePose=Pose(floatArrayOf(1f,.1f,-2f))
+ val aimed=aimRetainedPaneSphere(authoredPanePose,tallAperture,movedEye)
+ check(distance(transformPoint(aimed,tallAperture.eye),movedEye.position)<.0001f)
+ check(distance(normalize3(subtract(aimed.position,movedEye.position)),
+    normalize3(subtract(authoredPanePose.position,movedEye.position)))<.0001f)
+ val cursorPose=Pose(floatArrayOf(.2f,0f,-1.6f))
+ val cursorPane=MagnifiedWindow(987,cursorPose,.6f,1.5f,400,1000,spherical=true,mesh=tallAperture)
+ val tallVideoRect=paneVideoContentRect(cursorPane,cursorPane.copy(width=1.6f,height=1.6f),true)
+ check(abs(tallVideoRect.left-.3125f)<.00001f && abs(tallVideoRect.right-.6875f)<.00001f)
+ check(abs(tallVideoRect.top-.03125f)<.00001f && abs(tallVideoRect.bottom-.96875f)<.00001f)
+ val flatVideoRect=paneVideoContentRect(cursorPane,null,true)
+ check(flatVideoRect.left>0f && flatVideoRect.top>0f && flatVideoRect.right<1f && flatVideoRect.bottom<1f)
+ val markerUv=cursorSourceUv(CursorLocation("pane",.5f,.5f,0f,0f,430f,510f),30f,10f,500f,1000f)!!
+ check(markerUv==(.8f to .5f))
+ val markerPoint=magnifierCursorPoint(cursorPane,markerUv.first,markerUv.second)
+ check(distance(markerPoint,transformPoint(cursorPose,tallAperture.project(floatArrayOf(.18f,0f,0f),onTriangles=true)))<.0001f)
+ var lastVertical=1.01f
+ for(step in 0..20){
+    val v=.98f-step*.048f
+    val local=squareSphere.project(floatArrayOf(.12f,(.5f-v)*cursorPane.height,0f),onTriangles=true)
+    val world=transformPoint(cursorPose,local)
+    val eye=transformPoint(cursorPose,squareSphere.eye)
+    val contact=sphericalPaneContact(cursorPane,squareSphere,eye to subtract(world,eye))!!
+    check(contact.second.second<lastVertical && abs(contact.second.second-v)<.0001f)
+    lastVertical=contact.second.second
+ }
+ val hitMatrix=floatArrayOf(1f,0f,0f,0f,0f,1f,0f,0f,0f,0f,1f,0f,-.7f,.2f,0f,1f)
+ val nativeOffset=floatArrayOf(.7f,-.2f,0f)
+ for(v in listOf(.05f,.5f,.95f)){
+    val desired=squareSphere.project(floatArrayOf(0f,(.5f-v)*cursorPane.height,0f),onTriangles=true)
+    val raw=add(desired,nativeOffset)
+    val nativeEye=add(squareSphere.eye,nativeOffset)
+    val resolved=eventMatrixHit(raw,hitMatrix,squareSphere.width,squareSphere.height,squareSphere,
+        rayDirection=subtract(raw,nativeEye),rayOrigin=nativeEye)!!
+    check(abs(sphericalPanePoint(cursorPane,squareSphere,resolved)!!.second.second-v)<.0001f)
+ }
+ val offPane=transformPoint(cursorPose,squareSphere.project(floatArrayOf(.55f,0f,0f),onTriangles=true))
+ val cursorEye=transformPoint(cursorPose,squareSphere.eye)
+ check(sphericalPaneContact(cursorPane,squareSphere,cursorEye to subtract(offPane,cursorEye))==null)
+ val deepChildren=(2L..45L).map{id->DesktopWindow(id,0,0,20,20,transientFor=id-1)}
+ val orphan=DesktopWindow(100,0,0,20,20,transientFor=101)
+ check(childPaneOrder(1,deepChildren.reversed()+listOf(orphan,orphan.copy(id=101,transientFor=100)))
+     .map{it.id}==(2L..45L).toList())
+ val lockedOwner=DesktopWindow(350,2000,100,900,700)
+ val farModal=DesktopWindow(351,0,0,600,700,transientFor=350,modal=true)
+ val touching=farModal.copy(x=1400)
+ val modalCatalogue=WorkspaceInfo(emptyList(),0,emptyList(),0,1,0,30,"",false,windows=listOf(farModal,lockedOwner))
+ // A child never replaces its owner; a far one opens at the magnifier center instead.
+ check(modalCatalogue.magnificationOwner(351)==350L && modalCatalogue.magnificationOwner(350)==350L)
+ check(farModal.farFrom(lockedOwner) && !touching.farFrom(lockedOwner) && !farModal.copy(x=1350).farFrom(lockedOwner))
+ check(farModal.copy(x=2100,y=880).farFrom(lockedOwner) && !farModal.copy(x=2100,y=830).farFrom(lockedOwner))
+ val menuScreen=DesktopOutput("A",4000,2000,0,0,true,true,0,emptyList())
+ val menuOwner=DesktopWindow(360,0,0,1000,800)
+ val beneath=DesktopWindow(361,1000,0,1000,800)
+ val contextMenu=DesktopWindow(362,950,100,300,400,transientFor=360)
+ val menuInfo=WorkspaceInfo(listOf(menuScreen),0,emptyList(),0,1,0,30,"",false,windowFocus=true,windows=listOf(beneath,menuOwner))
+ val onMenu=1100f/4000f to 300f/2000f
+ check(menuInfo.hover(onMenu.first,onMenu.second)?.window?.windowId==361L)
+ check(menuInfo.hover(onMenu.first,onMenu.second,mapOf(360L to listOf(contextMenu)))?.window?.windowId==360L)
+ check(menuInfo.copy(windows=listOf(contextMenu,beneath,menuOwner)).hover(onMenu.first,onMenu.second,mapOf(360L to listOf(contextMenu)))?.window?.windowId==362L)
+ check(menuInfo.hover(1500f/4000f,700f/2000f,mapOf(360L to listOf(contextMenu)))?.window?.windowId==361L)
+ val testRays=listOf(floatArrayOf(0f,0f,0f) to floatArrayOf(0f,0f,-1f))
+ val behind=MagnifiedWindow(68,Pose(floatArrayOf(0f,0f,-2f)),.5f,.5f,500,500)
+ val near=behind.copy(id=69,pose=Pose(floatArrayOf(0f,0f,-.7f)))
+ check(foregroundPaneGaze(listOf("behind" to behind),testRays,1f){1f}==null)
+ check(foregroundPaneGaze(listOf("behind" to behind,"reference" to near),testRays,1f){1f}?.third=="reference")
+ check(foregroundPaneGaze(listOf("menu:68" to behind),testRays,1f){1f}?.third=="menu:68")
+ val popupEye=Pose()
+ for(curved in listOf(false,true)){
+    val popupOwner=MagnifiedWindow(70,Pose(floatArrayOf(.5f,.15f,-1.2f)),1.8f,1.2f,1200,800,
+        spherical=curved,mesh=if(curved)MonitorMesh(1.8f,1.2f,floatArrayOf(-.5f,-.15f,1.2f)) else null)
+    val largePopup=MagnifiedWindow(71,Pose(floatArrayOf(.7f,.3f,-1.1f)),1.4f,1.3f,400,350,
+        spherical=curved,mesh=if(curved)MonitorMesh(1.4f,1.3f,floatArrayOf(-.7f,-.3f,1.1f)) else null)
+    val foreground=foregroundMagnifierPopup(popupOwner,largePopup,popupEye,2f)
+    val ownerNear=if(curved)minOf(paneFrontRadius(popupOwner,popupEye),
+        popupOwner.mesh!!.canvasNearDistance(viewerInMonitor(popupEye.position,popupOwner.pose.position,popupOwner.pose.rotation)))
+        else paneFrontRadius(popupOwner,popupEye)
+    val outline=foreground.mesh?.outline ?: listOf(
+        floatArrayOf(-foreground.width/2,foreground.height/2,0f),floatArrayOf(foreground.width/2,foreground.height/2,0f),
+        floatArrayOf(-foreground.width/2,-foreground.height/2,0f),floatArrayOf(foreground.width/2,-foreground.height/2,0f))
+    check(outline.all{distance(transformPoint(foreground.pose,it),popupEye.position)<ownerNear})
+    check(distance(normalize3(foreground.pose.position),normalize3(largePopup.pose.position))<1e-5f)
+    if(curved){
+        val retainedSphere=MonitorMesh(2.8f,2.8f,floatArrayOf(.1f,.2f,2.6f),columns=32,rows=20)
+        val scale=retainedPaneDepthScale(foreground.pose,popupEye,retainedSphere)
+        val placedSphere=retainedSphere.uniformlyScaled(scale)
+        val posed=aimRetainedPaneSphere(foreground.pose,placedSphere,popupEye)
+        check(placedSphere.geometryRadius<ownerNear)
+        check(distance(normalize3(posed.position),normalize3(foreground.pose.position))<1e-5f)
+    }
+ }
+
+ val parent=DesktopWindow(1,0,0,800,600)
+ val companion=DesktopWindow(2,850,50,400,300,transientFor=1)
+ val independent=DesktopWindow(3,0,600,800,600)
+ val ownership=WorkspaceInfo(emptyList(),0,emptyList(),0,1,0,30,"",false,windows=listOf(parent,companion,independent))
+ check(ownership.magnificationOwner(2)==1L)
+ check(ownership.magnificationOwner(3)==3L)
+ check(ownership.copy(windows=listOf(companion,independent)).magnificationOwner(2)==2L)
+
+ val repairMonitor=deskLayout(listOf(Triple("desktop",3456,2160))).first()
+ val repairViewer=Pose(floatArrayOf(0f,0f,0f))
+ val invalidPose=Pose(floatArrayOf(-1.2e8f,2.8e8f,2.7e8f),floatArrayOf(26f,223f,-220f,2305f))
+ val broken=WorkspaceFile(layoutOrigin=repairViewer,desktopHome=invalidPose,
+    layouts=mutableMapOf("Desk" to mutableListOf(repairMonitor.copy(pose=invalidPose,physicalWidthM=1075f))))
+ val repaired=broken.repairDesktopPlacement(repairViewer,floatArrayOf(.6f,.45f),1f)
+ check(repaired.layouts.getValue("Desk").first().physicalWidthM in .01f..10f)
+ check(repaired.repairDesktopPlacement(repairViewer,floatArrayOf(.6f,.45f),1f)===repaired)
+ var centered=repaired
+ val scaledQuaternion=Pose(rotation=floatArrayOf(0f,.30f,0f,1.50f))
+ repeat(100){centered=centered.seatOrigin(scaledQuaternion,1f,1f)}
+ val repairedRotation=centered.layouts.getValue("Desk").first().pose.rotation
+ check(abs(repairedRotation.sumOf{it.toDouble()*it}-1.0)<.00001)
+ val overlapEye=floatArrayOf(0f,0f,0f)
+ val overlapDesktop=Pose(floatArrayOf(0f,0f,-2f))
+ val overlapSphere=MonitorMesh(16f,9f,floatArrayOf(0f,0f,2f),focus=floatArrayOf(0f,0f))
+ val frontPane=MagnifiedWindow(42L,Pose(floatArrayOf(0f,0f,-1f)),.4f,.3f,800,600)
+ check(desktopForegroundCutouts(overlapDesktop,overlapEye,emptyList(),overlapSphere).isEmpty())
+ val frontMasks=desktopForegroundCutouts(overlapDesktop,overlapEye,listOf(frontPane),overlapSphere)
+ check(frontMasks.size==1)
+ check(desktopForegroundCutouts(overlapDesktop,overlapEye,listOf(frontPane.copy(pose=Pose(floatArrayOf(0f,0f,-4f)))),overlapSphere).isEmpty())
+ val desktopInk=clippedVideoGeometry(16f,9f,overlapSphere,floatArrayOf(0f,0f,1f,1f),0f,frontMasks)
+ check(desktopInk.indices.isNotEmpty())
+ val gridInk=SnapGridPresence(500)
+ gridInk.update(100L,false)
+ check(!gridInk.expired(599L))
+ gridInk.update(590L,true)
+ check(!gridInk.expired(1089L) && gridInk.expired(1090L))
+ gridInk.clear()
+ check(!gridInk.expired(2000L))
+ val gridEye=floatArrayOf(0f,0f,0f)
+ val grid=ToolbarStrip(Pose(floatArrayOf(.8f,.3f,-1f)),.5f,.7f,.06f,.01f,false)
+ val curvedGridOwner=MagnifiedWindow(657,Pose(floatArrayOf(0f,0f,-.7f)),1f,1f,500,500,
+     spherical=true,mesh=MonitorMesh(1f,1f,floatArrayOf(0f,0f,.7f)))
+ val ownerGrid=grid.gridInFrontOf(Pose(gridEye),1.25f,curvedGridOwner,1f)
+ val gridClearance=paneFrontRadius(curvedGridOwner,Pose(gridEye))
+ val fullDesktopPatch=CursorPatch("desktop",listOf(-.8f to -.4f,.8f to -.4f,.8f to .4f,-.8f to .4f),
+    FocusRect(-800f,0f,400f,600f),2f,false)
+ val screenPatches=fullDesktopPatch.desktopScreens(listOf(FocusRect(-800f,0f,0f,600f),FocusRect(0f,100f,400f,600f)))
+ val logicalScreens=CursorTopology(screenPatches).logicalPixels().patches
+ check(logicalScreens[0].viewBounds.right==logicalScreens[1].viewBounds.left)
+ check(logicalScreens[1].sourceAt(25f to 250f)?.first?.let{abs(it-25f)<.0001f}==true)
+ // A contained magnifier uses a single desktop projection across its aperture.
+ val containedPose=Pose(floatArrayOf(.3f,.1f,-.7f))
+ val containedSource=FocusRect(0f,0f,200f,150f)
+ fun containedPatch(project:((FloatArray)->Pair<Float,Float>?)?=null)=
+     cursorPatches("mag",containedPose,.3f,.2f,null,containedSource,Pose(),
+         front=true,projectBounds=true,containedProjection=project).single()
+ val ordinary=containedPatch()
+ check(containedPatch{p->if(p[0]>.3f)null else 4f to 4f}==ordinary)
+ val largeDesktop=Pose(floatArrayOf(0f,0f,-1.4f))
+ val largeMesh=MonitorMesh(3.2f,1.8f,floatArrayOf(0f,0f,1.4f),focus=floatArrayOf(.7f,.1f))
+ val projection=containedCursorProjection(largeDesktop,largeMesh,Pose(),fullDesktopPatch.viewBounds){u,v->u to v}
+ val exact=containedPatch(projection)
+ check(exact!=ordinary)
+ val logicalOverlap=CursorTopology(screenPatches+exact).logicalPixels().patches.last()
+ check(logicalOverlap.viewBounds.left>fullDesktopPatch.source.left)
+ check(logicalOverlap.viewBounds.right<fullDesktopPatch.source.right)
+ for((key,source) in listOf(
+     "reference" to fullDesktopPatch.source,
+     "shell:7" to FocusRect(10f,20f,40f,200f),
+     "menu:8:mag" to FocusRect(60f,70f,180f,120f),
+ )){
+     val pane=cursorPatches(key,containedPose,.3f,.2f,null,source,Pose(),
+         front=true,projectBounds=true,containedProjection=projection).single()
+     check(pane.points==exact.points && pane.key==key && pane.source==source)
+     val patch=CursorTopology(screenPatches+pane).logicalPixels().patches.last()
+     check(patch.viewBounds==logicalOverlap.viewBounds)
+     val center=patch.sourceAt(patch.viewBounds.centerU to patch.viewBounds.centerV)!!
+     check(abs(center.first-source.centerU)<.001f && abs(center.second-source.centerV)<.001f)
+ }
+ val videoGlow=videoCursorGlow(.25f to .75f,FocusRect(.25f,.1f,.75f,.9f),1f,2f,2f)!!
+ check(abs(videoGlow.u-.375f)<.0001f && abs(videoGlow.v-.70f)<.0001f)
+ check(abs(videoGlow.radiusU-.018f)<.0001f && abs(videoGlow.radiusV-.0144f)<.0001f)
+ check(videoCursorGlow(.25f to .75f,FocusRect(0f,0f,1f,1f),1f,2f,Float.NaN)==null)
+ for(y in listOf(-.49f,0f,.49f))for(x in listOf(-.49f,0f,.49f)){
+    val p=transformPoint(ownerGrid.pose,floatArrayOf(x*ownerGrid.width,y*ownerGrid.height,0f))
+    check(distance(gridEye,p)<gridClearance)
+    check(ownerGrid.contains(gridEye,subtract(p,gridEye)))
+ }
+ val markerStrip=toolbarStrip(Pose(floatArrayOf(.25f,.15f,-.82f)),.06f,true)
+ val markerViewer=Pose(gridEye)
+ val markerRadius=.87f
+ val clearMarker=markerStrip.inFrontOfPanes(markerViewer,emptyList(),1f,markerRadius)
+ check(distance(gridEye,clearMarker.pose.position)+clearMarker.cell*.41f<markerRadius)
+ check(clearMarker.containsMarker(gridEye,markerStrip.pose.position))
+ check(distance(normalize3(clearMarker.pose.position),normalize3(markerStrip.pose.position))<.0001f)
+ check(abs(clearMarker.cell/distance(gridEye,clearMarker.pose.position)-
+     markerStrip.cell/distance(gridEye,markerStrip.pose.position))<.0001f)
+ for(curved in listOf(false,true)){
+    val overlap=MagnifiedWindow(658,Pose(floatArrayOf(.52f,.20f,-.65f)),.32f,.36f,320,360,curved,
+        if(curved)MonitorMesh(.32f,.36f,floatArrayOf(-.52f,-.20f,.65f)) else null)
+    val clear=grid.inFrontOfPanes(Pose(gridEye),listOf(overlap),1f)
+    for(y in listOf(-.5f,.5f))for(x in listOf(-.5f,.5f)){
+        val original=transformPoint(grid.pose,floatArrayOf(x*grid.width,y*grid.height,0f))
+        val corner=transformPoint(clear.pose,floatArrayOf(x*clear.width,y*clear.height,0f))
+        check(distance(gridEye,corner)<paneFrontRadius(overlap,Pose(gridEye)))
+        check(distance(normalize3(original),normalize3(corner))<.00001f)
+    }
+    val unrelated=overlap.copy(pose=Pose(floatArrayOf(-1.2f,.2f,-.65f)),mesh=null)
+    check(grid.inFrontOfPanes(Pose(gridEye),listOf(unrelated),1f)===grid)
+ }
+ val insetGrid=grid.insideViewSphere(gridEye,1f,1f)
+ for(x in listOf(-.5f,.5f))for(y in listOf(-.5f,.5f)){
+    val near=transformPoint(insetGrid.pose,floatArrayOf(x*insetGrid.width,y*insetGrid.height,0f))
+    val far=transformPoint(grid.pose,floatArrayOf(x*grid.width,y*grid.height,0f))
+    check(distance(near,gridEye)<1f)
+    check(distance(normalize3(near),normalize3(far))<1e-5f)
+ }
+ val savedOrigin=Pose(floatArrayOf(.4f,.2f,-2f))
+ val curvedOrigin=layoutOriginGuide(savedOrigin,Pose(),.9f,1.2f,true)!!
+ val flatOrigin=layoutOriginGuide(savedOrigin,Pose(),.9f,1.2f,false)!!
+ check(abs(distance(curvedOrigin.near,FloatArray(3))-.9f)<.00001f)
+ check(abs(distance(curvedOrigin.far,FloatArray(3))-1.2f)<.00001f)
+ check(abs(flatOrigin.near[2]+.9f)<.00001f && abs(flatOrigin.far[2]+1.2f)<.00001f)
+ check(abs(curvedOrigin.gripRadius/curvedOrigin.nearRange-flatOrigin.gripRadius/flatOrigin.nearRange)<.00001f)
+ val foreground=curvedOrigin.foreground(.55f,1f)
+ check(foreground.farRange<.55f)
+ check(abs(foreground.gripRadius/foreground.nearRange-curvedOrigin.gripRadius/curvedOrigin.nearRange)<.00001f)
+ check(WindowMenuLayout.buttonCenter(0,false,.1f)<WindowMenuLayout.buttonCenter(2,false,.1f))
+ check(WindowMenuLayout.buttonCenter(3,true,.1f)-WindowMenuLayout.buttonCenter(2,true,.1f)>1.2f)
+
+ for(curved in listOf(false,true)){
+    val axes=worldAxisGeometry(curved)
+    check(axes.positions.all(Float::isFinite) && axes.indices.isNotEmpty())
+    for(v in axes.positions.indices step 3){
+        val point=axes.positions.sliceArray(v..v+2)
+        if(curved)check(abs(dot(point,point)-1f)<.0001f) else check(point[2]==0f)
+        val center=if(curved)floatArrayOf(0f,0f,-1f)else FloatArray(3)
+        check(distance(point,center)>.022f)
+    }
+ }
+ val boxes=listOf(LayoutBox(floatArrayOf(0f,0f,0f),4f,2f),
+    LayoutBox(floatArrayOf(0f,0f,1f),1f,1f),LayoutBox(floatArrayOf(8f,.1f,2f),2f,1f))
+ val snapped=snapLayoutBoxes(boxes)
+ check(snapped[0].contentEquals(boxes[0].center))
+ for(i in snapped.indices){
+    check(snapped[i][2]==boxes[i].center[2])
+    for(j in 0 until i)check(abs(snapped[i][0]-snapped[j][0])+1e-4f>=(boxes[i].width+boxes[j].width)*.5f ||
+        abs(snapped[i][1]-snapped[j][1])+1e-4f>=(boxes[i].height+boxes[j].height)*.5f)
+ }
+ val sequence=snapLayoutBoxes(listOf(
+    LayoutBox(floatArrayOf(0f,0f,0f),4f,4f),
+    LayoutBox(floatArrayOf(8f,0f,2f),2f,2f),
+    LayoutBox(floatArrayOf(1.8f,0f,1f),2f,2f)))
+ check(sequence[2].contentEquals(floatArrayOf(3f,0f,1f)))
+ check(sequence[1].contentEquals(floatArrayOf(5f,0f,2f)))
+ val vertical=snapLayoutBoxes(listOf(
+    LayoutBox(floatArrayOf(0f,0f,0f),8f,2f),
+    LayoutBox(floatArrayOf(.4f,.7f,1f),2f,2f)))
+ check(vertical[1].contentEquals(floatArrayOf(.4f,2f,1f)))
+ val diagonal=snapLayoutBoxes(listOf(
+    LayoutBox(floatArrayOf(0f,0f,0f),4f,4f),
+    LayoutBox(floatArrayOf(4f,4f,1f),2f,2f)))
+ check(abs(diagonal[1][0]-3f)<.0001f && abs(diagonal[1][1]-3f)<.0001f)
+ val sphereGeometry=layoutOriginSphereGeometry()
+ for(i in sphereGeometry.positions.indices step 3){
+    val r=sphereGeometry.positions.sliceArray(i..i+2)
+    check(abs(dot(r,r)-1f)<.00001f)
+ }
+ for(i in sphereGeometry.indices.indices step 3){
+    fun vertex(n:Int)=sphereGeometry.positions.sliceArray(sphereGeometry.indices[i+n]*3..sphereGeometry.indices[i+n]*3+2)
+    val a=vertex(0);val b=vertex(1);val c=vertex(2)
+    check(dot(cross3(subtract(b,a),subtract(c,a)),a)>0f)
+ }
+ val layoutBase=MonitorPlacement("main","desktop",Pose(floatArrayOf(0f,0f,-1.2f)),1.2f,.8f,0f,1200,800,60)
+ val layoutPane=FixedMagnifierPlacement("pane",Pose(floatArrayOf(3f,.08f,.4f)),.5f,.25f)
+ val packedFile=WorkspaceFile(sphericalWarp=false,layoutOrigin=layoutBase.pose,layouts=mutableMapOf("Desk" to mutableListOf(layoutBase)),
+    fixedMagnifiers=listOf(layoutPane)).adjustLayout(LayoutAdjustment.SNAP,Pose(),1f)
+ val packedPane=packedFile.fixedMagnifiers.single()
+ val logicalDepth=ViewLayers.DesktopDistanceM-packedPane.pose.position[2]
+ val gapX=abs(packedPane.pose.position[0])/logicalDepth-(layoutBase.physicalWidthM/ViewLayers.DesktopDistanceM+.5f/logicalDepth)*.5f
+ val gapY=abs(packedPane.pose.position[1])/logicalDepth-(layoutBase.physicalHeightM/ViewLayers.DesktopDistanceM+.25f/logicalDepth)*.5f
+ check((abs(gapX)<.0001f && gapY<0f) || (abs(gapY)<.0001f && gapX<0f))
+ val hidden=FixedMagnifierPlacement("disconnected-panel",Pose(floatArrayOf(.7f,0f,.3f)),4f,2f)
+ val offCenter=Pose(floatArrayOf(.45f,.2f,.3f))
+ val visibleLayout=WorkspaceFile(sphericalWarp=false,layoutOrigin=layoutBase.pose,layouts=mutableMapOf("Desk" to mutableListOf(layoutBase)),
+    fixedMagnifiers=listOf(layoutPane),systemPanels=listOf(hidden))
+ val adjusted=visibleLayout.adjustLayout(LayoutAdjustment.AUTO,offCenter,1f,visibleRecords=setOf("pane"))
+ check(adjusted.systemPanels.single()===hidden && adjusted.cursorMapReference===offCenter)
+ val alignBase=visibleLayout.copy(layoutOrigin=layoutBase.pose.copy(rotation=floatArrayOf(0f,0f,.38268343f,.92387953f)))
+ val align=alignBase.adjustLayout(LayoutAdjustment.ALIGN,offCenter,1f,visibleRecords=setOf("pane"))
+ val autoAlign=alignBase.adjustLayout(LayoutAdjustment.AUTO,offCenter,1f,visibleRecords=setOf("pane"))
+ fun sameRotation(a:FloatArray,b:FloatArray)=a.indices.all{abs(a[it]-b[it])<.0001f}
+ check(sameRotation(align.layouts.getValue("Desk").single().pose.rotation,autoAlign.layouts.getValue("Desk").single().pose.rotation))
+ check(sameRotation(align.fixedMagnifiers.single().pose.rotation,autoAlign.fixedMagnifiers.single().pose.rotation))
+ check(align.systemPanels.single()===hidden)
+ val curvedLayout=visibleLayout.copy(sphericalWarp=true,
+    fixedMagnifiers=listOf(layoutPane.copy(pose=Pose(floatArrayOf(0f,-.35f,.2f)))))
+ val source=DesktopWindow(1,0,0,800,400)
+ val originalMagnifier=fixedMagnifier(curvedLayout.fixedMagnifiers.single(),layoutBase,source,Pose(),1f,true)
+ val movedOriginLayout=curvedLayout.rebaseLayoutOrigin(Pose(floatArrayOf(.65f,.23f,-1.0f)),1f)
+ val angularFrame=movedOriginLayout.layoutOrigin!!.copy(rotation=quaternionBetween(
+    layoutBase.pose.position,movedOriginLayout.layoutOrigin!!.position))
+ val angularRebase=curvedLayout.rebaseLayoutOrigin(angularFrame,1f)
+ val afterRebase=fixedMagnifier(angularRebase.fixedMagnifiers.single(),layoutBase.copy(pose=angularFrame),
+    source,Pose(),1f,true)
+ check(distance(afterRebase.pose.position,originalMagnifier.pose.position)<.0001f)
+ check(sameRotation(afterRebase.pose.rotation,originalMagnifier.pose.rotation))
+ val resetLayout=movedOriginLayout.resetDesktopAroundSeat(Pose(),1f)
+ val relocatedMagnifier=fixedMagnifier(resetLayout.fixedMagnifiers.single(),layoutBase.copy(pose=resetLayout.layoutOrigin!!),
+    source,Pose(),1f,true,previous=originalMagnifier,updateGeometry=false)
+ val retainedMesh=checkNotNull(originalMagnifier.mesh)
+ val relocatedPose=centerPaneSphere(relocatedMagnifier.pose,retainedMesh,Pose())
+ check(distance(relocatedPose.position,originalMagnifier.pose.position)>.1f)
+ check(distance(relocatedPose.position,relocatedMagnifier.pose.position)<.0001f)
+ check(relocatedMagnifier.width==originalMagnifier.width && relocatedMagnifier.height==originalMagnifier.height)
+ // Compare the same retained outline after undoing the angular sweep.
+ val carry=originTransform(movedOriginLayout.layoutOrigin!!,resetLayout.layoutOrigin!!)
+ for(point in retainedMesh.outline){
+    val before=transformPoint(originalMagnifier.pose,point)
+    val after=transformPoint(relocatedPose,point)
+    check(distance(carry(Pose(before)).position,after)<.0001f)
+ }
+ val placedPane=adjusted.fixedMagnifiers.single()
+ val desktopPatch=cursorPatches("desktop",adjusted.layouts.getValue("Desk").first().pose,1.2f,.8f,null,
+     FocusRect(0f,0f,1200f,800f),offCenter,projectBounds=true).single().viewBounds
+ val paneWorld=Pose(transformPoint(layoutBase.pose,placedPane.pose.position),placedPane.pose.rotation)
+ val panePatch=cursorPatches("pane",paneWorld,.5f,.25f,null,FocusRect(0f,0f,500f,250f),offCenter,projectBounds=true).single().viewBounds
+ check(abs(desktopPatch.right-panePatch.left)<.0001f || abs(desktopPatch.left-panePatch.right)<.0001f ||
+       abs(desktopPatch.bottom-panePatch.top)<.0001f || abs(desktopPatch.top-panePatch.bottom)<.0001f)
+
+ val verticalPanel=FixedMagnifierPlacement("vertical",Pose(floatArrayOf(.83f,0f,.4f),
+    floatArrayOf(0f,.38268343f,0f,.92387953f)),.05f,1.05f)
+ val horizontalPanel=verticalPanel.copy(id="horizontal",pose=Pose(floatArrayOf(0f,.32f,.4f)),widthM=1.05f,heightM=.05f)
+ for(curved in listOf(false,true))for(panel in listOf(verticalPanel,horizontalPanel)){
+    val result=visibleLayout.copy(sphericalWarp=curved,fixedMagnifiers=emptyList(),systemPanels=listOf(panel))
+        .adjustLayout(LayoutAdjustment.AUTO,Pose(),1f)
+    val desktop=result.layouts.getValue("Desk").first()
+    val pane=fixedMagnifier(result.systemPanels.single(),desktop.copy(pose=layoutBase.pose),DesktopWindow(1,0,0,(panel.widthM*1000).toInt(),(panel.heightM*1000).toInt()),Pose(),1f,curved)
+    val unitRect=FocusRect(0f,0f,1f,1f)
+    val desktopMesh=if(curved)MonitorMesh(desktop.physicalWidthM,desktop.physicalHeightM,
+        viewerInMonitor(Pose().position,desktop.pose.position,desktop.pose.rotation),columns=32,rows=20,
+        focus=floatArrayOf(0f,0f),minimumGeometryRadius=ViewLayers.DesktopDistanceM) else null
+    val d=cursorPatches("desktop",desktop.pose,desktop.physicalWidthM,desktop.physicalHeightM,desktopMesh,unitRect,Pose(),projectBounds=true).single().viewBounds
+    val v=cursorPatches("shell:1",pane.pose,pane.width,pane.height,pane.mesh,unitRect,Pose(),projectBounds=true).single().viewBounds
+    val separation=maxOf(v.left-d.right,d.left-v.right,v.top-d.bottom,d.top-v.bottom)
+    check(abs(separation)<.002f){"panel separation=$separation curved=$curved"}
+ }
+ val originGrab=LayoutOriginGrab()
+ originGrab.begin("LEFT",0L,savedOrigin,Pose(),floatArrayOf(0f,0f,-.4f),1f)
+ val movedOrigin=originGrab.advance(mapOf("LEFT" to floatArrayOf(.1f,0f,-.4f)),setOf("LEFT"),150L)!!
+ check(movedOrigin.position[0]>savedOrigin.position[0] && abs(distance(movedOrigin.position,FloatArray(3))-distance(savedOrigin.position,FloatArray(3)))<.00001f)
+ val sweep=quaternionBetween(savedOrigin.position,movedOrigin.position)
+ check(sameRotation(movedOrigin.rotation,multiplyQuaternion(sweep,savedOrigin.rotation)))
+ val unchangedLayout=curvedLayout.rebaseLayoutOrigin(movedOrigin,1f)
+ val priorSeat=checkNotNull(curvedLayout.workspaceSeat(1f))
+ val rebasedSeat=checkNotNull(unchangedLayout.workspaceSeat(1f))
+ check(distance(priorSeat.position,rebasedSeat.position)<.0001f && sameRotation(priorSeat.rotation,rebasedSeat.rotation))
+ check(originGrab.advance(emptyMap(),emptySet(),160L)==null && !originGrab.active)
+ // Pulling the hand toward the body must not carry the origin through the viewer.
+ originGrab.begin("LEFT",0L,savedOrigin,Pose(),floatArrayOf(0f,0f,-.4f),1f)
+ for(pull in listOf(.1f,.3f,.6f)){
+    val pulled=originGrab.advance(mapOf("LEFT" to floatArrayOf(0f,0f,-.4f+pull)),setOf("LEFT"),150L)
+    check(pulled==null || dot(pulled.position,savedOrigin.position)>0f){"origin crossed the viewer pull=$pull"}
+ }
+ originGrab.clear()
+ run {
+    val desk=MonitorPlacement("main","desktop",Pose(floatArrayOf(0f,0f,-ViewLayers.DesktopDistanceM)),1.6f,.9f,0f,1920,1080,60)
+    val panel=FixedMagnifierPlacement("panel:eDP-1:bottom",Pose(floatArrayOf(1.3f,.1f,.2f)),1f,.05f)
+    val side=FixedMagnifierPlacement("panel:eDP-1:right",Pose(floatArrayOf(.2f,0f,2.4f)),.05f,.8f)
+    val magnifier=FixedMagnifierPlacement("magnifier",Pose(floatArrayOf(-.9f,-.5f,.3f)),.5f,.3f)
+    val reference=FixedMagnifierPlacement("reference",Pose(floatArrayOf(0f,.9f,.3f)),.42f,.25f)
+    val unitRect=FocusRect(0f,0f,1f,1f)
+    for(curved in listOf(false,true)){
+        val file=WorkspaceFile(sphericalWarp=curved,layoutOrigin=desk.pose,layouts=mutableMapOf("Desk" to mutableListOf(desk)),
+            fixedMagnifiers=listOf(magnifier),systemPanels=listOf(panel,side),referencePlacement=reference,desktopReference=true)
+        val shown=setOf(panel.id,side.id,magnifier.id,reference.id)
+        val seats=file.supportSeats(shown,mapOf(magnifier.id to 1.6f,panel.id to 20f,side.id to 1f/16f))
+        check(seats.map{it.id to it.side}==listOf(panel.id to SupportSide.BOTTOM,side.id to SupportSide.RIGHT,
+            magnifier.id to SupportSide.BOTTOM,reference.id to SupportSide.LEFT))
+        check(file.supportSeats(shown-magnifier.id).none{it.id==magnifier.id})
+        fun bounds(result:WorkspaceFile,id:String):FocusRect{
+            val record=(result.fixedMagnifiers+result.systemPanels+listOfNotNull(result.referencePlacement)).single{it.id==id}
+            val pane=fixedMagnifier(record,desk,DesktopWindow(1,0,0,(record.widthM*1000).toInt(),(record.heightM*1000).toInt()),Pose(),1f,curved)
+            return cursorPatches(id,pane.pose,pane.width,pane.height,pane.mesh,unitRect,Pose(),projectBounds=true).single().viewBounds
+        }
+        val mesh=if(curved)desktopSphericalMesh(desk.physicalWidthM,desk.physicalHeightM,viewerInMonitor(Pose().position,desk.pose.position,desk.pose.rotation),
+            FloatArray(3),ViewLayers.DesktopDistanceM) else null
+        val d=cursorPatches("desktop",desk.pose,desk.physicalWidthM,desk.physicalHeightM,mesh,unitRect,Pose(),projectBounds=true).single().viewBounds
+        // Reset: panels nearest on their edge, the magnifier stacked below the panel, the reference left, no projected gap.
+        val hiddenFile=file.copy(desktopReference=false,magnifyWindow=false,magnifySystemPanels=false)
+        val fromSavedSeat=hiddenFile.resetSupportObjects(1f)
+        check(fromSavedSeat.layouts.getValue("Desk").single()===desk)
+        check(fromSavedSeat.fixedMagnifiers.single().pose!==magnifier.pose)
+        check(fromSavedSeat.systemPanels.zip(hiddenFile.systemPanels).all{(after,before)->after.pose!==before.pose})
+        check(fromSavedSeat.referencePlacement!!.pose!==reference.pose)
+        val staleTop=panel.copy(id="panel:detached:top")
+        val activeTop=panel.copy(id="panel:active:top")
+        val compact=hiddenFile.copy(systemPanels=listOf(staleTop,activeTop)).resetSupportObjects(1f,setOf(activeTop.id))
+        val only=hiddenFile.copy(systemPanels=listOf(activeTop)).resetSupportObjects(1f,setOf(activeTop.id))
+        check(distance(compact.systemPanels.last().pose.position,only.systemPanels.single().pose.position)<.00001f)
+        check(compact.systemPanels.first().pose!==staleTop.pose)
+        val zoomedDesk=desk.copy(physicalWidthM=desk.physicalWidthM*7,viewCenterV=.75f)
+        val zoomed=hiddenFile.copy(unfocusedDesktop=desk,layouts=mutableMapOf("Desk" to mutableListOf(zoomedDesk)))
+            .resetSupportObjects(1f)
+        check(zoomed.layouts.getValue("Desk").single()===zoomedDesk)
+        check(zoomed.withoutDesktopFocus().toLayoutRecords().samePlacement(fromSavedSeat.toLayoutRecords()))
+        val changedProjection=hiddenFile.copy(cursorMapReference=Pose(floatArrayOf(.5f,-.3f,.1f),
+            floatArrayOf(.70710677f,0f,0f,.70710677f)))
+        check(fromSavedSeat.toLayoutRecords().samePlacement(changedProjection.resetSupportObjects(1f).toLayoutRecords()))
+        check(fromSavedSeat.resetSupportObjects(1f)===fromSavedSeat)
+        val reset=file.seatSupportObjects(Pose(),1f,seats,resize=true)
+        check(reset.layouts.getValue("Desk").single()===desk && reset.cursorMapReference!=null)
+        val bottom=bounds(reset,panel.id);val right=bounds(reset,side.id);val below=bounds(reset,magnifier.id);val left=bounds(reset,reference.id)
+        val tolerance=.003f
+        check(abs(bottom.top-d.bottom)<tolerance){"bottom panel gap ${bottom.top-d.bottom} curved=$curved"}
+        check(abs(right.left-d.right)<tolerance){"side panel gap ${right.left-d.right} curved=$curved"}
+        check(abs(below.top-bottom.bottom)<tolerance){"magnifier gap ${below.top-bottom.bottom} curved=$curved"}
+        check(abs(left.right-d.left)<tolerance){"reference gap ${left.right-d.left} curved=$curved"}
+        // Apparent sizes follow the desktop: full height or width by aspect, panels across the matching desktop edge.
+        fun angle(size:Float,range:Float)=if(curved)size/range else 2f*kotlin.math.atan(size*.5f/range)
+        val deskW=angle(desk.physicalWidthM,ViewLayers.DesktopDistanceM);val deskH=angle(desk.physicalHeightM,ViewLayers.DesktopDistanceM)
+        fun record(id:String)=(reset.fixedMagnifiers+reset.systemPanels+listOfNotNull(reset.referencePlacement)).single{it.id==id}
+        check(abs(angle(record(side.id).heightM,ViewLayers.ShellDistanceM)-deskH)<.0001f)
+        check(abs(angle(record(panel.id).widthM,ViewLayers.ShellDistanceM)-deskW)<.0001f)
+        check(abs(angle(record(magnifier.id).heightM,MagnifierDistanceM)-deskH)<.0001f)
+        check(abs(angle(record(reference.id).widthM,MagnifierDistanceM)-deskW)<.0001f)
+        check(abs(record(magnifier.id).widthM/record(magnifier.id).heightM-1.6f)<.001f)
+        check((reset.fixedMagnifiers+reset.systemPanels+listOfNotNull(reset.referencePlacement)).all{it.freePose})
+        // Auto first seats an object behind the viewer, then packs it against the desktop.
+        val behind=file.copy(desktopReference=false,systemPanels=listOf(side),fixedMagnifiers=emptyList())
+        val sizes=mapOf(side.id to (side.widthM to side.heightM))
+        val auto=behind.adjustLayout(LayoutAdjustment.AUTO,Pose(),1f,sizes,sizes.keys,behind.supportSeats(sizes.keys,mapOf(side.id to 1f/16f)))
+        val seated=bounds(auto,side.id)
+        check(abs(seated.left-d.right)<tolerance){"auto gap ${seated.left-d.right} curved=$curved"}
+    }
+ }
+
+ run {
+   val local=FixedMagnifierPlacement("pane",Pose(floatArrayOf(.3f,-.1f,.2f)),.45f,.3f,freePose=true)
+   val old=Pose(floatArrayOf(0f,0f,-1.2f))
+   val moved=Pose(floatArrayOf(.6f,.4f,-1.8f),floatArrayOf(0f,.70710677f,0f,.70710677f))
+   val updated=rebaseSupportingPlacement(local,old,moved,1f)
+   val expected=transformPoint(old,local.pose.position)
+   val result=transformPoint(moved,updated.pose.position)
+   check((0..2).all{abs(expected[it]-result[it])<.0001f} && updated.freePose)
+   val free=MagnifiedWindow(1,Pose(floatArrayOf(0f,0f,-2f)),.45f,.3f,450,300,freePose=true)
+   val displaced=floatArrayOf(1.2f,0f,-1.6f)
+   val angularResult=angularMagnifierPlacement(free,Pose(),1f,displaced)
+   check(angularResult.freePose && abs(distance(angularResult.pose.position,Pose().position)-free.layerDistanceM)<.0001f)
+   check(distance(normalize3(angularResult.pose.position),normalize3(displaced))<.0001f)
+   val offEye=Pose(floatArrayOf(.2f,.1f,.3f))
+   check(abs(distance(oneHandLayerPosition(displaced,offEye,1.4f,2f),offEye.position)-2.8f)<.0001f)
+   val curved=placePaneInsideDesktop(projectPaneAtPlacement(free.copy(spherical=true),free,Pose(),true),Pose(),1.2f)
+   val copied=projectPaneAtPlacement(curved.copy(id=99),curved,Pose(),true)
+   check(curved.mesh!=null && curved.mesh!!.radius<1.2f && samePaneGeometry(curved,copied))
+   check(!samePaneGeometry(curved,curved.copy(spherical=false)))
+   val canvas=MonitorMesh(.9f,.9f,floatArrayOf(0f,0f,1.2f))
+   check(retainedDesktopClearanceScale(curved,canvas,null)==1f)
+   check(retainedDesktopClearanceScale(curved,canvas,2f)==1f)
+   val scale=retainedDesktopClearanceScale(curved,canvas,.85f)
+   check(scale in 0f..1f && canvas.geometryRadius*scale<.85f)
+   val pose=aimRetainedPaneSphere(curved.pose,canvas,offEye)
+   val fitted=canvas.uniformlyScaled(scale)
+   val fittedPose=aimRetainedPaneSphere(curved.pose,fitted,offEye)
+   val edge=canvas.project(floatArrayOf(.4f,.3f,0f),onTriangles=true)
+   val fittedEdge=fitted.project(floatArrayOf(.4f*scale,.3f*scale,0f),onTriangles=true)
+   val originalRay=normalize3(subtract(transformPoint(pose,edge),offEye.position))
+   val fittedRay=normalize3(subtract(transformPoint(fittedPose,fittedEdge),offEye.position))
+   check(distance(originalRay,fittedRay)<.0001f)
+   val limited=placePaneInsideDesktop(curved,Pose(),.85f)
+   val reframed=magnifierFrame(limited,limited,Pose(),1f,true)
+   check(placePaneInsideDesktop(reframed,Pose(),.85f).width==limited.width)
+
+   for(pane in listOf(free,free.copy(freePose=false))){
+       val inside=placePaneInsideDesktop(pane,Pose(),1.2f)
+       for(x in listOf(-inside.width*.5f,inside.width*.5f))for(y in listOf(-inside.height*.5f,inside.height*.5f)){
+           val corner=transformPoint(inside.pose,floatArrayOf(x,y,0f))
+           check(sqrt(corner.sumOf{(it*it).toDouble()})<1.2)
+       }
+   }
+ }
+ run {
+   val retry=WindowCaptureRetry()
+   check(List(7){retry.nextDelayMs()}==listOf(500L,1000L,2000L,4000L,5000L,5000L,5000L))
+   retry.reset();check(retry.nextDelayMs()==500L)
+   check(RenderPolicy.WindowFps==30 && RenderPolicy.WindowDimension==WindowCaptureFormat.MaxDimension && RenderPolicy.WindowPixels==WindowCaptureFormat.MaxPixels)
+ }
+
+ run {
+   val pose=Pose(floatArrayOf(0f,0f,-2f))
+   val rect=FocusRect(0f,0f,1000f,1000f)
+   for(curved in listOf(false,true)){
+     val mesh=if(curved)MonitorMesh(4f,4f,floatArrayOf(0f,0f,2f),focus=floatArrayOf(0f,0f))else null
+     val patches=cursorPatches("desktop",pose,4f,4f,mesh,rect,Pose())
+     check(patches.isNotEmpty())
+     for(patch in patches){
+       val expected=listOf(patch.source.left to patch.source.top,patch.source.right to patch.source.top,patch.source.right to patch.source.bottom,patch.source.left to patch.source.bottom)
+       for(i in 0..3){val sample=patch.sourceAt(patch.points[i])!!;check(abs(sample.first-expected[i].first)<.01f && abs(sample.second-expected[i].second)<.01f)}
+     }
+   }
+   val back=cursorPatches("desktop",pose,4f,4f,null,rect,Pose())
+   val front=cursorPatches("window",Pose(floatArrayOf(0f,0f,-1f)),1f,1f,null,FocusRect(200f,200f,600f,600f),Pose(),front=true)
+   val map=CursorTopology(back+front,cursorMapScale(back))
+   check(map.wires().isNotEmpty() && map.wires().all{it.back=="desktop"})
+   check(abs(map.scale.first-.002f)<.00001f)
+   check(map.patches.all{it.points[0].second==it.points[1].second && it.points[0].first==it.points[3].first && it.points[2].first==it.points[1].first})
+   val logical=map.logicalPixels();check(logical.scale==1f to 1f)
+   check(logical.patches.first().points.first()==0f to 0f)
+   val panel=front.map{it.copy(key="panel",depth=.5f)}
+   val layers=CursorTopology(back+front+panel)
+   check(layers.wires().any{it.back=="window"} && layers.wires().any{it.back=="desktop"})
+   check(map.debugSegments().size==map.patches.size*20)
+   check(cursorPatches("behind",Pose(floatArrayOf(0f,0f,2f)),1f,1f,null,rect,Pose()).isEmpty())
+ }
+
+ run {
+   val source=DesktopWindow(77,100,100,200,200)
+   val info=WorkspaceInfo(listOf(DesktopOutput("screen",1000,1000,0,0,false,true,3,emptyList())),0,emptyList(),0,8,1000000,60,"",false,windowFocus=true,windows=listOf(source))
+   val drag=WindowGrabController{PinchThresholds.Default}
+   fun step(at:Long,closed:Boolean,u:Float=.2f,v:Float=.2f,blocked:Boolean=false)=drag.update(at,true,blocked,
+       mapOf("LEFT" to FingerPinch(if(closed).001f else .1f,.1f)),
+       mapOf("LEFT" to info.hover(u,v)!!),info,u to v)
+   step(0,false);check(step(1,true).raiseWindowId==null)
+   val unconfirmedMotion=step(100,true,.25f,.25f)
+   check(unconfirmedMotion.preview==null && unconfirmedMotion.raiseWindowId==null)
+   val moving=step(210,true,.25f,.25f)
+   check(moving.move==null && moving.preview==WindowMove(77,150,150) && moving.raiseWindowId==77L)
+   check(step(215,true,.25f,.25f).raiseWindowId==null)
+   check(step(220,false,.26f,.26f).move==WindowMove(77,150,150))
+   check(!drag.engaged)
+   step(300,true);check(step(1001,true)==WindowGrabUpdate());step(1101,false)
+   val sized=DesktopWindow(77,500,0,500,500);val snapInfo=info.copy(windows=listOf(sized))
+   check(currentSnapCell(sized,snapInfo)==SnapCell(2,2,1,0))
+   check(currentSnapCell(sized.copy(x=510,width=490),snapInfo)==SnapCell(2,2,1,0))
+   check(currentSnapCell(sized.copy(x=400,width=300),snapInfo)==null)
+   check(currentSnapCell(DesktopWindow(77,0,0,1000,1000),snapInfo)==SnapCell(1,1,0,0))
+   check(ToolbarTarget.Window(77,"menu:77:first")!=ToolbarTarget.Window(77,"menu:77:second"))
+   val bar=HoverToolbarState(120,900,200,600);val win=ToolbarTarget.Window(77);val other=ToolbarTarget.Window(78);val pane=ToolbarTarget.Magnifier("floating")
+   bar.update(0,win,null,false,false);check(bar.highlight==null);bar.update(120,win,null,false,false);check(bar.highlight==win && bar.open==null)
+   bar.update(500,other,win,false,false);bar.update(699,other,win,false,false);check(bar.highlight==win && bar.open==null)
+   bar.update(700,other,win,false,false);check(bar.open==win)
+   bar.update(1000,null,null,true,false);check(bar.open==win)
+   bar.update(1600,win,null,false,false);check(bar.open==win);bar.update(1601,win,null,false,false);check(bar.open==null && bar.highlight==win)
+   bar.update(1700,pane,null,false,false);bar.update(1820,pane,null,false,false);check(bar.highlight==pane)
+   bar.update(2721,null,null,false,false);check(bar.highlight==null)
+   bar.update(3000,win,null,false,false);bar.update(3120,win,null,false,false);bar.update(3200,null,win,false,true);check(bar.highlight==null && bar.open==null)
+   val strip=toolbarStrip(Pose(floatArrayOf(0f,1f,-1f)),.05f,false);val ratio=WindowMenuLayout.gapM/WindowMenuLayout.cellM
+   check(abs(strip.width-WindowMenuLayout.toolbarWidth(false,ratio)*.05f)<1e-5f && abs(strip.height-WindowMenuLayout.toolbarHeight(ratio)*.05f)<1e-5f)
+   check(strip.pose.position[1]>1f && strip.contains(floatArrayOf(.05f,strip.pose.position[1],0f),floatArrayOf(0f,0f,-1f)))
+   check(!strip.contains(floatArrayOf(0f,.98f,0f),floatArrayOf(0f,0f,-1f)) && !strip.contains(floatArrayOf(.2f,strip.pose.position[1],0f),floatArrayOf(0f,0f,-1f)))
+   check(toolbarStrip(Pose(),.05f,true).width>strip.width)
+   val y=strip.pose.position[1];check(strip.containsMarker(floatArrayOf(.035f,y,0f),floatArrayOf(0f,0f,-1f)) && !strip.containsMarker(floatArrayOf(.06f,y,0f),floatArrayOf(0f,0f,-1f)) && strip.contains(floatArrayOf(.06f,y,0f),floatArrayOf(0f,0f,-1f)))
+   val acrossGap=WindowGrabController{PinchThresholds.Default}
+   val open=mapOf("LEFT" to FingerPinch(.1f,.1f))
+   val pinch=mapOf("LEFT" to FingerPinch(.001f,.1f))
+   val aim=mapOf("LEFT" to info.hover(.2f,.2f)!!)
+   acrossGap.update(0,true,false,open,aim,info)
+   acrossGap.update(1,true,false,pinch,aim,info)
+   check(acrossGap.update(20,true,false,pinch,emptyMap(),info,.35f to .35f).suppressFocus)
+   val gapPreview=acrossGap.update(130,true,false,pinch,emptyMap(),info,.35f to .35f)
+   check(gapPreview.preview!=null && gapPreview.suppressFocus)
+   val unrelatedHover=mapOf("LEFT" to info.hover(.95f,.95f)!!)
+   val missing=acrossGap.update(135,true,false,pinch,unrelatedHover,info)
+   check(missing.preview==gapPreview.preview && missing.suppressFocus)
+   val drop=acrossGap.update(140,true,false,open,unrelatedHover,info)
+   check(drop.move==gapPreview.preview && drop.suppressFocus)
+   acrossGap.update(150,true,false,pinch,aim,info)
+   check(!acrossGap.update(160,true,false,open,aim,info).suppressFocus)
+   acrossGap.update(170,true,false,pinch,aim,info)
+   acrossGap.update(180,true,false,pinch,emptyMap(),info,.35f to .35f)
+   val unconfirmed=acrossGap.update(190,true,false,open,emptyMap(),info)
+   check(unconfirmed.move==null && unconfirmed.suppressFocus)
+   val delayed=WindowGrabController{PinchThresholds.Default}
+   val opened=mapOf("LEFT" to FingerPinch(.1f,.1f));val pinched=mapOf("LEFT" to FingerPinch(.001f,.1f))
+   delayed.update(0,true,false,opened,emptyMap(),info)
+   delayed.update(1,true,false,pinched,emptyMap(),info)
+   delayed.update(70,true,false,pinched,mapOf("LEFT" to info.hover(.2f,.2f)!!),info)
+   check(delayed.engaged)
+   delayed.update(80,true,true,pinched,emptyMap(),info);check(!delayed.engaged)
+   check(snapWindowMove(source,2,104,info).x==0)
+   check(snapWindowDrop(source,0,0,.01f,.01f,info)==WindowMove(77,0,0,500,500))
+   check(snapWindowDrop(source,0,0,.2f,.2f,info)==WindowMove(77,0,0,500,500))
+   check(snapWindowDrop(source,0,0,.99f,.5f,info)==WindowMove(77,500,0,500,1000))
+ }
+
+ run {
+   val ray=WindowDragRay()
+   val desktop=MonitorPlacement("d","desktop",Pose(floatArrayOf(0f,0f,-2f)),4f,4f,0f,1000,1000,30)
+   val hand=HandAimPose(floatArrayOf(0f,0f,-.5f),floatArrayOf(0f,0f,0f,1f))
+   ray.begin("LEFT",hand,PointerTarget(0,.5f,.5f,floatArrayOf(0f,0f,0f)),desktop,null,Pose(),DesktopWindow(42,250,250,500,500),intArrayOf(0,0,1000,1000),1f)
+   val p=ray.point(mapOf("LEFT" to hand.copy(position=floatArrayOf(.02f,0f,-.5f))))!!.second
+   check(abs(p.u-.52f)<.001f && abs(p.v-.5f)<.0001f)
+   val rotated=ray.point(mapOf("LEFT" to hand.copy(rotation=floatArrayOf(.2f,.3f,.1f,.92f))))!!.second
+   check(abs(rotated.u-.5f)<.0001f && abs(rotated.v-.5f)<.0001f)
+   val frame=Pose(floatArrayOf(3f,1f,2f),floatArrayOf(0f,sin(.35f),0f,cos(.35f)))
+   val movedDesk=desktop.copy(pose=Pose(transformPoint(frame,desktop.pose.position),multiplyQuaternion(frame.rotation,desktop.pose.rotation)))
+   val other=WindowDragRay()
+   val transformedHand=hand.copy(position=transformPoint(frame,hand.position))
+   other.begin("RIGHT",transformedHand,PointerTarget(0,.5f,.5f,floatArrayOf(0f,0f,0f)),movedDesk,null,frame,DesktopWindow(42,250,250,500,500),intArrayOf(0,0,1000,1000),1f,"GAZE")
+   val movedPoint=other.point(mapOf("RIGHT" to transformedHand.copy(position=transformPoint(frame,floatArrayOf(.02f,0f,-.5f)))))!!
+   check(movedPoint.first=="GAZE" && abs(movedPoint.second.u-p.u)<.001f && abs(movedPoint.second.v-p.v)<.001f)
+   for (mesh in listOf(null, MonitorMesh(4f,4f,floatArrayOf(0f,0f,2f)))) {
+     val hit=PointerTarget(0,.76f,.23f,FloatArray(3),"reference")
+     val contact=transformPoint(desktop.pose,pointerSurfacePoint(hit,4f,4f,mesh))
+     val source=DesktopWindow(42,250,250,500,500)
+     val ray=WindowDragRay()
+     ray.begin("LEFT",hand,hit,desktop,mesh,Pose(),source,intArrayOf(0,0,1000,1000),1f)
+     val initial=checkNotNull(ray.pane)
+     val stationary=checkNotNull(ray.point(mapOf("LEFT" to hand))).second
+     check(abs(stationary.u-hit.u)<.0001f && abs(stationary.v-hit.v)<.0001f)
+     val nextHand=floatArrayOf(.02f,.01f,-.5f)
+     val expected=MagnifierRayDrag()
+     expected.begin(initial,Pose(),hand.position,subtract(contact,hand.position),contact,hand.position)
+     ray.point(mapOf("LEFT" to hand.copy(position=nextHand)))
+     check(distance(checkNotNull(ray.pane).pose.position,checkNotNull(expected.moveHand(Pose(),nextHand)))<.0001f)
+   }
+   ray.clear();check(ray.point(mapOf("LEFT" to hand))==null)
+ }
+
+ run {
+   val start=magnifiedWindow(99,46,1600,Pose(),.6f,.5f,1f,false).copy(width=.4f,height=.6f)
+   var fitted=magnifierFrame(start,start,Pose(),1f,true)
+   check(abs(fitted.width/fitted.height-46f/1600)<.00001f)
+   val width=fitted.width;val height=fitted.height
+   repeat(100){fitted=magnifierFrame(fitted,fitted,Pose(),1f,false)}
+   check(fitted.width==width && fitted.height==height)
+   check(magnifierContentRect(fitted)==FocusRect(0f,0f,1f,1f))
+   val pose=Pose(floatArrayOf(0f,0f,-2f),floatArrayOf(.3f,.4f,.1f,.86f))
+   val rect=FocusRect(0f,0f,100f,200f)
+   val angled=cursorPatches("a",pose,1f,2f,null,rect,Pose()).single()
+   val straight=cursorPatches("a",pose.copy(rotation=floatArrayOf(0f,0f,0f,1f)),1f,2f,null,rect,Pose()).single()
+   check(angled.points==straight.points)
+   val yaw=Pose(floatArrayOf(0f,0f,-2f),floatArrayOf(0f,.38268343f,0f,.92387953f))
+   val panel=cursorPatches("shell:1",yaw,1f,2f,null,rect,Pose(),projectBounds=true).single().viewBounds
+   check(abs(panel.left - (-.3535534f/1.6464466f))<.00001f)
+   check(abs(panel.right - (.3535534f/2.3535534f))<.00001f)
+ }
+
+ // Curved panes keep a constant radius; flat panes stay exactly coplanar.
+ // Both use the same native mesh representation across transitions.
+ val layerViewer=Pose()
+ for(curved in listOf(false,true))for(distance in listOf(ViewLayers.MagnifierDistanceM,ViewLayers.ShellDistanceM)) for(tilted in listOf(false,true)) {
+  val original=magnifiedWindow(1,1200,800,layerViewer,.7f,.5f,1f,curved,layerDistanceM=distance)
+  val request=original.copy(width=distance*4,height=distance*2.5f,fixed=tilted,pose=if(tilted)original.pose.copy(rotation=normalize4(floatArrayOf(.3f,.4f,.1f,.86f)))else original.pose)
+  val pane=magnifierFrame(request,original,layerViewer,1f,true)
+  val geometry=pane.mesh!!
+  for(i in geometry.positions.indices step 3){
+   val point=transformPoint(pane.pose,floatArrayOf(geometry.positions[i],geometry.positions[i+1],geometry.positions[i+2]))
+   if(curved)check(abs(kotlin.math.sqrt(point.sumOf{(it*it).toDouble()}).toFloat()-distance)<.0001f)
+   else check(abs(geometry.positions[i+2])<.000001f)
+  }
+  val source=DesktopWindow(1,100,100,1200,800)
+  val popup=DesktopWindow(2,1250,700,300,240)
+  val note=stickyMagnifier(pane,source,popup,layerViewer)
+  check(note.sourceWidth==300 && note.sourceHeight==240 && note.layerDistanceM<pane.layerDistanceM)
+  val single=stickyMagnifier(pane,source,popup,layerViewer,viewHalfAngles=floatArrayOf(.45f,.35f))
+  val wide=stickyMagnifier(pane,source,popup.copy(width=1800),layerViewer,viewHalfAngles=floatArrayOf(.45f,.35f))
+  check(single.layerDistanceM==wide.layerDistanceM && wide.spherical==curved)
+  check(abs(wide.width/wide.height-1800f/240f)<.0001f)
+  check(wide.width<stickyMagnifier(pane,source,popup.copy(width=1800),layerViewer).width)
+  val paneCenter=transformPoint(pane.pose,pane.mesh?.project(floatArrayOf(0f,0f,0f)) ?: floatArrayOf(0f,0f,0f))
+  val farChild=popup.copy(x=3000,y=1500)
+  val centered=stickyMagnifier(pane,source,farChild,layerViewer,viewHalfAngles=floatArrayOf(.45f,.35f),center=pane)
+  check(distance(normalize3(centered.pose.position),normalize3(paneCenter))<.001f && centered.layerDistanceM<pane.layerDistanceM)
+  check(centered.sourceWidth==300 && abs(centered.width/centered.height-300f/240f)<.0001f)
+  check(distance(normalize3(stickyMagnifier(pane,source,farChild,layerViewer).pose.position),normalize3(paneCenter))>.1f)
+  val bar=DesktopWindow(3,0,950,1600,50,true)
+  val anchor=640f to 975f
+  val panel=pane.copy(sourceWidth=bar.width,sourceHeight=bar.height,width=1.6f,height=.05f,mesh=null)
+  val one=stickyMagnifier(panel,bar,popup,layerViewer,viewHalfAngles=floatArrayOf(.45f,.35f),panelAnchor=anchor)
+  val group=stickyMagnifier(panel,bar,popup.copy(x=400,width=1800),layerViewer,viewHalfAngles=floatArrayOf(.45f,.35f),panelAnchor=anchor)
+  check(one.layerDistanceM==group.layerDistanceM && one.spherical==group.spherical)
+  check(abs(viewerInMonitor(one.requestedPosition!!,panel.pose.position,panel.pose.rotation)[0]-viewerInMonitor(group.requestedPosition!!,panel.pose.position,panel.pose.rotation)[0])<.0001f)
+
+
+  check(pane.sourceWidth==1200 && pane.width<=distance*4 && abs(pane.width/pane.height-1.5f)<.0001f)
+  check(magnifierFrame(pane,pane,Pose(floatArrayOf(.02f,0f,0f)),1f,false).mesh===pane.mesh)
+ }
+ for(enabled in listOf(false,true))for(active in listOf(false,true))for(open in listOf(false,true)){
+   check(magnifierSurfacesAllowed(enabled,active,open)==(enabled && active && !open))
+ }
+ val history=BoundedHistory<ByteArray>(4,10){it.size.toLong()}
+ repeat(100){history.retain(ByteArray(4));check(history.bytes<=10 && history.size<=4)}
+ val huge=ByteArray(30);history.retain(huge);check(history.size==1 && history.bytes==30L)
+ history.retain(huge);check(history.size==1)
+ val contacts=MagnifierContacts()
+ contacts.update("first","LEFT",.2f to .3f,42)
+ contacts.update("second","LEFT",.6f to .7f,43)
+ contacts.update("first","LEFT",null,null)
+ check(contacts["LEFT"]==(.6f to .7f) && contacts.window("LEFT")==43L)
+ contacts.clear();check(contacts.isEmpty() && contacts.window("LEFT")==null)
+ for((width,height) in listOf(800 to 600,7680 to 4320,2048 to 2048,1 to 100000)){
+   val size=WindowCaptureFormat.size(width,height)
+   check(WindowCaptureFormat.valid(size.first,size.second) && size.first%2==0 && size.second%2==0)
+   val canvas=WindowCaptureFormat.canvasSize(width,height)
+   check(WindowCaptureFormat.valid(canvas.first,canvas.second) && canvas.first>=size.first && canvas.second>=size.second)
+   check(canvas.first.toLong()*canvas.second<=RenderPolicy.WindowPixels && maxOf(size.first,size.second)<=RenderPolicy.WindowDimension)
+ }
+ val tap=NativeSurfaceTap()
+ check(tap.update("LEFT","DOWN",.5f to .4f)==null)
+ check(tap.update("LEFT","UP",null)==(.5f to .4f))
+ check(tap.update("LEFT","UP",null)==null)
+ tap.update("LEFT","DOWN",.5f to .4f);tap.update("LEFT","HOVER_EXIT",null)
+ check(tap.update("LEFT","UP",null)==null)
+ tap.update("RIGHT","DOWN",.2f to .2f);tap.update("RIGHT","HOVER_MOVE",.6f to .5f)
+ check(tap.update("RIGHT","UP",null)==null)
+ tap.update("LEFT","DOWN",.5f to .4f);tap.clear();check(tap.update("LEFT","UP",null)==null)
+
+ val zoom=magnifiedWindow(42,1600,900,Pose(),.6f,.5f,1f,true)
+ val sphere=zoom.mesh!!
+ for(i in sphere.positions.indices step 3){val radius=sqrt((0..2).sumOf{val d=sphere.positions[i+it]-sphere.eye[it];(d*d).toDouble()}).toFloat();check(abs(radius-sphere.radius)<.00001f)}
+ for(uv in listOf(.5f to .5f,.05f to .05f,.95f to .95f)){
+   val contact=sphere.project(floatArrayOf((uv.first-.5f)*zoom.width,(.5f-uv.second)*zoom.height,0f))
+   val point=transformPoint(zoom.pose,contact)
+   val result=magnifierPoint(zoom,floatArrayOf(0f,0f,0f),point)!!
+   check(abs(result.first-uv.first)<.002f && abs(result.second-uv.second)<.002f)
+ }
+
+ // A cold curved start and entering curved from flat use identical fitting and projection.
+ fun sameGeometry(a:MagnifiedWindow,b:MagnifiedWindow){
+   check(abs(a.width-b.width)<.00001f && abs(a.height-b.height)<.00001f)
+   for(axis in 0..2)check(abs(a.pose.position[axis]-b.pose.position[axis])<.00001f)
+   for(axis in 0..3)check(abs(a.pose.rotation[axis]-b.pose.rotation[axis])<.00001f)
+   check((a.mesh==null)==(b.mesh==null))
+   if(a.mesh!=null){
+     check(a.mesh!!.positions.size==b.mesh!!.positions.size)
+     a.mesh!!.positions.indices.forEach{check(abs(a.mesh!!.positions[it]-b.mesh!!.positions[it])<.00001f)}
+   }
+ }
+ for(head in listOf(Pose(),Pose(floatArrayOf(.4f,-.2f,.3f),floatArrayOf(0f,sin(.3f),0f,cos(.3f)))))for(unit in listOf(.7f,1f,1.8f)){
+   var floating=magnifiedWindow(42,1600,900,head,.6f,.5f,unit,false)
+   repeat(10){
+     floating=magnifiedWindow(42,1600,900,head,.6f,.5f,unit,true,previous=floating)
+     sameGeometry(floating,magnifiedWindow(42,1600,900,head,.6f,.5f,unit,true))
+     floating=magnifiedWindow(42,1600,900,head,.6f,.5f,unit,false,previous=floating)
+     sameGeometry(floating,magnifiedWindow(42,1600,900,head,.6f,.5f,unit,false))
+   }
+   val resized=resizedMagnifier(floating,1.4f)
+   val moved=magnifierGeometry(resized,head,unit,transformPoint(head,floatArrayOf(.2f*unit,.1f*unit,-.85f*unit)))
+   val switched=magnifiedWindow(42,1600,900,head,.6f,.5f,unit,true,previous=moved)
+   val cold=resizedMagnifier(magnifiedWindow(42,1600,900,head,.6f,.5f,unit,true),1.4f)
+   sameGeometry(switched,magnifierGeometry(cold.copy(headOffset=moved.headOffset),head,unit))
+   val desktop=MonitorPlacement("desktop","desktop",Pose(floatArrayOf(.2f,.1f,-1.2f)),1.2f,.7f,0f,1600,900,60)
+   val saved=saveFixedMagnifier("fixed",moved,desktop,unit)
+   val source=DesktopWindow(42,0,0,1600,900)
+   var fixed=fixedMagnifier(saved,desktop,source,head,unit,false)
+   val laterHead=head.copy(position=FloatArray(3){head.position[it]+floatArrayOf(.2f,-.1f,.15f)[it]*unit})
+   val afterViewerChange=magnifierFrame(fixed.copy(spherical=true),fixed,laterHead,unit,true)
+   sameGeometry(afterViewerChange,fixedMagnifier(saved,desktop,source,laterHead,unit,true))
+   val relocated=desktop.copy(pose=desktop.pose.copy(position=FloatArray(3){desktop.pose.position[it]+floatArrayOf(.4f,.2f,-.3f)[it]*unit}))
+   val pending=fixedMagnifier(saved,relocated,source,head,unit,false)
+   sameGeometry(magnifierFrame(pending.copy(spherical=true),pending,laterHead,unit,true),fixedMagnifier(saved,relocated,source,laterHead,unit,true))
+   repeat(10){
+     fixed=fixedMagnifier(saved,desktop,source,head,unit,true,previous=fixed)
+     sameGeometry(fixed,fixedMagnifier(saved,desktop,source,head,unit,true))
+     fixed=fixedMagnifier(saved,desktop,source,head,unit,false,previous=fixed)
+     sameGeometry(fixed,fixedMagnifier(saved,desktop,source,head,unit,false))
+   }
+ }
+ // Switch live projection in both directions while the ordinary update budget is closed.
+ for(fixed in listOf(false,true)){
+   var rendered=magnifiedWindow(42,1600,900,Pose(),.6f,.5f,1f,false).copy(fixed=fixed)
+   repeat(30){
+     val curved=magnifierFrame(rendered.copy(spherical=true),rendered,Pose(),1f,false)
+     check(curved.spherical && curved.mesh!=null)
+     check(curved.id==rendered.id && curved.width==rendered.width && curved.height==rendered.height)
+     val flat=magnifierFrame(curved.copy(spherical=false),curved,Pose(),1f,false)
+     check(!flat.spherical && flat.mesh?.planar==true && flat.id==curved.id)
+     rendered=flat
+   }
+ }
+ // Magnifier uses precisely the desktop's central fit at its own distance.
+ val base=deskLayout(listOf(Triple("Window",1600,900)))
+ val desktopFit=fitDesktopInView(base,Pose(),.6f,.5f,1f,true,centralView=true).single()
+ check(abs(zoom.width/desktopFit.physicalWidthM-MagnifierDistanceM/ViewLayers.DesktopDistanceM)<.00001f)
+ val limits=focusViewHalfAngles(.6f,.5f)
+ for(vertex in sphere.outline){val world=transformPoint(zoom.pose,vertex)
+   check(abs(atan2(world[0],-world[2]))<=limits.first+.00001f)
+   check(abs(atan2(world[1],-world[2]))<=limits.second+.00001f)
+ }
+ // Eye translation, head rotation, root scale and native depth changes cannot change radial distance.
+ for(units in listOf(.56f,1f,2f)){
+   val head=Pose(floatArrayOf(.15f,-.04f,.12f),floatArrayOf(0f,sin(.3f),0f,cos(.3f)))
+   val moved=magnifierGeometry(zoom,head,units,floatArrayOf(.4f,.1f,-3f))
+   val m=moved.mesh!!
+   for(j in m.positions.indices step 3){val world=transformPoint(moved.pose,m.positions.copyOfRange(j,j+3))
+     val r=sqrt((0..2).sumOf{val delta=world[it]-head.position[it];(delta*delta).toDouble()}).toFloat()
+     check(abs(r-MagnifierDistanceM*units)<.00001f)
+   }
+   val face=rotateVector(moved.pose.rotation,0f,0f,1f)
+   val distance=MagnifierDistanceM*units
+   check((0..2).sumOf{(face[it]*(head.position[it]-moved.pose.position[it])/distance).toDouble()}>.9999)
+   check(abs(moved.width/zoom.width-units)<.00001f)
+ }
+ // Head-relative pose and head-driven curvature reuse geometry through ordinary head motion.
+ val anchored=magnifierGeometry(zoom,Pose(),1f,floatArrayOf(.3f,.1f,-.85f))
+ val headMoved=Pose(floatArrayOf(.4f,.2f,.3f),floatArrayOf(0f,sin(.4f),0f,cos(.4f)))
+ val followed=magnifierGeometry(anchored,headMoved,1f)
+ check(followed.mesh===anchored.mesh)
+ check(magnifierGeometry(anchored,headMoved,1.000001f).mesh===anchored.mesh)
+ val offset=viewerInMonitor(followed.pose.position,headMoved.position,headMoved.rotation)
+ for(axis in 0..2)check(abs(offset[axis]-anchored.headOffset[axis]*MagnifierDistanceM)<.00001f)
+ val enlarged=magnifierGeometry(resizedMagnifier(zoom,1.5f),Pose(),1f)
+ check(abs(enlarged.width/zoom.width-1.5f)<.00001f && enlarged.sizeScale==1.5f)
+ check(magnifiedWindow(42,1600,900,Pose(),.6f,.5f,1f,true).sizeScale==1f)
+ for(point in magnifierPinOutline(zoom))check(zoom.mesh!!.unproject(point)==null)
+ // Flat and curved rendering both submit mesh geometry, including the exterior padding.
+ val flatPane=magnifiedWindow(42,1600,900,Pose(),.6f,.5f,1f,false)
+ val flatGeometry=framedMagnifierGeometry(flatPane)
+ check(flatPane.mesh?.planar==true)
+ check(flatGeometry.positions.copyOfRange(0,flatPane.mesh!!.positions.size).contentEquals(flatPane.mesh!!.positions))
+ check(flatGeometry.indices.size>6 && flatGeometry.texCoords.min()==0f && flatGeometry.texCoords.max()==1f)
+ val eyeFlat=flatPane.mesh!!.eye
+ for(i in flatPane.mesh!!.positions.indices step 3){
+  val p=flatPane.mesh!!.positions.copyOfRange(i,i+3)
+  val t=-eyeFlat[2]/(p[2]-eyeFlat[2])
+  val x=eyeFlat[0]+(p[0]-eyeFlat[0])*t;val y=eyeFlat[1]+(p[1]-eyeFlat[1])*t
+  val vertex=i/3
+  check(abs(x-(flatPane.mesh!!.texCoords[vertex*2]-.5f)*flatPane.width)<.0001f)
+  check(abs(y-(.5f-flatPane.mesh!!.texCoords[vertex*2+1])*flatPane.height)<.0001f)
+ }
+ // The exterior pin bezel must preserve every content vertex and triangle exactly.
+ val framed=framedMagnifierGeometry(zoom)
+ check(framed.positions.copyOfRange(0,sphere.positions.size).contentEquals(sphere.positions))
+ check(framed.indices.copyOfRange(0,sphere.indices.size).contentEquals(sphere.indices))
+ check(framed.positions.size>sphere.positions.size)
+ val deskAnchor=MonitorPlacement("desk","desktop",Pose(floatArrayOf(.2f,.1f,-1.2f)),1.2f,.7f,0f,1600,900,60)
+ val record=saveFixedMagnifier("pane",zoom,deskAnchor,1f)
+ val restored=fixedMagnifier(record,deskAnchor,DesktopWindow(42,0,0,1600,900),Pose(),1f,true)
+ for(axis in 0..2)check(abs(restored.pose.position[axis]-zoom.pose.position[axis])<.00001f)
+ check(abs(restored.width-zoom.width)<.00001f)
+ val shifted=fixedMagnifier(record,deskAnchor.copy(pose=Pose(floatArrayOf(.7f,.1f,-1.2f))),DesktopWindow(42,0,0,1600,900),Pose(),1f,true)
+ check(shifted.pose.position[0]>restored.pose.position[0])
+ val radius=sqrt(shifted.pose.position.sumOf{(it*it).toDouble()}).toFloat()
+ check(abs(shifted.pose.position[0]-restored.pose.position[0]-.5f)<.00001f)
+ val radial=fixedMagnifierGeometry(shifted,Pose(),FloatArray(3){shifted.pose.position[it]*4f})
+ for(axis in 0..2)check(abs(radial.pose.position[axis]-shifted.pose.position[axis])<.00001f)
+ val normal=rotateVector(shifted.pose.rotation,0f,0f,1f)
+ val toEye=FloatArray(3){-shifted.pose.position[it]/radius}
+ check((0..2).sumOf{(normal[it]*toEye[it]).toDouble()}>.99999)
+ check(fixedMagnifierGeometry(shifted,Pose()).mesh===shifted.mesh)
+ // Flat panes do not re-aim when the head translates; explicit movement does re-aim.
+ val fixedFlat=fixedMagnifier(record,deskAnchor,DesktopWindow(42,0,0,1600,900),Pose(),1f,false)
+ val sideHead=Pose(floatArrayOf(.3f,.1f,0f))
+ val passiveFlat=fixedMagnifierGeometry(fixedFlat,sideHead)
+ check(passiveFlat.pose.rotation.contentEquals(fixedFlat.pose.rotation))
+ val movedFlat=fixedMagnifierGeometry(fixedFlat,sideHead,floatArrayOf(.2f,0f,-.8f))
+ val movedNormal=rotateVector(movedFlat.pose.rotation,0f,0f,1f)
+ val toHead=normalize3(FloatArray(3){sideHead.position[it]-movedFlat.pose.position[it]})
+ check((0..2).sumOf{(movedNormal[it]*toHead[it]).toDouble()}>.99999)
+ val floatFlat=magnifierGeometry(magnifiedWindow(42,1600,900,Pose(),.6f,.5f,1f,false),Pose(),1f,floatArrayOf(.3f,.1f,-.8f))
+ val floatingSide=magnifierGeometry(floatFlat,sideHead,1f)
+ check(floatingSide.pose.rotation.contentEquals(floatFlat.pose.rotation))
+ // Flat input triangles are exactly coplanar and cover the same content rectangle.
+ val flatPatches=interactionPatches(1.2f,.7f,null,6,4)
+ check(flatPatches.size==48 && flatPatches.all{abs(it.center[2])<.000001f && it.scale.all{v->v.isFinite() && v>0f}})
+ check(abs(flatPatches.minOf{it.center[0]}+.6f)<.00001f && abs(flatPatches.maxOf{it.center[1]}-.35f)<.00001f)
+ // Native gaze/hand rays drag from any contact without a generated movement handle.
+ val drag=MagnifierRayDrag()
+ val origin=floatArrayOf(0f,0f,0f);val rayContact=floatArrayOf(0f,0f,-MagnifierDistanceM)
+ drag.begin(zoom,Pose(),origin,floatArrayOf(0f,0f,-1f),rayContact)
+ check(drag.move(Pose(),origin,floatArrayOf(0f,0f,-1f))==null)
+ val movedByRay=drag.move(Pose(),origin,floatArrayOf(.3f,.2f,-1f))!!
+ check(movedByRay[0]>0f && movedByRay[1]>0f)
+ check(abs(sqrt(movedByRay.sumOf{(it*it).toDouble()}).toFloat()-MagnifierDistanceM)<.00001f)
+ // Offset-reference regression: an unchanged MOVE must be identity even if the hit is above the ray.
+ val offsetOrigin=floatArrayOf(.1f,-.2f,.15f)
+ drag.begin(zoom,Pose(),offsetOrigin,floatArrayOf(0f,0f,-1f),floatArrayOf(0f,.25f,-.85f))
+ repeat(5){check(drag.move(Pose(),offsetOrigin,floatArrayOf(0f,0f,-1f))==null)}
+ check(drag.move(Pose(),offsetOrigin,floatArrayOf(.2f,0f,-1f))!=null)
+ // Distance gain comes from the actual pinch anchor, for either hand and any scene scale.
+ for(units in listOf(.5f,1f,2f))for(handX in listOf(-.1f,.1f)){
+   val panel=zoom.copy(units=units,pose=Pose(floatArrayOf(0f,0f,-.85f*units)),width=zoom.width*units,height=zoom.height*units)
+   val hand=floatArrayOf(handX*units,0f,-.35f*units)
+   val pixel=floatArrayOf(0f,0f,-.85f*units)
+   drag.begin(panel,Pose(),origin,floatArrayOf(0f,0f,-1f),pixel,hand)
+   val handRange=sqrt(hand.sumOf{(it*it).toDouble()}).toFloat()
+   check(abs(drag.gain-.85f*units/handRange)<.00001f)
+   check(drag.moveHand(Pose(),hand)==null)
+   check(drag.moveHand(Pose(),floatArrayOf(hand[0]+.002f*units,hand[1],hand[2]))==null)
+   val result=drag.moveHand(Pose(),floatArrayOf(hand[0]+.05f*units,hand[1],hand[2]))!!
+   check(abs(result[0]/-result[2]-(.05f*units/handRange))<.00001f)
+   check(abs(sqrt(result.sumOf{(it*it).toDouble()}).toFloat()-.85f*units)<.00001f)
+   // Hand motion toward the body is not amplified through the viewer.
+   for(pull in listOf(.1f,.3f,.6f)){
+      val pulled=drag.moveHand(Pose(),floatArrayOf(hand[0],hand[1],hand[2]+pull*units)) ?: continue
+      check(pulled[2]<0f && abs(sqrt(pulled.sumOf{(it*it).toDouble()}).toFloat()-.85f*units)<.0001f){"pull=$pull units=$units"}
+   }
+ }
+ val immediate=magnifierGeometry(zoom,Pose(),1f,floatArrayOf(.2f,0f,-.85f),updateMesh=false)
+ check(immediate.pose.position[0]>0f && immediate.mesh===zoom.mesh)
+ val level=facingMagnifierRotation(movedByRay,Pose(),floatArrayOf(0f,0f,0f,1f))
+ check(abs(rotateVector(level,1f,0f,0f)[1])<.00001f)
+ drag.clear();check(drag.move(Pose(),origin,floatArrayOf(.5f,0f,-1f))==null)
+ drag.begin(zoom,Pose(),origin,floatArrayOf(0f,0f,-1f),rayContact)
+ check(drag.move(Pose(),origin,floatArrayOf(0f,0f,-1f))==null)
+ val held=WindowMagnification()
+ held.update(1,true,false,42,false,false,retain=true)
+ check(held.update(601,true,false,42,false,false,retain=true)==42L)
+ check(held.update(1000,true,false,null,false,true,retain=true)==42L)
+ check(held.update(5000,true,false,null,false,true,retain=true)==42L)
+ val whole=WorkspaceInfo(listOf(DesktopOutput("screen",1000,1000,0,0,false,true,3,emptyList())),0,emptyList(),0,8,8000000,60,"",false,windowFocus=true,windows=listOf(DesktopWindow(42,0,0,1000,1000)))
+ val surface=MonitorPlacement("desk","desktop",Pose(floatArrayOf(0f,0f,-1.2f)),1.2f,1.2f,0f,1000,1000,60)
+ for(curved in listOf(false,true)){
+   val m=if(curved)MonitorMesh(1.2f,1.2f,floatArrayOf(0f,0f,1.2f),focus=floatArrayOf(0f,0f)) else null
+   check(inPlaceWindowRect(whole,42,surface,m,Pose(),.65f,.65f,1f,0f)!=null)
+   check(inPlaceWindowRect(whole,42,surface.copy(physicalWidthM=.3f,physicalHeightM=.3f),null,Pose(),.65f,.65f,1f,0f)==null)
+   check(inPlaceWindowRect(whole,42,surface.copy(pose=Pose(floatArrayOf(1f,0f,-1.2f))),m,Pose(),.65f,.65f,1f,0f)==null)
+   val occluded=whole.copy(windows=listOf(DesktopWindow(43,100,100,100,100))+whole.windows)
+   check(inPlaceWindowRect(occluded,42,surface,m,Pose(),.65f,.65f,1f,0f)==null)
+ }
+ for(curved in listOf(false,true)){
+   val w=magnifiedWindow(42,1600,900,Pose(),.6f,.5f,1f,curved)
+   val edge=floatArrayOf(w.width*.5f,0f,0f)
+   val ray=transformPoint(w.pose,w.mesh?.project(edge) ?: edge)
+   fun outside(degrees:Double):FloatArray{val half=Math.toRadians(-degrees).toFloat()/2;return rotateVector(floatArrayOf(0f,sin(half),0f,cos(half)),ray[0],ray[1],ray[2])}
+   check(magnifierContainsGaze(w,floatArrayOf(0f,0f,0f),outside(1.0)))
+   check(!magnifierContainsGaze(w,floatArrayOf(0f,0f,0f),outside(3.5)))
+ }
+
+ val magnify=WindowMagnification()
+ check(magnify.update(1,true,false,42,false,false)==null)
+ check(magnify.update(601,true,false,42,false,false)==42L)
+ check(magnify.update(1000,true,false,43,false,false)==42L)
+ check(magnify.update(1200,true,false,43,false,true)==42L)
+ check(magnify.update(2099,true,false,43,false,true)==42L)
+ // A blink neither dismisses the image nor completes a pending dwell.
+ check(magnify.update(2500,true,false,null,false,true,validGaze=false)==42L)
+ check(magnify.update(3000,true,false,43,false,true)==42L)
+ check(magnify.update(3600,true,false,43,false,true)==43L) // Direct switch, no intermediate close.
+ check(magnify.update(3700,true,false,42,true,true)==43L)
+ check(magnify.update(5500,true,false,42,false,true,hold=true)==43L && !magnify.pinned) // A grab holds presentation, never pins it.
+ magnify.togglePin();check(magnify.pinned)
+ check(magnify.update(6000,true,false,42,false,true)==43L)
+ check(magnify.update(9000,true,false,42,false,true)==43L)
+ magnify.togglePin();check(!magnify.pinned)
+ check(magnify.update(9100,true,false,null,false,true)==43L)
+ check(magnify.update(9600,true,false,null,false,true,validGaze=false)==43L)
+ check(magnify.update(10000,true,false,null,false,true)==43L)
+ check(magnify.update(11000,true,false,null,false,true)==null) // One second of active distant gaze.
+ check(magnify.update(11001,true,false,42,false,false)==null)
+ check(magnify.update(11601,true,false,42,false,false)==42L) // Dwell alone, no cooldown.
+ check(magnify.update(11602,true,true,42,true,true)==null)
+
+ val routing=PointerControl();routing.hover(0,"GAZE",floatArrayOf(0f,0f,0f),floatArrayOf(0f,0f,0f),2f,2f,1)
+ val eye=routing.systemGaze()!!
+ check(routing.systemGazeEnabled)
+ val recovery=PointerControl()
+ recovery.hover(0,"GAZE",floatArrayOf(0f,0f,0f),floatArrayOf(0f,0f,0f),2f,2f,1)
+ recovery.nativeManipulation(0,true)
+ recovery.choose(true,null,emptyMap(),true,100)
+ recovery.clear() // Scene recovery clears coordinates/gesture locks, not the observed OS aiming mode.
+ check(recovery.systemGaze()==null && recovery.systemGazeEnabled && !recovery.nativeManipulating)
+ val fine=PointerTarget(0,.3f,.4f,floatArrayOf())
+ check(recovery.choose(recovery.systemGazeEnabled,fine,emptyMap(),false,101).target===fine)
+ check(focusAimContacts(emptyMap(),if(recovery.systemGazeEnabled)fine else null)["GAZE"]===fine)
+ recovery.clear(resetAiming=true) // A real lifecycle pause can change the OS input configuration.
+ check(!recovery.systemGazeEnabled)
+
+ check(routing.hands(emptySet(),2).isEmpty())
+ check(routing.choose(false,eye,emptyMap(),false,2).mode==PointerMode.OFF) // System gaze cannot enable mouse mode.
+ check(focusAimContacts(emptyMap(),eye).keys==setOf("GAZE"))
+ val manual=mapOf("LEFT" to eye.copy(u=.2f))
+ check(focusAimContacts(manual,eye)===manual)
+ routing.hover(0,"LEFT",floatArrayOf(0f,0f,0f),floatArrayOf(-.3f,0f,0f),2f,2f,1)
+ val retained=routing.hands(setOf("LEFT"),2)
+ routing.hover(0,"GAZE",floatArrayOf(0f,0f,0f),floatArrayOf(0f,0f,0f),2f,2f,3)
+ check(routing.focusHands(retained).isEmpty()) // A retained mouse beam must not suppress native gaze focus.
+ check(routing.choose(false,null,retained,false,3).mode==PointerMode.HAND) // Mouse retains its original behavior.
+ routing.hover(0,"LEFT",floatArrayOf(0f,0f,0f),floatArrayOf(-.3f,0f,0f),2f,2f,4)
+ check(routing.focusHands(retained).keys==setOf("LEFT"))
+ routing.hover(0,"GAZE",floatArrayOf(0f,0f,0f),floatArrayOf(0f,0f,0f),2f,2f,4)
+ check(routing.focusHands(retained).isEmpty()) // Distinct events can share a millisecond.
+ routing.hover(0,"LEFT",floatArrayOf(0f,0f,0f),floatArrayOf(-.3f,0f,0f),2f,2f,4)
+ check(routing.focusHands(retained).keys==setOf("LEFT"))
+
+ routing.hover(0,"GAZE",null,null,2f,2f,5);check(routing.systemGaze()==null)
+
+ check(paneAwareFocusWindow(12L,11L,{true}){13L}==12L)
+ check(paneAwareFocusWindow(null,12L,{true}){13L}==12L)
+ check(paneAwareFocusWindow(null,12L,{false}){error("Pane gaze leaked to the desktop")}==null)
+ check(paneAwareFocusWindow(null,null,{false}){13L}==13L)
+ val auto=GazeWindowFocus()
+ check(auto.update(0,true,false,42)==null)
+ for(t in 50L..200L step 50)check(auto.update(t,true,false,42)==null)
+ check(auto.update(250,true,false,42)==42L)
+ for(t in 300L..500L step 50)check(auto.update(t,true,false,42)==null)
+ check(auto.update(550,true,false,43)==null);check(auto.update(600,true,false,42)==null)
+ for(t in 650L..800L step 50)check(auto.update(t,true,false,42)==null)
+ check(auto.update(850,true,false,42)==null) // A brief glance elsewhere did not change focus.
+ check(auto.update(900,true,true,43)==null)
+ check(auto.update(950,true,false,43)==null)
+ for(t in 1000L..1150L step 50)check(auto.update(t,true,false,43)==null)
+ check(auto.update(1200,true,false,43)==43L)
+ check(auto.update(1250,false,false,44)==null)
+ check(auto.update(1300,true,false,44)==null)
+ check(auto.update(2000,true,false,44)==null) // Tracking/pause gap starts a fresh dwell.
+ for(t in 2050L..2200L step 50)check(auto.update(t,true,false,44)==null)
+ check(auto.update(2250,true,false,44)==44L)
+ check(auto.update(2300,true,false,null)==null)
+ val screen=FocusTarget(FocusRect(0f,0f,.5f,1f),"screen")
+ val window=FocusTarget(FocusRect(.1f,.2f,.3f,.5f),"screen",42)
+ val hover=mapOf("LEFT" to FocusHover(screen,window));val input=FocusGestures()
+ val gazeInput=FocusGestures();val gazeHover=mapOf("GAZE" to FocusHover(screen,window))
+ gazeInput.update(true,false,mapOf("RIGHT" to FingerPinch(.05f,.05f)),gazeHover)
+ gazeInput.update(true,false,mapOf("RIGHT" to FingerPinch(.001f,.05f)),gazeHover)
+ check(gazeInput.update(true,false,mapOf("RIGHT" to FingerPinch(.05f,.05f)),gazeHover)==window)
+
+ fun frame(index:Float,middle:Float,enabled:Boolean=true,blocked:Boolean=false)=input.update(enabled,blocked,mapOf("LEFT" to FingerPinch(index,middle)),hover)
+ check(frame(.05f,.05f)==null)
+ check(frame(.01f,.05f)==null);check(frame(.01f,.05f)==null);check(frame(.05f,.05f)==window)
+ check(frame(.05f,.01f)==null);check(frame(.05f,.05f)==screen)
+ // The shared aiming context reserves two rays for grabbing in either interaction mode.
+ val pointer=PointerControl();val hit=PointerTarget(0,.5f,.5f,floatArrayOf(0f,0f,0f))
+ val preview=pointer.choose(false,null,mapOf("LEFT" to hit,"RIGHT" to hit),false,0)
+ check(preview.mode.reservesDesktop)
+ val panel=hit.copy(spaceKey="shell:42")
+ val paneChoice=pointer.choose(false,null,mapOf("LEFT" to panel,"RIGHT" to hit),false,0,
+     previewHands=mapOf("RIGHT" to hit))
+ check(paneChoice.mode==PointerMode.HAND && paneChoice.target?.spaceKey=="shell:42")
+ check(frame(.01f,.05f,blocked=preview.mode.reservesDesktop)==null)
+ check(frame(.05f,.05f,blocked=preview.mode.reservesDesktop)==null)
+ val single=pointer.choose(false,null,mapOf("LEFT" to hit),false,1)
+ check(!single.mode.reservesDesktop)
+ check(frame(.01f,.05f,blocked=single.mode.reservesDesktop)==null)
+ check(frame(.05f,.05f,blocked=single.mode.reservesDesktop)==window)
+ check(pointer.choose(false,null,emptyMap(),true,2).mode.reservesDesktop)
+ // A resting index contact does not veto a new middle pinch.
+ check(frame(.01f,.05f,false)==null);check(frame(.01f,.01f)==null);check(frame(.01f,.05f)==screen)
+ // Opens while blocked rearm normally; no extra wide opening after the block ends.
+ check(frame(.05f,.05f,blocked=true)==null);check(frame(.01f,.05f)==null);check(frame(.05f,.05f)==window)
+ // A second finger closing during the owned contact upgrades to desktop Reset.
+ check(frame(.01f,.05f)==null);check(frame(.01f,.01f)==null);check(frame(.05f,.01f)?.resetDesktop==true)
+ check(frame(.01f,.01f)==null);check(frame(.01f,.05f)==null) // Swapping held fingers cannot emit a trailing selection.
+ frame(.05f,.05f)
+ // Simultaneous contact and middle-first overlap both reset without a hold timer.
+ check(frame(.01f,.01f)==null);check(frame(.05f,.05f)?.resetDesktop==true)
+ check(frame(.05f,.01f)==null);check(frame(.01f,.01f)==null);check(frame(.01f,.05f)?.resetDesktop==true)
+ check(frame(.05f,.05f)==null)
+ check(frame(.01f,.01f,blocked=true)==null);check(frame(.05f,.05f)==null)
+ val fallback=FocusGestures();fallback.update(true,false,mapOf("RIGHT" to FingerPinch(.05f,.05f)),mapOf("RIGHT" to FocusHover(screen)))
+ check(fallback.update(true,false,mapOf("RIGHT" to FingerPinch(.01f,.05f)),mapOf("RIGHT" to FocusHover(screen)))==null)
+ check(fallback.update(true,false,mapOf("RIGHT" to FingerPinch(.05f,.05f)),emptyMap())==screen)
+ val cross=FocusGestures();cross.update(true,false,mapOf("RIGHT" to FingerPinch(.05f,.05f)),hover)
+ check(cross.update(true,false,mapOf("RIGHT" to FingerPinch(.01f,.05f)),hover)==null)
+ check(cross.update(true,false,mapOf("RIGHT" to FingerPinch(.05f,.05f)),hover)==window)
+ val contactWindow=window.copy(contactU=.17f,contactV=.29f)
+ val contact=FocusGestures()
+ contact.update(true,false,mapOf("LEFT" to FingerPinch(.05f,.05f)),mapOf("LEFT" to FocusHover(screen,contactWindow)))
+ contact.update(true,false,mapOf("LEFT" to FingerPinch(.01f,.05f)),mapOf("LEFT" to FocusHover(screen,contactWindow)))
+ check(contact.update(true,false,mapOf("LEFT" to FingerPinch(.05f,.05f)),hover)==contactWindow)
+ val profile=PinchThresholds(4f,5f,6f,7f)
+ check(profile.valid() && !profile.copy(leftIndexMm=Float.NaN).valid())
+ val configured=FocusGestures {profile}
+ configured.update(true,false,mapOf("LEFT" to FingerPinch(.05f,.05f)),hover)
+ check(configured.update(true,false,mapOf("LEFT" to FingerPinch(.009f,.05f)),hover)==null)
+ check(configured.update(true,false,mapOf("LEFT" to FingerPinch(.05f,.05f)),hover)==null) // Default-only contact must not select.
+ configured.update(true,false,mapOf("LEFT" to FingerPinch(.003f,.05f)),hover)
+ check(configured.update(true,false,mapOf("LEFT" to FingerPinch(.005f,.05f)),hover)==window)
+ val mouse=MouseGestures(thresholds={profile});val target=PointerTarget(0,.5f,.5f,floatArrayOf(0f,0f,0f))
+ mouse.update(0,true,false,mapOf("LEFT" to FingerPinch(.05f,.05f)),target)
+ check(mouse.update(1,true,false,mapOf("LEFT" to FingerPinch(.009f,.05f)),target).click==null)
+ check(mouse.update(2,true,false,mapOf("LEFT" to FingerPinch(.05f,.05f)),target).click==null)
+ mouse.update(3,true,false,mapOf("LEFT" to FingerPinch(.003f,.05f)),target)
+ check(mouse.update(4,true,false,mapOf("LEFT" to FingerPinch(.005f,.05f)),target).click?.button==1)
+ val surfacePose=Pose(floatArrayOf(0f,0f,-2f))
+ val capturedRay=floatArrayOf(0f,0f,0f) to floatArrayOf(.2f,.05f,-2f)
+ check(surfaceInputHit(capturedRay,surfacePose,1f,1f,null)!=null)
+ val curvedCapture=MonitorMesh(1f,1f,floatArrayOf(0f,0f,2f))
+ check(surfaceInputHit(capturedRay,surfacePose,1f,1f,curvedCapture)!=null)
+ val simultaneous=WorkspaceFile(handMouse=true)
+ check(simultaneous.focusMode && simultaneous.windowGrabMode && simultaneous.handMouseActive)
+ val paused=simultaneous.copy(handsOff=true)
+ check(!paused.focusMode && !paused.windowGrabMode && !paused.handMouseActive)
+ check(paused.tapToFocus && paused.dragToMove && paused.handMouse)
+ val dragMouse=MouseGestures(thresholds={profile})
+ fun dragAt(at:Long,x:Float,pinched:Boolean)=dragMouse.update(at,true,false,
+    mapOf("LEFT" to FingerPinch(if(pinched).002f else .05f,.05f)),target.copy(u=x))
+ dragAt(800,.5f,false);dragAt(810,.5f,true)
+ check(dragAt(830,.55f,true).dragging)
+ check(dragAt(840,.58f,true).target?.u==.58f)
+ val otherSpace=target.copy(spaceKey="shell:other",u=.91f)
+ val keep=dragMouse.update(845,true,false,mapOf("LEFT" to FingerPinch(.002f,.05f)),otherSpace)
+ check(keep.dragging && keep.target?.u==.58f && keep.target?.spaceKey=="desktop")
+ check(dragAt(846,.95f,true).target?.u==.95f)
+ check(!dragAt(850,.58f,false).dragging)
+ val scrollMouse=MouseGestures(thresholds={profile})
+ fun scroll(at:Long,y:Float,closed:Boolean=true)=scrollMouse.update(at,true,false,
+    mapOf("LEFT" to FingerPinch(.05f,if(closed).002f else .05f,floatArrayOf(0f,y,0f))),target)
+ scroll(1000,0f,false);scroll(1010,0f)
+ check(scroll(1020,.02f).scroll?.fingers==2)
+ for(n in 1..35)scroll(1020L+n*10,.02f)
+ val heldScrollY=scroll(1380,.02f).scroll!!.y
+ for(n in 1..8)check(abs(scroll(1380L+n*10,.02f+if(n%2==0).00025f else -.00025f).scroll!!.y-heldScrollY)<.002f)
+ check(scroll(1500,.02f,false).scroll?.fingers==0)
+ val info=WorkspaceInfo(listOf(DesktopOutput("screen",1920,1080,0,0,false,true,3,emptyList()),DesktopOutput("virtual",1920,1080,1920,0,true,false,1,emptyList())),0,emptyList(),0,8,8000000,60,"",false,windowFocus=true,
+  windows=listOf(DesktopWindow(42,100,100,400,400),DesktopWindow(43,0,0,1000,1000)))
+ check(info.hover(.05f,.2f)!!.window!!.windowId==42L) // Topmost window wins.
+ check(info.hover(.8f,.3f)!!.screen.screen=="virtual")
+ check(info.copy(windowFocus=false).hover(.05f,.2f)!!.window==null)
+ val visible=info.visibleRects(FocusRect(.4f,.1f,.6f,.9f),.1f)
+ check(visible.size==2 && visible[0].right<visible[1].left)
+ val viewer=Pose(floatArrayOf(2f,1f,3f),floatArrayOf(0f,.70710677f,0f,.70710677f))
+ val original=MonitorPlacement("desk","desktop",Pose(),4f,2.5f,0f,3840,2400,60)
+ for(spherical in listOf(false,true))for(rect in listOf(floatArrayOf(0f,0f,.5f,1f),floatArrayOf(.8f,.7f,.95f,.9f),floatArrayOf(0f,0f,1f,1f))) {
+  val fitted=focusDesktopRegion(original,rect,viewer,.65f,.5f,1.785f,spherical)
+  val center=floatArrayOf((fitted.viewCenterU-.5f)*fitted.physicalWidthM,(.5f-fitted.viewCenterV)*fitted.physicalHeightM,0f)
+  val eye=viewerInMonitor(viewer.position,fitted.pose.position,fitted.pose.rotation)
+  val mesh=if(spherical)MonitorMesh(fitted.physicalWidthM,fitted.physicalHeightM,eye,focus=center.copyOf(2),center=center) else null
+  val p=mesh?.project(center) ?: center
+  val goal=viewerInMonitor(viewer.position,fitted.pose.position,fitted.pose.rotation)
+  check(abs(p[0]-goal[0])<.0001f && abs(p[1]-goal[1])<.0001f && abs(goal[2]-p[2]-ViewLayers.DesktopDistanceM*1.785f)<.0001f)
+  if(mesh!=null) {
+   val selected=sphericalViewFocus(mesh,floatArrayOf(0f,0f,-1f))!!
+   check(abs(selected[0]-center[0])<.001f && abs(selected[1]-center[1])<.001f)
+  }
+  for(u in listOf(rect[0],rect[2]))for(v in listOf(rect[1],rect[3])) {
+   val flat=floatArrayOf((u-.5f)*fitted.physicalWidthM,(.5f-v)*fitted.physicalHeightM,0f)
+   val p=mesh?.project(flat) ?: flat;val depth=eye[2]-p[2]
+   check(depth>0 && abs(atan2(p[0]-eye[0],depth))<=Math.toRadians(18.0).toFloat()+.003f && abs(atan2(p[1]-eye[1],depth))<=Math.toRadians(12.0).toFloat()+.003f)
+  }
+  check(fitted.pixelWidth==original.pixelWidth && fitted.pixelHeight==original.pixelHeight)
+ }
+ val deskOutput=DesktopOutput("panels",1920,1080,0,0,false,true,2,emptyList())
+ val work=windowWorkArea(deskOutput,listOf(DesktopWindow(1,0,1030,1920,50,true),
+    DesktopWindow(2,0,0,44,1030,true),DesktopWindow(3,200,200,800,280,false)))
+ check(work.contentEquals(intArrayOf(44,0,1876,1030)))
+ val retainedGrid=HoverToolbarState(highlightMs=0,openMs=0,closeMs=100)
+ val gridOwner=ToolbarTarget.Window(99)
+ retainedGrid.update(0,gridOwner,null,false,false)
+ retainedGrid.update(1,gridOwner,gridOwner,false,false)
+ check(retainedGrid.open==gridOwner)
+ retainedGrid.update(500,null,null,true,true)
+ check(retainedGrid.open==gridOwner)
+ retainedGrid.update(700,null,null,false,false)
+ check(retainedGrid.open==null)
+ val span=windowGridCell(1,100,50,1001,701,3,2,1,0,2,1)
+ check(span.x==433 && span.y==50 && span.width==668 && span.height==701)
+ val home=Pose(floatArrayOf(1.1f,.4f,-1.6f))
+ val atHome=focusDesktopRegion(original,floatArrayOf(.7f,.2f,.9f,.6f),Pose(),.65f,.5f,1f,false,home)
+ val point=transformPoint(atHome.pose,floatArrayOf((atHome.viewCenterU-.5f)*atHome.physicalWidthM,
+    (.5f-atHome.viewCenterV)*atHome.physicalHeightM,0f))
+ check(distance(point,home.position)<.0001f && atHome.freePose)
+ println("PASS shared pinch edges, window/screen selection, disabled/blocked behavior, topmost window, fallback, spacing and selected-region fitting in flat/spherical modes")
+}
+'''
+lib=Path(sys.argv[1]);stdlib=next(lib.glob('kotlin-stdlib-*.jar'))
+with tempfile.TemporaryDirectory(prefix='floatdesk-focus-') as temp:
+ p=Path(temp)/'FocusCheck.kt';p.write_text(code)
+ subprocess.run(['java','-Xmx512m','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(p)],check=True)
+ subprocess.run(['java','-Xmx128m','-cp',temp+':'+str(stdlib),'FocusCheckKt'],check=True)

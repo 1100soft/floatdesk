@@ -1,0 +1,24 @@
+package dev.floatdesk.client
+
+import kotlin.math.abs
+
+/** A live native canvas retains its triangle mesh across visibility and pose changes. */
+internal fun sameNativePaneExtent(current:MagnifiedWindow?,requested:MagnifiedWindow):Boolean =
+    current!=null && current.spherical==requested.spherical &&
+        abs(current.width-requested.width)<.003f && abs(current.height-requested.height)<.003f
+
+/** Keep existing children on their native slots when X11 changes stacking order. */
+internal fun retainedChildSlots(previous:List<Long?>,children:List<Long>):List<Long?> {
+    val remaining=children.toMutableSet()
+    val slots=previous.map{it?.takeIf(remaining::remove)}.toMutableList()
+    for(id in remaining){
+        val empty=slots.indexOf(null)
+        if(empty<0)slots.add(id) else slots[empty]=id
+    }
+    return slots
+}
+
+/** Retained canvases are sized before SceneCore applies the presentation scale. */
+internal fun companionApertureSize(
+    requestedWidth: Float, requestedHeight: Float, presentationScale: Float,
+): Pair<Float, Float> = requestedWidth / presentationScale to requestedHeight / presentationScale

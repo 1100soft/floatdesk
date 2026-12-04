@@ -1,0 +1,18 @@
+---
+description: Recover a dropped adb server before reporting the headset as disconnected
+alwaysApply: true
+---
+
+# Headset adb
+
+An empty `adb devices` list means this adb server does not currently see the headset. It does not mean the cable is unplugged. The server often keeps running after it has dropped the USB device, and `adb start-server` does nothing while that server is already up.
+
+Before telling the user the headset is not connected:
+
+1. Run `adb kill-server`, then `adb start-server`, then `adb devices -l`.
+2. If it is still empty, check `lsusb` for the headset (Galaxy XR, `SM_I610`, `xrvst2`). The Galaxy XR has also appeared as generic Samsung MTP (`04e8:6860`). That ID alone does not distinguish it from another Samsung device. Check `adb mdns services` when wireless debugging is relevant.
+3. Report what the host can see. If USB and ADB are both empty, say the headset did not enumerate on this host and installation is blocked. A connected cable can still fail to enumerate. If ADB reports `unauthorized` or `offline`, report that state. A cable's physical state comes from the wearer.
+
+Use `~/Android/Sdk/platform-tools/adb`. These commands need to run outside the sandbox so they can see USB.
+
+If enumeration is missing, check the host kernel log for the previously identified headset USB port. On 3 December 2026, port `3-5.2` repeatedly detected a device but failed descriptor or address setup with error `-71`, even after the kernel retried and power-cycled the port. This occurs before ADB starts. Report the enumeration error and the affected port.

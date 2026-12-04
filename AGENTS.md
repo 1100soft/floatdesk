@@ -38,13 +38,14 @@ client/android-xr Jetpack XR app (Kotlin, SceneCore, Compose spatial panels)
   DesktopScene.kt         desktop presentation; MonitorMesh/MonitorWarp spherical geometry
   WindowMagnification.kt, WindowMagnifierPanel.kt   magnifier selection and pane rendering
   NativePaneReuse.kt      pane extent reuse, child slot retention, companion aperture size (T2.1)
+  PoseMath.kt             shared pose/vector/quaternion helpers for JVM checks (T2.1)
   GrabGuide.kt            pure grab-guide and foreground-glow geometry (T2.1); renderer stays separate
   WindowMenuLayout.kt     shared window-menu layout compiled whole by JVM checks (T2.1)
   net/DeskConnection.kt   control channel, decoders, native mesh submission gate
   net/PointerDispatch.kt  outgoing pointer/pad coalescing and reconnect epoch isolation (T2.1)
   net/DisplayRequests.kt  single in-flight display mutation with retained operation IDs (T2.1)
   media/VideoCompositor.kt  EGL compositor: crops, cutouts, cursor/typing ink, overlays
-  workspace/              persisted workspace, placement, ViewLayers depth policy; DeskLayout.kt default monitor layout (T2.1)
+  workspace/              WorkspaceModel.kt pure model; Workspace.kt persistence; DeskLayout.kt layout+reconcile (T2.1)
   checks/                 JVM and device regression scripts (see Verification)
 scripts/          verify.py, host service management, tray, setup, integration checks
 ```
@@ -94,6 +95,9 @@ Each item below exists because the alternative failed on the headset. Do not rev
   - Slots store absolute poses.
 
   Until T1.5 lands, do not add derived fields to `WorkspaceFile`, new `store.save` sites for derived changes, or any head-relative placement that gets saved. Do not extend `restoreViewer`, `rebaseLayoutHistory` or the anchor path, because they are being removed.
+- Pure authored workspace types live in `workspace/WorkspaceModel.kt`; JSON load/save stays in `Workspace.kt`. JVM checks compile the model file whole without persistence slices.
+- Monitor add/remove reconciliation lives in `workspace/DeskLayout.kt` as `reconcileMonitors`: keep poses for known `hostSourceId` values, refresh pixel size, and place new sources to the right without resetting the layout. The monitor-management check compiles that whole file.
+- Shared pose, vector and quaternion helpers live in `PoseMath.kt`. Focus, gesture and workspace-regression checks compile that file whole rather than splicing helpers out of `WorkspaceInteraction.kt`.
 - Persistence is `org.json` with `opt*` defaults and atomic temp-file writes. Add fields with defaults and never rename saved keys. `gaze_to_focus` intentionally backs the Gaze to magnify control, and `aim_to_magnify` is separate.
 - The control protocol stays at `VERSION 1`. New fields are appended as length-checked trailing extensions (see the `MonitorStatus` decoder in `crates/protocol/src/control.rs`). Since 2026-11-27 both decoders (Rust and `net/Protocol.kt`) validate the fields they know and ignore any trailing bytes after them. `Cursor` is the exception, because its tail is pixel data, and `Workspace` is JSON. `MonitorStatus` extensions are tagged: tag 1 is the primary mask, roles and names, and an unknown tag is skipped. Builds from before that date still reject tails, so a new field reaches an older peer only once both sides run the tolerant decoders. Cover every extension in `compatibility_tests` in `control.rs` and in `checks/monitor_management.py`.
 
@@ -181,6 +185,8 @@ This section is for whoever holds the architect role next. Update it at the end 
 
 **State as of 2026-12-04 (architecture record after `184ad06`).** Merge of pointer transport, display-request dispatch and palm-input epoch extracts (`81b0228` and ancestors) onto the DeskLayout tip. `PointerDispatch`, `DisplayRequests` and `PalmInputEpoch` are T2.1 ownership units; DeskConnection wires them. Wearer confirmed Settings → Workspace refresh. Details: [stability plan](docs/stability-plan.md) T2.1.
 
+**State as of 2026-12-04 (architecture record after `b384e97`).** `PoseMath.kt` holds shared pose/vector/quaternion helpers so focus, gesture and workspace-regression checks compile them whole (T2.1). Ancestor `84786d6` splits pure `WorkspaceModel.kt` from JSON persistence in `Workspace.kt`; `72ace75` keeps `reconcileMonitors` in `DeskLayout.kt`. Details: [stability plan](docs/stability-plan.md) T2.1.
+
 **What the headset has shown since the journal landed.**
 - Four SplitEngine aborts were attributed. All four followed curved surface creation with the producer attached before presentation, and the worst case was one Reset support press rebuilding four panes in one frame.
 - One Filament overflow followed many child-pane creations, but its journal tail had rotated out of logcat.
@@ -201,6 +207,9 @@ This section is for whoever holds the architect role next. Update it at the end 
 Keep the plan's status table current. T1.4 is complete only when ten consecutive Reset support presses and three Mountlet child open/close cycles pass on the headset.
 
 **Decision log.** Newest first. Each entry gives the date, the decision and why.
+- 2026-12-04: Shared pose, vector and quaternion helpers live in `PoseMath.kt`. JVM checks compile that file whole (T2.1) instead of splicing helpers from `WorkspaceInteraction.kt`.
+- 2026-12-04: Pure authored workspace types live in `workspace/WorkspaceModel.kt`; JSON persistence stays in `Workspace.kt`. Checks compile the model file whole (T2.1).
+- 2026-12-04: Monitor source reconciliation (`reconcileMonitors`) lives in `workspace/DeskLayout.kt` beside default placement. Preserve poses for known `hostSourceId` values when displays are added or removed; JVM checks compile that whole file (T2.1).
 - 2026-12-04: Outgoing pointer and touchpad transport lives in `PointerDispatch`. Coalesce moves, preserve press/release edges, and clear queued input across connection epochs (T2.1).
 - 2026-12-04: Display add/remove/refresh uses `DisplayRequests` with at most one in-flight operation. Retries keep the original operation ID; a timed-out mutation reconciles by querying the host (T2.1).
 - 2026-12-04: Palm menu callbacks are gated by `PalmInputEpoch`. Bump the generation when hand tracking becomes unavailable and reject stale callback generations (T2.1).

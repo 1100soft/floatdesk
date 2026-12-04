@@ -16,7 +16,7 @@ while end<len(topology):
 topology=topology[:start]+topology[end:]
 surface_hit=body('SurfaceHit.kt').replace('dev.floatdesk.client.workspace.Pose','Pose')+'\n'
 workspace=body('workspace/WorkspaceModel.kt')
-metadata=body('net/WorkspaceInfo.kt');metadata=metadata[:marker(metadata,'    companion object')]+'}\n'
+metadata=body('net/WorkspaceInfo.kt')+'\n'
 code='import kotlin.math.*\n'+body('MonitorMesh.kt')+surface_hit+body('PointerControl.kt')+body('PinchPolicy.kt')+body('MouseGestures.kt')+body('FocusRect.kt')+body('FocusInteraction.kt')+body('WorkspaceInputGate.kt')+workspace+body('workspace/DeskLayout.kt')+body('workspace/WorkspacePlacement.kt')+body('workspace/LayoutRecords.kt')+metadata+body('WindowMagnification.kt')+body('LayoutOrigin.kt')+body('LayoutAdjustment.kt')+body('LayoutGuideInk.kt')+body('WindowInteraction.kt').replace('dev.floatdesk.client.workspace.MonitorPlacement','MonitorPlacement')+body('WindowToolbarState.kt')+body('WindowMenuLayout.kt')+topology+body('VideoGeometry.kt')+body('MagnifierContacts.kt')+body('BoundedHistory.kt')+body('RenderPolicy.kt')+body('net/WindowCaptureRetry.kt')+body('net/WindowCaptureFormat.kt').replace('dev.floatdesk.client.RenderPolicy','RenderPolicy')+body('PoseMath.kt')+'\n'+r'''
 fun main() {
  fun gate(thermal:Boolean=false,reserved:Boolean=false,hover:Boolean=false,ambiguous:Boolean=false)=

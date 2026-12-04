@@ -636,7 +636,7 @@ internal class DeskConnection(
                                 val text=String.format(java.util.Locale.ROOT,"Host CPU(core) %.0f%% RSS %.0fMiB free %.0fMiB GPU(proc) %s\nHost video %.1ffps %.1fMbps · %s",n("cpuPct") ?: 0.0,n("rssMiB") ?: 0.0,n("availableMiB") ?: 0.0,gpu,n("fps") ?: 0.0,n("mbps") ?: 0.0,stages)
                                 val value=detailDiagnostics.updateAndGet{it.copy(hostResources=text)};decoders[0]?.detailDebug(value);publishResources()
                             }
-                            WorkspaceInfo.parse(decoded.json)?.let {info->main.post {workspaceInfo.value=info;configurePresentation(screenSpacing)}}
+                            parseWorkspaceInfo(decoded.json)?.let {info->main.post {workspaceInfo.value=info;configurePresentation(screenSpacing)}}
                         }
                     }
                     is Packet.Cursor -> if(incoming.address==pendingRemote?.address && incoming.port==pendingRemote?.port) onCursor(decoded.fragment)

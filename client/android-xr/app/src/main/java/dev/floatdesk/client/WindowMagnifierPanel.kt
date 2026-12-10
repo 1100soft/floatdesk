@@ -88,14 +88,16 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
         fun usesChildAperture(requested:MagnifiedWindow)=companionOwnerId!=null && requested.spherical &&
             requested.mesh!=null && RenderPolicy.CustomMeshes
         val old=resources.rendered
-        fun canKeepGeometry(requested:MagnifiedWindow)=resources.entity!=null && when {
-            usesChildAperture(requested)->resources.baseGeometry?.let{canvas->
-                val scale=retainedPaneDepthScale(requested.pose,projectionEye,requireNotNull(canvas.mesh))
-                val (width,height)=companionApertureSize(requested.width,requested.height,scale)
-                width<=canvas.width && height<=canvas.height
-            }==true
-            savedPaneSize!=null->resources.authoredSize==authoredSize
-            else->sameNativePaneExtent(old,requested)
+        fun canKeepGeometry(requested:MagnifiedWindow): Boolean {
+            val childApertureFits: (() -> Boolean)? = if(usesChildAperture(requested)) ({
+                resources.baseGeometry?.let{canvas->
+                    val scale=retainedPaneDepthScale(requested.pose,projectionEye,requireNotNull(canvas.mesh))
+                    val (width,height)=companionApertureSize(requested.width,requested.height,scale)
+                    width<=canvas.width && height<=canvas.height
+                }==true
+            }) else null
+            return canReuseNativePane(resources.entity!=null,old,requested,savedPaneSize!=null,
+                resources.authoredSize,authoredSize,childApertureFits)
         }
         val queuedPlacement=requestPlacement(initial)
         var ticket:Long?=null
@@ -195,15 +197,14 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 while(!connection.tryNativeMeshUpdate(uploadBytes,::createSurface))delay(32)
                 val entity=checkNotNull(resources.entity)
                 // Initialize the backing before a producer can encounter a 1×1 placeholder.
-                if(target.mesh?.planar==false)delay(32)
-                while(!connection.tryNativeMeshUpdate {
-                    NativeJournal.native(resources.tag(),"texture-size","size=${pixelSize.first}x${pixelSize.second}"){
-                        entity.setSurfacePixelDimensions(IntSize2d(pixelSize.first,pixelSize.second))
+                initializePaneTexture(target.mesh?.planar==false,::delay) {
+                    connection.tryNativeMeshUpdate {
+                        NativeJournal.native(resources.tag(),"texture-size","size=${pixelSize.first}x${pixelSize.second}"){
+                            entity.setSurfacePixelDimensions(IntSize2d(pixelSize.first,pixelSize.second))
+                        }
+                        true
                     }
-                    true
-                })delay(32)
-                // The collider and producer must wait for the final texture mutation.
-                delay(32)
+                }
                 check(resources.lifecycle.textureSettled()){"Native surface left texture initialization out of order"}
                 if(!receiveInput || target.mesh?.planar==false)NativeJournal.native(resources.tag(),"collider-disable","target=video"){SurfaceInput.disableCollider(entity)}
                 if(receiveInput && target.mesh?.planar!=false){
@@ -531,6 +532,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                         if(active){
                             movingNow.value(true)
                         }else{
+                            android.util.Log.i("FloatdeskLayout","op=resize_release pane=${resources.journalKey} owner=${resources.journalOwner} factor=$factor start=${start.width}x${start.height} scale=${resources.presentationScale}")
                             if(kotlin.math.abs(factor-1f)>.0001f){
                                 val authored=windowNow.value ?: start
                                 placementNow.value(resizedMagnifier(authored,factor),true)

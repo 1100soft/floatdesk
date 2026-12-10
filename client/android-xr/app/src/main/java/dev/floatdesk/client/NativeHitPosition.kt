@@ -1,0 +1,12 @@
+package dev.floatdesk.client
+
+import androidx.xr.runtime.math.Vector3
+import androidx.xr.scenecore.PixelDensity
+
+internal fun eventMeters(point: Vector3, pixelDensity: PixelDensity): FloatArray {
+    return floatArrayOf(
+        pixelDensity.convertPixelsToMeters(point.x),
+        pixelDensity.convertPixelsToMeters(point.y),
+        pixelDensity.convertPixelsToMeters(point.z),
+    )
+}

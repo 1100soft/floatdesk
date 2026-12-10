@@ -37,7 +37,7 @@ The app must work in any body orientation (user direction, 29 November 2026). Th
   - Layout Align and the alignment phase of Auto use the same orientation. They face each pane toward the viewer using the origin’s axes projected onto the pane’s tangent plane.
   - Reset desktop moves the saved seat to the viewer and rotates the whole arrangement around that point until the origin is on the viewer’s forward ray. Preserve authored sizes, radial distances and the projected layout in the transported frame. Clear desktop focus framing.
   - Loading a saved layout restores the objects around the current origin, not the origin's old world position.
-  - Reset support objects gives the same result regardless of head position, and includes hidden objects.
+  - Reset support objects gives the same result regardless of head position, and includes hidden objects. Size visible magnifiers using their presented capture aspect. Hidden magnifiers use their saved aspect.
   - Saved layouts from before this change are discarded.
   - The room-anchor option is removed.
   - Not yet met: the origin is often not centered after a restart or wake, support objects drift on their own (especially in low light), saved layouts do not restore correctly, and Reset support often leaves objects out of place.

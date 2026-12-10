@@ -9,8 +9,6 @@ def marker(source,text,start=0):
         raise SystemExit(f"{Path(sys.argv[0]).name}: splice marker {text!r} is missing from production source. "
                          "A declaration was moved or renamed; point the check at its new location.")
     return at
-def application_sources():
-    return '\n'.join((ROOT/name).read_text() for name in ('MainActivity.kt','WorkspaceRuntime.kt','DesktopScene.kt','WorkspaceInteraction.kt'))
 def kotlin_body(name):
     """Include a whole Kotlin file in a check's package with its platform substitutes."""
     source = (ROOT / name).read_text()

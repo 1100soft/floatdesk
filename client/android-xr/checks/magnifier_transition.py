@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from production_sources import kotlin_body,marker,submitted_desktop
+from production_sources import kotlin_body,submitted_desktop
 
 root = Path(__file__).parents[1] / 'app/src/main/java/dev/floatdesk/client'
 panel = (root / 'WindowMagnifierPanel.kt').read_text()
@@ -14,24 +14,36 @@ assert 'curvedInput?.detach()' in panel
 assert panel.count('.updateGeometry(') == 1
 assert 'forSphericalAperture' in panel
 assert 'transparentFit=sphericalFit' in panel
-create = marker(panel,'connection.tryNativeMeshUpdate(uploadBytes,::createSurface)')
-settled = marker(panel,'resources.lifecycle.textureSettled()',create)
-texture_init = panel[create:settled]
-assert 'regionId' not in texture_init
-resize_gate = marker(texture_init,'connection.tryNativeMeshUpdate {')
-assert marker(texture_init,'if(target.mesh?.planar==false)delay(32)') < resize_gate
-marker(texture_init,'setSurfacePixelDimensions',resize_gate)
 assert panel.count('setSurfacePixelDimensions') == 1
 assert 'if(regionId!=null)connection.deferNativeMeshUpdates()' in panel
 assert 'transientSurface && regionId==null' in panel
-assert 'resources.authoredSize==authoredSize' in panel
-assert 'val authoredSize=savedPaneSize' in panel
-code = 'import kotlin.math.abs\n' + submitted_desktop() + kotlin_body('FocusRect.kt') + kotlin_body('SubmittedSurfaces.kt') + '''
+code = 'import kotlin.math.abs\nimport kotlin.coroutines.*\n' + kotlin_body('PaneTextureInitialization.kt') + submitted_desktop() + kotlin_body('FocusRect.kt') + kotlin_body('SubmittedSurfaces.kt') + '''
 internal class Pose
 internal class MonitorMesh
 internal data class MagnifiedWindow(val width:Float,val height:Float,val spherical:Boolean)
 ''' + kotlin_body('NativePaneReuse.kt') + '''
 fun main() {
+    for (curved in listOf(false, true)) {
+        val events = mutableListOf<String>()
+        var attempts = 0
+        val initialize: suspend () -> Unit = {
+            initializePaneTexture(curved, { events += "wait $it" }) {
+                events += "size"
+                ++attempts == 2
+            }
+        }
+        var completed = false
+        initialize.startCoroutine(object : Continuation<Unit> {
+            override val context = EmptyCoroutineContext
+            override fun resumeWith(result: Result<Unit>) {
+                result.getOrThrow()
+                completed = true
+            }
+        })
+        check(completed)
+        val expected = listOf("size", "wait 32", "size", "wait 32")
+        check(events == if (curved) listOf("wait 32") + expected else expected)
+    }
     val (width,height)=companionApertureSize(.4f,.8f,.5f)
     check(width==.8f && height==1.6f)
     check(width*.5f==.4f && height*.5f==.8f)
@@ -45,6 +57,17 @@ fun main() {
         check(!sameNativePaneExtent(pane,pane.copy(spherical=!curved)))
         check(!sameNativePaneExtent(null,pane))
     }
+    val pane = MagnifiedWindow(1.2f, .8f, true)
+    val smaller = pane.copy(width = .8f)
+    val saved = 1200 to 800
+    val resized = 800 to 800
+    check(!canReuseNativePane(false, pane, pane, true, saved, saved) { error("no surface") })
+    check(canReuseNativePane(true, pane, smaller, true, saved, saved, null))
+    check(!canReuseNativePane(true, pane, pane, true, saved, resized, null))
+    check(!canReuseNativePane(true, pane, smaller, false, saved, saved, null))
+    check(canReuseNativePane(true, pane, pane, false, saved, resized, null))
+    check(canReuseNativePane(true, pane, smaller, true, saved, resized) { true })
+    check(!canReuseNativePane(true, pane, pane, true, saved, saved) { false })
     var revisions=0
     val registry=SubmittedSurfaces { revisions++ }
     val desktopOwner=Any()

@@ -16,11 +16,10 @@ assert 'forSphericalAperture' in panel
 assert 'transparentFit=sphericalFit' in panel
 assert panel.count('setSurfacePixelDimensions') == 1
 assert 'if(regionId!=null)connection.deferNativeMeshUpdates()' in panel
-assert 'transientSurface && regionId==null' in panel
 code = 'import kotlin.math.abs\nimport kotlin.coroutines.*\n' + kotlin_body('PaneTextureInitialization.kt') + submitted_desktop() + kotlin_body('FocusRect.kt') + kotlin_body('SubmittedSurfaces.kt') + '''
 internal class Pose
 internal class MonitorMesh
-internal data class MagnifiedWindow(val width:Float,val height:Float,val spherical:Boolean)
+internal data class MagnifiedWindow(val width:Float,val height:Float,val spherical:Boolean,val sourceWidth:Int=960,val sourceHeight:Int=540)
 ''' + kotlin_body('NativePaneReuse.kt') + '''
 fun main() {
     for (curved in listOf(false, true)) {
@@ -68,6 +67,13 @@ fun main() {
     check(canReuseNativePane(true, pane, pane, false, saved, resized, null))
     check(canReuseNativePane(true, pane, smaller, true, saved, resized) { true })
     check(!canReuseNativePane(true, pane, pane, true, saved, saved) { false })
+    check(transientPaneDelayMs(false, null, null, pane) == 0L)
+    check(transientPaneDelayMs(false, 42L, null, pane) == 0L)
+    check(transientPaneDelayMs(true, null, pane, pane) == 80L)
+    check(transientPaneDelayMs(true, 42L, null, pane) == 320L)
+    check(transientPaneDelayMs(true, 42L, pane, pane.copy(sourceWidth = 1280)) == 320L)
+    check(transientPaneDelayMs(true, 42L, pane, pane.copy(sourceHeight = 720)) == 320L)
+    check(transientPaneDelayMs(true, 42L, pane, smaller) == 0L)
     var revisions=0
     val registry=SubmittedSurfaces { revisions++ }
     val desktopOwner=Any()

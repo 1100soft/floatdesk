@@ -37,3 +37,13 @@ internal fun retainedChildSlots(previous:List<Long?>,children:List<Long>):List<L
 internal fun companionApertureSize(
     requestedWidth: Float, requestedHeight: Float, presentationScale: Float,
 ): Pair<Float, Float> = requestedWidth / presentationScale to requestedHeight / presentationScale
+
+/** Give transient captures time to settle before committing a new canvas. */
+internal fun transientPaneDelayMs(
+    transient: Boolean, regionId: Long?, current: MagnifiedWindow?, requested: MagnifiedWindow,
+): Long = when {
+    !transient -> 0
+    regionId == null -> 80
+    current == null || current.sourceWidth != requested.sourceWidth || current.sourceHeight != requested.sourceHeight -> 320
+    else -> 0
+}

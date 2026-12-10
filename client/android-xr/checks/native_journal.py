@@ -5,9 +5,9 @@ import subprocess
 import sys
 import tempfile
 
-source=(Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client/NativeJournal.kt').read_text()
-assert 'import android' not in source and 'import androidx' not in source, 'NativeJournal must stay platform-free'
-main='''
+source=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client/NativeJournal.kt'
+main='''package dev.floatdesk.client
+
 fun main() {
     var now=1000L
     val lines=mutableListOf<String>()
@@ -63,7 +63,7 @@ fun main() {
 '''
 lib=Path(sys.argv[1]);stdlib=next(lib.glob('kotlin-stdlib-*.jar'))
 with tempfile.TemporaryDirectory(prefix='floatdesk-journal-') as temp:
-    code=Path(temp)/'NativeJournalCheck.kt';code.write_text(source.split('\n',1)[1]+main)
-    subprocess.run(['java','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(code)],check=True)
-    subprocess.run(['java','-cp',temp+':'+str(stdlib),'NativeJournalCheckKt'],check=True)
+    code=Path(temp)/'NativeJournalCheck.kt';code.write_text(main)
+    subprocess.run(['java','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(code),str(source)],check=True)
+    subprocess.run(['java','-cp',temp+':'+str(stdlib),'dev.floatdesk.client.NativeJournalCheckKt'],check=True)
 print('Passed: native journal')

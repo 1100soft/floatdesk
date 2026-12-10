@@ -313,7 +313,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         if(workspace.layoutModeActive)return@LaunchedEffect
         val rect=reply.rect
         if(!reply.ok || rect==null) {gestureNote=reply.message.ifEmpty{"Could not focus target"};return@LaunchedEffect}
-        val displayed=connection.presentedDesktopMapping(index)?.displayBounds(rect) ?: return@LaunchedEffect
+        val mapping=submittedSurfaces.desktop(index)?.sourceMapping ?: connection.directDesktopMapping(index)
+        val displayed=mapping?.displayBounds(rect) ?: return@LaunchedEffect
         val screen=workspace.monitorAt(index) ?: return@LaunchedEffect
         val head=store.viewerReference ?: displayHead.get() ?: return@LaunchedEffect
         val viewer=Pose(handTracking.points["VIEWER"]?.copyOf() ?: head.position.copyOf(),head.rotation.copyOf())
@@ -420,10 +421,9 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 if(target.paneKey!=null)return null
                 val info=connection.workspaceInfo.value ?: return null
                 val source=info.windows.firstOrNull{it.id==target.id} ?: return null
-                val desktop=submittedSurfaces.desktop(0) ?: return null;val b=info.bounds() ?: return null
-                val bounds=FocusRect((source.x-b[0]).toFloat()/b[2],(source.y-b[1]).toFloat()/b[3],
-                    (source.x+source.width-b[0]).toFloat()/b[2],(source.y+source.height-b[1]).toFloat()/b[3])
-                val top=connection.presentedDesktopMapping(0)?.displayPieces(bounds)?.minWithOrNull(
+                val desktop=submittedSurfaces.desktop(0) ?: return null
+                val bounds=FocusRect(source.x.toFloat(),source.y.toFloat(),(source.x+source.width).toFloat(),(source.y+source.height).toFloat())
+                val top=desktop.sourceMapping?.displayPixelPieces(bounds)?.minWithOrNull(
                     compareBy<FocusRect>{it.top}.thenByDescending{it.right-it.left}) ?: return null
                 fun at(u:Float)=transformPoint(desktop.pose,pointerSurfacePoint(PointerTarget(0,u,top.top,FloatArray(3)),
                     desktop.width,desktop.height,desktop.mesh))
@@ -1506,13 +1506,9 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 var keyCue:dev.floatdesk.client.media.VideoKeyLabel?=null
                 if(index==0 && keyLabel!=null && focusInfo!=null && mapping!=null){
                     val typed=focusInfo.windows.firstOrNull{it.id==connection.typingWindow}
-                    val bounds=mapping.sourceBounds
-                    if(typed!=null && bounds!=null && bounds.right>bounds.left && bounds.bottom>bounds.top){
-                        val width=bounds.right-bounds.left
-                        val height=bounds.bottom-bounds.top
-                        val rect=FocusRect((typed.x-bounds.left)/width,(typed.y-bounds.top)/height,
-                            (typed.x+typed.width-bounds.left)/width,(typed.y+typed.height-bounds.top)/height)
-                        mapping.displayPieces(rect).maxByOrNull{visible->
+                    if(typed!=null){
+                        val rect=FocusRect(typed.x.toFloat(),typed.y.toFloat(),(typed.x+typed.width).toFloat(),(typed.y+typed.height).toFloat())
+                        mapping.displayPixelPieces(rect).maxByOrNull{visible->
                             (visible.right-visible.left)*(visible.bottom-visible.top)
                         }?.let{keyCue=dev.floatdesk.client.media.VideoKeyLabel(keyLabel,it)}
                     }

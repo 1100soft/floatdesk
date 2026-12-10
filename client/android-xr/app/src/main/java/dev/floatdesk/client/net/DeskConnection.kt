@@ -446,6 +446,9 @@ internal class DeskConnection(
         return renderer.presentedMapping(output)
     }
 
+    fun directDesktopMapping(index:Int):ScreenPresentation? =
+        decoders[index]?.takeIf{it.windowRenderer()==null}?.let{screenPresentation.get()}
+
     fun desktopPoint(monitor:Int,u:Float,v:Float):Pair<Float,Float>? =
         if(monitors.value.size==1 && monitor==0)presentedDesktopMapping(monitor)?.desktopPoint(u,v) else u to v
 

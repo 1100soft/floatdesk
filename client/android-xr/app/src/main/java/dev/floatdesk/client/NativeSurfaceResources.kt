@@ -18,8 +18,8 @@ internal fun nativeVideoMesh(geometry:VideoGeometry):SurfaceEntity.Shape{
 }
 
 @android.annotation.SuppressLint("RestrictedApi")
-internal fun journalShape(tag:NativeTag,shape:SurfaceEntity.Shape)=
-    if(shape is SurfaceEntity.Shape.CustomMesh)NativeJournal.shape(tag,"mesh",shape.leftEye.positions.capacity()/3) else NativeJournal.shape(tag,"quad",4)
+internal fun journalShape(tag:NativeTag,shape:SurfaceEntity.Shape,detail:()->String={""})=
+    if(shape is SurfaceEntity.Shape.CustomMesh)NativeJournal.shape(tag,"mesh",shape.leftEye.positions.capacity()/3,detail) else NativeJournal.shape(tag,"quad",4,detail)
 
 @android.annotation.SuppressLint("RestrictedApi")
 internal fun nativeShapeUploadBytes(shape:SurfaceEntity.Shape):Long {

@@ -40,7 +40,7 @@ internal object NativeJournal {
     }
 
     /** Full lines only when a surface's generation, shape kind or vertex count changes; otherwise a count summary at most once per interval. */
-    fun shape(tag:NativeTag,kind:String,vertices:Int){
+    fun shape(tag:NativeTag,kind:String,vertices:Int,detail:()->String={""}){
         val signature="${tag.generation}:$kind:$vertices"
         val summary=synchronized(this){
             if(shapes.put(tag.pane,signature)!=signature)null else {
@@ -51,7 +51,10 @@ internal object NativeJournal {
                 repeats.entries.joinToString(","){"${it.key}=${it.value}"}.also{repeats.clear()}
             }
         }
-        if(summary==null)record(tag,"shape","kind=$kind vertices=$vertices") else append("${prefix()} op=shape-summary counts=$summary")
+        if(summary==null){
+            val extra=detail()
+            record(tag,"shape","kind=$kind vertices=$vertices"+if(extra.isEmpty())"" else " $extra")
+        }else append("${prefix()} op=shape-summary counts=$summary")
     }
 
     private var liveVideoSurfaces=0

@@ -77,10 +77,10 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.util.concurrent.atomic.AtomicReference
 
-private fun focusOutlines(targets:List<FocusTarget>, info:dev.floatdesk.client.net.WorkspaceInfo, spacing:Float):dev.floatdesk.client.media.VideoAim {
+private fun focusOutlines(targets:List<FocusTarget>, mapping:dev.floatdesk.client.media.ScreenPresentation):dev.floatdesk.client.media.VideoAim {
     val segments=ArrayList<Float>()
     val colors=ArrayList<Float>()
-    for(target in targets)for(rect in info.visibleRects(target.rect,spacing)){
+    for(target in targets)for(rect in mapping.displayPieces(target.rect)){
         val rgb=if(target.windowId==null)listOf(.4236f,.9777f,1f) else listOf(.757f,.502f,1f)
         segments.addAll(listOf(rect.left,rect.top,rect.right,rect.top,rect.right,rect.top,rect.right,rect.bottom,
             rect.right,rect.bottom,rect.left,rect.bottom,rect.left,rect.bottom,rect.left,rect.top))
@@ -1497,7 +1497,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             val referenceTargets=if(referenceFocusEnabled && !gestureBlocked)
                 focusHover.filterKeys{focusContacts[it]?.spaceKey=="reference"}.values.flatMap{listOfNotNull(it.screen,it.window)}.distinct()
                 else emptyList()
-            referenceInk.set(if(focusInfo==null)dev.floatdesk.client.media.VideoAim() else focusOutlines(referenceTargets,focusInfo,workspace.screenSpacing))
+            referenceInk.set(referenceMapping?.let{focusOutlines(referenceTargets,it)} ?: dev.floatdesk.client.media.VideoAim())
             val keyLabel=connection.typingLabel(handTracking.nowMs)
             for((index,placement) in workspace.layouts[workspace.activeLayout].orEmpty().withIndex()) {
                 val segments=ArrayList<Float>();val colors=ArrayList<Float>()

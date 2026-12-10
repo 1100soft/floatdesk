@@ -128,6 +128,10 @@ The next wearer run on 4 December recovered from full standby. Android logged a 
 
 Headset wake from `Asleep` began at 16:11:22.180 headset time. PID 25677 resumed at 16:11:29.224 and aborted at 16:11:30.238. Filament reported 3,897,904 bytes used and 752,176 bytes of overflow. Reference ticket 19 retired generation 3, created the curved generation 4 canvas, set its texture size, disabled the video collider and began creating the separate curved collider 3 ms before the abort. Other pane replacements were queued. The reference had yet to present. This is a captured recurrence near collider creation within a serialized replacement. The journal does not identify which preceding renderer commands filled the buffer. Report: `.agent-artifacts/crash-reports/xr-crash-20261204-131915-pid25677.txt`.
 
+## Context-menu and wake crash reports, 10 December 2026
+
+The wearer reports repeated crashes around magnified context menus and sleep resume. The latest retained Floatdesk crash, PID 3506 at 12:33:35 headset log time, was a Filament backend CommandStream overflow during flush. Filament reported 4,530,224 bytes used and 1,384,496 bytes of overflow. No matching native journal or activity context survived in the main buffer, so this report cannot associate that abort with either wearer route. Report: `.agent-artifacts/crash-reports/xr-crash-20261210-112434-pid3506.txt`.
+
 ## Reported routes to keep in the device matrix
 
 - Open and close Workspace, especially while a curved pane is visible. Enter Layout with guides and resize handles active. Toggle diagnostics during active streaming.

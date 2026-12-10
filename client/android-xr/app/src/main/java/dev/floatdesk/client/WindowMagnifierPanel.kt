@@ -63,11 +63,8 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
         hoverNow.value("LEFT",null);hoverNow.value("RIGHT",null);clearPointerHover()
         fun surfaceMode(value:MagnifiedWindow)=if(value.spherical==projectionMode)value else value.copy(spherical=projectionMode,mesh=null)
         val initial=window?.takeIf{(desktopMirror || it.id>0L) && it.sourceWidth>0 && it.sourceHeight>0}?.let(::surfaceMode) ?: return@LaunchedEffect
-        if(transientSurface && regionId==null)delay(80)
-        // Captured children can announce provisional dimensions several frames
-        // before the final ones. Cancel obsolete mesh allocations when they do.
-        if(transientSurface && regionId!=null &&
-            resources.rendered?.let{it.sourceWidth!=initial.sourceWidth || it.sourceHeight!=initial.sourceHeight}!=false)delay(320)
+        val captureSettle=transientPaneDelayMs(transientSurface,regionId,resources.rendered,initial)
+        if(captureSettle>0)delay(captureSettle)
         while(connection.thermalPaused.value)delay(100)
         var initialViewer=viewer.get()
         while(initialViewer==null){withFrameNanos{};initialViewer=viewer.get()}
@@ -85,8 +82,8 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
             return if(foregroundOwnerKey!=null)fitForeground(frame,projectionEye)
                 else if(companionOwnerId!=null)frame else placePaneInsideDesktop(frame,projectionEye,tracking.desktopSphereRadius)
         }
-        fun usesChildAperture(requested:MagnifiedWindow)=companionOwnerId!=null && requested.spherical &&
-            requested.mesh!=null && RenderPolicy.CustomMeshes
+        fun usesChildAperture(requested:MagnifiedWindow)=usesRetainedPaneAperture(
+            companionOwnerId!=null,requested.spherical,requested.mesh!=null,RenderPolicy.CustomMeshes)
         val old=resources.rendered
         fun canKeepGeometry(requested:MagnifiedWindow): Boolean {
             val childApertureFits: (() -> Boolean)? = if(usesChildAperture(requested)) ({
@@ -132,12 +129,11 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                     "child canvas replace owner=$captureId child=$regionId previous=${old?.id} generation=${resources.generation} requested=${requested.width}x${requested.height}")
                 resources.detachSurface()
             }
-            val sphericalFit=(savedPaneSize!=null || childAperture) && requested.spherical && requested.mesh!=null && RenderPolicy.CustomMeshes
+            val sphericalFit=usesRetainedPaneAperture(
+                savedPaneSize!=null || childAperture,requested.spherical,requested.mesh!=null,RenderPolicy.CustomMeshes)
             val baseCanvas=if(sphericalFit){
                 resources.baseGeometry ?: run {
-                    val contentExtent=maxOf(requested.width,requested.height)
-                    val extent=if(childAperture)maxOf(contentExtent*1.5f,requested.units*1.25f)
-                        else contentExtent+.01f*requested.units
+                    val extent=retainedPaneCanvasExtent(requested.width,requested.height,requested.units,childAperture)
                     val eye=viewerInMonitor(projectionEye.position,requested.pose.position,requested.pose.rotation)
                     requested.copy(width=extent,height=extent,mesh=MonitorMesh(extent,extent,eye,columns=32,rows=20))
                 }
@@ -189,6 +185,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                     }catch(failure:Throwable){resources.lifecycle.allocationFailed();throw failure}
                     resources.lifecycle.allocated()
                     resources.entity=entity
+                    NativeJournal.record(resources.tag(),"created","target=video entity=${System.identityHashCode(entity)} shape=${System.identityHashCode(initialShape)}")
                     resources.countRetired=NativeJournal.videoAllocated(resources.tag())
                     resources.baseGeometry=baseCanvas ?: target
                     resources.show(entity,"video",false)
@@ -310,7 +307,10 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
             resources.authoredSize=authoredSize
             placementNow.value(initialPresentation,false)
             val base=resources.baseGeometry ?: target
-            entity.parent=root;entity.setPose(targetPose)
+            NativeJournal.native(resources.tag(),"parent","target=video entity=${System.identityHashCode(entity)} parent=${System.identityHashCode(root)}"){
+                entity.parent=root
+            }
+            entity.setPose(targetPose)
             val submittedScale=if(savedPaneSize!=null && !sphericalFit)
                 Vector3(target.width/base.width,target.height/base.height,1f) else Vector3(1f,1f,1f)
             entity.setScale(submittedScale*initialPresentationScale)
@@ -351,14 +351,18 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 submittedSurfaces.update(resources,pane,shown && resources.visible)
             }
             if(!desktopMirror)check(resources.lifecycle.attachProducer()){"Producer attached before texture initialization"}
-            if(!desktopMirror)resources.stream=NativeJournal.native(resources.tag(),"producer-attach","source=${captureId ?: target.id}"){connection.windowCaptures.attach(captureId ?: target.id,entity.getSurface(),{
+            if(!desktopMirror){
+                val output=entity.getSurface()
+                resources.stream=NativeJournal.native(resources.tag(),"producer-attach","source=${captureId ?: target.id} entity=${System.identityHashCode(entity)} output=${System.identityHashCode(output)} capture_epoch=$captureEpoch stream_generation=$generation"){connection.windowCaptures.attach(captureId ?: target.id,output,{
                 if(resources.generation==generation && !entity.isDisposed && resources.lifecycle.present()){
                     if(regionId!=null)connection.deferNativeMeshUpdates()
-                    NativeJournal.record(resources.tag(),"presented","window=${target.id}")
+                    val frame=resources.stream?.presentedFrame()
+                    NativeJournal.record(resources.tag(),"presented","window=${target.id} entity=${System.identityHashCode(entity)} output=${System.identityHashCode(output)} pts=${frame?.pts} source_size=${frame?.source?.width}x${frame?.source?.height}")
                     shown=true;retryPolicy.reset();failureToken=0;resources.visible=true;resources.hasFrame=true;resources.show(entity,"video",true);resources.curvedInput?.entity?.let{resources.show(it,"collider",true)};publishForeground();android.util.Log.i("Floatdesk","pane ready key=$topologyKey id=${target.id}");readyNow.value()}
             },{message->if(resources.generation==generation){resources.visible=false;submittedSurfaces.withdraw(resources);if(!retainLastFrame || !resources.hasFrame)resources.show(entity,"video",false);hoverNow.value("LEFT",null);hoverNow.value("RIGHT",null);clearPointerHover();errorNow.value(message);failureToken++}},regionId=regionId,previewBounds=previewBounds,transparentFit=sphericalFit,
                 aperture=if(childAperture && baseCanvas!=null)target.width/baseCanvas.width to target.height/baseCanvas.height else null,
                 expectedRegionSize=if(regionId!=null)target.sourceWidth to target.sourceHeight else null)}
+            }
             fun updateStreamFrame(pane:MagnifiedWindow){
                 val canvasWidth=baseCanvas?.width ?: (pane.width+.01f*pane.units)
                 val canvasHeight=baseCanvas?.height ?: (pane.height+.01f*pane.units)
@@ -633,7 +637,10 @@ private class MagnifierResources(val curved:Boolean):AutoCloseable{
             // Retained, not disposed: the scene may still reference the material.
             override fun releaseGeometry(){
                 val retained=!surface.isDisposed
-                if(retained){show(surface,"video",false);surface.parent=null}
+                if(retained){
+                    show(surface,"video",false)
+                    NativeJournal.native(tag(),"unparent","target=video entity=${System.identityHashCode(surface)}"){surface.parent=null}
+                }
                 countRetired?.invoke(retained)
                 countRetired=null
             }

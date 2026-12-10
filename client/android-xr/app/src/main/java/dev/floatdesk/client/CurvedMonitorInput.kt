@@ -48,12 +48,12 @@ internal class CurvedMonitorInput private constructor(
         if(closed)return
         closed=true
         if(!entity.isDisposed){
-            NativeJournal.record(tag,"collider-detach","target=collider retained=true")
+            NativeJournal.record(tag,"collider-detach","target=collider retained=true entity=${System.identityHashCode(entity)}")
             entity.removeComponent(pointer)
             entity.removeComponent(component)
             NativeJournal.noteEnabled(tag,"collider",false)
             entity.setEnabled(false)
-            entity.parent=null
+            NativeJournal.native(tag,"unparent","target=collider entity=${System.identityHashCode(entity)}"){entity.parent=null}
         }
     }
 
@@ -94,6 +94,7 @@ internal class CurvedMonitorInput private constructor(
             try {
                 val created = NativeJournal.native(tag,"create","target=collider grid=${columns}x$rows"){GltfModelEntity.create(session, model, parent = parent)}
                 entity = created
+                NativeJournal.record(tag,"created","target=collider entity=${System.identityHashCode(created)} host=${System.identityHashCode(parent)} model=${System.identityHashCode(model)}")
                 updateMeshPatches(created,mesh,columns,rows,width,height)
                 val component = NativeMonitorInput.create(session, listener)
                 NativeJournal.native(tag,"collider-attach","target=collider"){check(created.addComponent(component)) { "Could not attach curved monitor interaction" }}

@@ -74,6 +74,14 @@ fun main() {
     check(transientPaneDelayMs(true, 42L, pane, pane.copy(sourceWidth = 1280)) == 320L)
     check(transientPaneDelayMs(true, 42L, pane, pane.copy(sourceHeight = 720)) == 320L)
     check(transientPaneDelayMs(true, 42L, pane, smaller) == 0L)
+    check(usesRetainedPaneAperture(true, true, true, true))
+    check(!usesRetainedPaneAperture(false, true, true, true))
+    check(!usesRetainedPaneAperture(true, false, true, true))
+    check(!usesRetainedPaneAperture(true, true, false, true))
+    check(!usesRetainedPaneAperture(true, true, true, false))
+    check(abs(retainedPaneCanvasExtent(.4f, .8f, 1f, false) - .81f) < .00001f)
+    check(retainedPaneCanvasExtent(.4f, .8f, 1f, true) == 1.25f)
+    check(retainedPaneCanvasExtent(.4f, 2f, 1f, true) == 3f)
     var revisions=0
     val registry=SubmittedSurfaces { revisions++ }
     val desktopOwner=Any()

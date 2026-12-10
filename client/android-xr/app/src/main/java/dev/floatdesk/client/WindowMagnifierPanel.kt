@@ -82,8 +82,8 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
             return if(foregroundOwnerKey!=null)fitForeground(frame,projectionEye)
                 else if(companionOwnerId!=null)frame else placePaneInsideDesktop(frame,projectionEye,tracking.desktopSphereRadius)
         }
-        fun usesChildAperture(requested:MagnifiedWindow)=companionOwnerId!=null && requested.spherical &&
-            requested.mesh!=null && RenderPolicy.CustomMeshes
+        fun usesChildAperture(requested:MagnifiedWindow)=usesRetainedPaneAperture(
+            companionOwnerId!=null,requested.spherical,requested.mesh!=null,RenderPolicy.CustomMeshes)
         val old=resources.rendered
         fun canKeepGeometry(requested:MagnifiedWindow): Boolean {
             val childApertureFits: (() -> Boolean)? = if(usesChildAperture(requested)) ({
@@ -129,12 +129,11 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                     "child canvas replace owner=$captureId child=$regionId previous=${old?.id} generation=${resources.generation} requested=${requested.width}x${requested.height}")
                 resources.detachSurface()
             }
-            val sphericalFit=(savedPaneSize!=null || childAperture) && requested.spherical && requested.mesh!=null && RenderPolicy.CustomMeshes
+            val sphericalFit=usesRetainedPaneAperture(
+                savedPaneSize!=null || childAperture,requested.spherical,requested.mesh!=null,RenderPolicy.CustomMeshes)
             val baseCanvas=if(sphericalFit){
                 resources.baseGeometry ?: run {
-                    val contentExtent=maxOf(requested.width,requested.height)
-                    val extent=if(childAperture)maxOf(contentExtent*1.5f,requested.units*1.25f)
-                        else contentExtent+.01f*requested.units
+                    val extent=retainedPaneCanvasExtent(requested.width,requested.height,requested.units,childAperture)
                     val eye=viewerInMonitor(projectionEye.position,requested.pose.position,requested.pose.rotation)
                     requested.copy(width=extent,height=extent,mesh=MonitorMesh(extent,extent,eye,columns=32,rows=20))
                 }

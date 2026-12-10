@@ -546,6 +546,11 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                         }
                         Log.i("FloatdeskLayout","op=palm_result action=$action applied=${reset!=null && reset!==workspace}")
                         if(reset!=null && reset!==workspace){
+                            val before=workspace.fixedMagnifiers.associateBy{it.id}
+                            reset.fixedMagnifiers.forEach{next->
+                                val old=before[next.id]
+                                Log.i("FloatdeskLayout","op=reset_magnifier pane=${next.id} before=${old?.widthM}x${old?.heightM} after=${next.widthM}x${next.heightM} revision=${layoutPlacementRevision+1}")
+                            }
                             workspace=reset
                             layoutPlacementRevision++
                             systemPlacements.clear()

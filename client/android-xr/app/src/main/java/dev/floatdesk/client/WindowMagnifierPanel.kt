@@ -532,6 +532,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                         if(active){
                             movingNow.value(true)
                         }else{
+                            android.util.Log.i("FloatdeskLayout","op=resize_release pane=${resources.journalKey} owner=${resources.journalOwner} factor=$factor start=${start.width}x${start.height} scale=${resources.presentationScale}")
                             if(kotlin.math.abs(factor-1f)>.0001f){
                                 val authored=windowNow.value ?: start
                                 placementNow.value(resizedMagnifier(authored,factor),true)

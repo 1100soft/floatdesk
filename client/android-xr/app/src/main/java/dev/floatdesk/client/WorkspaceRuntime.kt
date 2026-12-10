@@ -77,10 +77,10 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.util.concurrent.atomic.AtomicReference
 
-private fun focusOutlines(targets:List<FocusTarget>, info:dev.floatdesk.client.net.WorkspaceInfo, spacing:Float):dev.floatdesk.client.media.VideoAim {
+private fun focusOutlines(targets:List<FocusTarget>, mapping:dev.floatdesk.client.media.ScreenPresentation):dev.floatdesk.client.media.VideoAim {
     val segments=ArrayList<Float>()
     val colors=ArrayList<Float>()
-    for(target in targets)for(rect in info.visibleRects(target.rect,spacing)){
+    for(target in targets)for(rect in mapping.displayPieces(target.rect)){
         val rgb=if(target.windowId==null)listOf(.4236f,.9777f,1f) else listOf(.757f,.502f,1f)
         segments.addAll(listOf(rect.left,rect.top,rect.right,rect.top,rect.right,rect.top,rect.right,rect.bottom,
             rect.right,rect.bottom,rect.left,rect.bottom,rect.left,rect.bottom,rect.left,rect.top))
@@ -313,7 +313,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         if(workspace.layoutModeActive)return@LaunchedEffect
         val rect=reply.rect
         if(!reply.ok || rect==null) {gestureNote=reply.message.ifEmpty{"Could not focus target"};return@LaunchedEffect}
-        val displayed=connection.presentedDesktopMapping(index)?.displayBounds(rect) ?: return@LaunchedEffect
+        val mapping=submittedSurfaces.desktop(index)?.sourceMapping ?: connection.directDesktopMapping(index)
+        val displayed=mapping?.displayBounds(rect) ?: return@LaunchedEffect
         val screen=workspace.monitorAt(index) ?: return@LaunchedEffect
         val head=store.viewerReference ?: displayHead.get() ?: return@LaunchedEffect
         val viewer=Pose(handTracking.points["VIEWER"]?.copyOf() ?: head.position.copyOf(),head.rotation.copyOf())
@@ -420,10 +421,9 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 if(target.paneKey!=null)return null
                 val info=connection.workspaceInfo.value ?: return null
                 val source=info.windows.firstOrNull{it.id==target.id} ?: return null
-                val desktop=submittedSurfaces.desktop(0) ?: return null;val b=info.bounds() ?: return null
-                val bounds=FocusRect((source.x-b[0]).toFloat()/b[2],(source.y-b[1]).toFloat()/b[3],
-                    (source.x+source.width-b[0]).toFloat()/b[2],(source.y+source.height-b[1]).toFloat()/b[3])
-                val top=connection.presentedDesktopMapping(0)?.displayPieces(bounds)?.minWithOrNull(
+                val desktop=submittedSurfaces.desktop(0) ?: return null
+                val bounds=FocusRect(source.x.toFloat(),source.y.toFloat(),(source.x+source.width).toFloat(),(source.y+source.height).toFloat())
+                val top=desktop.sourceMapping?.displayPixelPieces(bounds)?.minWithOrNull(
                     compareBy<FocusRect>{it.top}.thenByDescending{it.right-it.left}) ?: return null
                 fun at(u:Float)=transformPoint(desktop.pose,pointerSurfacePoint(PointerTarget(0,u,top.top,FloatArray(3)),
                     desktop.width,desktop.height,desktop.mesh))
@@ -1353,12 +1353,13 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             val dragPoses=grips.filterKeys{it=="LEFT" || it=="RIGHT"}.mapValues{(_,point)->HandAimPose(point,floatArrayOf(0f,0f,0f,1f))}
             val heldDragContact=if(windowGrab.engaged)windowDragRay.point(dragPoses) else null
             val focusContacts=heldDragContact?.let{mapOf(it)} ?: liveFocusContacts
+            val referenceMapping=submittedSurfaces.pane("reference")?.sourceMapping
             val dragPoint=heldDragContact?.second?.let{hit->
-                connection.presentedDesktopMapping(hit.monitor)?.extendedDesktopPoint(hit.u,hit.v)
+                referenceMapping?.extendedDesktopPoint(hit.u,hit.v)
             }
             val focusHover=if((workspace.focusMode || workspace.windowGrabMode) && focusInfo!=null)focusContacts.mapNotNull {(side,hit)->
                 if(hit.monitor!=0)return@mapNotNull null
-                connection.desktopPoint(hit.monitor,hit.u,hit.v)?.let{(u,v)->focusInfo.hover(u,v,capturedChildren)}?.let{side to it}
+                referenceMapping?.desktopPoint(hit.u,hit.v)?.let{(u,v)->focusInfo.hover(u,v,capturedChildren)}?.let{side to it}
             }.toMap() else emptyMap()
             // Gaze highlights only under system eye-and-hand aiming; with hand-only aiming the hand must hover.
             val eyeAiming=pointerControl.systemGazeEnabled
@@ -1496,35 +1497,34 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             val referenceTargets=if(referenceFocusEnabled && !gestureBlocked)
                 focusHover.filterKeys{focusContacts[it]?.spaceKey=="reference"}.values.flatMap{listOfNotNull(it.screen,it.window)}.distinct()
                 else emptyList()
-            referenceInk.set(if(focusInfo==null)dev.floatdesk.client.media.VideoAim() else focusOutlines(referenceTargets,focusInfo,workspace.screenSpacing))
+            referenceInk.set(referenceMapping?.let{focusOutlines(referenceTargets,it)} ?: dev.floatdesk.client.media.VideoAim())
             val keyLabel=connection.typingLabel(handTracking.nowMs)
             for((index,placement) in workspace.layouts[workspace.activeLayout].orEmpty().withIndex()) {
                 val segments=ArrayList<Float>();val colors=ArrayList<Float>()
+                val desktop=desktopSubmissions[index]
+                val mapping=desktop?.sourceMapping
                 var keyCue:dev.floatdesk.client.media.VideoKeyLabel?=null
-                if(index==0 && keyLabel!=null && focusInfo!=null){
+                if(index==0 && keyLabel!=null && focusInfo!=null && mapping!=null){
                     val typed=focusInfo.windows.firstOrNull{it.id==connection.typingWindow}
-                    val b=focusInfo.bounds()
-                    if(typed!=null && b!=null){
-                        val rect=FocusRect((typed.x-b[0]).toFloat()/b[2],(typed.y-b[1]).toFloat()/b[3],(typed.x+typed.width-b[0]).toFloat()/b[2],(typed.y+typed.height-b[1]).toFloat()/b[3])
-                        focusInfo.visibleRects(rect,workspace.screenSpacing).maxByOrNull{visible->
+                    if(typed!=null){
+                        val rect=FocusRect(typed.x.toFloat(),typed.y.toFloat(),(typed.x+typed.width).toFloat(),(typed.y+typed.height).toFloat())
+                        mapping.displayPixelPieces(rect).maxByOrNull{visible->
                             (visible.right-visible.left)*(visible.bottom-visible.top)
                         }?.let{keyCue=dev.floatdesk.client.media.VideoKeyLabel(keyLabel,it)}
                     }
                 }
                 if(index==0)connection.cursorWires["desktop"]?.let{wires->segments.addAll(wires.toList());repeat(wires.size/4){colors.addAll(listOf(.6f,.85f,1f))}}
                 val glow=connection.cursorLocation?.takeIf{index==0 && it.key=="desktop"}?.let{location->
-                    val mapping=connection.presentedDesktopMapping(index)
-                    mapping?.sourceBounds?.let{bounds->
-                        cursorSourceUv(location,bounds.left,bounds.top,bounds.right-bounds.left,bounds.bottom-bounds.top)
-                    }?.let{mapping.extendedDisplayPoint(it.first,it.second)}?.let{uv->
-                        val desktop=desktopSubmissions[index]
-                        val head=magnifierViewer.get()
-                        if(desktop==null || head==null)null else {
-                            val hit=PointerTarget(index,uv.first,uv.second,FloatArray(3))
-                            desktopContact(hit)?.let{point->
-                                videoCursorGlow(uv,FocusRect(0f,0f,1f,1f),desktop.width,desktop.height,distance(point,head.position))
-                            }
-                        }
+                    val submitted=desktop ?: return@let null
+                    val presented=submitted.sourceMapping ?: return@let null
+                    val bounds=presented.sourceBounds ?: return@let null
+                    val source=cursorSourceUv(location,bounds.left,bounds.top,bounds.right-bounds.left,bounds.bottom-bounds.top)
+                        ?: return@let null
+                    val uv=presented.extendedDisplayPoint(source.first,source.second) ?: return@let null
+                    val head=magnifierViewer.get() ?: return@let null
+                    val hit=PointerTarget(index,uv.first,uv.second,FloatArray(3))
+                    desktopContact(hit)?.let{point->
+                        videoCursorGlow(uv,FocusRect(0f,0f,1f,1f),submitted.width,submitted.height,distance(point,head.position))
                     }
                 }
                 connection.aimOverlay(index,dev.floatdesk.client.media.VideoAim(segments.toFloatArray(),floatArrayOf(),maxOf(2f,placement.pixelWidth*.001f),.85f,colors.toFloatArray(),keyCue,glow))

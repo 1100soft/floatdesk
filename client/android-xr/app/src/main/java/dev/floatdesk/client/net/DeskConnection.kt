@@ -277,6 +277,12 @@ internal class DeskConnection(
         submitDisplayRequest(id,monitorCommand(id,action,index,width,height),action==0)
     }
 
+    fun requestRemoveDisplay(name:String) {
+        if(lastAcceptedHello==0L || outgoing==null)return
+        val id=displayRequests.begin() ?: return
+        submitDisplayRequest(id,namedMonitorCommand(id,2,name,0,0),false)
+    }
+
     fun requestArrangement(positions:List<Pair<Int,Int>>) {
         if (lastAcceptedHello == 0L) return
         val info=workspaceInfo.value ?: return
@@ -411,8 +417,12 @@ internal class DeskConnection(
     private fun monitorCommand(id:Int,action:Int,index:Int,width:Int,height:Int):ByteArray {
         val info=workspaceInfo.value ?: return Protocol.monitorCommand(id,action,index,width,height)
         val name=info.screens.getOrNull(index)?.name ?: ""
-        return Protocol.workspace(org.json.JSONObject().put("type","command").put("requestId",id).put("action",action).put("name",name).put("width",width).put("height",height).toString())
+        return namedMonitorCommand(id,action,name,width,height)
     }
+
+    private fun namedMonitorCommand(id:Int,action:Int,name:String,width:Int,height:Int)=
+        Protocol.workspace(org.json.JSONObject().put("type","command").put("requestId",id)
+            .put("action",action).put("name",name).put("width",width).put("height",height).toString())
 
     @Synchronized
     fun attachSurface(index: Int, surface: Surface) {
@@ -436,6 +446,9 @@ internal class DeskConnection(
         return renderer.presentedMapping(output)
     }
 
+    fun directDesktopMapping(index:Int):ScreenPresentation? =
+        decoders[index]?.takeIf{it.windowRenderer()==null}?.let{screenPresentation.get()}
+
     fun desktopPoint(monitor:Int,u:Float,v:Float):Pair<Float,Float>? =
         if(monitors.value.size==1 && monitor==0)presentedDesktopMapping(monitor)?.desktopPoint(u,v) else u to v
 
@@ -443,26 +456,26 @@ internal class DeskConnection(
     @Synchronized
     fun projection(index:Int,value:ViewProjection?) {viewProjections[index]=value;decoders[index]?.projection(value)}
     internal val videoSurfaceTransactions=dev.floatdesk.client.VideoSurfaceTransactions()
-    private val retireDesktopSurfaces=object:Runnable {
+    private val retireVideoSurfaces=object:Runnable {
         override fun run() {
             if(videoSurfaceTransactions.pumpRetirements(android.os.SystemClock.uptimeMillis()))
                 main.postDelayed(this,32)
         }
     }
 
-    internal fun queueDesktopRetirement(tag:dev.floatdesk.client.NativeTag,retire:()->Unit) {
+    internal fun queueVideoRetirement(tag:dev.floatdesk.client.NativeTag,retire:()->Unit) {
         dev.floatdesk.client.NativeJournal.record(tag,"queued","operation=retire")
         videoSurfaceTransactions.enqueueRetirement { ticket->
             dev.floatdesk.client.NativeJournal.record(tag,"started","ticket=$ticket operation=retire")
             try {
                 retire()
             } catch(failure:Exception) {
-                Log.w("Floatdesk","Desktop surface retirement failed",failure)
+                Log.w("Floatdesk","Video surface retirement failed",failure)
             } finally {
                 dev.floatdesk.client.NativeJournal.record(tag,"settled","ticket=$ticket reason=retired settle_ms=${dev.floatdesk.client.VideoSurfaceTransactions.SettleMs}")
             }
         }
-        if(!main.hasCallbacks(retireDesktopSurfaces))main.post(retireDesktopSurfaces)
+        if(!main.hasCallbacks(retireVideoSurfaces))main.post(retireVideoSurfaces)
     }
     private val nativeMeshBudget=dev.floatdesk.client.NativeMeshBudget()
     private var nextOversizedMeshLog=0L
@@ -485,8 +498,10 @@ internal class DeskConnection(
         return nativeMeshBudget.trySubmit(now,if(limitOptionalRendering)64L else 32L,uploadBytes,submit)
     }
 
-    fun desktopPresented(index:Int,surface:Surface):Boolean =
-        decoders[index]?.windowRenderer()?.presentedMapping(surface)!=null
+    fun desktopPresentation(index:Int,surface:Surface):ScreenPresentation? =
+        decoders[index]?.windowRenderer()?.presentedMapping(surface)
+
+    fun desktopPresented(index:Int,surface:Surface):Boolean = desktopPresentation(index,surface)!=null
 
     fun tryCornerMeshUpdate(submit:()->Boolean):Boolean {
         if(!videoSurfaceTransactions.isIdle(android.os.SystemClock.uptimeMillis()))return false

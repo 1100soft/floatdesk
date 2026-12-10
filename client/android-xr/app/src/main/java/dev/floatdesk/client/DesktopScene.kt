@@ -216,7 +216,7 @@ internal fun DeskContent(
         var nativeResizeStartWidth by remember(index) { mutableStateOf(1f) }
         var nativeResizeStartHeight by remember(index) { mutableStateOf(1f) }
         val videoSurface = remember(index) { AtomicReference<Surface?>(null) }
-        val warp = remember(index, session) { MonitorWarp("desktop:$index",detachOutput={output->connection.detachSurface(index,output)},retireSurface=connection::queueDesktopRetirement) }
+        val warp = remember(index, session) { MonitorWarp("desktop:$index",detachOutput={output->connection.detachSurface(index,output)},retireSurface=connection::queueVideoRetirement) }
         val cornerHandles=remember(index,session) { PaneCornerResize() }
         DisposableEffect(cornerHandles) { onDispose { cornerHandles.close();pointerControl.nativeManipulation(index,false) } }
         var frozenMonitor by remember(index) { mutableStateOf<FrozenMonitor?>(null) }
@@ -408,12 +408,13 @@ internal fun DeskContent(
                             warp.noteOutputBound(display)
                         }
                     }
-                    val presentedOutput=videoSurface.get()?.takeIf{connection.desktopPresented(index,it)}
-                    if(presentedOutput!=null && journaledOutput!==presentedOutput){
-                        warp.notePresented(presentedOutput)
-                        journaledOutput=presentedOutput
+                    val outputForPublication=videoSurface.get()
+                    val mapping=outputForPublication?.let{connection.desktopPresentation(index,it)}
+                    if(mapping!=null && outputForPublication!=null && journaledOutput!==outputForPublication){
+                        warp.notePresented(outputForPublication)
+                        journaledOutput=outputForPublication
                     }
-                    val submitted=presentedOutput?.let{warp.submittedGeometry()}
+                    val submitted=mapping?.let{warp.submittedGeometry()?.copy(sourceMapping=it)}
                     if(submitted==null)submittedSurfaces.withdrawDesktop(index,warp)
                     else submittedSurfaces.publishDesktop(index,warp,submitted)
                     if(outputResizePending){connection.refreshOutput(index);outputResizePending=false}

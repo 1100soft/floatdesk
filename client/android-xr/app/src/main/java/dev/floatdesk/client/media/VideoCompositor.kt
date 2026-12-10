@@ -32,7 +32,7 @@ internal fun VideoAim.sameInk(other:VideoAim)=keyLabel==other.keyLabel && cursor
     segments.contentEquals(other.segments) && contacts.contentEquals(other.contacts) && colors.contentEquals(other.colors)
 
 internal data class VideoCrop(val left:Float,val top:Float,val right:Float,val bottom:Float,val aspect:Float)
-internal data class VideoMirror @JvmOverloads constructor(val surface:Surface,val padX:Float=0f,val padY:Float=0f,val pinned:Boolean=false,val aspect:Float=0f,val before:((Long)->Unit)?=null,val presented:(()->Unit)?=null,val crop:(()->VideoCrop?)?=null,val ink:(()->VideoAim)?=null,val minFrameIntervalNs:(()->Long)?=null,val transparentFit:Boolean=false,val aperture:Pair<Float,Float>?=null)
+internal data class VideoMirror @JvmOverloads constructor(val surface:Surface,val padX:Float=0f,val padY:Float=0f,val pinned:Boolean=false,val aspect:Float=0f,val before:((Long)->Unit)?=null,val presented:(()->Unit)?=null,val crop:(()->VideoCrop?)?=null,val ink:(()->VideoAim)?=null,val minFrameIntervalNs:(()->Long)?=null,val transparentFit:Boolean=false,val aperture:Pair<Float,Float>?=null,val desktopMappingPresented:((ScreenPresentation)->Unit)?=null)
 
 /** One GPU pass keeps aiming decorations and live video in the same compositor layer. */
 internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
@@ -448,12 +448,12 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
         drawInk(w[0],h[0],ink)
         ink.keyLabel?.let{drawKeyLabel(it,w[0],h[0])}
         check(EGL14.eglSwapBuffers(display,window)) { "video swap failed" }
-        if(activeMirror==null){
+        if(mirror==null){
             lastPresentedAt=android.os.SystemClock.elapsedRealtime()
             val previous=presentedDesktop
             if(previous?.surface!==output || previous.mapping!==mapping)
                 presentedDesktop=DesktopPresentation(output,mapping)
-        }
+        }else mirror.desktopMappingPresented?.invoke(mapping)
         lastDraw=System.nanoTime();submitNs+=lastDraw-drawStarted;swaps++;outputPresented?.invoke()
         return true
     }

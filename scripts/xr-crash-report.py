@@ -39,6 +39,13 @@ def logcat(*args):
     ).stdout
 
 
+def device_capture(*args):
+    try:
+        return logcat(*args)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
 def parse(text):
     rows = []
     for line in text.splitlines():
@@ -85,6 +92,35 @@ def find_crash(rows, pid=None):
     return crashed, kind, lines
 
 
+def host_capture(pattern):
+    """Recover matching device lines even when journal scanning reaches its timeout."""
+    try:
+        result = subprocess.run(
+            [
+                "journalctl",
+                "--user",
+                "-u",
+                "floatdesk-xr-log.service",
+                "--reverse",
+                "--grep",
+                pattern,
+                "-n",
+                "500",
+                "-o",
+                "cat",
+                "--no-pager",
+            ],
+            check=True,
+            capture_output=True,
+            timeout=10,
+        ).stdout
+    except subprocess.TimeoutExpired as error:
+        result = error.stdout or b""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return "\n".join(reversed(result.decode(errors="replace").splitlines()))
+
+
 def main():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -99,7 +135,7 @@ def main():
         "--context-lines",
         type=int,
         default=60,
-        help="Floatdesk, wake and layout context lines",
+        help="Floatdesk, wake, layout and renderer context lines",
     )
     parser.add_argument("--crash-lines", type=int, default=300)
     parser.add_argument(
@@ -121,15 +157,19 @@ def main():
     crash_text = (
         args.crash_log.read_text(errors="replace")
         if args.crash_log
-        else logcat("-b", "crash")
+        else device_capture("-b", "crash")
     )
     pid, kind, crash = find_crash(parse(crash_text), args.pid)
+    if pid is None and not args.crash_log:
+        pid, kind, crash = find_crash(
+            parse(host_capture(r" [FE] (DEBUG|AndroidRuntime) *:")), args.pid
+        )
     if pid is None:
         raise SystemExit("No Floatdesk crash found in the crash buffer")
     main_text = (
         args.main_log.read_text(errors="replace")
         if args.main_log
-        else logcat(
+        else device_capture(
             "-b",
             "main",
             "-s",
@@ -141,14 +181,28 @@ def main():
             "Floatdesk:E",
         )
     )
-    own = [
-        (match, line) for match, line in parse(main_text) if int(match["pid"]) == pid
-    ]
+    if not args.main_log:
+        main_text += "\n" + host_capture(rf"^[0-9-]+ [0-9:.]+ +{pid} +")
+    last_crash_line = parse("\n".join(crash))[-1][1]
+    own = {
+        line: match
+        for match, line in parse(main_text)
+        if int(match["pid"]) == pid and line[:18] <= last_crash_line[:18]
+    }
+    own = [(own[line], line) for line in sorted(own, key=lambda row: row[:18])]
     journal = [line for match, line in own if match["tag"] == "FloatdeskNative"]
     context = [
         line
         for match, line in own
-        if match["tag"] in {"Floatdesk", "FloatdeskWake", "FloatdeskLayout"}
+        if match["tag"]
+        in {
+            "Floatdesk",
+            "FloatdeskWake",
+            "FloatdeskLayout",
+            "native",
+            "libc",
+            "AndroidRuntime",
+        }
     ]
 
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")

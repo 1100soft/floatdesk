@@ -208,11 +208,11 @@ internal class MonitorWarp(
     }
 
     @SuppressLint("RestrictedApi")
-    private fun applyShape(target: SurfaceEntity, shape: SurfaceEntity.Shape) {
+    private fun applyShape(target: SurfaceEntity, shape: SurfaceEntity.Shape, detail: () -> String = { "" }) {
         if(target.isDisposed)return
         if(target===live && appliedShape===shape)return
         recentShapes.retain(shape)
-        journalShape(tag(target!==input),shape)
+        journalShape(tag(target!==input),shape,detail)
         target.shape = shape
         appliedShape = shape
     }
@@ -428,7 +428,12 @@ internal class MonitorWarp(
             val submit: () -> Unit = {
                 val existing = retainedCurved
                 if (existing != null) {
-                    applyShape(existing, shape)
+                    applyShape(existing, shape) {
+                        "entity=${System.identityHashCode(existing)} shape=${System.identityHashCode(shape)} " +
+                            "cutouts=${appliedCutouts.size}->${cutouts.size} cutout_changed=${cutouts!=appliedCutouts} " +
+                            "cutout_hash=${appliedCutouts.hashCode()}->${cutouts.hashCode()} " +
+                            "focus_changed=$focusChanged foreground_intrusion=$foregroundIntrusion placement_dirty=$presentationDirty"
+                    }
                 } else {
                     // Creation already submits the initial mesh. Do not immediately replace it.
                     recentShapes.retain(shape)

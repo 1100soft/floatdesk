@@ -5,9 +5,9 @@ import subprocess
 import sys
 import tempfile
 
-source=(Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client/NativeJournal.kt').read_text()
-assert 'import android' not in source and 'import androidx' not in source, 'NativeJournal must stay platform-free'
-main='''
+source=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client/NativeJournal.kt'
+main='''package dev.floatdesk.client
+
 fun main() {
     var now=1000L
     val lines=mutableListOf<String>()
@@ -28,9 +28,12 @@ fun main() {
     check(lines.count{it.contains("op=enabled")}==3) // A new surface generation logs its first state.
 
     val before=lines.size
-    NativeJournal.shape(tag,"mesh",960)
+    var details=0
+    NativeJournal.shape(tag,"mesh",960){details++; "cutouts=0->1"}
     check(lines.size==before+1 && lines.last().contains("op=shape") && lines.last().contains("vertices=960"))
-    repeat(100){NativeJournal.shape(tag,"mesh",960)}
+    check(lines.last().endsWith("cutouts=0->1"))
+    repeat(100){NativeJournal.shape(tag,"mesh",960){details++; "unexpected"}}
+    check(details==1)
     check(lines.size==before+2 && lines.last().contains("op=shape-summary") && lines.last().contains("pane:7=1"))
     now+=NativeJournal.SummaryIntervalMs-1
     repeat(50){NativeJournal.shape(tag,"mesh",960)}
@@ -63,7 +66,7 @@ fun main() {
 '''
 lib=Path(sys.argv[1]);stdlib=next(lib.glob('kotlin-stdlib-*.jar'))
 with tempfile.TemporaryDirectory(prefix='floatdesk-journal-') as temp:
-    code=Path(temp)/'NativeJournalCheck.kt';code.write_text(source.split('\n',1)[1]+main)
-    subprocess.run(['java','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(code)],check=True)
-    subprocess.run(['java','-cp',temp+':'+str(stdlib),'NativeJournalCheckKt'],check=True)
+    code=Path(temp)/'NativeJournalCheck.kt';code.write_text(main)
+    subprocess.run(['java','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(code),str(source)],check=True)
+    subprocess.run(['java','-cp',temp+':'+str(stdlib),'dev.floatdesk.client.NativeJournalCheckKt'],check=True)
 print('Passed: native journal')

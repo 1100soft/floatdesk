@@ -37,3 +37,23 @@ internal fun retainedChildSlots(previous:List<Long?>,children:List<Long>):List<L
 internal fun companionApertureSize(
     requestedWidth: Float, requestedHeight: Float, presentationScale: Float,
 ): Pair<Float, Float> = requestedWidth / presentationScale to requestedHeight / presentationScale
+
+/** Give transient captures time to settle before committing a new canvas. */
+internal fun transientPaneDelayMs(
+    transient: Boolean, regionId: Long?, current: MagnifiedWindow?, requested: MagnifiedWindow,
+): Long = when {
+    !transient -> 0
+    regionId == null -> 80
+    current == null || current.sourceWidth != requested.sourceWidth || current.sourceHeight != requested.sourceHeight -> 320
+    else -> 0
+}
+
+/** Retained apertures require both custom video meshes and curved submitted geometry. */
+internal fun usesRetainedPaneAperture(
+    eligible: Boolean, spherical: Boolean, hasMesh: Boolean, customMeshes: Boolean,
+): Boolean = eligible && spherical && hasMesh && customMeshes
+
+internal fun retainedPaneCanvasExtent(width: Float, height: Float, units: Float, child: Boolean): Float {
+    val extent = maxOf(width, height)
+    return if (child) maxOf(extent * 1.5f, units * 1.25f) else extent + .01f * units
+}

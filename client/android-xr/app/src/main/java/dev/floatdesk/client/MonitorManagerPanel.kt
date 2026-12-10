@@ -135,6 +135,13 @@ internal fun MonitorManagerPanel(connection: DeskConnection,spacing:Float,onSpac
         }
         if(section=="Workspace") {
         val names=sizes.indices.map{screens?.getOrNull(it)?.name ?: state.names.getOrNull(it) ?: "Screen ${it+1}"}
+        fun role(index:Int)=if(screens!=null)screens[index].role else state.roles.getOrNull(index)
+        val removable=sizes.indices.map{index->
+            val output=screens?.getOrNull(index)
+            val named=output!=null || state.names.getOrNull(index)!=null
+            named && (if(output!=null)output.managed || output.role==1
+                else role(index)==1 || (state.owned and (1 shl index))!=0)
+        }
         var selectedName by remember {mutableStateOf<String?>(null)}
         var choosing by remember {mutableStateOf(false)}
         val index=names.indexOf(selectedName).takeIf{it>=0} ?: sizes.indices.firstOrNull{
@@ -143,27 +150,29 @@ internal fun MonitorManagerPanel(connection: DeskConnection,spacing:Float,onSpac
         val name=names.getOrNull(index)
         if(name!=null){
             val output=screens?.getOrNull(index)
-            val role=output?.role ?: state.roles.getOrNull(index)
-            val managed=role==1 || output?.managed==true || (state.owned and (1 shl index))!=0
+            val managed=removable[index]
             val current=sizes[index]
             Box{
                 Button(onClick={choosing=true},modifier=Modifier.fillMaxWidth()){
-                    Text("$name · ${current.first} × ${current.second} ▾")
+                    Text("Screen ${index+1} · $name · ${current.first} × ${current.second} ▾")
                 }
                 androidx.compose.material3.DropdownMenu(expanded=choosing,onDismissRequest={choosing=false}){
                     names.forEachIndexed{i,label->
-                        val kind=when(screens?.getOrNull(i)?.role ?: state.roles.getOrNull(i)){3->"Built-in";2->"Physical";1->"Virtual";else->"Display"}
-                        androidx.compose.material3.DropdownMenuItem(text={Text("$label · $kind")},onClick={selectedName=label;choosing=false})
+                        val kind=when(role(i)){3->"Built-in";2->"Physical";1->"Virtual";else->"Display"}
+                        androidx.compose.material3.DropdownMenuItem(text={Text("${i+1} · $label · $kind")},onClick={selectedName=label;choosing=false})
                     }
                 }
             }
             output?.refreshHz?.let {hz->Text(String.format(Locale.ROOT,"Refresh: %.3f Hz",hz),color=Color(0xFFB8D9EA),fontSize=12.sp)}
             if(managed) androidx.compose.runtime.key(name){
                 ResolutionChoice(current,output?.modes.orEmpty(),!busy) {(w,h)->connection.requestDisplays(3,index,w,h)}
-                Button(enabled=!busy,onClick={connection.requestDisplays(2,index)}) {Text("Remove $name")}
+                Button(enabled=!busy,onClick={connection.requestRemoveDisplay(name)}) {Text("Remove $name")}
             }
         }
-        ScreenArrangementEditor(sizes,positions,busy,screens?.indexOfFirst {it.primary}?.coerceAtLeast(0) ?: if(state.primary==0) 0 else Integer.numberOfTrailingZeros(state.primary),info?.limits ?: (32767 to 32767)) {draft->connection.requestArrangement(draft)}
+        ScreenArrangementEditor(sizes,positions,names,removable,busy,
+            screens?.indexOfFirst{it.primary}?.coerceAtLeast(0) ?: if(state.primary==0)0 else Integer.numberOfTrailingZeros(state.primary),
+            info?.limits ?: (32767 to 32767),selectedName=name,onSelect={selectedName=it},onRemove=connection::requestRemoveDisplay,
+            onApply=connection::requestArrangement)
         if(sizes.isNotEmpty()) {
             Text(String.format(Locale.ROOT,"Visual spacing: %.1f%%",spacing*100),color=Color.White)
             androidx.compose.material3.Slider(value=spacing,onValueChange={onSpacing((it*1000).roundToInt()/1000f)},onValueChangeFinished=onSpacingFinished,valueRange=0f..0.15f,steps=149,enabled=!busy)

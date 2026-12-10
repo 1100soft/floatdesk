@@ -22,4 +22,7 @@ def native_journal():
 
 
 def submitted_desktop(pose_type="Pose"):
-    return kotlin_body("SubmittedDesktop.kt").replace("val pose:Pose", f"val pose:{pose_type}")
+    return (
+        'internal class ScreenPresentation\n'
+        + kotlin_body("SubmittedDesktop.kt").replace("val pose:Pose", f"val pose:{pose_type}")
+    )

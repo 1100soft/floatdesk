@@ -15,8 +15,7 @@ assert panel.count('.updateGeometry(') == 1
 assert 'forSphericalAperture' in panel
 assert 'transparentFit=sphericalFit' in panel
 assert panel.count('setSurfacePixelDimensions') == 1
-assert 'if(regionId!=null)connection.deferNativeMeshUpdates()' in panel
-code = 'import kotlin.math.abs\nimport kotlin.coroutines.*\n' + kotlin_body('PaneTextureInitialization.kt') + submitted_desktop() + kotlin_body('FocusRect.kt') + kotlin_body('SubmittedSurfaces.kt') + '''
+code = 'import kotlin.math.abs\nimport kotlin.coroutines.*\n' + kotlin_body('PaneTextureInitialization.kt') + kotlin_body('PaneFirstFrame.kt') + submitted_desktop() + kotlin_body('FocusRect.kt') + kotlin_body('SubmittedSurfaces.kt') + '''
 internal class Pose
 internal class MonitorMesh
 internal data class MagnifiedWindow(val width:Float,val height:Float,val spherical:Boolean,val sourceWidth:Int=960,val sourceHeight:Int=540)
@@ -42,6 +41,20 @@ fun main() {
         check(completed)
         val expected = listOf("size", "wait 32", "size", "wait 32")
         check(events == if (curved) listOf("wait 32") + expected else expected)
+    }
+    for (regionId in listOf(null, 42L)) {
+        for (accepted in listOf(false, true)) {
+            val events = mutableListOf<String>()
+            revealPaneFirstFrame(regionId, { events += "present"; accepted }, { events += "defer" }) {
+                events += "reveal"
+            }
+            val expected = when {
+                !accepted -> listOf("present")
+                regionId == null -> listOf("present", "reveal")
+                else -> listOf("present", "defer", "reveal")
+            }
+            check(events == expected)
+        }
     }
     val (width,height)=companionApertureSize(.4f,.8f,.5f)
     check(width==.8f && height==1.6f)

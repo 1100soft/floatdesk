@@ -7,6 +7,21 @@ internal fun sameNativePaneExtent(current:MagnifiedWindow?,requested:MagnifiedWi
     current!=null && current.spherical==requested.spherical &&
         abs(current.width-requested.width)<.003f && abs(current.height-requested.height)<.003f
 
+/** Decide whether a live pane can retain its current native geometry. */
+internal fun canReuseNativePane(
+    hasSurface: Boolean,
+    current: MagnifiedWindow?,
+    requested: MagnifiedWindow,
+    authored: Boolean,
+    currentAuthoredSize: Pair<Int, Int>?,
+    requestedAuthoredSize: Pair<Int, Int>?,
+    childApertureFits: (() -> Boolean)?,
+): Boolean = hasSurface && when {
+    childApertureFits != null -> childApertureFits()
+    authored -> currentAuthoredSize == requestedAuthoredSize
+    else -> sameNativePaneExtent(current, requested)
+}
+
 /** Keep existing children on their native slots when X11 changes stacking order. */
 internal fun retainedChildSlots(previous:List<Long?>,children:List<Long>):List<Long?> {
     val remaining=children.toMutableSet()

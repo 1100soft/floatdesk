@@ -17,8 +17,6 @@ assert 'transparentFit=sphericalFit' in panel
 assert panel.count('setSurfacePixelDimensions') == 1
 assert 'if(regionId!=null)connection.deferNativeMeshUpdates()' in panel
 assert 'transientSurface && regionId==null' in panel
-assert 'resources.authoredSize==authoredSize' in panel
-assert 'val authoredSize=savedPaneSize' in panel
 code = 'import kotlin.math.abs\nimport kotlin.coroutines.*\n' + kotlin_body('PaneTextureInitialization.kt') + submitted_desktop() + kotlin_body('FocusRect.kt') + kotlin_body('SubmittedSurfaces.kt') + '''
 internal class Pose
 internal class MonitorMesh
@@ -59,6 +57,17 @@ fun main() {
         check(!sameNativePaneExtent(pane,pane.copy(spherical=!curved)))
         check(!sameNativePaneExtent(null,pane))
     }
+    val pane = MagnifiedWindow(1.2f, .8f, true)
+    val smaller = pane.copy(width = .8f)
+    val saved = 1200 to 800
+    val resized = 800 to 800
+    check(!canReuseNativePane(false, pane, pane, true, saved, saved) { error("no surface") })
+    check(canReuseNativePane(true, pane, smaller, true, saved, saved, null))
+    check(!canReuseNativePane(true, pane, pane, true, saved, resized, null))
+    check(!canReuseNativePane(true, pane, smaller, false, saved, saved, null))
+    check(canReuseNativePane(true, pane, pane, false, saved, resized, null))
+    check(canReuseNativePane(true, pane, smaller, true, saved, resized) { true })
+    check(!canReuseNativePane(true, pane, pane, true, saved, saved) { false })
     var revisions=0
     val registry=SubmittedSurfaces { revisions++ }
     val desktopOwner=Any()

@@ -88,14 +88,16 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
         fun usesChildAperture(requested:MagnifiedWindow)=companionOwnerId!=null && requested.spherical &&
             requested.mesh!=null && RenderPolicy.CustomMeshes
         val old=resources.rendered
-        fun canKeepGeometry(requested:MagnifiedWindow)=resources.entity!=null && when {
-            usesChildAperture(requested)->resources.baseGeometry?.let{canvas->
-                val scale=retainedPaneDepthScale(requested.pose,projectionEye,requireNotNull(canvas.mesh))
-                val (width,height)=companionApertureSize(requested.width,requested.height,scale)
-                width<=canvas.width && height<=canvas.height
-            }==true
-            savedPaneSize!=null->resources.authoredSize==authoredSize
-            else->sameNativePaneExtent(old,requested)
+        fun canKeepGeometry(requested:MagnifiedWindow): Boolean {
+            val childApertureFits: (() -> Boolean)? = if(usesChildAperture(requested)) ({
+                resources.baseGeometry?.let{canvas->
+                    val scale=retainedPaneDepthScale(requested.pose,projectionEye,requireNotNull(canvas.mesh))
+                    val (width,height)=companionApertureSize(requested.width,requested.height,scale)
+                    width<=canvas.width && height<=canvas.height
+                }==true
+            }) else null
+            return canReuseNativePane(resources.entity!=null,old,requested,savedPaneSize!=null,
+                resources.authoredSize,authoredSize,childApertureFits)
         }
         val queuedPlacement=requestPlacement(initial)
         var ticket:Long?=null

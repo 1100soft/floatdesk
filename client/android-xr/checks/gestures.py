@@ -2,18 +2,14 @@
 """Run the production gesture controller/math on the JVM without Android/Gradle.
 
 Pass the Gradle lib directory containing kotlin-compiler-embeddable and kotlin-stdlib.
-Only platform input/value types are substituted; gesture functions are extracted unchanged.
+Only platform input/value types are substituted; gesture functions load from complete source files.
 """
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 
-from production_sources import application_sources,kotlin_body,marker,submitted_desktop
-source = application_sources()
-def section(start, end):
-    start=start.replace('private ','internal ');end=end.replace('private ','internal ')
-    return source[marker(source,start):marker(source,end)]
+from production_sources import kotlin_body,submitted_desktop
 
 stub = '''
 private class TestState<T>(var value: T) {
@@ -45,7 +41,7 @@ code += kotlin_body('PalmContact.kt')
 code += '\n'.join(line for line in (Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client/GrabInteraction.kt').read_text().splitlines() if not line.startswith(('package ', 'import ')))
 code += submitted_desktop()
 code += kotlin_body('DesktopSurfaceInteraction.kt')
-code += section('internal fun eventMeters(', 'private class FollowLock(')
+code += kotlin_body('NativeHitPosition.kt')
 code += kotlin_body('PoseMath.kt')
 code += '''
 private fun near(a: FloatArray, b: FloatArray) { check(distance(a,b) < 0.0001f) { "${a.contentToString()} != ${b.contentToString()}" } }

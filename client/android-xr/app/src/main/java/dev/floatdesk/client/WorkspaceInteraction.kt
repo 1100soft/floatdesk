@@ -169,14 +169,6 @@ internal fun openViewpoint(session: androidx.xr.runtime.Session): RenderViewpoin
         ?: runCatching { RenderViewpoint.right(session) }.getOrNull()
 }
 
-internal fun eventMeters(point: Vector3, pixelDensity: PixelDensity): FloatArray {
-    return floatArrayOf(
-        pixelDensity.convertPixelsToMeters(point.x),
-        pixelDensity.convertPixelsToMeters(point.y),
-        pixelDensity.convertPixelsToMeters(point.z),
-    )
-}
-
 internal class FollowLock(
     val head: androidx.xr.runtime.math.Pose,
     val monitors: List<androidx.xr.runtime.math.Pose>,

@@ -560,6 +560,16 @@ fn target_geometry(outputs: &[Output], name: &str) -> Option<(i32, i32, u32, u32
         .and_then(|o| o.geometry)
 }
 
+fn verify_disabled(name: &str) -> Result<()> {
+    if query()?
+        .iter()
+        .any(|o| o.name == name && o.geometry.is_some())
+    {
+        return Err(Error::Msg(format!("Display {name} is still active")));
+    }
+    Ok(())
+}
+
 fn verify_resolution(name: &str, expected: (u32, u32)) -> Result<()> {
     let current = query()?
         .into_iter()
@@ -1056,12 +1066,11 @@ impl MonitorPool {
                 self.owned.insert(output.name.clone());
             }
             plasma_transaction(commands, priorities)?;
-            if action != 2 {
-                verify_resolution(&output.name, dimensions)?;
-            }
             if action == 2 {
+                verify_disabled(&output.name)?;
                 self.owned.remove(&output.name);
             } else {
+                verify_resolution(&output.name, dimensions)?;
                 self.owned.insert(output.name.clone());
             }
             return Ok(());
@@ -1120,6 +1129,7 @@ impl MonitorPool {
             )));
         }
         if action == 2 {
+            verify_disabled(&output.name)?;
             self.owned.remove(&output.name);
         } else {
             self.owned.insert(output.name.clone());
@@ -1220,6 +1230,14 @@ mod tests {
         assert!(
             validate_connectivity(&invalid, "Virtual-1-1", Some((300, 100, 100, 100))).is_err()
         );
+    }
+    #[test]
+    fn removes_an_overlapping_virtual_output_by_connector() {
+        let rows = parse_outputs(
+            "eDP-1 connected primary 100x100+100+0\nVirtual-1-1 connected 100x100+0+0\nVirtual-1-2 connected 100x100+100+100\nVirtual-1-3 connected 100x100+0+100\nVirtual-1-4 connected 100x100+0+0\n",
+        );
+        assert!(validate_connectivity(&rows, "Virtual-1-4", None).is_ok());
+        assert!(validate_connectivity(&rows, "Virtual-1-2", None).is_err());
     }
     #[test]
     fn rejects_overlap_and_translates_top_left_moves() {

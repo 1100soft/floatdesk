@@ -277,6 +277,12 @@ internal class DeskConnection(
         submitDisplayRequest(id,monitorCommand(id,action,index,width,height),action==0)
     }
 
+    fun requestRemoveDisplay(name:String) {
+        if(lastAcceptedHello==0L || outgoing==null)return
+        val id=displayRequests.begin() ?: return
+        submitDisplayRequest(id,namedMonitorCommand(id,2,name,0,0),false)
+    }
+
     fun requestArrangement(positions:List<Pair<Int,Int>>) {
         if (lastAcceptedHello == 0L) return
         val info=workspaceInfo.value ?: return
@@ -411,8 +417,12 @@ internal class DeskConnection(
     private fun monitorCommand(id:Int,action:Int,index:Int,width:Int,height:Int):ByteArray {
         val info=workspaceInfo.value ?: return Protocol.monitorCommand(id,action,index,width,height)
         val name=info.screens.getOrNull(index)?.name ?: ""
-        return Protocol.workspace(org.json.JSONObject().put("type","command").put("requestId",id).put("action",action).put("name",name).put("width",width).put("height",height).toString())
+        return namedMonitorCommand(id,action,name,width,height)
     }
+
+    private fun namedMonitorCommand(id:Int,action:Int,name:String,width:Int,height:Int)=
+        Protocol.workspace(org.json.JSONObject().put("type","command").put("requestId",id)
+            .put("action",action).put("name",name).put("width",width).put("height",height).toString())
 
     @Synchronized
     fun attachSurface(index: Int, surface: Surface) {

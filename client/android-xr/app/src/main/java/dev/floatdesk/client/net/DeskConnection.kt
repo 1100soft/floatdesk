@@ -485,8 +485,10 @@ internal class DeskConnection(
         return nativeMeshBudget.trySubmit(now,if(limitOptionalRendering)64L else 32L,uploadBytes,submit)
     }
 
-    fun desktopPresented(index:Int,surface:Surface):Boolean =
-        decoders[index]?.windowRenderer()?.presentedMapping(surface)!=null
+    fun desktopPresentation(index:Int,surface:Surface):ScreenPresentation? =
+        decoders[index]?.windowRenderer()?.presentedMapping(surface)
+
+    fun desktopPresented(index:Int,surface:Surface):Boolean = desktopPresentation(index,surface)!=null
 
     fun tryCornerMeshUpdate(submit:()->Boolean):Boolean {
         if(!videoSurfaceTransactions.isIdle(android.os.SystemClock.uptimeMillis()))return false

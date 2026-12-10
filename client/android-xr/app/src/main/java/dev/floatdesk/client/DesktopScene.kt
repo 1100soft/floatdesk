@@ -408,12 +408,13 @@ internal fun DeskContent(
                             warp.noteOutputBound(display)
                         }
                     }
-                    val presentedOutput=videoSurface.get()?.takeIf{connection.desktopPresented(index,it)}
-                    if(presentedOutput!=null && journaledOutput!==presentedOutput){
-                        warp.notePresented(presentedOutput)
-                        journaledOutput=presentedOutput
+                    val outputForPublication=videoSurface.get()
+                    val mapping=outputForPublication?.let{connection.desktopPresentation(index,it)}
+                    if(mapping!=null && outputForPublication!=null && journaledOutput!==outputForPublication){
+                        warp.notePresented(outputForPublication)
+                        journaledOutput=outputForPublication
                     }
-                    val submitted=presentedOutput?.let{warp.submittedGeometry()}
+                    val submitted=mapping?.let{warp.submittedGeometry()?.copy(sourceMapping=it)}
                     if(submitted==null)submittedSurfaces.withdrawDesktop(index,warp)
                     else submittedSurfaces.publishDesktop(index,warp,submitted)
                     if(outputResizePending){connection.refreshOutput(index);outputResizePending=false}

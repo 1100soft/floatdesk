@@ -132,6 +132,10 @@ Headset wake from `Asleep` began at 16:11:22.180 headset time. PID 25677 resumed
 
 The wearer reports repeated crashes around magnified context menus and sleep resume. The latest retained Floatdesk crash, PID 3506 at 12:33:35 headset log time, was a Filament backend CommandStream overflow during flush. Filament reported 4,530,224 bytes used and 1,384,496 bytes of overflow. No matching native journal or activity context survived in the main buffer, so this report cannot associate that abort with either wearer route. Report: `.agent-artifacts/crash-reports/xr-crash-20261210-112434-pid3506.txt`.
 
+## Saved-layout restore and shell material abort, 10 December 2026
+
+On build `7deb70c`, PID 25554 applied Reset support at 15:14:46.358 headset log time and saved the same dimensions for both Mountlet slots. The wearer confirmed the reset size looked correct. At 15:14:54.539, `LOAD_1` applied, followed by serialized transactions 40–47 for the reference, magnifiers, companion panes and shell panels. Ticket 47 retired shell pane `shell:12583024` generation 4, then created generation 5 at 15:14:59.681. The producer attached at 15:14:59.835. The pane presented and enabled video and collider at 15:15:00.246, and the ticket settled at 15:15:00.258. SplitEngine aborted at 15:15:00.417 on unknown material instance 1123, 171 ms after presentation. No subsequent transaction start appears in the retained journal before the abort. The last journaled pane was a shell panel in the restore batch. The journal does not map material instance 1123 to an entity, so it cannot identify the invalid material’s owner or establish whether retirement or first reveal triggered its use. The next process applied Reset support with matching slot dimensions again. Report: `.agent-artifacts/crash-reports/xr-crash-20261210-121622-pid25554.txt`.
+
 ## Reported routes to keep in the device matrix
 
 - Open and close Workspace, especially while a curved pane is visible. Enter Layout with guides and resize handles active. Toggle diagnostics during active streaming.

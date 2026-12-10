@@ -4,16 +4,16 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from production_sources import ROOT, native_journal
+from production_sources import ROOT
 
-source=(ROOT/'NativeVideoSurface.kt').read_text()
-assert 'import android' not in source and 'import androidx' not in source, 'NativeVideoSurface must stay platform-free'
+sources = [ROOT / f"{name}.kt" for name in (
+    "NativeJournal", "NativeVideoSurface", "VideoSurfaceTransactions", "NativeMeshBudget",
+)]
 panel=(ROOT/'WindowMagnifierPanel.kt').read_text()
 for marker in ('resources.lifecycle.allocate()','resources.lifecycle.textureSettled()','resources.lifecycle.attachProducer()','resources.lifecycle.attachInput()','lifecycle.retire('):
     assert marker in panel, f'magnifier panes must use the surface lifecycle: {marker}'
-transactions=(ROOT/'VideoSurfaceTransactions.kt').read_text().split('\n',1)[1]
-budget=(ROOT/'NativeMeshBudget.kt').read_text().split('\n',1)[1]
-main='''
+main='''package dev.floatdesk.client
+
 class Port(val calls:MutableList<String>):NativeVideoPort{
     override fun detachProducer(){calls.add("producer")}
     override fun detachInput(){calls.add("input")}
@@ -93,6 +93,6 @@ fun main(){
 '''
 lib=Path(sys.argv[1]);stdlib=next(lib.glob('kotlin-stdlib-*.jar'))
 with tempfile.TemporaryDirectory(prefix='floatdesk-surface-') as temp:
-    code=Path(temp)/'SurfaceLifecycleCheck.kt';code.write_text(native_journal()+source.split('\n',1)[1]+transactions+budget+main)
-    subprocess.run(['java','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(code)],check=True)
-    subprocess.run(['java','-cp',temp+':'+str(stdlib),'SurfaceLifecycleCheckKt'],check=True)
+    code=Path(temp)/'SurfaceLifecycleCheck.kt';code.write_text(main)
+    subprocess.run(['java','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(code),*map(str,sources)],check=True)
+    subprocess.run(['java','-cp',temp+':'+str(stdlib),'dev.floatdesk.client.SurfaceLifecycleCheckKt'],check=True)

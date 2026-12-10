@@ -354,8 +354,9 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
             if(!desktopMirror){
                 val output=entity.getSurface()
                 resources.stream=NativeJournal.native(resources.tag(),"producer-attach","source=${captureId ?: target.id} entity=${System.identityHashCode(entity)} output=${System.identityHashCode(output)} capture_epoch=$captureEpoch stream_generation=$generation"){connection.windowCaptures.attach(captureId ?: target.id,output,{
-                if(resources.generation==generation && !entity.isDisposed && resources.lifecycle.present()){
-                    if(regionId!=null)connection.deferNativeMeshUpdates()
+                revealPaneFirstFrame(regionId,
+                    {resources.generation==generation && !entity.isDisposed && resources.lifecycle.present()},
+                    {connection.deferNativeMeshUpdates()}){
                     val frame=resources.stream?.presentedFrame()
                     NativeJournal.record(resources.tag(),"presented","window=${target.id} entity=${System.identityHashCode(entity)} output=${System.identityHashCode(output)} pts=${frame?.pts} source_size=${frame?.source?.width}x${frame?.source?.height}")
                     shown=true;retryPolicy.reset();failureToken=0;resources.visible=true;resources.hasFrame=true;resources.show(entity,"video",true);resources.curvedInput?.entity?.let{resources.show(it,"collider",true)};publishForeground();android.util.Log.i("Floatdesk","pane ready key=$topologyKey id=${target.id}");readyNow.value()}

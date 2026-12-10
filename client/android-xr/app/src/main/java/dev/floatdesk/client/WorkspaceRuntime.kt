@@ -539,7 +539,11 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                                 panelPlacementKey(source,panelOutput(source,info))
                             }.toSet()
                             Log.i("FloatdeskLayout","op=reset_support active_panels=$activePanels")
-                            workspace.resetSupportObjects(handTracking.unitsPerMeter,activePanels)
+                            val magnifierAspects=workspace.fixedMagnifiers.mapNotNull{record->
+                                val pane=submittedSurfaces.pane(record.id)?.geometry ?: return@mapNotNull null
+                                record.id to pane.sourceWidth.toFloat()/pane.sourceHeight
+                            }.toMap()
+                            workspace.resetSupportObjects(handTracking.unitsPerMeter,activePanels,magnifierAspects)
                         }catch(failure:IllegalArgumentException){
                             Log.w("Floatdesk","Support reset rejected invalid geometry",failure)
                             null

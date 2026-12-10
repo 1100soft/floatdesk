@@ -1512,19 +1512,18 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     }
                 }
                 if(index==0)connection.cursorWires["desktop"]?.let{wires->segments.addAll(wires.toList());repeat(wires.size/4){colors.addAll(listOf(.6f,.85f,1f))}}
+                val desktop=desktopSubmissions[index]
                 val glow=connection.cursorLocation?.takeIf{index==0 && it.key=="desktop"}?.let{location->
-                    val mapping=connection.presentedDesktopMapping(index)
-                    mapping?.sourceBounds?.let{bounds->
-                        cursorSourceUv(location,bounds.left,bounds.top,bounds.right-bounds.left,bounds.bottom-bounds.top)
-                    }?.let{mapping.extendedDisplayPoint(it.first,it.second)}?.let{uv->
-                        val desktop=desktopSubmissions[index]
-                        val head=magnifierViewer.get()
-                        if(desktop==null || head==null)null else {
-                            val hit=PointerTarget(index,uv.first,uv.second,FloatArray(3))
-                            desktopContact(hit)?.let{point->
-                                videoCursorGlow(uv,FocusRect(0f,0f,1f,1f),desktop.width,desktop.height,distance(point,head.position))
-                            }
-                        }
+                    val submitted=desktop ?: return@let null
+                    val mapping=submitted.sourceMapping ?: return@let null
+                    val bounds=mapping.sourceBounds ?: return@let null
+                    val source=cursorSourceUv(location,bounds.left,bounds.top,bounds.right-bounds.left,bounds.bottom-bounds.top)
+                        ?: return@let null
+                    val uv=mapping.extendedDisplayPoint(source.first,source.second) ?: return@let null
+                    val head=magnifierViewer.get() ?: return@let null
+                    val hit=PointerTarget(index,uv.first,uv.second,FloatArray(3))
+                    desktopContact(hit)?.let{point->
+                        videoCursorGlow(uv,FocusRect(0f,0f,1f,1f),submitted.width,submitted.height,distance(point,head.position))
                     }
                 }
                 connection.aimOverlay(index,dev.floatdesk.client.media.VideoAim(segments.toFloatArray(),floatArrayOf(),maxOf(2f,placement.pixelWidth*.001f),.85f,colors.toFloatArray(),keyCue,glow))

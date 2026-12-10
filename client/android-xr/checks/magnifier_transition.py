@@ -123,9 +123,9 @@ fun main() {
     check(registry.visiblePanes()==listOf(submitted,duplicateChild))
     registry.withdraw(second)
     check(registry.visiblePanes()==listOf(submitted))
-    val withSource=submitted.copy(source=FocusRect(10f,20f,40f,50f),framePts=123L)
+    val withSource=submitted.copy(source=FocusRect(10f,20f,40f,50f),framePts=123L,sourceMapping=mapping)
     registry.update(owner,withSource,opaqueContentPresented=true)
-    check(registry.pane(submitted.key)==withSource)
+    check(registry.pane(submitted.key)==withSource && registry.pane(submitted.key)?.sourceMapping===mapping)
     val beforeFrame=revisions
     registry.update(owner,withSource.copy(framePts=124L),opaqueContentPresented=true)
     check(revisions==beforeFrame && registry.pane(submitted.key)?.framePts==124L)

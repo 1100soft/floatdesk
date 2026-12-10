@@ -343,13 +343,14 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
             val generation=++resources.generation
             if(ticket!=null)presentationDeadline=android.os.SystemClock.uptimeMillis()+VideoSurfaceTransactions.PresentationTimeoutMs
             var shown=false
+            val mirrorMapping=java.util.concurrent.atomic.AtomicReference<dev.floatdesk.client.media.ScreenPresentation?>()
             fun publishForeground(){
                 val geometry=resources.rendered
                 val frame=resources.stream?.presentedFrame()
                 val source=frame?.source?.let{FocusRect(it.x.toFloat(),it.y.toFloat(),it.x.toFloat()+it.width,it.y.toFloat()+it.height)}
                 val pane=if(topologyKey!=null && geometry!=null)
                     SubmittedPane(topologyKey,companionOwnerId ?: captureId ?: target.id,
-                        regionId ?: target.id.takeIf{companionOwnerId!=null},resources.surfaceGeneration,generation,geometry,source,frame?.pts)
+                        regionId ?: target.id.takeIf{companionOwnerId!=null},resources.surfaceGeneration,generation,geometry,source,frame?.pts,mirrorMapping.get())
                     else null
                 submittedSurfaces.update(resources,pane,shown && resources.visible)
             }
@@ -377,11 +378,10 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
             updateStreamFrame(target)
             var prior=initialPresentation
             var inkAt=Long.MIN_VALUE
-            val mirrorPresented=java.util.concurrent.atomic.AtomicBoolean(false)
             val mirrorInk=java.util.concurrent.atomic.AtomicReference(VideoAim())
             val mirror=if(desktopMirror)VideoMirror(entity.getSurface(),minFrameIntervalNs={
                 if(connection.limitOptionalRendering)66_666_667L else 33_333_333L
-            },presented={mirrorPresented.set(true)},ink=mirrorInk::get)else null
+            },ink=mirrorInk::get,desktopMappingPresented=mirrorMapping::set)else null
             while(isActive){
                 withFrameNanos{ }
                 if(entity.isDisposed)return@LaunchedEffect
@@ -391,12 +391,12 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                     val renderer=connection.windowRenderer()
                     if(renderer!==resources.mirrorRenderer){
                         resources.detachMirror()
-                        mirrorPresented.set(false)
+                        mirrorMapping.set(null)
                         shown=false;resources.visible=false;submittedSurfaces.withdraw(resources);resources.show(entity,"video",false)
                         resources.mirrorRenderer=renderer
                         if(renderer!=null && resources.lifecycle.attachProducer())NativeJournal.native(resources.tag(),"producer-attach","source=mirror"){renderer.mirrors(listOf(mirror))}
                     }
-                    if(!shown && mirrorPresented.get() && resources.lifecycle.present()){
+                    if(!shown && mirrorMapping.get()!=null && resources.lifecycle.present()){
                         NativeJournal.record(resources.tag(),"presented","source=mirror")
                         shown=true;resources.visible=true;resources.show(entity,"video",true);resources.curvedInput?.entity?.let{resources.show(it,"collider",true)};publishForeground();readyNow.value()
                     }

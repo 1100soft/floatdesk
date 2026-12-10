@@ -1353,12 +1353,13 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             val dragPoses=grips.filterKeys{it=="LEFT" || it=="RIGHT"}.mapValues{(_,point)->HandAimPose(point,floatArrayOf(0f,0f,0f,1f))}
             val heldDragContact=if(windowGrab.engaged)windowDragRay.point(dragPoses) else null
             val focusContacts=heldDragContact?.let{mapOf(it)} ?: liveFocusContacts
+            val referenceMapping=submittedSurfaces.pane("reference")?.sourceMapping
             val dragPoint=heldDragContact?.second?.let{hit->
-                connection.presentedDesktopMapping(hit.monitor)?.extendedDesktopPoint(hit.u,hit.v)
+                referenceMapping?.extendedDesktopPoint(hit.u,hit.v)
             }
             val focusHover=if((workspace.focusMode || workspace.windowGrabMode) && focusInfo!=null)focusContacts.mapNotNull {(side,hit)->
                 if(hit.monitor!=0)return@mapNotNull null
-                connection.desktopPoint(hit.monitor,hit.u,hit.v)?.let{(u,v)->focusInfo.hover(u,v,capturedChildren)}?.let{side to it}
+                referenceMapping?.desktopPoint(hit.u,hit.v)?.let{(u,v)->focusInfo.hover(u,v,capturedChildren)}?.let{side to it}
             }.toMap() else emptyMap()
             // Gaze highlights only under system eye-and-hand aiming; with hand-only aiming the hand must hover.
             val eyeAiming=pointerControl.systemGazeEnabled

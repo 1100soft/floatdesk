@@ -92,29 +92,33 @@ def find_crash(rows, pid=None):
     return crashed, kind, lines
 
 
-def host_capture():
-    """Recover captured device lines that have rotated out of logcat."""
+def host_capture(pattern):
+    """Recover matching device lines even when journal scanning reaches its timeout."""
     try:
-        return subprocess.run(
+        result = subprocess.run(
             [
                 "journalctl",
                 "--user",
                 "-u",
                 "floatdesk-xr-log.service",
+                "--reverse",
+                "--grep",
+                pattern,
                 "-n",
-                "50000",
+                "500",
                 "-o",
                 "cat",
                 "--no-pager",
             ],
             check=True,
             capture_output=True,
-            text=True,
-            errors="replace",
             timeout=10,
         ).stdout
+    except subprocess.TimeoutExpired as error:
+        result = error.stdout or b""
     except (OSError, subprocess.SubprocessError):
         return ""
+    return "\n".join(reversed(result.decode(errors="replace").splitlines()))
 
 
 def main():
@@ -150,7 +154,6 @@ def main():
     )
     args = parser.parse_args()
 
-    saved_host = host_capture() if not args.crash_log or not args.main_log else ""
     crash_text = (
         args.crash_log.read_text(errors="replace")
         if args.crash_log
@@ -158,7 +161,9 @@ def main():
     )
     pid, kind, crash = find_crash(parse(crash_text), args.pid)
     if pid is None and not args.crash_log:
-        pid, kind, crash = find_crash(parse(saved_host), args.pid)
+        pid, kind, crash = find_crash(
+            parse(host_capture(r" [FE] (DEBUG|AndroidRuntime) *:")), args.pid
+        )
     if pid is None:
         raise SystemExit("No Floatdesk crash found in the crash buffer")
     main_text = (
@@ -177,7 +182,7 @@ def main():
         )
     )
     if not args.main_log:
-        main_text += "\n" + saved_host
+        main_text += "\n" + host_capture(rf"^[0-9-]+ [0-9:.]+ +{pid} +")
     last_crash_line = parse("\n".join(crash))[-1][1]
     own = {
         line: match

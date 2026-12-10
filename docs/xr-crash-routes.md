@@ -140,6 +140,10 @@ On build `7deb70c`, PID 25554 applied Reset support at 15:14:46.358 headset log 
 
 The persistent host service captures the main, system and crash buffers, including wake and layout actions and available renderer warnings. The crash reporter merges that capture with the device buffer for the crashed process. Pane events now correlate the app’s video entity and shape with its output surface, capture epoch, first presented frame and retirement. Collider events correlate the collider entity, parent and shared GLTF model. The checked SceneCore surface interface does not expose SplitEngine material-instance IDs. App object identities can separate the generations and resources that were active at failure. Exact attribution of an unmatched material ID requires renderer-side diagnostics.
 
+## Mountlet magnification and desktop shape submission, 10 December 2026
+
+The wearer reported a crash while magnifying Mountlet on build `84c5d49`. PID 3388 presented both parent magnifiers for owner 71303180 with the same frame and source size. The two curved mirrors of child 71303211 staged their 1448 × 1448 backing textures under separate tickets. The compositor matched the 540 × 1221 crop and presented the same child frame in both mirrors. The second mirror presented at 19:28:41.792 headset log time and ticket 12 settled at 19:28:41.800. At 19:28:42.167 the retained curved desktop submitted a 5,679-vertex shape. SplitEngine aborted 2 ms later on unknown material instance 1233. This narrows the sequence to a desktop shape submission after successful child presentations. The trace cannot resolve the renderer material ID or prove the preceding submission caused its use. No saved-layout restore appears in this failure sequence. The device main buffer had already rotated; the host capture retained the operation journal and renderer error. Capture: `.agent-artifacts/native-repro/20261210-mountlet-pid3388.log`.
+
 ## Reported routes to keep in the device matrix
 
 - Open and close Workspace, especially while a curved pane is visible. Enter Layout with guides and resize handles active. Toggle diagnostics during active streaming.

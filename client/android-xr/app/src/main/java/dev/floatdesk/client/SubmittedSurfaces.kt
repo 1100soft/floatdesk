@@ -1,5 +1,7 @@
 package dev.floatdesk.client
 
+import dev.floatdesk.client.media.ScreenPresentation
+
 /** Submitted pane geometry includes the visible aperture in pane coordinates. */
 internal data class SubmittedPane(
     val key:String,
@@ -10,6 +12,7 @@ internal data class SubmittedPane(
     val geometry:MagnifiedWindow,
     val source:FocusRect?=null,
     val framePts:Long?=null,
+    val sourceMapping:ScreenPresentation?=null,
 )
 
 /** Scene-thread registry. A native owner publishes only after its producer presents. */

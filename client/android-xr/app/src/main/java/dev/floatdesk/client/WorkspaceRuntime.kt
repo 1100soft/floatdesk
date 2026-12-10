@@ -1501,26 +1501,30 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             val keyLabel=connection.typingLabel(handTracking.nowMs)
             for((index,placement) in workspace.layouts[workspace.activeLayout].orEmpty().withIndex()) {
                 val segments=ArrayList<Float>();val colors=ArrayList<Float>()
+                val desktop=desktopSubmissions[index]
+                val mapping=desktop?.sourceMapping
                 var keyCue:dev.floatdesk.client.media.VideoKeyLabel?=null
-                if(index==0 && keyLabel!=null && focusInfo!=null){
+                if(index==0 && keyLabel!=null && focusInfo!=null && mapping!=null){
                     val typed=focusInfo.windows.firstOrNull{it.id==connection.typingWindow}
-                    val b=focusInfo.bounds()
-                    if(typed!=null && b!=null){
-                        val rect=FocusRect((typed.x-b[0]).toFloat()/b[2],(typed.y-b[1]).toFloat()/b[3],(typed.x+typed.width-b[0]).toFloat()/b[2],(typed.y+typed.height-b[1]).toFloat()/b[3])
-                        focusInfo.visibleRects(rect,workspace.screenSpacing).maxByOrNull{visible->
+                    val bounds=mapping.sourceBounds
+                    if(typed!=null && bounds!=null && bounds.right>bounds.left && bounds.bottom>bounds.top){
+                        val width=bounds.right-bounds.left
+                        val height=bounds.bottom-bounds.top
+                        val rect=FocusRect((typed.x-bounds.left)/width,(typed.y-bounds.top)/height,
+                            (typed.x+typed.width-bounds.left)/width,(typed.y+typed.height-bounds.top)/height)
+                        mapping.displayPieces(rect).maxByOrNull{visible->
                             (visible.right-visible.left)*(visible.bottom-visible.top)
                         }?.let{keyCue=dev.floatdesk.client.media.VideoKeyLabel(keyLabel,it)}
                     }
                 }
                 if(index==0)connection.cursorWires["desktop"]?.let{wires->segments.addAll(wires.toList());repeat(wires.size/4){colors.addAll(listOf(.6f,.85f,1f))}}
-                val desktop=desktopSubmissions[index]
                 val glow=connection.cursorLocation?.takeIf{index==0 && it.key=="desktop"}?.let{location->
                     val submitted=desktop ?: return@let null
-                    val mapping=submitted.sourceMapping ?: return@let null
-                    val bounds=mapping.sourceBounds ?: return@let null
+                    val presented=submitted.sourceMapping ?: return@let null
+                    val bounds=presented.sourceBounds ?: return@let null
                     val source=cursorSourceUv(location,bounds.left,bounds.top,bounds.right-bounds.left,bounds.bottom-bounds.top)
                         ?: return@let null
-                    val uv=mapping.extendedDisplayPoint(source.first,source.second) ?: return@let null
+                    val uv=presented.extendedDisplayPoint(source.first,source.second) ?: return@let null
                     val head=magnifierViewer.get() ?: return@let null
                     val hit=PointerTarget(index,uv.first,uv.second,FloatArray(3))
                     desktopContact(hit)?.let{point->

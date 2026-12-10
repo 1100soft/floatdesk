@@ -32,7 +32,10 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
     val pointerHoverNow=rememberUpdatedState(onPointerHover)
     // Native mesh materials belong to their surface. Keep one surface per mode,
     // so switching projection never converts or disposes a live material.
-    val owners=remember(session,root){mapOf(false to MagnifierResources(false),true to MagnifierResources(true))}
+    val owners=remember(session,root,connection){
+        mapOf(false to MagnifierResources(false,connection::queueVideoRetirement),
+            true to MagnifierResources(true,connection::queueVideoRetirement))
+    }
     val resources=owners.getValue(projectionMode)
     DisposableEffect(owners){onDispose{owners.values.forEach{it.close()}}}
     fun clearPointerHover(){resources.hovering.clear();pointerHoverNow.value(false,false)}
@@ -583,7 +586,10 @@ private fun logMagnifierSubmission(reason:String,window:MagnifiedWindow,entity:S
 }
 
 @android.annotation.SuppressLint("RestrictedApi")
-private class MagnifierResources(val curved:Boolean):AutoCloseable{
+private class MagnifierResources(
+    val curved:Boolean,
+    private val queueRetirement:(NativeTag,()->Unit)->Unit,
+):AutoCloseable{
     var countRetired:((Boolean)->Unit)?=null
     var entity:SurfaceEntity?=null;var stream:dev.floatdesk.client.net.WindowCapturePool.Lease?=null
     var journalKey="pane";var journalOwner=0L;var journalChild=0L;var surfaceGeneration=0
@@ -628,7 +634,7 @@ private class MagnifierResources(val curved:Boolean):AutoCloseable{
         moveContact=null
     }
     fun retain(shape:SurfaceEntity.Shape){shapes.retain(shape)}
-    fun detachSurface(){
+    fun detachSurface(queueGeometry:Boolean=false){
         val surface=entity
         entity=null
         if(surface==null){if(lifecycle.state==NativeSurfaceState.Allocating)lifecycle.allocationFailed()}
@@ -637,13 +643,21 @@ private class MagnifierResources(val curved:Boolean):AutoCloseable{
             override fun detachInput(){curvedInput?.detach();curvedInput=null;if(!surface.isDisposed)flatInput?.let{surface.removeComponent(it)}}
             // Retained, not disposed: the scene may still reference the material.
             override fun releaseGeometry(){
-                val retained=!surface.isDisposed
-                if(retained){
-                    show(surface,"video",false)
-                    NativeJournal.native(tag(),"unparent","target=video entity=${System.identityHashCode(surface)}"){surface.parent=null}
+                val retiredTag=tag()
+                val countRetired=countRetired
+                this@MagnifierResources.countRetired=null
+                if(surface.isDisposed){
+                    countRetired?.invoke(false)
+                    return
                 }
-                countRetired?.invoke(retained)
-                countRetired=null
+                show(surface,"video",false)
+                val unparent={
+                    val retained=!surface.isDisposed
+                    if(retained)NativeJournal.native(retiredTag,"unparent","target=video entity=${System.identityHashCode(surface)}"){surface.parent=null}
+                    countRetired?.invoke(retained)
+                    Unit
+                }
+                if(queueGeometry)queueRetirement(retiredTag,unparent) else unparent()
             }
         })
         curvedInput?.detach();curvedInput=null
@@ -658,6 +672,6 @@ private class MagnifierResources(val curved:Boolean):AutoCloseable{
         detachMirror();clearInteraction();visible=false;generation++
         closeStream()
         corners.close()
-        detachSurface()
+        detachSurface(queueGeometry=true)
     }
 }

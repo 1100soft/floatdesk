@@ -27,7 +27,7 @@ internal fun PublishWorkspaceCursorTopology(
             val head=viewer()
             val file=workspace()
             val desktop=submittedSurfaces.desktop(0)
-            val mapping=connection.presentedDesktopMapping(0)
+            val mapping=desktop?.sourceMapping
             val regions=mapping?.sourceRegions().orEmpty()
             val sourceBounds=mapping?.sourceBounds
             val patches=mutableListOf<CursorPatch>()

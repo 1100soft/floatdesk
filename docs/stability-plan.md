@@ -221,6 +221,7 @@ Reviewed `40c5078`, `e7b6dd1` and the uncommitted work. `python3 scripts/verify.
 - **`MonitorSystemControls.close()` generation order.** Fix it so the dispose line carries the generation it disposes. This is a one-line change, and it makes create and dispose pairs matchable.
 
 **Open issues the user deferred:** these are not plan tasks. Do not fix them without the user's direction.
+- Workspace’s screen picker still showed only screen 2 after the named-output and Trash update. The host had four active outputs in XRandR after disabling the overlapping `Virtual-1-4`. The open issue is the headset picker contents. A future investigation should compare the displayed picker rows with the same session’s Workspace status and MonitorStatus payloads. The wearer asked to record this and move on.
 - Desktop reference window dragging should highlight the active snap target area during a drag and suppress highlights on other windows.
 - Add a desktop reference object menu patterned on the magnifier object menu. Include Reset desktop size and a choice of which snap grid window dragging uses.
 - On 2026-12-10 the wearer reported that Fist to follow still activates while Hands off is enabled. Hands off should also suppress Fist to follow. Verify toggling it during an active fist and re-enabling it.

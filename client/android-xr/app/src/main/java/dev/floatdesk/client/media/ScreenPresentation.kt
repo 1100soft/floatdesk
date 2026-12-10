@@ -79,6 +79,18 @@ internal data class ScreenPresentation @JvmOverloads constructor(
         return pieces
     }
 
+    /** Convert a host-pixel rectangle through this frame's source bounds and visual insets. */
+    fun displayPixelPieces(source:FocusRect):List<FocusRect> {
+        val bounds=sourceBounds ?: return emptyList()
+        val width=bounds.right-bounds.left
+        val height=bounds.bottom-bounds.top
+        if(width<=0f || height<=0f)return emptyList()
+        return displayPieces(FocusRect(
+            (source.left-bounds.left)/width,(source.top-bounds.top)/height,
+            (source.right-bounds.left)/width,(source.bottom-bounds.top)/height,
+        ))
+    }
+
     fun displayBounds(source:FocusRect):FocusRect? {
         val pieces=displayPieces(source)
         return if(pieces.isEmpty())null else dev.floatdesk.client.FocusRect(pieces.minOf{it.left},pieces.minOf{it.top},pieces.maxOf{it.right},pieces.maxOf{it.bottom})

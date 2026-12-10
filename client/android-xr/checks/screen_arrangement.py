@@ -32,6 +32,8 @@ fun main() {
  check(outline.size==2)
  check(abs(outline[0].right-.475f)<.00001f && abs(outline[0].bottom-.475f)<.00001f)
  check(abs(outline[1].left-.525f)<.00001f && abs(outline[1].top-.525f)<.00001f)
+ check(inset.displayPixelPieces(FocusRect(-50f,100f,50f,200f))==outline)
+ check(full.displayPixelPieces(FocusRect(0f,0f,100f,100f)).isEmpty())
  val chain=listOf(DesktopScreen(0,0,100,100),DesktopScreen(100,0,100,100),DesktopScreen(200,0,100,100))
  check(connectedScreens(chain,2).all {it})
  check(!canMoveScreen(chain,1,DesktopScreen(100,100,100,100),0))

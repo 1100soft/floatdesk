@@ -236,6 +236,13 @@ fun main() {
  for(headRotation in listOf(Pose().rotation,floatArrayOf(.5f,0f,0f,.8660254f),
      floatArrayOf(0f,0f,.70710677f,.70710677f),floatArrayOf(.70710677f,0f,0f,.70710677f))){
     val head=Pose(floatArrayOf(.1f,-.2f,.3f),headRotation)
+    val previousViewer=Pose(floatArrayOf(-.3f,.6f,.2f),floatArrayOf(0f,0f,.70710677f,.70710677f))
+    val recovered=angularStart.recoverOrigin(previousViewer,head,3f,2f)
+    val priorRelative=originTransform(previousViewer,Pose(),.5f)(startOrigin)
+    val nextRelative=originTransform(head,Pose(),1f/3f)(recovered.layoutOrigin!!)
+    check(priorRelative.position.indices.all{near(priorRelative.position[it],nextRelative.position[it])})
+    check(priorRelative.rotation.indices.all{near(priorRelative.rotation[it],nextRelative.rotation[it])})
+    check(recovered.toLayoutRecords().samePlacement(angularStart.toLayoutRecords()))
     val seated=angularStart.seatOrigin(head,3f,2f)
     val seatedEye=checkNotNull(seated.workspaceSeat(3f))
     check(head.position.indices.all{near(head.position[it],seatedEye.position[it])})

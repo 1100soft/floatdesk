@@ -121,6 +121,8 @@ The next wearer run captured a successful Restore and a Reset support abort afte
 
 ### T1.5 Origin-relative layout model
 
+**11 December tracking recovery update.** Cold start and wake still use the saved seat. A confirmed discontinuity during active use carries the origin from the last reliable head frame into the recovered head frame. This preserves the user's previous view of the workspace, including peripheral placements and roll.
+
 The user decided this on 2026-11-29: every object's position and scale is defined relative to the origin and its frame, and preserved through every event outside layout mode, including restarts, wakes, tracking loss and loading a saved layout.
 
 **Why the current code cannot meet this.**

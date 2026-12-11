@@ -66,6 +66,7 @@ import dev.floatdesk.client.workspace.monitorPlaced
 import dev.floatdesk.client.workspace.rebaseLayoutOrigin
 import dev.floatdesk.client.workspace.resetDesktopAroundSeat
 import dev.floatdesk.client.workspace.withoutDesktopFocus
+import dev.floatdesk.client.workspace.recoverOrigin
 import dev.floatdesk.client.workspace.seatOrigin
 import dev.floatdesk.client.workspace.rebaseSupportingPlacement
 import kotlinx.coroutines.Dispatchers
@@ -784,7 +785,9 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 if(trigger!=null && !workspace.layouts[workspace.activeLayout].isNullOrEmpty()){
                     val oldUnits=workspace.referenceUnitsPerMeter ?: unitsPerMeter
                     val before=workspace.layoutOrigin
-                    workspace=workspace.seatOrigin(reference,unitsPerMeter,oldUnits)
+                    workspace=if(recovery!=null && trigger!="wake" && trigger!="launch")
+                        workspace.recoverOrigin(Pose(recovery.first,recovery.second),reference,unitsPerMeter,oldUnits)
+                    else workspace.seatOrigin(reference,unitsPerMeter,oldUnits)
                     if(workspace.cursorMapReference==null)workspace=workspace.copy(cursorMapReference=reference)
                     store.viewerReference=reference
                     store.viewerUnitsPerMeter=unitsPerMeter

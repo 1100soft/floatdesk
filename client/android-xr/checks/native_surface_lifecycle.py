@@ -10,7 +10,7 @@ sources = [ROOT / f"{name}.kt" for name in (
     "NativeJournal", "NativeVideoSurface", "VideoSurfaceTransactions", "NativeMeshBudget",
 )]
 panel=(ROOT/'WindowMagnifierPanel.kt').read_text()
-for marker in ('resources.lifecycle.allocate()','resources.lifecycle.attachProducer()','resources.lifecycle.attachInput()','lifecycle.retire('):
+for marker in ('resources.lifecycle.attachProducer()','resources.lifecycle.attachInput()','lifecycle.retire('):
     assert marker in panel, f'magnifier panes must use the surface lifecycle: {marker}'
 main='''package dev.floatdesk.client
 
@@ -22,6 +22,19 @@ class Port(val calls:MutableList<String>):NativeVideoPort{
 fun main(){
     val lines=mutableListOf<String>()
     NativeJournal.install(1,{0L}){lines.add(it)}
+    val allocator=NativeSurfaceLifecycle{NativeTag("pane:allocate",generation=1)}
+    val failure=IllegalStateException("native create failed")
+    check(runCatching{allocator.allocate{throw failure}}.exceptionOrNull()===failure)
+    check(allocator.state==NativeSurfaceState.Released)
+    val canvas=Any()
+    check(allocator.allocate{
+        check(allocator.state==NativeSurfaceState.Allocating)
+        canvas
+    }===canvas)
+    check(allocator.state==NativeSurfaceState.TextureInit)
+    var duplicateRan=false
+    check(runCatching{allocator.allocate{duplicateRan=true}}.isFailure && !duplicateRan)
+    lines.clear()
     val s=NativeSurfaceLifecycle{NativeTag("pane:1",generation=1)}
     check(!s.attachProducer() && !s.attachInput() && !s.present() && !s.retire(Port(mutableListOf())))
     check(s.refusals==4 && lines.count{it.contains("op=refused")}==4) // Refusals are logged.

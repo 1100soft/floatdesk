@@ -180,13 +180,15 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 fun createSurface():Boolean {
                     resources.retain(initialShape)
                     resources.surfaceGeneration++
-                    check(resources.lifecycle.allocate()){"Previous native surface was not retired"}
-                    journalShape(resources.tag(),initialShape)
-                    val entity=try{NativeJournal.native(resources.tag(),"create","target=video canvas=${(baseCanvas ?: target).width}x${(baseCanvas ?: target).height} blend=${if(sphericalFit)"transparent" else "opaque"}"){SurfaceEntity.create(session,shape=initialShape,parent=null,
-                        superSampling=SurfaceEntity.SuperSampling.NONE,
-                        mediaBlendingMode=if(sphericalFit)SurfaceEntity.MediaBlendingMode.TRANSPARENT else SurfaceEntity.MediaBlendingMode.OPAQUE)}
-                    }catch(failure:Throwable){resources.lifecycle.allocationFailed();throw failure}
-                    resources.lifecycle.allocated()
+                    val entity=resources.lifecycle.allocate {
+                        journalShape(resources.tag(),initialShape)
+                        NativeJournal.native(resources.tag(),"create",
+                            "target=video canvas=${(baseCanvas ?: target).width}x${(baseCanvas ?: target).height} blend=${if(sphericalFit)"transparent" else "opaque"}"){
+                            SurfaceEntity.create(session,shape=initialShape,parent=null,
+                                superSampling=SurfaceEntity.SuperSampling.NONE,
+                                mediaBlendingMode=if(sphericalFit)SurfaceEntity.MediaBlendingMode.TRANSPARENT else SurfaceEntity.MediaBlendingMode.OPAQUE)
+                        }
+                    }
                     resources.entity=entity
                     NativeJournal.record(resources.tag(),"created","target=video entity=${System.identityHashCode(entity)} shape=${System.identityHashCode(initialShape)}")
                     resources.countRetired=NativeJournal.videoAllocated(resources.tag())

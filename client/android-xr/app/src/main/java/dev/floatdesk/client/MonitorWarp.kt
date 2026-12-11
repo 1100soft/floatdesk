@@ -438,14 +438,14 @@ internal class MonitorWarp(
                     // Creation already submits the initial mesh. Do not immediately replace it.
                     recentShapes.retain(shape)
                     curvedGeneration++
-                    check(curvedLifecycle.allocate())
-                    journalShape(tag(true),shape)
-                    val created = try { NativeJournal.native(tag(true),"create","target=curved"){SurfaceEntity.create(session,
-                        shape = shape, pose = original.getPose(), parent = null,
-                        superSampling = SurfaceEntity.SuperSampling.NONE,
-                        mediaBlendingMode = SurfaceEntity.MediaBlendingMode.OPAQUE)}
-                    }catch(failure:Throwable){curvedLifecycle.allocationFailed();throw failure}
-                    curvedLifecycle.allocated()
+                    val created=curvedLifecycle.allocate {
+                        journalShape(tag(true),shape)
+                        NativeJournal.native(tag(true),"create","target=curved"){
+                            SurfaceEntity.create(session,shape=shape,pose=original.getPose(),parent=null,
+                                superSampling=SurfaceEntity.SuperSampling.NONE,
+                                mediaBlendingMode=SurfaceEntity.MediaBlendingMode.OPAQUE)
+                        }
+                    }
                     retainedCurved = created
                     countRetiredCurved=NativeJournal.videoAllocated(tag(true))
                     created.show("curved",false)

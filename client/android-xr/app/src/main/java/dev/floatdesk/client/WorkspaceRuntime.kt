@@ -1079,26 +1079,12 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             if(activate!=null) PalmAction.entries.getOrNull(activate)?.let { palmActionNow.value(it) }
             if(panel!=null && tick%50==0) Log.i("Floatdesk","panel gaze resources=${gazeEyes.size} tracked=${gazeEyes.count { it.state.value.trackingState==TrackingState.TRACKING }} open=${gazeEyes.count { it.state.value.isOpen }} device=${deviceState?.trackingState} rays=${eyeRays.size} hits=${panelHits.size}")
             fun magnifiedTarget(uv:Pair<Float,Float>,windowId:Long?,key:String):PointerTarget? {
-                val submission=submittedSurfaces.pane(key)?.takeIf{it.geometry.id==windowId} ?: return null
-                val win=submission.source ?: return null
-                val bounds=connection.workspaceInfo.value?.bounds() ?: return null
-                val sourceU=(win.left-bounds[0]+uv.first*(win.right-win.left))/bounds[2]
-                val sourceV=(win.top-bounds[1]+uv.second*(win.bottom-win.top))/bounds[3]
-                val mapped=connection.presentation().extendedDisplayPoint(sourceU,sourceV) ?: uv
-                return PointerTarget(0,mapped.first,mapped.second,floatArrayOf(0f,0f,0f),spaceKey=key,sourcePoint=sourceU.coerceIn(0f,1f) to sourceV.coerceIn(0f,1f))
+                val bounds=connection.workspaceInfo.value?.bounds()
+                return magnifierPointerTarget(uv,windowId,key,submittedSurfaces,bounds,connection.presentation())
             }
             val submittedReference=submittedSurfaces.pane("reference")?.geometry
             val desktopHands=hoverHands.filterKeys{it !in magnifierHands}
-            val panelHands=magnifierHands.mapNotNull { (side,uv) ->
-                val window=magnifierHands.window(side)
-                if(window==-1L)return@mapNotNull submittedReference?.let{side to PointerTarget(0,uv.first,uv.second,floatArrayOf(0f,0f,0f),"reference")}
-                val owner=magnifierHands.owner(side) ?: return@mapNotNull null
-                val key=when {
-                    owner.startsWith("system:")->"shell:$window"
-                    else->owner
-                }
-                magnifiedTarget(uv,window,key)?.let { side to it }
-            }.toMap()
+            val panelHands=magnifierHandTargets(magnifierHands,submittedReference!=null,::magnifiedTarget)
             val contextHands=if(workspace.handMouseActive)desktopHands+panelHands.filterValues{it.spaceKey!="reference"} else emptyMap()
             val nativeFocusGazeEnabled=(workspace.focusMode || workspace.windowGrabMode) && pointerControl.systemGazeEnabled
             val desktopSubmissions=submittedSurfaces.visibleDesktops()
@@ -1495,12 +1481,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                         val aimingHands=if(show)(contactsNow.keys+magnifierHands.keys+listOfNotNull(heldAimSide,dragHand)) else emptySet()
                         val rays=aimingHands.mapNotNull{side->
                             val origin=grips[side] ?: return@mapNotNull null
-                            val owner=magnifierHands.owner(side)
-                            val id=magnifierHands.window(side)
-                            val key=when{
-                                owner?.startsWith("system:")==true->"shell:$id"
-                                else->owner
-                            }
+                            val key=magnifierHands.paneKey(side)
                             val pane=visibleMagnifiers.firstOrNull{it.first==key}?.second
                             val contact=if(side==dragHand){
                                 val ref=submittedReference ?: return@mapNotNull null

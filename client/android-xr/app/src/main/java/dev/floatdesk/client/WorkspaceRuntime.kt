@@ -637,8 +637,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         var lastPointerMode: PointerMode? = null
         var lastCursorTrace:CursorLocation?=null
         var lastCursorTraceAt=0L
-        var lastMouseDragging = false
-        var lastDragBeamContact: FloatArray? = null
+        val mouseDragBeam=MouseDragBeam()
         val lastMouseContact=mutableMapOf<String,Int>()
         var lastFocusGate="<initial>"
         data class MouseAimSurface(val pose:Pose,val width:Float,val height:Float,val mesh:MonitorMesh?,val window:MagnifiedWindow?=null)
@@ -1347,7 +1346,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 lastFocusGate=focusGateKey
             }
             val gestureBlocked=inputGate.gestureBlocked
-            var mouseReleasedThisTick=false
+            mouseDragBeam.beginFrame()
             for(frame in pinchFrames.drain(handTracking.nowMs)) {
                 val samples=frame.samples.filterKeys { it in mouseSamples }.mapValues { (side,sample) ->
                     val basis=mouseSamples.getValue(side)
@@ -1388,16 +1387,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     if(it.fingers==0) Log.i("Floatdesk","mouse scroll released at=${frame.at}")
                     connection.touchpad(it.fingers,if(workspace.reverseHandScroll)1f-it.x else it.x,if(workspace.reverseHandScroll)1f-it.y else it.y)
                 }
-                if(mouse.dragging && mouse.target!=null && mouse.target===mouseAim){
-                    lastDragBeamContact=mouseBeamContact
-                }
-                val dragEdge = mouse.dragging != lastMouseDragging
-                if(dragEdge) {
-                    Log.i("Floatdesk","mouse drag=${mouse.dragging}")
-                    lastMouseDragging=mouse.dragging
-                    if(!mouse.dragging)mouseReleasedThisTick=true
-                    else if(mouse.target!==mouseAim)lastDragBeamContact=null
-                }
+                val dragEdge=mouseDragBeam.sample(mouse,mouseAim,mouseBeamContact)
+                if(dragEdge)Log.i("Floatdesk","mouse drag=${mouse.dragging}")
                 val target = mouse.target
                 val hostPoint = target?.hostPoint(connection::desktopPoint)
                 if(dragEdge || mouse.dragging){
@@ -1465,7 +1456,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                             Log.i("FloatdeskCursor","key=${location.key} mode=${choice.mode} source=${location.sourceX},${location.sourceY} uv=${location.u},${location.v} pane=${submission?.geometry?.id} frame=${submission?.framePts}")
                         }
                     }
-                    val heldBeamContact=if(mouseReleasedThisTick || lastMouseDragging)lastDragBeamContact else mouseBeamContact
+                    val heldBeamContact=mouseDragBeam.endpoint(mouseBeamContact)
+                    val mouseReleasedThisTick=mouseDragBeam.releasedThisFrame
                     val draw: ()->Unit = {
                         val contactsNow=pointerControl.hands(grips.keys,SystemClock.uptimeMillis(),aimPoses).filterValues {connection.desktopPoint(it.monitor,it.u,it.v)!=null}
                         val show=(!workspace.layoutModeActive || handPreviewMonitor(contactsNow)==null && handTracking.paneGuides.isEmpty()) &&

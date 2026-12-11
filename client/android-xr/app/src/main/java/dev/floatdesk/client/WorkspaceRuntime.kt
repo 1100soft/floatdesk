@@ -459,17 +459,10 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 PalmAction.RESET_SUPPORT -> {
                     if(!manipulating && !magnifierMoving){
                         val reset=try{
-                            val info=connection.workspaceInfo.value
-                            val activePanels=info?.systemWindows.orEmpty().filter{it.panel}.map{panel->
-                                val source=connection.windowCaptures.source(panel.id) ?: panel
-                                panelPlacementKey(source,panelOutput(source,info))
-                            }.toSet()
-                            Log.i("FloatdeskLayout","op=reset_support active_panels=$activePanels")
-                            val magnifierAspects=workspace.fixedMagnifiers.mapNotNull{record->
-                                val pane=submittedSurfaces.pane(record.id)?.geometry ?: return@mapNotNull null
-                                record.id to pane.sourceWidth.toFloat()/pane.sourceHeight
-                            }.toMap()
-                            workspace.resetSupportObjects(handTracking.unitsPerMeter,activePanels,magnifierAspects)
+                            val inputs=supportResetInputs(workspace,connection.workspaceInfo.value,
+                                submittedSurfaces,connection.windowCaptures::source)
+                            Log.i("FloatdeskLayout","op=reset_support active_panels=${inputs.activePanels}")
+                            workspace.resetSupportObjects(handTracking.unitsPerMeter,inputs.activePanels,inputs.magnifierAspects)
                         }catch(failure:IllegalArgumentException){
                             Log.w("Floatdesk","Support reset rejected invalid geometry",failure)
                             null

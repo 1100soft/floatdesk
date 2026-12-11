@@ -4,7 +4,7 @@ from pathlib import Path
 import re,subprocess,sys,tempfile
 root=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client'
 text=(root/'HandJointSnapshot.kt').read_text()
-required=set(re.findall(r'HandJointType\.([A-Z_]+)',(root/'WorkspaceRuntime.kt').read_text()+(root/'WorkspaceInteraction.kt').read_text()))
+required=set(re.findall(r'HandJointType\.([A-Z_]+)',(root/'WorkspaceRuntime.kt').read_text()+(root/'WorkspaceInteraction.kt').read_text()+(root/'WorkspacePinchCapture.kt').read_text()))
 selected=set(re.findall(r'HandJointType\.([A-Z_]+)',text))
 assert required<=selected,(required-selected)
 source='\n'.join(l for l in text.splitlines() if not l.startswith(('package ','import ')))

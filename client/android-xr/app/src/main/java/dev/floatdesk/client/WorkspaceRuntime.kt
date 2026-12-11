@@ -221,17 +221,6 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
     val grips = handTracking.points
     val displayHead=remember { AtomicReference<Pose?>(null) }
     val viewHalfAngles=remember {AtomicReference(floatArrayOf(Math.toRadians(35.0).toFloat(),Math.toRadians(30.0).toFloat()))}
-    fun panelOutput(source:dev.floatdesk.client.net.DesktopWindow,info:dev.floatdesk.client.net.WorkspaceInfo?) =
-        info?.screens?.firstOrNull{source.x+source.width/2 in it.x until it.x+it.width &&
-            source.y+source.height/2 in it.y until it.y+it.height}
-
-    fun panelPlacementKey(source:dev.floatdesk.client.net.DesktopWindow,output:dev.floatdesk.client.net.DesktopOutput?):String {
-        val edge=if(source.height>source.width){
-            if(output!=null && source.x<output.x+output.width/2)"left" else "right"
-        }else if(output!=null && source.y<output.y+output.height/2)"top" else "bottom"
-        return "panel:${output?.name ?: "desktop"}:$edge"
-    }
-
     fun rebaseOrigin(target:Pose,units:Float) {
         val prior=workspace.layoutOrigin ?: return
         systemPlacements.replaceAll{_,record->rebaseSupportingPlacement(record,prior,target,units)}

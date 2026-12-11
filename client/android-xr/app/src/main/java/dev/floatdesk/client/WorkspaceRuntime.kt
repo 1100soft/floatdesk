@@ -28,10 +28,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalDensity
-import androidx.xr.arcore.ArDevice
 import androidx.xr.arcore.Hand
 import androidx.xr.arcore.HandJointType
-import androidx.xr.arcore.RenderViewpoint
 import androidx.xr.arcore.TrackingState
 import androidx.xr.compose.platform.LocalSession
 import androidx.xr.compose.platform.LocalSpatialCapabilities
@@ -530,12 +528,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         val sampledHands=java.util.concurrent.atomic.AtomicReference<List<Pair<String,Hand>>>(emptyList())
         val pinchFrames=PinchFrameBuffer()
         captureWorkspacePinches(sampledHands,pinchFrames)
-        // This headset is stereo, so the mono viewpoint is not created. The left
-        // eye, then the device pose, is the head.
-        var viewpoint = openViewpoint(current)
-        var rightViewpoint = runCatching { RenderViewpoint.right(current) }.getOrNull()
-        var device = runCatching { ArDevice.getInstance(current) }.getOrNull()
-        Log.i("Floatdesk", "head source view=${viewpoint != null} device=${device != null}")
+        val headTracking=WorkspaceHeadTracking(current)
+        Log.i("Floatdesk","head source view=${headTracking.hasViewpoint} device=${headTracking.hasDevice}")
         var trackingGuard = TrackingGuard()
         var trackingRecovery = TrackingRecovery()
         val handQuality=HandTrackingQuality()
@@ -598,9 +592,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 trackingGuard=TrackingGuard()
                 trackingRecovery=TrackingRecovery()
                 hands=emptyList()
-                viewpoint=openViewpoint(current)
-                rightViewpoint=runCatching { RenderViewpoint.right(current) }.getOrNull()
-                device=runCatching { ArDevice.getInstance(current) }.getOrNull()
+                headTracking.reacquire()
                 tick=1
                 Log.i("Floatdesk","tracking resources reacquired after wake")
             }
@@ -615,20 +607,12 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     runCatching { "RIGHT" to Hand.right(current) }.getOrNull(),
                 )
             }
-            if(tick%25==1) {
-                if(viewpoint==null) viewpoint=openViewpoint(current)
-                if(device==null) device=runCatching { ArDevice.getInstance(current) }.getOrNull()
-            }
-            val deviceState = device?.state?.value
-            // Joints and the raw viewpoint live in perception space. The desk is
-            // stored in the Compose root, so follow must convert into that same space.
-            val trackingAvailable = current.lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
-                (deviceState == null || deviceState.trackingState == TrackingState.TRACKING)
-            val perceived = viewpoint?.state?.value?.pose ?: deviceState?.devicePose?.takeIf { trackingAvailable }
-            val fovs=listOfNotNull(viewpoint?.state?.value?.fieldOfView,rightViewpoint?.state?.value?.fieldOfView)
-            val horizontal=fovs.flatMap {listOf(kotlin.math.abs(it.angleLeft),kotlin.math.abs(it.angleRight))}.filter {it.isFinite() && it>.05f}.minOrNull()
-            val vertical=fovs.flatMap {listOf(kotlin.math.abs(it.angleUp),kotlin.math.abs(it.angleDown))}.filter {it.isFinite() && it>.05f}.minOrNull()
-            if(horizontal!=null && vertical!=null)viewHalfAngles.set(floatArrayOf(horizontal,vertical))
+            if(tick%25==1)headTracking.retryMissing()
+            val deviceState=headTracking.deviceState
+            val trackingAvailable=current.lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                (deviceState==null || deviceState.trackingState==TrackingState.TRACKING)
+            val perceived=headTracking.leftPose ?: deviceState?.devicePose?.takeIf{trackingAvailable}
+            headTracking.viewHalfAngles()?.let(viewHalfAngles::set)
 
             // SpatialExternalSurface is under Compose's recommended root, whose scale/pose
             // are independent of ActivitySpace. Always target the actual surface parent.
@@ -732,7 +716,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 grips["VIEW_DIRECTION"] = floatArrayOf(-2f*(q.x*q.z+q.w*q.y),2f*(q.w*q.x-q.y*q.z),-1f+2f*(q.x*q.x+q.y*q.y))
             }
             // A sphere can be equidistant from one point: use the midpoint between the eyes.
-            val rightEye = rightViewpoint?.state?.value?.pose
+            val rightEye = headTracking.rightPose
             val viewer = if (perceived != null && rightEye != null) {
                 androidx.xr.runtime.math.Pose((perceived.translation + rightEye.translation) * 0.5f)
             } else perceived

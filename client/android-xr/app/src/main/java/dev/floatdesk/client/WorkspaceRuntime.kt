@@ -945,9 +945,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             val contextHands=if(workspace.handMouseActive)desktopHands+panelHands.filterValues{it.spaceKey!="reference"} else emptyMap()
             val nativeFocusGazeEnabled=(workspace.focusMode || workspace.windowGrabMode) && pointerControl.systemGazeEnabled
             val desktopSubmissions=submittedSurfaces.visibleDesktops()
-            fun desktopContact(hit:PointerTarget):FloatArray?=desktopSubmissions[hit.monitor]?.let{desktop->
-                transformPoint(desktop.pose,pointerSurfacePoint(hit,desktop.width,desktop.height,desktop.mesh))
-            }
+            fun desktopContact(hit:PointerTarget):FloatArray?=
+                desktopSubmissions[hit.monitor]?.pointerWorldPoint(hit)
             val nativeFocusGaze=if(nativeFocusGazeEnabled && !hudReading)
                 pointerControl.systemGaze()?.takeIf{it.monitor in desktopSubmissions} else null
             val desktopGazeHits=contentEyeRays.map{(origin,direction)->gazePointerTarget(origin,direction,desktopSubmissions)}

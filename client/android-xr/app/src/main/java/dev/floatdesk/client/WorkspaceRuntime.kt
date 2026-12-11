@@ -1193,10 +1193,9 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 rawDesktopGazeTarget?.let(::windowAtMagnificationContact) else null
             val aimingContacts=if(workspace.aimToMagnify && !toolbarEngaged)
                 pointerControl.focusHands(desktopHands)+panelHands.filterValues{it.spaceKey=="reference"} else emptyMap()
-            val handMagnifyTarget=aimingContacts.entries.maxByOrNull{(side,hit)->
-                if(hit.spaceKey=="reference")magnifierHands.contactTime(side) ?: 0L else pointerControl.contactTime(side) ?: 0L
-            }?.value?.let(::windowAtMagnificationContact)
-            val magnifyTarget=(handMagnifyTarget ?: gazeMagnifyTarget.takeIf{workspace.gazeToFocus})?.let{focusInfo?.magnificationOwner(it) ?: it}
+            val magnifyTarget=magnificationContactWindow(aimingContacts,gazeMagnifyTarget,workspace.gazeToFocus,
+                {side,hit->if(hit.spaceKey=="reference")magnifierHands.contactTime(side) ?: 0L else pointerControl.contactTime(side) ?: 0L},
+                ::windowAtMagnificationContact,{focusInfo?.magnificationOwner(it)})
             val detailTarget=(paneOwner?.takeIf{id->focusInfo?.windows?.any{it.id==id}==true} ?: gazeMagnifyTarget).takeIf{reliable && resumed && !displayControlsOpen && palmPanel==null &&
                 !hudReading && !monitorGrab && !nativeManipulation && !windowGrab.engaged && !magnifierMoving}
             val canPatchByGaze=!workspace.layoutModeActive && !connection.thermalPaused.value && focusInfo?.windowMagnify==true && resumed && !displayControlsOpen && !connection.reloading.value

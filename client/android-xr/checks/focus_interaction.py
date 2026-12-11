@@ -38,6 +38,13 @@ fun main() {
  val fresh=handAim.resolve(true,false,PointerMode.HAND,null,mapOf("LEFT" to handTarget),240L,1f,FloatArray(3),
     {floatArrayOf(0f,0f,-.5f)},{handSurface},{_,_->handSurface.pose.position},{_,_->236L},{_,_,_->null})
  check(fresh.target===handTarget)
+ val latestAim=handTarget.copy(spaceKey="reference")
+ val magnifyHands=linkedMapOf("LEFT" to handTarget,"RIGHT" to latestAim)
+ val contactOrder:(String,PointerTarget)->Long={side,_->if(side=="RIGHT")20L else 10L}
+ check(magnificationContactWindow(magnifyHands,8L,true,contactOrder,
+    {if(it===latestAim)42L else 7L},{if(it==42L)41L else null})==41L)
+ check(magnificationContactWindow(magnifyHands,8L,true,contactOrder,{null},{null})==8L)
+ check(magnificationContactWindow(magnifyHands,8L,false,contactOrder,{null},{null})==null)
  val shellOutput=DesktopOutput("DP-2",1000,800,-1000,0,false,false,0,emptyList())
  val shellLeft=DesktopWindow(43L,-1000,0,40,800,panel=true)
  val shellTop=DesktopWindow(44L,-1000,0,1000,40,panel=true)

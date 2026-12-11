@@ -92,6 +92,21 @@ def find_crash(rows, pid=None):
     return crashed, kind, lines
 
 
+def native_failure_time(rows, pid, tombstone_time):
+    """Use the fatal signal before the asynchronous crash-dump writer."""
+    return next(
+        (
+            line[:18]
+            for match, line in reversed(rows)
+            if int(match["pid"]) == pid
+            and match["tag"] == "libc"
+            and match["message"].startswith("Fatal signal ")
+            and line[:18] <= tombstone_time
+        ),
+        tombstone_time,
+    )
+
+
 def host_capture(pattern):
     """Recover matching device lines even when journal scanning reaches its timeout."""
     try:
@@ -139,7 +154,7 @@ def main():
     )
     parser.add_argument("--crash-lines", type=int, default=300)
     parser.add_argument(
-        "--keep", type=int, default=10, help="Retain only the newest reports"
+        "--keep", type=int, default=50, help="Retain only the newest reports"
     )
     parser.add_argument(
         "--crash-log",
@@ -159,7 +174,8 @@ def main():
         if args.crash_log
         else device_capture("-b", "crash")
     )
-    pid, kind, crash = find_crash(parse(crash_text), args.pid)
+    crash_rows = parse(crash_text)
+    pid, kind, crash = find_crash(crash_rows, args.pid)
     if pid is None and not args.crash_log:
         pid, kind, crash = find_crash(
             parse(host_capture(r" [FE] (DEBUG|AndroidRuntime) *:")), args.pid
@@ -172,6 +188,8 @@ def main():
         else device_capture(
             "-b",
             "main",
+            "--pid",
+            str(pid),
             "-s",
             "FloatdeskNative:I",
             "FloatdeskWake:I",
@@ -183,11 +201,13 @@ def main():
     )
     if not args.main_log:
         main_text += "\n" + host_capture(rf"^[0-9-]+ [0-9:.]+ +{pid} +")
-    last_crash_line = parse("\n".join(crash))[-1][1]
+    crash_time = parse("\n".join(crash))[-1][1][:18]
+    if kind == "native":
+        crash_time = native_failure_time(crash_rows, pid, crash_time)
     own = {
         line: match
         for match, line in parse(main_text)
-        if int(match["pid"]) == pid and line[:18] <= last_crash_line[:18]
+        if int(match["pid"]) == pid and line[:18] <= crash_time
     }
     own = [(own[line], line) for line in sorted(own, key=lambda row: row[:18])]
     journal = [line for match, line in own if match["tag"] == "FloatdeskNative"]

@@ -2,13 +2,14 @@
 """Focus pinch arbitration, window stacking, spacing and view-fit geometry without XR dependencies."""
 from pathlib import Path
 import subprocess,sys,tempfile
+from production_sources import kotlin_body, submitted_desktop
 root=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client'
 def body(path):return '\n'.join(l for l in (root/path).read_text().splitlines() if not l.startswith(('import ','package ')))
 topology=body('CursorTopology.kt')+'\n'
 surface_hit=body('SurfaceHit.kt').replace('dev.floatdesk.client.workspace.Pose','Pose')+'\n'
 workspace=body('workspace/WorkspaceModel.kt')
 metadata=body('net/WorkspaceInfo.kt')+'\n'
-code='import kotlin.math.*\n'+body('MonitorMesh.kt')+surface_hit+body('PointerControl.kt')+body('PinchPolicy.kt')+body('MouseGestures.kt')+body('FocusRect.kt')+body('FocusInteraction.kt')+body('WorkspaceInputGate.kt')+workspace+body('workspace/DeskLayout.kt')+body('workspace/WorkspacePlacement.kt')+body('workspace/LayoutRecords.kt')+metadata+body('WindowMagnification.kt')+body('LayoutOrigin.kt')+body('LayoutAdjustment.kt')+body('LayoutGuideInk.kt')+body('WindowInteraction.kt').replace('dev.floatdesk.client.workspace.MonitorPlacement','MonitorPlacement')+body('WindowToolbarState.kt')+body('WindowMenuLayout.kt')+topology+body('VideoGeometry.kt')+body('MagnifierContacts.kt')+body('BoundedHistory.kt')+body('RenderPolicy.kt')+body('net/WindowCaptureRetry.kt')+body('net/WindowCaptureFormat.kt').replace('dev.floatdesk.client.RenderPolicy','RenderPolicy')+body('PoseMath.kt')+'\n'+r'''
+code='import kotlin.math.*\n'+body('MonitorMesh.kt')+surface_hit+body('PointerControl.kt')+body('PinchPolicy.kt')+body('MouseGestures.kt')+body('FocusRect.kt')+body('FocusInteraction.kt')+body('WorkspaceInputGate.kt')+workspace+body('workspace/DeskLayout.kt')+body('workspace/WorkspacePlacement.kt')+body('workspace/LayoutRecords.kt')+metadata+body('WindowMagnification.kt')+body('LayoutOrigin.kt')+body('LayoutAdjustment.kt')+body('LayoutGuideInk.kt')+body('WindowInteraction.kt').replace('dev.floatdesk.client.workspace.MonitorPlacement','MonitorPlacement')+body('WindowToolbarState.kt')+body('WindowMenuLayout.kt')+topology+body('VideoGeometry.kt')+body('MagnifierContacts.kt')+body('BoundedHistory.kt')+body('RenderPolicy.kt')+body('net/WindowCaptureRetry.kt')+body('net/WindowCaptureFormat.kt').replace('dev.floatdesk.client.RenderPolicy','RenderPolicy')+body('PoseMath.kt')+'\n'+submitted_desktop()+kotlin_body('SubmittedSurfaces.kt')+r'''
 fun main() {
  fun gate(thermal:Boolean=false,reserved:Boolean=false,hover:Boolean=false,ambiguous:Boolean=false)=
     WorkspaceInputGate(thermal,false,false,false,false,false,false,false,hover,false,reserved,false,ambiguous)
@@ -178,6 +179,19 @@ fun main() {
  check(desktopForegroundCutouts(overlapDesktop,overlapEye,listOf(frontPane.copy(pose=Pose(floatArrayOf(0f,0f,-4f)))),overlapSphere).isEmpty())
  val desktopInk=clippedVideoGeometry(16f,9f,overlapSphere,floatArrayOf(0f,0f,1f,1f),0f,frontMasks)
  check(desktopInk.indices.isNotEmpty())
+ val registry=SubmittedSurfaces()
+ val paneOwner=Any()
+ val submission=SubmittedPane("magnifier",42L,null,1,1,frontPane)
+ fun desktopMasks()=desktopForegroundCutouts(overlapDesktop,overlapEye,registry.cutoutGeometry(),overlapSphere)
+ registry.update(paneOwner,submission,opaqueContentPresented=false)
+ check(desktopMasks().isEmpty())
+ registry.update(Any(),null,opaqueContentPresented=true)
+ check(desktopMasks().isEmpty())
+ registry.update(paneOwner,submission,opaqueContentPresented=true)
+ check(desktopMasks().size==1)
+ registry.withdraw(paneOwner)
+ check(desktopMasks().isEmpty())
+
  val gridInk=SnapGridPresence(500)
  gridInk.update(100L,false)
  check(!gridInk.expired(599L))

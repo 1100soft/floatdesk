@@ -90,7 +90,9 @@ Reference-pane hand hover and the window drag proxy now resolve through the live
 
 On 3 December the wearer confirmed that short Mountlet Files children render in front after the shared depth fit was bounded by the parent's full native canvas as well as the visible aperture's triangle chords. The fit retains the angular footprint. See the [architect review note](architect-handoff.md#foreground-ordering-from-submitted-geometry).
 
-Before removing them, list every remaining fallback to authored or provisional geometry and its replacement in the change description. Add JVM checks for two cases: a pending or decorative surface never produces a cutout, and a withdrawn record removes the cutout on the next desktop submission.
+**Submitted-geometry audit, 11 December.** Focus outlines read the presented reference mapping. Window focus replies read the desktop submission, with a configured mapping only for the direct decoder, which has no compositor frame metadata. Desktop cutouts read the presented desktop and opaque pane records. The JVM focus check now drives that registry through pending, decorative, presented and withdrawn states and checks the resulting masks.
+
+The remaining exceptions are native desktop manipulation and pane edit previews. Desktop two-hand acquisition uses native contacts and the input mesh and freezes the active manipulation geometry. Its replacement needs a contact and geometry snapshot from the same native frame. The wearer reported failed acquisition and early release in both projection modes and asked to revisit the gesture later. Pane editing uses pending geometry for the placement proposal passed to the layout editor. Opaque pane publication and desktop cutouts stay on the presented geometry. The initial desktop attach also needs authored geometry before any native surface has presented.
 
 ### T1.4 Serialized native surface transactions
 

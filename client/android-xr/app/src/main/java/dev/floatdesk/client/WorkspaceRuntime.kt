@@ -266,13 +266,13 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         if(workspace.layoutModeActive)return@LaunchedEffect
         val rect=reply.rect
         if(!reply.ok || rect==null) {gestureNote=reply.message.ifEmpty{"Could not focus target"};return@LaunchedEffect}
-        val mapping=submittedSurfaces.desktop(index)?.sourceMapping ?: connection.directDesktopMapping(index)
-        val displayed=mapping?.displayBounds(rect) ?: return@LaunchedEffect
+        val bounds=focusReplyBounds(rect,submittedSurfaces.desktop(index)){
+            connection.directDesktopMapping(index)
+        } ?: return@LaunchedEffect
         val screen=workspace.monitorAt(index) ?: return@LaunchedEffect
         val head=store.viewerReference ?: displayHead.get() ?: return@LaunchedEffect
         val viewer=Pose(handTracking.points["VIEWER"]?.copyOf() ?: head.position.copyOf(),head.rotation.copyOf())
         val angles=viewHalfAngles.get()
-        val bounds=floatArrayOf(displayed.left,displayed.top,displayed.right,displayed.bottom)
         grabs.values.forEach{it.cancel()};pointerControl.clear();manipulating=false
         val fitted=focusDesktopRegion(screen,bounds,viewer,angles[0],angles[1],handTracking.unitsPerMeter,workspace.sphericalWarp,workspace.desktopHome ?: screen.pose)
         if(workspace.layoutOrigin==null || workspace.desktopHome==null)

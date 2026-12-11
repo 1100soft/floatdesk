@@ -77,18 +77,6 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.util.concurrent.atomic.AtomicReference
 
-private fun focusOutlines(targets:List<FocusTarget>, mapping:dev.floatdesk.client.media.ScreenPresentation):dev.floatdesk.client.media.VideoAim {
-    val segments=ArrayList<Float>()
-    val colors=ArrayList<Float>()
-    for(target in targets)for(rect in mapping.displayPieces(target.rect)){
-        val rgb=if(target.windowId==null)listOf(.4236f,.9777f,1f) else listOf(.757f,.502f,1f)
-        segments.addAll(listOf(rect.left,rect.top,rect.right,rect.top,rect.right,rect.top,rect.right,rect.bottom,
-            rect.right,rect.bottom,rect.left,rect.bottom,rect.left,rect.bottom,rect.left,rect.top))
-        repeat(4){colors.addAll(rgb)}
-    }
-    return dev.floatdesk.client.media.VideoAim(segments.toFloatArray(),colors=colors.toFloatArray())
-}
-
 @Composable
 internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(androidx.xr.runtime.Session?)->Unit) {
     val connection = remember { DeskConnection(dumpFile) }

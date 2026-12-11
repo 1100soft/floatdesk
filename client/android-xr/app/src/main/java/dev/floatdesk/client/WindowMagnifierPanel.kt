@@ -190,13 +190,8 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 while(!connection.tryNativeMeshUpdate(uploadBytes,::createSurface))delay(32)
                 val entity=checkNotNull(resources.entity)
                 // Initialize the backing before a producer can encounter a 1×1 placeholder.
-                initializePaneTexture(target.mesh?.planar==false,resources.lifecycle,::delay) {
-                    connection.tryNativeMeshUpdate {
-                        NativeJournal.native(resources.tag(),"texture-size","size=${pixelSize.first}x${pixelSize.second}"){
-                            entity.setSurfacePixelDimensions(IntSize2d(pixelSize.first,pixelSize.second))
-                        }
-                        true
-                    }
+                resources.initializeTexture(target.mesh?.planar==false,pixelSize,::delay) { update->
+                    connection.tryNativeMeshUpdate(submit=update)
                 }
                 if(!receiveInput || target.mesh?.planar==false)NativeJournal.native(resources.tag(),"collider-disable","target=video"){SurfaceInput.disableCollider(entity)}
                 if(receiveInput && target.mesh?.planar!=false){

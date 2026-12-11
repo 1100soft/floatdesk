@@ -7,7 +7,7 @@ import tempfile
 from production_sources import ROOT, kotlin_body
 
 sources = [ROOT / f"{name}.kt" for name in (
-    "NativeJournal", "NativeVideoSurface", "VideoSurfaceTransactions", "NativeMeshBudget",
+    "NativeJournal", "NativeVideoSurface", "VideoSurfaceTransactions", "NativeMeshBudget", "PaneTextureInitialization",
 )]
 main='''package dev.floatdesk.client
 
@@ -16,10 +16,14 @@ import kotlin.coroutines.*
 internal open class Entity {
     fun setEnabled(value:Boolean) {}
 }
+internal data class IntSize2d(val width:Int,val height:Int)
 internal class SurfaceEntity:Entity() {
     class Shape
     var parent:Entity?=Entity()
     val isDisposed=false
+    val sizes=mutableListOf<IntSize2d>()
+    fun setSurfacePixelDimensions(size:IntSize2d){sizes.add(size)}
+
     fun removeComponent(component:InteractableComponent) {}
 }
 internal class InputEvent
@@ -43,7 +47,7 @@ internal class TwoHandState { val busy=false;fun cancel() {} }
 internal class PaneCornerResize { fun cancel() {};fun close() {} }
 internal class MagnifierRayDrag { fun clear() {} }
 internal class RetainedSurfaceShapes(maxEntries:Int,maxBytes:Long) { fun retain(shape:SurfaceEntity.Shape) {} }
-''' + kotlin_body("MagnifierResources.kt").replace('@android.annotation.SuppressLint("RestrictedApi")','') + '''
+''' + kotlin_body("MagnifierResources.kt").replace('@android.annotation.SuppressLint("RestrictedApi")','').replace('@OptIn(ExperimentalSurfaceEntityPixelDimensionsApi::class)','') + '''
 
 class Port(val calls:MutableList<String>):NativeVideoPort{
     override fun detachProducer(){calls.add("producer")}
@@ -76,7 +80,21 @@ fun main(){
         "Producer attached before texture initialization")
     check(runCatching{resources.attachFlatInput{error("Early collider ran")}}.exceptionOrNull()?.message==
         "Input attached before texture initialization")
-    check(resources.lifecycle.textureSettled())
+    var attempts=0
+    var completed=false
+    val waits=mutableListOf<Long>()
+    val initialize:suspend ()->Unit={
+        resources.initializeTexture(true,1280 to 720,{waits.add(it)}){submit->
+            if(++attempts==1)false else submit()
+        }
+    }
+    initialize.startCoroutine(object:Continuation<Unit>{
+        override val context=EmptyCoroutineContext
+        override fun resumeWith(result:Result<Unit>){result.getOrThrow();completed=true}
+    })
+    check(completed && waits==listOf(32L,32L,32L))
+    check(surface.sizes==listOf(IntSize2d(1280,720)))
+
     resources.attachCapture{WindowCapturePool.Lease{order.add("producer")}}
     val collider=CurvedMonitorInput{order.add("input")}
     val attach:suspend ()->CurvedMonitorInput={resources.attachCurvedInput{collider}}

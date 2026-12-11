@@ -1,5 +1,7 @@
 package dev.floatdesk.client
 
+import androidx.xr.runtime.math.IntSize2d
+import androidx.xr.scenecore.ExperimentalSurfaceEntityPixelDimensionsApi
 import androidx.xr.scenecore.Entity
 import androidx.xr.scenecore.InputEvent
 import androidx.xr.scenecore.InteractableComponent
@@ -27,6 +29,24 @@ internal class MagnifierResources(
         renderer.flushOutputs()
         lifecycle.producerDetached()
     }
+    @OptIn(ExperimentalSurfaceEntityPixelDimensionsApi::class)
+    suspend fun initializeTexture(
+        curved:Boolean,
+        size:Pair<Int,Int>,
+        wait:suspend (Long)->Unit,
+        submit:(()->Boolean)->Boolean,
+    ) {
+        val surface=checkNotNull(entity)
+        initializePaneTexture(curved,lifecycle,wait) {
+            submit {
+                NativeJournal.native(tag(),"texture-size","size=${size.first}x${size.second}"){
+                    surface.setSurfacePixelDimensions(IntSize2d(size.first,size.second))
+                }
+                true
+            }
+        }
+    }
+
     fun attachCapture(create:()->WindowCapturePool.Lease) {
         check(lifecycle.attachProducer()){"Producer attached before texture initialization"}
         stream=create()

@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from production_sources import kotlin_body,submitted_desktop
+from production_sources import kotlin_body,native_journal,submitted_desktop
 
 root = Path(__file__).parents[1] / 'app/src/main/java/dev/floatdesk/client'
 panel = (root / 'WindowMagnifierPanel.kt').read_text()
@@ -15,7 +15,7 @@ assert panel.count('.updateGeometry(') == 1
 assert 'forSphericalAperture' in panel
 assert 'transparentFit=sphericalFit' in panel
 assert panel.count('setSurfacePixelDimensions') == 1
-code = 'import kotlin.math.abs\nimport kotlin.coroutines.*\n' + kotlin_body('PaneTextureInitialization.kt') + kotlin_body('PaneFirstFrame.kt') + submitted_desktop() + kotlin_body('FocusRect.kt') + kotlin_body('SubmittedSurfaces.kt') + '''
+code = 'import kotlin.math.abs\nimport kotlin.coroutines.*\n' + native_journal() + kotlin_body('NativeVideoSurface.kt') + kotlin_body('PaneTextureInitialization.kt') + kotlin_body('PaneFirstFrame.kt') + submitted_desktop() + kotlin_body('FocusRect.kt') + kotlin_body('SubmittedSurfaces.kt') + '''
 internal class Pose
 internal class MonitorMesh
 internal data class MagnifiedWindow(val width:Float,val height:Float,val spherical:Boolean,val sourceWidth:Int=960,val sourceHeight:Int=540)
@@ -24,8 +24,13 @@ fun main() {
     for (curved in listOf(false, true)) {
         val events = mutableListOf<String>()
         var attempts = 0
+        val lifecycle = NativeSurfaceLifecycle { NativeTag("pane") }
+        check(lifecycle.allocate() && lifecycle.allocated())
         val initialize: suspend () -> Unit = {
-            initializePaneTexture(curved, { events += "wait $it" }) {
+            initializePaneTexture(curved, lifecycle, {
+                check(lifecycle.state == NativeSurfaceState.TextureInit)
+                events += "wait $it"
+            }) {
                 events += "size"
                 ++attempts == 2
             }
@@ -39,6 +44,7 @@ fun main() {
             }
         })
         check(completed)
+        check(lifecycle.attachProducer() && lifecycle.attachInput())
         val expected = listOf("size", "wait 32", "size", "wait 32")
         check(events == if (curved) listOf("wait 32") + expected else expected)
     }

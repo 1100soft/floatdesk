@@ -77,18 +77,6 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.util.concurrent.atomic.AtomicReference
 
-private fun focusOutlines(targets:List<FocusTarget>, mapping:dev.floatdesk.client.media.ScreenPresentation):dev.floatdesk.client.media.VideoAim {
-    val segments=ArrayList<Float>()
-    val colors=ArrayList<Float>()
-    for(target in targets)for(rect in mapping.displayPieces(target.rect)){
-        val rgb=if(target.windowId==null)listOf(.4236f,.9777f,1f) else listOf(.757f,.502f,1f)
-        segments.addAll(listOf(rect.left,rect.top,rect.right,rect.top,rect.right,rect.top,rect.right,rect.bottom,
-            rect.right,rect.bottom,rect.left,rect.bottom,rect.left,rect.bottom,rect.left,rect.top))
-        repeat(4){colors.addAll(rgb)}
-    }
-    return dev.floatdesk.client.media.VideoAim(segments.toFloatArray(),colors=colors.toFloatArray())
-}
-
 @Composable
 internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(androidx.xr.runtime.Session?)->Unit) {
     val connection = remember { DeskConnection(dumpFile) }
@@ -1500,17 +1488,11 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             for((index,placement) in workspace.layouts[workspace.activeLayout].orEmpty().withIndex()) {
                 val segments=ArrayList<Float>();val colors=ArrayList<Float>()
                 val desktop=desktopSubmissions[index]
-                val mapping=desktop?.sourceMapping
-                var keyCue:dev.floatdesk.client.media.VideoKeyLabel?=null
-                if(index==0 && keyLabel!=null && focusInfo!=null && mapping!=null){
-                    val typed=focusInfo.windows.firstOrNull{it.id==connection.typingWindow}
-                    if(typed!=null){
-                        val rect=FocusRect(typed.x.toFloat(),typed.y.toFloat(),(typed.x+typed.width).toFloat(),(typed.y+typed.height).toFloat())
-                        mapping.displayPixelPieces(rect).maxByOrNull{visible->
-                            (visible.right-visible.left)*(visible.bottom-visible.top)
-                        }?.let{keyCue=dev.floatdesk.client.media.VideoKeyLabel(keyLabel,it)}
+                val keyCue=if(index==0 && keyLabel!=null)
+                    focusInfo?.windows?.firstOrNull{it.id==connection.typingWindow}?.let{window->
+                        desktop?.sourceMapping?.let{desktopTypingLabel(keyLabel,window,it)}
                     }
-                }
+                    else null
                 if(index==0)connection.cursorWires["desktop"]?.let{wires->segments.addAll(wires.toList());repeat(wires.size/4){colors.addAll(listOf(.6f,.85f,1f))}}
                 val glow=connection.cursorLocation?.takeIf{index==0 && it.key=="desktop"}?.let{location->
                     val submitted=desktop ?: return@let null

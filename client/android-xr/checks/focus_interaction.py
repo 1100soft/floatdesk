@@ -95,6 +95,14 @@ fun main() {
  check(markerUv==(.8f to .5f))
  val markerPoint=magnifierCursorPoint(cursorPane,markerUv.first,markerUv.second)
  check(distance(markerPoint,transformPoint(cursorPose,tallAperture.project(floatArrayOf(.18f,0f,0f),onTriangles=true)))<.0001f)
+ for(mesh in listOf(null,tallAperture)){
+    val letterboxed=cursorPane.copy(sourceWidth=1000,sourceHeight=400,mesh=mesh,spherical=mesh!=null)
+    val hit=.7f to .56f
+    val uv=magnifierContentPoint(letterboxed,hit)
+    val local=floatArrayOf((hit.first-.5f)*letterboxed.width,(.5f-hit.second)*letterboxed.height,0f)
+    val nativeContact=transformPoint(cursorPose,mesh?.project(local,onTriangles=true) ?: local)
+    check(distance(magnifierCursorPoint(letterboxed,uv.first,uv.second),nativeContact)<.0001f)
+ }
  var lastVertical=1.01f
  for(step in 0..20){
     val v=.98f-step*.048f

@@ -1164,11 +1164,11 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 }
             fun mouseWorldContact(side:String,target:PointerTarget):FloatArray?{
                 val surface=mouseSurface(target) ?: return null
-                val uv=if(surface.window==null)target.u to target.v else magnifierHands[side]?.let{
-                    val rect=magnifierContentRect(surface.window)
-                    (rect.left+it.first*(rect.right-rect.left)) to (rect.top+it.second*(rect.bottom-rect.top))
-                } ?: return null
-                val local=pointerSurfacePoint(target.copy(u=uv.first,v=uv.second),surface.width,surface.height,surface.mesh)
+                surface.window?.let{window->
+                    val uv=magnifierHands[side] ?: return null
+                    return magnifierCursorPoint(window,uv.first,uv.second)
+                }
+                val local=pointerSurfacePoint(target,surface.width,surface.height,surface.mesh)
                 return transformPoint(surface.pose,local)
             }
             fun captureMouseAnchor(side:String,target:PointerTarget):MouseAimAnchor?{
@@ -1522,8 +1522,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                             }else if(side==heldAimSide){
                                 heldBeamContact ?: return@mapNotNull null
                             }else if(pane!=null && uv!=null){
-                                val flat=floatArrayOf((uv.first-.5f)*pane.width,(.5f-uv.second)*pane.height,0f)
-                                transformPoint(pane.pose,pane.mesh?.project(flat,onTriangles=true) ?: flat)
+                                magnifierCursorPoint(pane,uv.first,uv.second)
                             }else{
                                 val hit=contactsNow[side] ?: return@mapNotNull null
                                 if(inToolbar && pointerControl.departed(side))return@mapNotNull null

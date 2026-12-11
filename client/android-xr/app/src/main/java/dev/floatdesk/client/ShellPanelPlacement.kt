@@ -14,3 +14,25 @@ internal fun panelPlacementKey(source:DesktopWindow,output:DesktopOutput?):Strin
     }else if(output!=null && source.y<output.y+output.height/2)"top" else "bottom"
     return "panel:${output?.name ?: "desktop"}:$edge"
 }
+
+
+/** Anchor a shell popup to the hovered panel, or the nearest panel to its window. */
+internal fun shellPopupAnchor(
+    source:DesktopWindow,
+    panels:List<Pair<MagnifiedWindow,DesktopWindow>>,
+    cursorPoint:Pair<Float,Float>?,
+):Pair<Long,Pair<Float,Float>>? {
+    val hovered=cursorPoint?.let{(x,y)->panels.firstOrNull{(_,bar)->
+        x>=bar.x && x<bar.x+bar.width && y>=bar.y && y<bar.y+bar.height
+    }}
+    val owner=hovered ?: panels.minByOrNull{(_,bar)->
+        val dx=maxOf(bar.x-source.x-source.width,source.x-bar.x-bar.width,0)
+        val dy=maxOf(bar.y-source.y-source.height,source.y-bar.y-bar.height,0)
+        dx.toLong()*dx+dy.toLong()*dy
+    }
+    return owner?.let{(pane,bar)->
+        val anchor=cursorPoint.takeIf{hovered!=null} ?: ((source.x+source.width*.5f).coerceIn(bar.x.toFloat(),(bar.x+bar.width).toFloat()) to
+            (source.y+source.height*.5f).coerceIn(bar.y.toFloat(),(bar.y+bar.height).toFloat()))
+        pane.id to anchor
+    }
+}

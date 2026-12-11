@@ -1523,19 +1523,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                         val cursorPoint=if(cursor?.visible==true && bounds!=null)
                             (bounds[0]+cursor.normX*bounds[2]) to (bounds[1]+cursor.normY*bounds[3])
                         else connection.cursorLocation?.let{it.sourceX to it.sourceY}
-                        val hovered=cursorPoint?.let{(x,y)->panels.firstOrNull{(_,bar)->
-                            x>=bar.x && x<bar.x+bar.width && y>=bar.y && y<bar.y+bar.height
-                        }}
-                        val owner=hovered ?: panels.minByOrNull{(_,bar)->
-                            val dx=maxOf(bar.x-source.x-source.width,source.x-bar.x-bar.width,0)
-                            val dy=maxOf(bar.y-source.y-source.height,source.y-bar.y-bar.height,0)
-                            dx.toLong()*dx+dy.toLong()*dy
-                        }
-                        owner?.let{(pane,bar)->
-                            val anchor=cursorPoint.takeIf{hovered!=null} ?: ((source.x+source.width*.5f).coerceIn(bar.x.toFloat(),(bar.x+bar.width).toFloat()) to
-                                (source.y+source.height*.5f).coerceIn(bar.y.toFloat(),(bar.y+bar.height).toFloat()))
-                            pane.id to anchor
-                        }
+                        shellPopupAnchor(source,panels,cursorPoint)
                     }
                 }
                 val attached=entry?.let{(id,_)->panels.firstOrNull{it.first.id==id}}

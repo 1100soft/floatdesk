@@ -74,6 +74,14 @@ fun main() {
  check(panelPlacementKey(shellTop,shellOutput)=="panel:DP-2:top")
  check(panelPlacementKey(shellTop.copy(y=760),shellOutput)=="panel:DP-2:bottom")
  check(panelPlacementKey(shellTop,null)=="panel:desktop:bottom")
+ val leftPanel=MagnifiedWindow(shellLeft.id,Pose(),1f,1f,shellLeft.width,shellLeft.height)
+ val topPanel=MagnifiedWindow(shellTop.id,Pose(),1f,1f,shellTop.width,shellTop.height)
+ val shellPanels=listOf(leftPanel to shellLeft,topPanel to shellTop)
+ val shellPopup=DesktopWindow(45L,-900,100,100,100)
+ check(shellPopupAnchor(shellPopup,shellPanels,-200f to 12f)==(shellTop.id to (-200f to 12f)))
+ check(shellPopupAnchor(shellPopup,shellPanels,null)==(shellLeft.id to (-960f to 150f)))
+ check(shellPopupAnchor(shellPopup,emptyList(),null)==null)
+
  val resetInfo=shellInfo.copy(systemWindows=listOf(shellLeft,shellTop.copy(panel=false)))
  val resetInputs=supportResetInputs(WorkspaceFile(),resetInfo,SubmittedSurfaces()){id->
     if(id==shellLeft.id)shellLeft.copy(x=-40) else null

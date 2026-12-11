@@ -42,7 +42,6 @@ import androidx.xr.scenecore.Entity
 import androidx.xr.scenecore.Space
 import androidx.xr.scenecore.scene
 import dev.floatdesk.client.net.DeskConnection
-import dev.floatdesk.client.net.farFrom
 import dev.floatdesk.client.workspace.Pose
 import dev.floatdesk.client.workspace.WorkspaceFile
 import dev.floatdesk.client.workspace.WorkspaceStore
@@ -1679,16 +1678,12 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     val popup=byId[slots[slot]]
                     val parentId=popup?.transientFor ?: ownerId
                     val parentSubmission=visibleParents[parentId]
-                    val parent=parentSubmission?.geometry
-                    val source=parentSubmission?.source?.let{
-                        dev.floatdesk.client.net.DesktopWindow(parentId,it.left.toInt(),it.top.toInt(),
-                            (it.right-it.left).toInt(),(it.bottom-it.top).toInt())
+                    val placement=popup?.let{
+                        companionPanePlacement(ownerKey,submittedOwner,parentSubmission,it,
+                            siblingIndices.getValue(it.id),fixedViewer,viewHalfAngles.get(),handTracking.desktopSphereRadius)
                     }
-                    val far=popup!=null && source!=null && !ownerKey.startsWith("system:") && (popup.detached || popup.farFrom(source))
-                    val pane=if(parent!=null && source!=null && popup!=null)
-                        foregroundMagnifierPopup(parent,stickyMagnifier(parent,source,popup,fixedViewer,
-                            siblingIndices.getValue(popup.id),viewHalfAngles=viewHalfAngles.get().takeIf{far},center=submittedOwner?.geometry?.takeIf{far}),fixedViewer,handTracking.desktopSphereRadius)
-                    else null
+                    val far=placement?.far==true
+                    val pane=placement?.pane
                     LaunchedEffect(popup?.id,far){if(popup!=null)Log.i("Floatdesk","child pane owner=$ownerId child=${popup.id} parent=$parentId far=$far detached=${popup.detached} slot=$slot")}
                     val name="popup:$ownerKey:$slot"
                     val topologyKey=popup?.let{"menu:${it.id}:$rootKey"}

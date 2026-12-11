@@ -14,6 +14,9 @@ internal class MagnifierContacts(private val points:MutableMap<String,Pair<Float
     }
     fun owner(side:String)=owners[side]
     fun window(side:String)=windows[side]
+    fun paneKey(side:String):String? = owner(side)?.let{owner->
+        if(owner.startsWith("system:"))"shell:${window(side)}" else owner
+    }
     fun clear(){points.clear();beamContacts.clear();contactTimes.clear();owners.clear();windows.clear()}
 }
 

@@ -156,11 +156,9 @@ internal class GrabGuideRenderer private constructor(
         return entity
     }
 
-    fun updateRays(parent:Entity,rays:Map<String,Pair<FloatArray,FloatArray>>,eye:FloatArray?,unitsPerMeter:Float,dimmed:Boolean,desktopRange:Float?=null){
+    fun updateRays(parent:Entity,rays:Map<String,Pair<FloatArray,FloatArray>>,unitsPerMeter:Float,dimmed:Boolean){
         if(closed)return
-        val slots=listOf("LEFT","RIGHT").map{side->rays[side]?.let{(a,b)->
-            foregroundGuidePoint(a,eye,unitsPerMeter,desktopRange) to foregroundGuidePoint(b,eye,unitsPerMeter,desktopRange)
-        }}
+        val slots=listOf("LEFT","RIGHT").map(rays::get)
         updateGuideBeams(parent,slots,aimBeams,.0014f*unitsPerMeter,if(dimmed).32f else .70f)
     }
 

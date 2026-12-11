@@ -21,6 +21,19 @@ internal fun gazePointerTarget(origin: FloatArray, direction: FloatArray, deskto
     return best
 }
 
+/** Average binocular contacts on one monitor. A single valid eye can still aim. */
+internal fun binocularDesktopTarget(hits:List<PointerTarget>):PointerTarget? {
+    val first=hits.firstOrNull() ?: return null
+    val same=hits.filter{it.monitor==first.monitor}
+    return first.copy(u=same.map{it.u}.average().toFloat(),v=same.map{it.v}.average().toFloat())
+}
+
+internal fun desktopGazeDepth(
+    origin:FloatArray,
+    hit:PointerTarget,
+    desktop:SubmittedDesktop,
+):Float = distance(origin,transformPoint(desktop.pose,hit.local))
+
 /** Apply only the native gesture delta; native Start must not replace a saved monitor pose. */
 internal fun nativeRelativePose(before: Pose, after: Pose, held: Pose): Pose {
     val inverse = floatArrayOf(-before.rotation[0],-before.rotation[1],-before.rotation[2],before.rotation[3])

@@ -9,7 +9,7 @@ topology=body('CursorTopology.kt')+'\n'
 surface_hit=body('SurfaceHit.kt').replace('dev.floatdesk.client.workspace.Pose','Pose')+'\n'
 workspace=body('workspace/WorkspaceModel.kt')
 metadata=body('net/WorkspaceInfo.kt')+'\n'
-code='import kotlin.math.*\n'+body('MonitorMesh.kt')+surface_hit+body('PointerControl.kt')+body('PinchPolicy.kt')+body('MouseGestures.kt')+body('FocusRect.kt')+body('FocusInteraction.kt')+body('WorkspaceInputGate.kt')+workspace+body('workspace/DeskLayout.kt')+body('workspace/WorkspacePlacement.kt')+body('workspace/LayoutRecords.kt')+metadata+body('WindowMagnification.kt')+body('LayoutOrigin.kt')+body('LayoutAdjustment.kt')+body('LayoutGuideInk.kt')+body('WindowInteraction.kt').replace('dev.floatdesk.client.workspace.MonitorPlacement','MonitorPlacement')+body('WindowToolbarState.kt')+body('WindowMenuLayout.kt')+topology+body('VideoGeometry.kt')+body('MagnifierContacts.kt')+body('BoundedHistory.kt')+body('RenderPolicy.kt')+body('net/WindowCaptureRetry.kt')+body('net/WindowCaptureFormat.kt').replace('dev.floatdesk.client.RenderPolicy','RenderPolicy')+body('PoseMath.kt')+'\n'+kotlin_body('SubmittedDesktop.kt')+kotlin_body('SubmittedSurfaces.kt')+kotlin_body('media/ScreenPresentation.kt').replace('dev.floatdesk.client.FocusRect','FocusRect')+kotlin_body('ToolbarAnchor.kt')+kotlin_body('FocusOverlay.kt')+kotlin_body('DesktopTypingOverlay.kt')+r'''
+code='import kotlin.math.*\n'+body('MonitorMesh.kt')+surface_hit+body('PointerControl.kt')+body('PinchPolicy.kt')+body('MouseGestures.kt')+body('FocusRect.kt')+body('FocusInteraction.kt')+body('WorkspaceInputGate.kt')+workspace+body('workspace/DeskLayout.kt')+body('workspace/WorkspacePlacement.kt')+body('workspace/LayoutRecords.kt')+metadata+body('WindowMagnification.kt')+body('LayoutOrigin.kt')+body('LayoutAdjustment.kt')+body('LayoutGuideInk.kt')+body('WindowInteraction.kt').replace('dev.floatdesk.client.workspace.MonitorPlacement','MonitorPlacement')+body('WindowToolbarState.kt')+body('WindowMenuLayout.kt')+topology+body('VideoGeometry.kt')+body('MagnifierContacts.kt')+body('BoundedHistory.kt')+body('RenderPolicy.kt')+body('net/WindowCaptureRetry.kt')+body('net/WindowCaptureFormat.kt').replace('dev.floatdesk.client.RenderPolicy','RenderPolicy')+body('PoseMath.kt')+'\n'+kotlin_body('SubmittedDesktop.kt')+kotlin_body('SubmittedSurfaces.kt')+kotlin_body('media/ScreenPresentation.kt').replace('dev.floatdesk.client.FocusRect','FocusRect')+kotlin_body('MagnifierPointerRouting.kt')+kotlin_body('ShellPanelPlacement.kt')+kotlin_body('ToolbarAnchor.kt')+kotlin_body('FocusOverlay.kt')+kotlin_body('DesktopTypingOverlay.kt')+r'''
 internal data class VideoKeyLabel(val text:String,val bounds:FocusRect)
 internal data class VideoAim(val segments:FloatArray,val colors:FloatArray)
 fun main() {
@@ -19,6 +19,17 @@ fun main() {
  check(abs(outline.segments[2]-.475f)<.00001f)
  check(abs(outline.segments[16]-.525f)<.00001f)
  check(outline.colors.toList().chunked(3).all{it==listOf(.757f,.502f,1f)})
+ val shellOutput=DesktopOutput("DP-2",1000,800,-1000,0,false,false,0,emptyList())
+ val shellLeft=DesktopWindow(43L,-1000,0,40,800,panel=true)
+ val shellTop=DesktopWindow(44L,-1000,0,1000,40,panel=true)
+ val shellInfo=WorkspaceInfo(listOf(shellOutput),0,emptyList(),0L,0,0L,0,"",false)
+ check(panelOutput(shellLeft,shellInfo)==shellOutput)
+ check(panelOutput(shellLeft.copy(x=40),shellInfo)==null)
+ check(panelPlacementKey(shellLeft,shellOutput)=="panel:DP-2:left")
+ check(panelPlacementKey(shellLeft.copy(x=-40),shellOutput)=="panel:DP-2:right")
+ check(panelPlacementKey(shellTop,shellOutput)=="panel:DP-2:top")
+ check(panelPlacementKey(shellTop.copy(y=760),shellOutput)=="panel:DP-2:bottom")
+ check(panelPlacementKey(shellTop,null)=="panel:desktop:bottom")
  val anchorRegistry=SubmittedSurfaces()
  val toolbarTarget=ToolbarTarget.Window(42L)
  val toolbarWindows=listOf(DesktopWindow(42L,20,20,40,40))
@@ -786,6 +797,25 @@ fun main() {
  val huge=ByteArray(30);history.retain(huge);check(history.size==1 && history.bytes==30L)
  history.retain(huge);check(history.size==1)
  val contacts=MagnifierContacts()
+ val routeRegistry=SubmittedSurfaces()
+ val routePane=frontPane.copy(id=43L)
+ val shellSubmission=SubmittedPane("shell:43",43L,null,1,1,routePane,FocusRect(50f,25f,100f,75f))
+ val routeOwner=Any()
+ routeRegistry.update(routeOwner,shellSubmission,opaqueContentPresented=true)
+ fun route(uv:Pair<Float,Float>,id:Long?,key:String)=
+    magnifierPointerTarget(uv,id,key,routeRegistry,intArrayOf(0,0,200,100),spaced)
+ contacts.update("system:43","LEFT",.5f to .5f,43)
+ contacts.update("reference","RIGHT",.2f to .3f,-1)
+ val routed=magnifierHandTargets(contacts,true,::route)
+ check(routed.getValue("LEFT").spaceKey=="shell:43")
+ check(routed.getValue("LEFT").sourcePoint==(.375f to .5f))
+ check(routed.getValue("RIGHT").spaceKey=="reference")
+ check(magnifierHandTargets(contacts,false,::route).keys==setOf("LEFT"))
+ check(route(.5f to .5f,42L,"shell:43")==null)
+ routeRegistry.withdraw(routeOwner)
+ check(magnifierHandTargets(contacts,false,::route).isEmpty())
+ contacts.clear()
+
  contacts.update("first","LEFT",.2f to .3f,42)
  val beamContact=floatArrayOf(.2f,.7f,-1.4f)
  contacts.update("second","LEFT",.6f to .7f,43,beamContact=beamContact)

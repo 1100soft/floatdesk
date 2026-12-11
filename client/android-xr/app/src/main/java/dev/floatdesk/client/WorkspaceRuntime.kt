@@ -1487,12 +1487,10 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             val previews = if (workspace.layoutModeActive && !monitorGrab && !nativeManipulation && !displayControlsOpen && hoverHands.keys.none{it in magnifierHands}) hoverHands.values.groupBy { it.monitor }.mapNotNull { (index,points) ->
                 val left=hoverHands["LEFT"]?.takeIf { it.monitor == index }
                 val right=hoverHands["RIGHT"]?.takeIf { it.monitor == index }
+                val desktop=desktopSubmissions[index]
                 val placement=workspace.monitorAt(index)
-                if(points.size != 2 || left == null || right == null || placement == null) null else
-                    previewGrabGuide(placement,
-                        pointerSurfacePoint(left,placement.physicalWidthM,placement.physicalHeightM,pointerControl.meshes[index]),
-                        pointerSurfacePoint(right,placement.physicalWidthM,placement.physicalHeightM,pointerControl.meshes[index]),
-                        handTracking,pointerControl.meshes[index])?.let { index to it }
+                if(points.size != 2 || left == null || right == null || placement == null || desktop == null) null else
+                    previewGrabGuide(placement,desktop,left,right,handTracking)?.let { index to it }
             }.toMap() else emptyMap()
             val referenceTargets=if(referenceFocusEnabled && !gestureBlocked)
                 focusHover.filterKeys{focusContacts[it]?.spaceKey=="reference"}.values.flatMap{listOfNotNull(it.screen,it.window)}.distinct()

@@ -8,12 +8,26 @@ import tempfile
 folder=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client'
 sources=[]
 imports=[]
-for name in ['MonitorMesh.kt','PointerControl.kt','GazeStabilizer.kt','PinchPolicy.kt','MouseGestures.kt']:
+for name in ['MonitorMesh.kt','PointerControl.kt','GazeStabilizer.kt','PinchPolicy.kt','MouseGestures.kt','MouseDragBeam.kt']:
     lines=(folder/name).read_text().splitlines()[1:]
     imports.extend(line for line in lines if line.startswith('import '))
     sources.append('\n'.join(line for line in lines if not line.startswith('import ')))
 checks='''
 fun main() {
+    val beam=MouseDragBeam()
+    val aim=PointerTarget(0,.5f,.5f,FloatArray(3))
+    val held=floatArrayOf(1f,2f,3f)
+    val idle=floatArrayOf(4f,5f,6f)
+    beam.beginFrame()
+    check(beam.sample(MouseGestureOutput(aim,dragging=true),aim,held))
+    check(beam.endpoint(idle)===held)
+    check(beam.sample(MouseGestureOutput(null),aim,idle))
+    check(beam.releasedThisFrame && beam.endpoint(idle)===held)
+    beam.beginFrame()
+    check(!beam.releasedThisFrame && beam.endpoint(idle)===idle)
+    check(beam.sample(MouseGestureOutput(aim.copy(),dragging=true),aim,idle))
+    check(beam.endpoint(idle)==null)
+
     val target=PointerTarget(0,.5f,.5f,floatArrayOf(0f,0f,0f))
     check(lockedMouseContact(target,target.copy(u=.7f))?.u==.7f)
     check(lockedMouseContact(target,target.copy(spaceKey="shell:panel"))==null)

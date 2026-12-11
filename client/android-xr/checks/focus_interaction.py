@@ -2,15 +2,75 @@
 """Focus pinch arbitration, window stacking, spacing and view-fit geometry without XR dependencies."""
 from pathlib import Path
 import subprocess,sys,tempfile
-from production_sources import kotlin_body, submitted_desktop
+from production_sources import kotlin_body
 root=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client'
 def body(path):return '\n'.join(l for l in (root/path).read_text().splitlines() if not l.startswith(('import ','package ')))
 topology=body('CursorTopology.kt')+'\n'
 surface_hit=body('SurfaceHit.kt').replace('dev.floatdesk.client.workspace.Pose','Pose')+'\n'
 workspace=body('workspace/WorkspaceModel.kt')
 metadata=body('net/WorkspaceInfo.kt')+'\n'
-code='import kotlin.math.*\n'+body('MonitorMesh.kt')+surface_hit+body('PointerControl.kt')+body('PinchPolicy.kt')+body('MouseGestures.kt')+body('FocusRect.kt')+body('FocusInteraction.kt')+body('WorkspaceInputGate.kt')+workspace+body('workspace/DeskLayout.kt')+body('workspace/WorkspacePlacement.kt')+body('workspace/LayoutRecords.kt')+metadata+body('WindowMagnification.kt')+body('LayoutOrigin.kt')+body('LayoutAdjustment.kt')+body('LayoutGuideInk.kt')+body('WindowInteraction.kt').replace('dev.floatdesk.client.workspace.MonitorPlacement','MonitorPlacement')+body('WindowToolbarState.kt')+body('WindowMenuLayout.kt')+topology+body('VideoGeometry.kt')+body('MagnifierContacts.kt')+body('BoundedHistory.kt')+body('RenderPolicy.kt')+body('net/WindowCaptureRetry.kt')+body('net/WindowCaptureFormat.kt').replace('dev.floatdesk.client.RenderPolicy','RenderPolicy')+body('PoseMath.kt')+'\n'+submitted_desktop()+kotlin_body('SubmittedSurfaces.kt')+r'''
+code='import kotlin.math.*\n'+body('MonitorMesh.kt')+surface_hit+body('PointerControl.kt')+body('PinchPolicy.kt')+body('MouseGestures.kt')+body('FocusRect.kt')+body('FocusInteraction.kt')+body('WorkspaceInputGate.kt')+workspace+body('workspace/DeskLayout.kt')+body('workspace/WorkspacePlacement.kt')+body('workspace/LayoutRecords.kt')+metadata+body('WindowMagnification.kt')+body('LayoutOrigin.kt')+body('LayoutAdjustment.kt')+body('LayoutGuideInk.kt')+body('WindowInteraction.kt').replace('dev.floatdesk.client.workspace.MonitorPlacement','MonitorPlacement')+body('WindowToolbarState.kt')+body('WindowMenuLayout.kt')+topology+body('VideoGeometry.kt')+body('MagnifierContacts.kt')+body('BoundedHistory.kt')+body('RenderPolicy.kt')+body('net/WindowCaptureRetry.kt')+body('net/WindowCaptureFormat.kt').replace('dev.floatdesk.client.RenderPolicy','RenderPolicy')+body('PoseMath.kt')+'\n'+kotlin_body('SubmittedDesktop.kt')+kotlin_body('SubmittedSurfaces.kt')+kotlin_body('media/ScreenPresentation.kt').replace('dev.floatdesk.client.FocusRect','FocusRect')+kotlin_body('HandMouseAim.kt')+kotlin_body('MagnifierPointerRouting.kt')+kotlin_body('ShellPanelPlacement.kt')+kotlin_body('ToolbarAnchor.kt')+kotlin_body('FocusOverlay.kt')+kotlin_body('DesktopTypingOverlay.kt')+r'''
+internal data class VideoKeyLabel(val text:String,val bounds:FocusRect)
+internal data class VideoAim(val segments:FloatArray,val colors:FloatArray)
 fun main() {
+ val spaced=ScreenPresentation(floatArrayOf(0f,0f,.5f,1f,.5f,0f,1f,1f),.1f,FocusRect(0f,0f,200f,100f))
+ val outline=focusOutlines(listOf(FocusTarget(FocusRect(.25f,.25f,.75f,.75f),"desktop",42L)),spaced)
+ check(outline.segments.size==32 && outline.colors.size==24)
+ check(abs(outline.segments[2]-.475f)<.00001f)
+ check(abs(outline.segments[16]-.525f)<.00001f)
+ check(outline.colors.toList().chunked(3).all{it==listOf(.757f,.502f,1f)})
+ val handAim=HandMouseAim()
+ val handTarget=PointerTarget(0,.5f,.5f,FloatArray(3))
+ val handSurface=MouseAimSurface(Pose(floatArrayOf(0f,0f,-1f)),1f,1f,null)
+ fun resolveHandAim(enabled:Boolean,engaged:Boolean,held:PointerTarget?,now:Long)=handAim.resolve(
+    enabled,engaged,PointerMode.HAND,held,mapOf("LEFT" to handTarget),now,1f,FloatArray(3),
+    {floatArrayOf(0f,0f,-.5f)},{handSurface},{_,_->handSurface.pose.position},{_,_->100L},{_,_,_->null})
+ check(resolveHandAim(true,false,null,100L).target===handTarget)
+ val wristAim=resolveHandAim(true,true,handTarget,105L)
+ check(wristAim.path=="wrist" && wristAim.target?.u==.5f && wristAim.contact?.get(2)==-1f)
+ check(resolveHandAim(true,true,handTarget.copy(),110L).path=="native")
+ check(resolveHandAim(true,true,handTarget.copy(),200L).target==null)
+ check(resolveHandAim(false,false,null,210L).target==null)
+ check(resolveHandAim(true,true,handTarget,220L).path=="native")
+ check(resolveHandAim(true,false,null,230L).target===handTarget)
+ handAim.releaseDrag(231L)
+ check(resolveHandAim(true,false,null,235L).target==null)
+ val fresh=handAim.resolve(true,false,PointerMode.HAND,null,mapOf("LEFT" to handTarget),240L,1f,FloatArray(3),
+    {floatArrayOf(0f,0f,-.5f)},{handSurface},{_,_->handSurface.pose.position},{_,_->236L},{_,_,_->null})
+ check(fresh.target===handTarget)
+ val latestAim=handTarget.copy(spaceKey="reference")
+ val magnifyHands=linkedMapOf("LEFT" to handTarget,"RIGHT" to latestAim)
+ val contactOrder:(String,PointerTarget)->Long={side,_->if(side=="RIGHT")20L else 10L}
+ check(magnificationContactWindow(magnifyHands,8L,true,contactOrder,
+    {if(it===latestAim)42L else 7L},{if(it==42L)41L else null})==41L)
+ check(magnificationContactWindow(magnifyHands,8L,true,contactOrder,{null},{null})==8L)
+ check(magnificationContactWindow(magnifyHands,8L,false,contactOrder,{null},{null})==null)
+ val shellOutput=DesktopOutput("DP-2",1000,800,-1000,0,false,false,0,emptyList())
+ val shellLeft=DesktopWindow(43L,-1000,0,40,800,panel=true)
+ val shellTop=DesktopWindow(44L,-1000,0,1000,40,panel=true)
+ val shellInfo=WorkspaceInfo(listOf(shellOutput),0,emptyList(),0L,0,0L,0,"",false)
+ check(panelOutput(shellLeft,shellInfo)==shellOutput)
+ check(panelOutput(shellLeft.copy(x=40),shellInfo)==null)
+ check(panelPlacementKey(shellLeft,shellOutput)=="panel:DP-2:left")
+ check(panelPlacementKey(shellLeft.copy(x=-40),shellOutput)=="panel:DP-2:right")
+ check(panelPlacementKey(shellTop,shellOutput)=="panel:DP-2:top")
+ check(panelPlacementKey(shellTop.copy(y=760),shellOutput)=="panel:DP-2:bottom")
+ check(panelPlacementKey(shellTop,null)=="panel:desktop:bottom")
+ val anchorRegistry=SubmittedSurfaces()
+ val toolbarTarget=ToolbarTarget.Window(42L)
+ val toolbarWindows=listOf(DesktopWindow(42L,20,20,40,40))
+ check(toolbarAnchor(toolbarTarget,anchorRegistry,toolbarWindows)==null)
+ val desktopPose=Pose(floatArrayOf(0f,0f,-1f))
+ anchorRegistry.publishDesktop(0,Any(),SubmittedDesktop(desktopPose,2f,1f,null,spaced))
+ val windowAnchor=toolbarAnchor(toolbarTarget,anchorRegistry,toolbarWindows)!!
+ check(!windowAnchor.magnifier && abs(windowAnchor.point[0]+.59f)<.00001f)
+ check(abs(windowAnchor.point[1]-.27f)<.00001f && windowAnchor.point[2]==-1f)
+ check(toolbarAnchor(ToolbarTarget.Window(42L,"missing"),anchorRegistry,toolbarWindows)==null)
+ val typing=desktopTypingLabel("A",DesktopWindow(42L,75,25,100,50),spaced)!!
+ check(typing.text=="A" && abs(typing.bounds.left-.525f)<.00001f)
+ check(desktopTypingLabel("A",DesktopWindow(42L,210,25,10,50),spaced)==null)
+
+
  fun gate(thermal:Boolean=false,reserved:Boolean=false,hover:Boolean=false,ambiguous:Boolean=false)=
     WorkspaceInputGate(thermal,false,false,false,false,false,false,false,hover,false,reserved,false,ambiguous)
  check(gate().focusReasons(true,false).isEmpty())
@@ -72,6 +132,14 @@ fun main() {
  check(markerUv==(.8f to .5f))
  val markerPoint=magnifierCursorPoint(cursorPane,markerUv.first,markerUv.second)
  check(distance(markerPoint,transformPoint(cursorPose,tallAperture.project(floatArrayOf(.18f,0f,0f),onTriangles=true)))<.0001f)
+ for(mesh in listOf(null,tallAperture)){
+    val letterboxed=cursorPane.copy(sourceWidth=1000,sourceHeight=400,mesh=mesh,spherical=mesh!=null)
+    val hit=.7f to .56f
+    val uv=magnifierContentPoint(letterboxed,hit)
+    val local=floatArrayOf((hit.first-.5f)*letterboxed.width,(.5f-hit.second)*letterboxed.height,0f)
+    val nativeContact=transformPoint(cursorPose,mesh?.project(local,onTriangles=true) ?: local)
+    check(distance(magnifierCursorPoint(letterboxed,uv.first,uv.second),nativeContact)<.0001f)
+ }
  var lastVertical=1.01f
  for(step in 0..20){
     val v=.98f-step*.048f
@@ -755,11 +823,35 @@ fun main() {
  val huge=ByteArray(30);history.retain(huge);check(history.size==1 && history.bytes==30L)
  history.retain(huge);check(history.size==1)
  val contacts=MagnifierContacts()
+ val routeRegistry=SubmittedSurfaces()
+ val routePane=frontPane.copy(id=43L)
+ val shellSubmission=SubmittedPane("shell:43",43L,null,1,1,routePane,FocusRect(50f,25f,100f,75f))
+ val routeOwner=Any()
+ routeRegistry.update(routeOwner,shellSubmission,opaqueContentPresented=true)
+ fun route(uv:Pair<Float,Float>,id:Long?,key:String)=
+    magnifierPointerTarget(uv,id,key,routeRegistry,intArrayOf(0,0,200,100),spaced)
+ contacts.update("system:43","LEFT",.5f to .5f,43)
+ contacts.update("reference","RIGHT",.2f to .3f,-1)
+ val routed=magnifierHandTargets(contacts,true,::route)
+ check(routed.getValue("LEFT").spaceKey=="shell:43")
+ check(routed.getValue("LEFT").sourcePoint==(.375f to .5f))
+ check(routed.getValue("RIGHT").spaceKey=="reference")
+ check(magnifierHandTargets(contacts,false,::route).keys==setOf("LEFT"))
+ check(route(.5f to .5f,42L,"shell:43")==null)
+ routeRegistry.withdraw(routeOwner)
+ check(magnifierHandTargets(contacts,false,::route).isEmpty())
+ contacts.clear()
+
  contacts.update("first","LEFT",.2f to .3f,42)
- contacts.update("second","LEFT",.6f to .7f,43)
+ val beamContact=floatArrayOf(.2f,.7f,-1.4f)
+ contacts.update("second","LEFT",.6f to .7f,43,beamContact=beamContact)
  contacts.update("first","LEFT",null,null)
  check(contacts["LEFT"]==(.6f to .7f) && contacts.window("LEFT")==43L)
- contacts.clear();check(contacts.isEmpty() && contacts.window("LEFT")==null)
+ check(contacts.beamContact("LEFT")===beamContact)
+ contacts.update("second","LEFT",null,null)
+ check(contacts.beamContact("LEFT")==null)
+ contacts.update("second","LEFT",.6f to .7f,43,beamContact=beamContact)
+ contacts.clear();check(contacts.isEmpty() && contacts.window("LEFT")==null && contacts.beamContact("LEFT")==null)
  for((width,height) in listOf(800 to 600,7680 to 4320,2048 to 2048,1 to 100000)){
    val size=WindowCaptureFormat.size(width,height)
    check(WindowCaptureFormat.valid(size.first,size.second) && size.first%2==0 && size.second%2==0)

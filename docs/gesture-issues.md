@@ -71,11 +71,19 @@ The follow-up reference session delivered 1,484 captured native MOVE events and 
 
 Multi-finger air swipes were tried and disabled at the user’s request because they were too easy to misfire. Wink activation and configurable host gesture/action mappings remain unimplemented future work. Pinch-hold scrolling and same-hand palm middle-pinch activation are the current design.
 
+### Magnifier Hand Mouse release handoff — 11 December 2026
+
+The wearer still sees a jump on release with build `811dade`. In process 9009, button-up stayed at the accepted wrist-driven point. Native hover resumed on the same magnifier with different coordinates. At 13:33:08.786 headset time the release was at normalized desktop (0.94784, 0.41338). The first distinct hover dispatch arrived 148 ms later at (0.93899, 0.40165). Another handoff moved from (0.95733, 0.41639) to (0.97744, 0.42422) after 195 ms. The owner was unchanged in both cases. Rejecting pre-release hover samples prevents stale input but does not reconcile the wrist and native aim positions. Keep the trace and include the release handoff in the deferred drag tracking redesign.
+
 ### Desktop two-hand follow-up — 11 December 2026
 
 On build `57f70ec`, the wearer saw the idle guide in both flat and curved mode. A two-hand pinch often fell back to a one-hand grab, and successful two-hand grabs released shortly after locking. The persistent headset log for process 32338 records two successful locks at 05:33:31.090 and 05:36:30.483 on the headset clock. It does not record why failed attempts fell back or why holds ended. The build changed only idle guide geometry. Acquisition and release still use the existing native input path.
 
 Keep the grab reliability issue deferred. A future investigation should correlate native DOWN/UP/CANCEL, accepted pinch and hand samples, one-hand takeover, and the two-hand cancellation reason on one timeline. Distinguish tracking loss, pinch reopening and pose discontinuity before changing any thresholds.
+
+### Magnifier hand beam across the desktop edge — 11 December 2026
+
+When a large magnifier slightly overlaps the bottom of the desktop, the wearer saw the beam jump to the bottom of the magnifier as the system pointer crossed its top edge. Using the fitted image rectangle for beam projection did not resolve that jump. The follow-up build `f45d928` used the event ray to reconstruct idle hover against the rendered pane and hid hand beams outside the desktop. It was reverted. In PID 5859 the log recorded valid native magnifier entries near the top (for example U 0.417, V 0.002 at 06:22:11.863 headset time), but the reconstructed ray returned no hit. The reference also lost valid contacts with this approach. Preserve native hover and investigate how its contact becomes a displayed beam endpoint before changing hit selection again. Build `c6197c7` carries that resolved native contact with its pane owner through to beam drawing. The wearer reported that aiming looked correct on the new build. The distortion recurred. The wearer then localized it to the part of a tall magnifier occupied by its previous, shorter content. Keep this as a retained-canvas input lead independent of desktop overlap. The app samples native rays, resolved contacts, current collider and canvas extents, and presented source dimensions during ordinary magnifier hover. The wearer reported that Reset support cleared the symptom and suggested low-light tracking drift as a possibility. Samples from process 6733 show large UV changes alongside native hit changes and stable source and collider dimensions in the sampled intervals. They do not establish which events match the visible distortion or whether low light caused it. No geometry change was made on this evidence. Leave the trace active and revisit if it recurs.
 
 ### OS aiming selection — 12 November 2026
 

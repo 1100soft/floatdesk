@@ -8,6 +8,20 @@ internal data class FocusResult(val requestId:Int,val ok:Boolean,val rect:FocusR
 internal fun focusAimContacts(hands:Map<String,PointerTarget>,gaze:PointerTarget?):Map<String,PointerTarget> =
     if(hands.isNotEmpty())hands else gaze?.let{mapOf("GAZE" to it)} ?: emptyMap()
 
+/** Resolve hand aim first, with gaze as a separately enabled fallback. */
+internal fun magnificationContactWindow(
+    hands:Map<String,PointerTarget>,
+    gazeWindow:Long?,
+    gazeEnabled:Boolean,
+    contactTime:(String,PointerTarget)->Long,
+    windowAt:(PointerTarget)->Long?,
+    ownerOf:(Long)->Long?,
+):Long? {
+    val handWindow=hands.entries.maxByOrNull{(side,hit)->contactTime(side,hit)}?.value?.let(windowAt)
+    val hit=handWindow ?: gazeWindow.takeIf{gazeEnabled} ?: return null
+    return ownerOf(hit) ?: hit
+}
+
 /** Capture on contact, select on release. A deliberate overlapping two-finger contact wins. */
 internal class FocusGestures(private val thresholds:()->PinchThresholds={PinchThresholds.Default}) {
     private data class Hold(val side:String,val fingers:Int,val target:FocusTarget)

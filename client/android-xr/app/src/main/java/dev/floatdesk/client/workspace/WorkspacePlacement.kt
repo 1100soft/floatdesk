@@ -140,6 +140,15 @@ internal fun WorkspaceFile.seatOrigin(viewer:Pose,units:Float,priorUnits:Float):
     return if(seated===this)this else seated.copy(referenceUnitsPerMeter=units)
 }
 
+/** Carry the pre-loss view into the recovered tracking frame without choosing a new seat. */
+internal fun WorkspaceFile.recoverOrigin(previousViewer:Pose,viewer:Pose,units:Float,priorUnits:Float):WorkspaceFile {
+    val origin=layoutOrigin ?: return this
+    if(!units.isFinite() || units<=0f || !priorUnits.isFinite() || priorUnits<=0f)return this
+    val scale=units/priorUnits
+    val target=originTransform(previousViewer,viewer,scale)(origin)
+    return moveLayoutOrigin(target,scale).copy(referenceUnitsPerMeter=units)
+}
+
 /** Center the origin's sightline by rotating the entire arrangement about its seat. */
 internal fun WorkspaceFile.resetDesktopAroundSeat(viewer:Pose,units:Float):WorkspaceFile {
     if(!units.isFinite() || units<=0f)return this

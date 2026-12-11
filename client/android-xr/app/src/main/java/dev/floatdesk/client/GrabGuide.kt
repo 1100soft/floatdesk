@@ -19,6 +19,15 @@ internal fun visibleGrabContact(contact: FloatArray, eye: FloatArray?, unitsPerM
     return FloatArray(3) { contact[it] + delta[it] * offset / range }
 }
 
+/** Clear a desktop triangle on this sightline, then lift the visible endpoint slightly. */
+internal fun visiblePaneBeamContact(contact:FloatArray,eye:FloatArray?,units:Float,desktopDepth:Float?):FloatArray {
+    if(eye==null || desktopDepth==null)return visibleGrabContact(contact,eye,units)
+    val range=distance(eye,contact)
+    if(desktopDepth>=range || range<1e-6f)return visibleGrabContact(contact,eye,units)
+    val onDesktop=FloatArray(3){eye[it]+(contact[it]-eye[it])*desktopDepth/range}
+    return visibleGrabContact(onDesktop,eye,units)
+}
+
 /** Keep the projected position while moving a guide clear of the desktop triangles. */
 internal fun foregroundGuidePoint(point:FloatArray,eye:FloatArray?,units:Float,desktopRange:Float?):FloatArray{
     if(eye==null || desktopRange==null)return point

@@ -156,6 +156,14 @@ fun main() {
         check(gazePointerTarget(gazeOrigin,floatArrayOf(1f,0f,-1f),mapOf(0 to desktop))==null)
     }
     check(gazePointerTarget(gazeOrigin,forward,emptyMap())==null)
+    val firstEye=PointerTarget(0,.25f,.125f,floatArrayOf(0f,0f,0f))
+    val otherEye=firstEye.copy(u=.75f,v=.375f)
+    val otherMonitor=firstEye.copy(monitor=1,u=1f,v=1f)
+    check(binocularDesktopTarget(listOf(firstEye,otherMonitor,otherEye))==firstEye.copy(u=.5f,v=.25f))
+    check(binocularDesktopTarget(listOf(otherMonitor))==otherMonitor)
+    check(binocularDesktopTarget(emptyList())==null)
+    check(desktopGazeDepth(gazeOrigin,firstEye,flat)==1f)
+
     val preview=previewGrabGuide(initial,l,r,tracking,null)!!
     near(preview.pinches[0],startL); near(preview.pinches[1],startR)
     for(desktop in listOf(flat,flat.copy(mesh=sphere))){
@@ -306,6 +314,12 @@ fun main() {
     val foreground=foregroundGuidePoint(contact,eye,1f,1f)
     check(distance(foreground,eye)<1f)
     near(normalize3(subtract(foreground,eye)),normalize3(subtract(contact,eye)))
+    near(visiblePaneBeamContact(contact,eye,.5f,null),visible)
+    near(visiblePaneBeamContact(contact,eye,.5f,3f),visible)
+    val clearedOverlap=visiblePaneBeamContact(contact,eye,.5f,1f)
+    check(abs(distance(clearedOverlap,eye)-.996f)<.00001f)
+    near(normalize3(subtract(clearedOverlap,eye)),normalize3(subtract(contact,eye)))
+
     // Every sampled point is on a viewer-centered sphere; image pixels remain invertible.
     for (eye in listOf(floatArrayOf(0f,0f,1.2f), floatArrayOf(.4f,-.3f,.8f), floatArrayOf(-.7f,.2f,2.4f))) {
         val mesh = MonitorMesh(1.8f,1.1f,eye)

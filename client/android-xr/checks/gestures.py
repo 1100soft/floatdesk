@@ -158,6 +158,14 @@ fun main() {
     check(gazePointerTarget(gazeOrigin,forward,emptyMap())==null)
     val preview=previewGrabGuide(initial,l,r,tracking,null)!!
     near(preview.pinches[0],startL); near(preview.pinches[1],startR)
+    for(desktop in listOf(flat,flat.copy(mesh=sphere))){
+        val left=PointerTarget(0,.25f,.5f,l)
+        val right=PointerTarget(0,.75f,.5f,r)
+        val guide=previewGrabGuide(initial.copy(physicalWidthM=.01f),desktop,left,right,tracking)!!
+        for((i,local) in listOf(floatArrayOf(-.2f,0f,0f),floatArrayOf(.2f,0f,0f)).withIndex()){
+            near(guide.contacts[i],transformPoint(desktop.pose,desktop.mesh?.project(local,onTriangles=true) ?: local))
+        }
+    }
     val huge=initial.copy(physicalWidthM=20f,physicalHeightM=12.5f)
     check(grabContactsSeparated(huge,l,r,tracking,null))
     check(!grabContactsSeparated(huge,l,l,tracking,null))

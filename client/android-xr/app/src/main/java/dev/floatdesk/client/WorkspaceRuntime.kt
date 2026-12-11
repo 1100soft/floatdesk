@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import android.util.Log
 import androidx.lifecycle.Lifecycle
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.xr.arcore.Eye
-import androidx.xr.runtime.EyeTrackingMode
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -47,7 +45,6 @@ import androidx.xr.compose.platform.LocalSpatialCapabilities
 import androidx.xr.compose.spatial.Subspace
 import androidx.xr.compose.subspace.SpatialExternalSurface
 import androidx.xr.compose.subspace.SpatialPanel
-import androidx.xr.runtime.Config
 import androidx.xr.runtime.math.Vector3
 import androidx.xr.scenecore.Entity
 import androidx.xr.scenecore.Space
@@ -631,10 +628,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         val handQuality=HandTrackingQuality()
         var lastHandRejection=emptySet<String>()
         var lastHandOverlap=false
-        val eyeLifecycle=EyeTrackingLifecycle()
-        var gazeEyes = emptyList<Eye>()
-        var eyeRequestAt=SystemClock.uptimeMillis()
-        var eyeNoticeShown = false
+        val eyeTracking=WorkspaceEyeTracking(current,context)
         var lastPointerMode: PointerMode? = null
         var lastCursorTrace:CursorLocation?=null
         var lastCursorTraceAt=0L
@@ -653,35 +647,12 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         var followLock: FollowLock? = null
         var seenGeneration = followGeneration
         var tick = 0
-        // Keep platform maintenance outside the gesture coroutine's bytecode body.
-        // ART refuses to JIT oversized methods, leaving this hot loop interpreted.
-        fun updateEyeTracking(wantEyes: Boolean, resumed: Boolean) {
-            val eyeAction=eyeLifecycle.update(SystemClock.uptimeMillis(),resumed,wantEyes,
-                current.config.eyeTracking==EyeTrackingMode.FINE_TRACKING,gazeEyes.size==2,
-                wantEyes && resumed && gazeEyes.any { it.state.value.trackingState==TrackingState.TRACKING })
-            if(eyeAction.clearResources) {
-                gazeEyes=emptyList();eyeNoticeShown=false;eyeRequestAt=SystemClock.uptimeMillis()
-            }
-            eyeAction.configureFine?.let { fine ->
-                val result=runCatching { current.configure(Config.Builder(current.config)
-                    .setEyeTracking(if(fine) EyeTrackingMode.FINE_TRACKING else EyeTrackingMode.DISABLED).build()) }
-                Log.i("Floatdesk","eye tracking configured enabled=$fine result=$result")
-            }
-            if(eyeAction.refreshResources) {
-                gazeEyes=listOfNotNull(runCatching { Eye.left(current) }.getOrNull(),runCatching { Eye.right(current) }.getOrNull())
-                Log.i("Floatdesk","eye resources refreshed count=${gazeEyes.size}")
-            }
-            if(wantEyes && resumed && gazeEyes.isEmpty() && SystemClock.uptimeMillis()-eyeRequestAt>=1500 && !eyeNoticeShown) {
-                eyeNoticeShown=true
-                android.widget.Toast.makeText(context,"Eye tracking is unavailable. Hand pointing remains available.",android.widget.Toast.LENGTH_LONG).show()
-            }
-        }
         while (isActive) {
             delay(if(connection.thermalPaused.value)50 else 10)
             tick += 1
             val wantEyes = context.checkSelfPermission("android.permission.EYE_TRACKING_FINE") == android.content.pm.PackageManager.PERMISSION_GRANTED
             val resumed = connection.isRenderingActive() && current.lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-            updateEyeTracking(wantEyes,resumed)
+            eyeTracking.update(wantEyes,resumed)
             if(!resumed) {
                 magnification.dismiss(SystemClock.uptimeMillis());inPlaceWindow=null
                 sampledHands.set(emptyList())
@@ -812,14 +783,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 // Head quality controls follow, not availability of independently tracked hands.
                 followLock = null
             }
-            val eyeRays = if (trackingAvailable && deviceState != null) gazeEyes.mapNotNull { eye ->
-                val state=eye.state.value
-                if(!state.isOpen || state.trackingState!=TrackingState.TRACKING) null else {
-                    val gaze=deskPose(current,root,deviceState.devicePose.compose(state.pose))
-                    val q=gaze.rotation
-                    gaze.translation.toArray() to rotateVector(floatArrayOf(q.x,q.y,q.z,q.w),0f,0f,-1f)
-                }
-            } else emptyList()
+            val eyeRays=eyeTracking.rays(root,deviceState?.devicePose.takeIf{trackingAvailable})
             val hudHead=displayHead.get()
             val hudReading=hudHead!=null && eyeRays.any{(origin,direction)->
                 val local=viewerInMonitor(origin,hudHead.position,hudHead.rotation).map{it/unitsPerMeter}.toFloatArray()
@@ -1077,7 +1041,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 panel?.buttons.orEmpty().map { PanelButtonArea(it.action.ordinal,it.x,it.y,it.w,it.h) })
             panelFocused=panelInput.focused?.let { PalmAction.entries.getOrNull(it) }
             if(activate!=null) PalmAction.entries.getOrNull(activate)?.let { palmActionNow.value(it) }
-            if(panel!=null && tick%50==0) Log.i("Floatdesk","panel gaze resources=${gazeEyes.size} tracked=${gazeEyes.count { it.state.value.trackingState==TrackingState.TRACKING }} open=${gazeEyes.count { it.state.value.isOpen }} device=${deviceState?.trackingState} rays=${eyeRays.size} hits=${panelHits.size}")
+            if(panel!=null && tick%50==0) Log.i("Floatdesk","panel gaze resources=${eyeTracking.count} tracked=${eyeTracking.tracked} open=${eyeTracking.open} device=${deviceState?.trackingState} rays=${eyeRays.size} hits=${panelHits.size}")
             fun magnifiedTarget(uv:Pair<Float,Float>,windowId:Long?,key:String):PointerTarget? {
                 val bounds=connection.workspaceInfo.value?.bounds()
                 return magnifierPointerTarget(uv,windowId,key,submittedSurfaces,bounds,connection.presentation())

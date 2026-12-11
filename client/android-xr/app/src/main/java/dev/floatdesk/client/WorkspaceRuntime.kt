@@ -1513,7 +1513,6 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                                 else->owner
                             }
                             val pane=visibleMagnifiers.firstOrNull{it.first==key}?.second
-                            val uv=magnifierHands[side]
                             val contact=if(side==dragHand){
                                 val ref=submittedReference ?: return@mapNotNull null
                                 val hit=heldDragContact?.second ?: return@mapNotNull null
@@ -1521,8 +1520,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                                 transformPoint(ref.pose,pointerSurfacePoint(bounded,ref.width,ref.height,ref.mesh))
                             }else if(side==heldAimSide){
                                 heldBeamContact ?: return@mapNotNull null
-                            }else if(pane!=null && uv!=null){
-                                magnifierCursorPoint(pane,uv.first,uv.second)
+                            }else if(pane!=null){
+                                magnifierHands.beamContact(side) ?: return@mapNotNull null
                             }else{
                                 val hit=contactsNow[side] ?: return@mapNotNull null
                                 if(inToolbar && pointerControl.departed(side))return@mapNotNull null
@@ -1661,7 +1660,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 workspace.sphericalWarp && RenderPolicy.CustomMeshes,referencePane,updateGeometry=false)
             WindowMagnifierPanel(session,magnifierRoot,pane.takeIf{enabled},connection,false,magnifierViewer,{handTracking.unitsPerMeter},handTracking,submittedSurfaces,
                 {},{message->Log.w("Floatdesk",message)},
-                {side,uv->magnifierHands.update("reference",side,uv,-1,now=SystemClock.uptimeMillis())},{next,changed->
+                {side,uv,contact->magnifierHands.update("reference",side,uv,-1,now=SystemClock.uptimeMillis(),beamContact=contact)},{next,changed->
                     referencePane=next
                     if(changed && "reference" in fixedEditing)workspace=workspace.copy(referencePlacement=saveFixedMagnifier("reference",next,layoutBasis,unit))
                 },{moving->if(moving)fixedEditing.add("reference")else if(fixedEditing.remove("reference"))recordPlacement("reference gesture");magnifierMoving=fixedEditing.isNotEmpty()},
@@ -1681,7 +1680,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 if(paneEnabled)renderedFixed.add(record.id to pane)
                 WindowMagnifierPanel(session,magnifierRoot,pane.takeIf{paneEnabled},connection,record.id in fixedPins,magnifierViewer,{handTracking.unitsPerMeter},handTracking,submittedSurfaces,
                     {magnifierReady=true},{message->Log.w("Floatdesk",message)},
-                    {side,uv->magnifierHands.update(record.id,side,uv,pane.id,now=SystemClock.uptimeMillis())},
+                    {side,uv,contact->magnifierHands.update(record.id,side,uv,pane.id,now=SystemClock.uptimeMillis(),beamContact=contact)},
                     {next,manipulated->
                         fixedRuntime[record.id]=next
                         if(manipulated && record.id in fixedEditing){
@@ -1756,7 +1755,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 DisposableEffect(live.id){onDispose{systemRuntime.remove(live.id)}}
                 WindowMagnifierPanel(session,magnifierRoot,pane.takeIf{enabled},connection,false,magnifierViewer,{handTracking.unitsPerMeter},handTracking,submittedSurfaces,
                     {},{message->Log.w("Floatdesk",message)},
-                    {side,uv->magnifierHands.update("system:${live.id}",side,uv,pane.id,now=SystemClock.uptimeMillis())},
+                    {side,uv,contact->magnifierHands.update("system:${live.id}",side,uv,pane.id,now=SystemClock.uptimeMillis(),beamContact=contact)},
                     {next,manipulated->systemRuntime[live.id]=next
                         if(manipulated && "system:${live.id}" in fixedEditing){
                             val saved=saveFixedMagnifier(placementKey,next,layoutBasis,handTracking.unitsPerMeter)
@@ -1771,7 +1770,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         }
         if(session!=null && magnifierRoot!=null && sceneActive && !displayControlsOpen){
             WindowMagnifierPanel(session,magnifierRoot,dragProxy,connection,false,magnifierViewer,{handTracking.unitsPerMeter},handTracking,submittedSurfaces,
-                {},{message->Log.w("Floatdesk",message)},{_,_->},{_,_->},{},allowManipulation=false,showFrame=false,topologyKey="window-drag-preview",receiveInput=false,projectFrame=false,projectionMode=workspace.sphericalWarp,foregroundOwnerKey="reference")
+                {},{message->Log.w("Floatdesk",message)},{_,_,_->},{_,_->},{},allowManipulation=false,showFrame=false,topologyKey="window-drag-preview",receiveInput=false,projectFrame=false,projectionMode=workspace.sphericalWarp,foregroundOwnerKey="reference")
         }
         if(session!=null && magnifierRoot!=null && fixedViewer!=null && sceneActive && !displayControlsOpen){
             val submissions=remember(submittedPaneRevision){
@@ -1824,7 +1823,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     }
                     WindowMagnifierPanel(session,magnifierRoot,pane,connection,false,magnifierViewer,{handTracking.unitsPerMeter},handTracking,submittedSurfaces,
                         {},{message->Log.w("Floatdesk",message)},
-                        {side,uv->magnifierHands.update(topologyKey ?: name,side,uv,pane?.id,now=SystemClock.uptimeMillis())},
+                        {side,uv,contact->magnifierHands.update(topologyKey ?: name,side,uv,pane?.id,now=SystemClock.uptimeMillis(),beamContact=contact)},
                         {_,_->},{},topologyKey=topologyKey,projectionMode=workspace.sphericalWarp,captureId=if(popup?.detached==true)popup.id else ownerId,regionId=popup?.id?.takeUnless{popup.detached},allowManipulation=false,showFrame=false,transientSurface=true,projectFrame=false,placementViewer=fixedViewer,companionOwnerId=ownerId)
                 }
             }}

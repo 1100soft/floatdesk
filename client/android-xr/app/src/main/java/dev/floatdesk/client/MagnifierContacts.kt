@@ -4,15 +4,17 @@ package dev.floatdesk.client
 internal class MagnifierContacts(private val points:MutableMap<String,Pair<Float,Float>> = linkedMapOf()):Map<String,Pair<Float,Float>> by points {
     private val owners=mutableMapOf<String,String>()
     private val windows=mutableMapOf<String,Long>()
+    private val beamContacts=mutableMapOf<String,FloatArray>()
+    fun beamContact(side:String)=beamContacts[side]
     private val contactTimes=mutableMapOf<String,Long>()
     fun contactTime(side:String?)=contactTimes[side]
-    fun update(owner:String,side:String,point:Pair<Float,Float>?,window:Long?,now:Long=0L){
-        if(point==null){if(owners[side]==owner){points.remove(side);contactTimes.remove(side);owners.remove(side);windows.remove(side)}}
-        else {points[side]=point;contactTimes[side]=now;owners[side]=owner;if(window!=null)windows[side]=window else windows.remove(side)}
+    fun update(owner:String,side:String,point:Pair<Float,Float>?,window:Long?,now:Long=0L,beamContact:FloatArray?=null){
+        if(point==null){if(owners[side]==owner){points.remove(side);beamContacts.remove(side);contactTimes.remove(side);owners.remove(side);windows.remove(side)}}
+        else {points[side]=point;if(beamContact==null)beamContacts.remove(side) else beamContacts[side]=beamContact;contactTimes[side]=now;owners[side]=owner;if(window!=null)windows[side]=window else windows.remove(side)}
     }
     fun owner(side:String)=owners[side]
     fun window(side:String)=windows[side]
-    fun clear(){points.clear();contactTimes.clear();owners.clear();windows.clear()}
+    fun clear(){points.clear();beamContacts.clear();contactTimes.clear();owners.clear();windows.clear()}
 }
 
 /** Presentation and hit routing share this policy, including pinned panes. */

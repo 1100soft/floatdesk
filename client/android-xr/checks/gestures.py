@@ -314,6 +314,12 @@ fun main() {
     val foreground=foregroundGuidePoint(contact,eye,1f,1f)
     check(distance(foreground,eye)<1f)
     near(normalize3(subtract(foreground,eye)),normalize3(subtract(contact,eye)))
+    near(visiblePaneBeamContact(contact,eye,.5f,null),visible)
+    near(visiblePaneBeamContact(contact,eye,.5f,3f),visible)
+    val clearedOverlap=visiblePaneBeamContact(contact,eye,.5f,1f)
+    check(abs(distance(clearedOverlap,eye)-.996f)<.00001f)
+    near(normalize3(subtract(clearedOverlap,eye)),normalize3(subtract(contact,eye)))
+
     // Every sampled point is on a viewer-centered sphere; image pixels remain invertible.
     for (eye in listOf(floatArrayOf(0f,0f,1.2f), floatArrayOf(.4f,-.3f,.8f), floatArrayOf(-.7f,.2f,2.4f))) {
         val mesh = MonitorMesh(1.8f,1.1f,eye)

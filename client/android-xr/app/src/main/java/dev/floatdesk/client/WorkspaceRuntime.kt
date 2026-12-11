@@ -8,14 +8,11 @@ import android.util.Log
 import androidx.lifecycle.Lifecycle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import android.os.SystemClock
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -28,13 +25,9 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.xr.arcore.ArDevice
 import androidx.xr.arcore.Hand
 import androidx.xr.arcore.HandJointType
@@ -44,7 +37,6 @@ import androidx.xr.compose.platform.LocalSession
 import androidx.xr.compose.platform.LocalSpatialCapabilities
 import androidx.xr.compose.spatial.Subspace
 import androidx.xr.compose.subspace.SpatialExternalSurface
-import androidx.xr.compose.subspace.SpatialPanel
 import androidx.xr.runtime.math.Vector3
 import androidx.xr.scenecore.Entity
 import androidx.xr.scenecore.Space
@@ -143,18 +135,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
     val fixedPins=remember { androidx.compose.runtime.mutableStateMapOf<String,Long>() }
     val fixedEditing=remember { mutableSetOf<String>() }
     var lastFixedWindow by remember { mutableStateOf<Long?>(null) }
-    val toolbar=remember { HoverToolbarState() }
-    var toolbarTarget by remember { mutableStateOf<ToolbarTarget?>(null) }
-    var openToolbarStrip by remember { mutableStateOf<ToolbarStrip?>(null) }
-    val toolbarHighlight = remember { mutableStateOf<ToolbarStrip?>(null) }
-    var openToolbarWindow by remember { mutableStateOf<Long?>(null) }
-    var toolbarHovered by remember { mutableStateOf(false) }
-    var snapGridHovered by remember { mutableStateOf(false) }
-    var snapGridDragging by remember { mutableStateOf(false) }
-    var snapGridExpanded by remember { mutableStateOf(false) }
-    val snapGridPresence=remember{SnapGridPresence()}
-    val toolbarPanels=remember { AtomicReference<List<ToolbarStrip>>(emptyList()) }
-    val snapGridSurface=remember{AtomicReference<ToolbarStrip?>(null)}
+    val toolbarUi=remember { WorkspaceToolbarUi() }
     val magnifierPointerHover=remember { androidx.compose.runtime.mutableStateMapOf<String,Pair<Boolean,Boolean>>() }
     var dragProxy by remember{mutableStateOf<MagnifiedWindow?>(null)}
     val windowDragRay=remember{WindowDragRay()}
@@ -311,7 +292,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         key.startsWith("shell:")->magnifierSurfacesAllowed(file.magnifySystemPanels,sceneActive,displayControlsOpen)
         else->file.magnifyWindow && file.fixedMagnifiers.any{it.id==key}
     }
-    LaunchedEffect(displayControlsOpen,sceneActive){connection.setDesktopVisible(!displayControlsOpen);if(displayControlsOpen || !sceneActive){toolbar.clear();toolbarTarget=null}}
+    LaunchedEffect(displayControlsOpen,sceneActive){connection.setDesktopVisible(!displayControlsOpen);if(displayControlsOpen || !sceneActive){toolbarUi.selection.clear();toolbarUi.target=null}}
     var displayControlsPose by remember { mutableStateOf(workspace.control.pose) }
     fun toggleDisplays() {
         displayControlsOpen=!displayControlsOpen
@@ -423,7 +404,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     }
                     val done=action==PalmAction.DONE
                     grabs.values.forEach{it.cancel()};originGrab.clear();pointerControl.clear();manipulating=false;pendingFocusMonitor=null
-                    toolbar.clear();toolbarTarget=null;openToolbarStrip=null;openToolbarWindow=null
+                    toolbarUi.selection.clear();toolbarUi.target=null;toolbarUi.strip=null;toolbarUi.window=null
                     latchedFollow=false
                     connection.cancelGazeFocus()
                     workspace=workspace.copy(layoutMode=!done)
@@ -659,7 +640,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 if(inputWasResumed) {
                     if(pendingOriginSeat==null)pendingOriginSeat="wake"
                     originGrab.clear();originDownAt=null;manipulating=false
-                    windowGrab.cancel();windowDragRay.clear();dragProxy=null;toolbar.clear();toolbarTarget=null
+                    windowGrab.cancel();windowDragRay.clear();dragProxy=null;toolbarUi.selection.clear();toolbarUi.target=null
                     pinchFrames.drain(SystemClock.uptimeMillis())
                     palmInputEpoch = palmInputEpoch.update(false)
                     val release=mouseGestures.update(SystemClock.uptimeMillis(),false,true,emptyMap(),null)
@@ -676,7 +657,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                         guideRenderer?.updateRays(parent,emptyMap(),1f,true)
                         guideRenderer?.updateLayoutOrigin(parent,null,handTracking.unitsPerMeter){}
                     }
-                    toolbarHighlight.value=null
+                    toolbarUi.highlight.value=null
                 }
                 inputWasResumed=false
                 delay(100);continue
@@ -1014,7 +995,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             val hoverHands = pointerControl.hands(grips.keys,handTracking.nowMs,aimPoses).filterValues {connection.desktopPoint(it.monitor,it.u,it.v)!=null}
             // Preview and acquisition share current validated surface UVs. Do not
             // require a second native DOWN after both physical pinches are already down.
-            if(workspace.layoutModeActive && !originGrab.active && !(toolbarTarget!=null && (toolbarHovered || snapGridHovered || snapGridDragging)) && listOf("LEFT","RIGHT").none{it in magnifierHands} && listOf("LEFT","RIGHT").all {it in handTracking.pinched} ) {
+            if(workspace.layoutModeActive && !originGrab.active && !(toolbarUi.target!=null && (toolbarUi.hovered || toolbarUi.gridHovered || toolbarUi.gridDragging)) && listOf("LEFT","RIGHT").none{it in magnifierHands} && listOf("LEFT","RIGHT").all {it in handTracking.pinched} ) {
                 val left=hoverHands["LEFT"];val right=hoverHands["RIGHT"]
                 if(left!=null && right!=null && left.monitor==right.monitor) {
                     val placement=workspace.monitorAt(left.monitor)
@@ -1071,7 +1052,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             }
             val gazeBlockedByPane=paneGaze!=null
             // The toolbar is opaque to gaze: nothing behind it may take focus, magnify or move the eye mouse.
-            val toolbarGaze=toolbarTarget!=null && contentEyeRays.any{(o,d)->toolbarPanels.get().any{it.contains(o,d)}}
+            val toolbarGaze=toolbarUi.target!=null && contentEyeRays.any{(o,d)->toolbarUi.panels.get().any{it.contains(o,d)}}
             val magnifierGaze=paneGaze?.takeUnless{it.third=="reference"}?.let{(window,uv,key)->magnifiedTarget(magnifierContentPoint(window,uv),window.id,key)}
             val rawGazeTarget=if(toolbarGaze)null else if(gazeBlockedByPane)magnifierGaze else rawDesktopGazeTarget
             val gazeTarget=if(contextHands.isEmpty() && !hudReading) gazeStabilizer.update(rawGazeTarget?.takeIf {connection.desktopPoint(it.monitor,it.u,it.v)!=null},handTracking.nowMs) else { gazeStabilizer.reset(); null }
@@ -1126,19 +1107,19 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 visibleMagnifiers.firstOrNull{it.first==key && it.first.startsWith("menu:")}?.second?.id
             }
             val shellGaze=paneOwner?.let{id->focusInfo?.systemWindows?.any{it.id==id}}==true
-            val gridSurface=snapGridSurface.get()
+            val gridSurface=toolbarUi.gridSurface.get()
             val gridGaze=gridSurface!=null && contentEyeRays.any{(origin,direction)->gridSurface.contains(origin,direction)}
             val gridAim=gridSurface!=null && desktopHands.any{(side,hit)->
                 val start=grips[side] ?: return@any false
                 val contact=desktopContact(hit) ?: return@any false
                 gridSurface.contains(start,subtract(contact,start))
             }
-            if(snapGridExpanded){
+            if(toolbarUi.expanded){
                 val now=handTracking.nowMs
-                snapGridPresence.update(now,snapGridHovered || snapGridDragging || gridGaze || gridAim)
-                if(snapGridPresence.expired(now))snapGridExpanded=false
-            }else snapGridPresence.clear()
-            val toolbarEngaged=toolbarTarget!=null && (toolbarHovered || snapGridHovered || snapGridDragging || snapGridExpanded || toolbarGaze)
+                toolbarUi.gridPresence.update(now,toolbarUi.gridHovered || toolbarUi.gridDragging || gridGaze || gridAim)
+                if(toolbarUi.gridPresence.expired(now))toolbarUi.expanded=false
+            }else toolbarUi.gridPresence.clear()
+            val toolbarEngaged=toolbarUi.target!=null && (toolbarUi.hovered || toolbarUi.gridHovered || toolbarUi.gridDragging || toolbarUi.expanded || toolbarGaze)
             val autoFocusBlocked=workspace.layoutModeActive || connection.thermalPaused.value || windowGrab.engaged || shellGaze || hudReading || typingLocked || magnifierMoving || toolbarEngaged || !reliable || !resumed || displayControlsOpen || palmPanel!=null ||
                 choice.mode.reservesDesktop || monitorGrab || nativeManipulation || mouseGestures.engaged || connection.focusBusy.value || focusInfo?.gazeFocus!=true
             val autoFocusWindow=if(!autoFocusBlocked && workspace.gazeToFocus)
@@ -1221,25 +1202,25 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             val stripRays=contentEyeRays+listOfNotNull(systemGaze?.let{g->
                 desktopContact(g)?.let{point->viewerPoint?.let{it to subtract(point,it)}}
             })
-            val openStrip=openToolbarStrip;val litStrip=toolbarStripFor(toolbar.highlight)
+            val openStrip=toolbarUi.strip;val litStrip=toolbarStripFor(toolbarUi.selection.highlight)
             val gazeStrip=when{
-                openStrip!=null && stripRays.any{(o,d)->toolbarPanels.get().any{it.contains(o,d)}}->toolbar.open
-                litStrip!=null && stripRays.any{(o,d)->litStrip.containsMarker(o,d)}->toolbar.highlight
+                openStrip!=null && stripRays.any{(o,d)->toolbarUi.panels.get().any{it.contains(o,d)}}->toolbarUi.selection.open
+                litStrip!=null && stripRays.any{(o,d)->litStrip.containsMarker(o,d)}->toolbarUi.selection.highlight
                 else->null
             }
-            if(workspace.layoutModeActive)toolbar.clear() else toolbar.update(handTracking.nowMs,windowHover?.takeIf{it==childHover}?.let{ToolbarTarget.Window(it,childPaneKey)} ?: magnifierHover?.let{ToolbarTarget.Magnifier(it)} ?: windowHover?.let{ToolbarTarget.Window(it)},gazeStrip,toolbarEngaged,
+            if(workspace.layoutModeActive)toolbarUi.selection.clear() else toolbarUi.selection.update(handTracking.nowMs,windowHover?.takeIf{it==childHover}?.let{ToolbarTarget.Window(it,childPaneKey)} ?: magnifierHover?.let{ToolbarTarget.Magnifier(it)} ?: windowHover?.let{ToolbarTarget.Window(it)},gazeStrip,toolbarEngaged,
                 windowGrab.engaged || magnifierMoving || monitorGrab || nativeManipulation || displayControlsOpen || palmPanel!=null || !sceneActive || !resumed)
-            if(toolbar.open!=toolbarTarget){
-                val opened=toolbar.open
-                openToolbarStrip=toolbarStripFor(opened)
-                openToolbarWindow=when(opened){
+            if(toolbarUi.selection.open!=toolbarUi.target){
+                val opened=toolbarUi.selection.open
+                toolbarUi.strip=toolbarStripFor(opened)
+                toolbarUi.window=when(opened){
                     is ToolbarTarget.Window->opened.id
                     is ToolbarTarget.Magnifier->submittedSurfaces.pane(opened.key)?.geometry?.id
                     null->null
                 }
-                toolbarTarget=opened
+                toolbarUi.target=opened
             }
-            toolbarHighlight.value=toolbarStripFor(toolbar.highlight?.takeIf{it!=toolbar.open})
+            toolbarUi.highlight.value=toolbarStripFor(toolbarUi.selection.highlight?.takeIf{it!=toolbarUi.selection.open})
             val paneGrabPreview=workspace.layoutModeActive && magnifierHands.owner("LEFT")?.let{it==magnifierHands.owner("RIGHT")}==true
             val inputGate=WorkspaceInputGate(
                 thermalPaused=connection.thermalPaused.value,
@@ -1250,8 +1231,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 editingPalm=palmEditing,
                 paneGrabPreview=paneGrabPreview,
                 toolbarEngaged=toolbarEngaged,
-                toolbarHovered=toolbarHovered,
-                snapGridDragging=snapGridDragging,
+                toolbarHovered=toolbarUi.hovered,
+                snapGridDragging=toolbarUi.gridDragging,
                 desktopReserved=choice.mode.reservesDesktop,
                 nativeManipulation=nativeManipulation,
                 ambiguousHands=quality.overlapping && quality.continuousOwner==null,
@@ -1390,7 +1371,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                         val contactsNow=pointerControl.hands(grips.keys,SystemClock.uptimeMillis(),aimPoses).filterValues {connection.desktopPoint(it.monitor,it.u,it.v)!=null}
                         val show=(!workspace.layoutModeActive || handPreviewMonitor(contactsNow)==null && handTracking.paneGuides.isEmpty()) &&
                             (palmPanel==null || workspace.layoutModeActive) && !monitorGrab && !nativeManipulation
-                        val inToolbar=toolbarHovered || snapGridHovered
+                        val inToolbar=toolbarUi.hovered || toolbarUi.gridHovered
                         val heldAimSide=handMouseAim.side.takeIf{workspace.handMouseActive && (mouseGestures.engaged || mouseReleasedThisTick)}
                         val dragHand=windowGrab.handSide
                         val aimingHands=if(show)(contactsNow.keys+magnifierHands.keys+listOfNotNull(heldAimSide,dragHand)) else emptySet()
@@ -1570,7 +1551,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         val renderedFixed=mutableListOf<Pair<String,MagnifiedWindow>>()
         if(session!=null && magnifierRoot!=null && layoutBasis!=null && fixedViewer!=null){
             for(record in workspace.fixedMagnifiers) key(record.id){
-                val selected=fixedPins[record.id] ?: openToolbarWindow?.takeIf{(toolbarTarget as? ToolbarTarget.Magnifier)?.key==record.id} ?: inPlaceWindow ?: lastFixedWindow ?: connection.workspaceInfo.value?.windows?.firstOrNull()?.id
+                val selected=fixedPins[record.id] ?: toolbarUi.window?.takeIf{(toolbarUi.target as? ToolbarTarget.Magnifier)?.key==record.id} ?: inPlaceWindow ?: lastFixedWindow ?: connection.workspaceInfo.value?.windows?.firstOrNull()?.id
                 val capture=selected?.let{connection.workspaceInfo.value?.magnificationOwner(it) ?: it}
                 val source=connection.windowCaptures.source(capture) ?: fixedRuntime[record.id]?.takeIf{it.id==capture}?.let{
                     dev.floatdesk.client.net.DesktopWindow(it.id,0,0,it.sourceWidth,it.sourceHeight)
@@ -1739,119 +1720,65 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             includePane = ::includeSubmittedPane,
         )
 
-        val toolbarWindow=openToolbarWindow
+        val toolbarWindow=toolbarUi.window
         val toolbarSource=systemInfo?.windows?.firstOrNull{it.id==toolbarWindow}
-        var hoveredToolbarTooltip by remember(toolbarTarget){mutableStateOf<WindowToolbarTooltip?>(null)}
-        var toolbarTooltip by remember(toolbarTarget){mutableStateOf<WindowToolbarTooltip?>(null)}
-        var tooltipPanelHovered by remember(toolbarTarget){mutableStateOf(false)}
-        LaunchedEffect(hoveredToolbarTooltip,tooltipPanelHovered){
-            val label=hoveredToolbarTooltip
-            if(label!=null)toolbarTooltip=label
-            else if(!tooltipPanelHovered){delay(180);toolbarTooltip=null}
+        val toolbarMagnifier=(toolbarUi.target as? ToolbarTarget.Magnifier)?.key
+        fun closeToolbar(){
+            toolbarUi.selection.clear()
+            toolbarUi.target=null
+            toolbarUi.strip=null
+            toolbarUi.window=null
         }
-        var snapButtonHovered by remember(toolbarTarget){mutableStateOf(false)}
-        LaunchedEffect(toolbarTarget){toolbarHovered=false;snapGridHovered=false;snapGridDragging=false;snapGridExpanded=false}
-        LaunchedEffect(snapButtonHovered){
-            if(snapButtonHovered)snapGridExpanded=true
-        }
-        val toolbarMagnifier=(toolbarTarget as? ToolbarTarget.Magnifier)?.key
-        val toolbarPinned=toolbarMagnifier in fixedPins
-        WindowToolbarIndicator(toolbarHighlight,density,pixelDensity)
-        val toolbarStrip=openToolbarStrip.takeIf{toolbarTarget!=null && !workspace.layoutModeActive}
-        val shownPanels=mutableListOf<ToolbarStrip>()
-        var shownGrid:ToolbarStrip?=null
-        if(toolbarStrip!=null){
-            val unit=handTracking.unitsPerMeter
-            val cellW=toolbarStrip.cell;val gapW=toolbarStrip.gap
-            val magnifierBar=toolbarStrip.magnifier
-            val gapRatio=gapW/cellW
-            val barW=WindowMenuLayout.toolbarWidth(magnifierBar,gapRatio)*cellW;val barH=toolbarStrip.height
-            val barPose=toolbarStrip.pose
-            val cell=cellW.meters(density,pixelDensity);val gap=gapW.meters(density,pixelDensity)
-            val snap=toolbarSource?.let{source->systemInfo?.let{currentSnapCell(source,it)}}
-            val square=androidx.xr.compose.subspace.layout.SpatialRoundedCornerShape(androidx.compose.foundation.shape.CornerSize(0.dp))
-            fun closeToolbar(){toolbar.clear();toolbarTarget=null;openToolbarStrip=null;openToolbarWindow=null}
-            shownPanels+=toolbarStrip.copy(width=barW)
-            Subspace{SpatialPanel(modifier=placedPanel(barPose,barW,barH,density,pixelDensity),shape=square){
-                WindowToolbar(toolbarWindow,magnifierBar,snap,snapGridExpanded,cell,gap,onHover={toolbarHovered=it},onTooltip={hoveredToolbarTooltip=it},
-                    onSnapHover={snapButtonHovered=it},onSnapToggle={snapGridExpanded=!snapGridExpanded},
-                    onAction={action->
-                        if(action=="focus"){
-                            val source=toolbarSource
-                            val bounds=systemInfo?.bounds()
-                            if(source!=null && bounds!=null){
-                                val rect=FocusRect((source.x-bounds[0]).toFloat()/bounds[2],(source.y-bounds[1]).toFloat()/bounds[3],
-                                    (source.x+source.width-bounds[0]).toFloat()/bounds[2],(source.y+source.height-bounds[1]).toFloat()/bounds[3])
-                                requestFocus(FocusTarget(rect,"",source.id))
-                            }
-                        }else toolbarWindow?.let{connection.windowAction(it,action)}
-                        closeToolbar()
-                    },
-                    onAdd={addFixedMagnifier()},
-                    pinned=toolbarPinned,onPin={
-                        if(toolbarMagnifier!=null){
-                            if(toolbarMagnifier in fixedPins)fixedPins.remove(toolbarMagnifier)
-                            else toolbarWindow?.let{fixedPins[toolbarMagnifier]=it}
-                        }
-                        closeToolbar()
-                    },
-                    lastMagnifier=workspace.fixedMagnifiers.size<=1,
-                    onRemove={
-                        val selected=(toolbarTarget as? ToolbarTarget.Magnifier)?.key
-                        if(selected!=null && workspace.fixedMagnifiers.size<=1){
-                            workspace=workspace.copy(magnifyWindow=false)
-                            store.save(workspace)
-                            magnification.dismiss(SystemClock.uptimeMillis())
-                        }
-                        else if(selected!=null){
-                            store.recordLayout(workspace,"before removing magnifier")
-                            workspace=workspace.copy(fixedMagnifiers=workspace.fixedMagnifiers.filter{it.id!=selected})
-                            fixedPins.remove(selected);fixedRuntime.remove(selected)
-                            recordPlacement("remove magnifier")
-                        }
-                        magnifierPointerHover.remove(selected);closeToolbar()
-                    })
-            }}
-            if(snapGridExpanded){
-                val gridW=WindowMenuLayout.gridWidth(gapRatio)*cellW;val gridH=WindowMenuLayout.gridHeight(gapRatio)*cellW
-                val snapOffset=if(magnifierBar)cellW+2*gapW else 0f
-                val nominal=toolbarStrip.copy(pose=Pose(transformPoint(barPose,floatArrayOf(snapOffset,-(barH+gridH)*.5f,.002f*unit)),barPose.rotation),
-                    width=gridW,height=gridH)
-                val viewer=magnifierViewer.get()
-                val gridOwner=(toolbarMagnifier ?: (toolbarTarget as? ToolbarTarget.Window)?.paneKey)
-                    ?.let(submittedSurfaces::pane)?.geometry
-                val grid=if(viewer==null)nominal else nominal.gridInFrontOf(viewer,handTracking.desktopSphereRadius,gridOwner,unit)
-                    .inFrontOfPanes(viewer,toolbarOccluders(),unit)
-                shownGrid=grid
-                shownPanels+=grid
-                val ratio=grid.width/gridW
-                Subspace{SpatialPanel(modifier=placedPanel(grid.pose,grid.width,grid.height,density,pixelDensity),shape=square){
-                    SnapGridMenu(toolbarWindow,snap,cell*ratio,gap*ratio,onHover={snapGridHovered=it},onDrag={snapGridDragging=it}){range->
-                        val screen=systemInfo?.screens?.firstOrNull{r->toolbarSource!=null && toolbarSource.x+toolbarSource.width/2 in r.x until r.x+r.width && toolbarSource.y+toolbarSource.height/2 in r.y until r.y+r.height} ?: systemInfo?.screens?.firstOrNull{it.primary}
-                        if(toolbarWindow!=null && screen!=null){
-                            val work=windowWorkArea(screen,systemInfo?.systemWindows.orEmpty())
-                            connection.windowAction(toolbarWindow,"geometry",windowGridCell(toolbarWindow,work[0],work[1],
-                                work[2],work[3],range.columns,range.rows,range.col,range.row,range.endCol,range.endRow))
-                        }
-                        snapGridExpanded=false;snapGridHovered=false
+        WorkspaceToolbarPanels(toolbarUi,workspace.layoutModeActive,density,pixelDensity,
+            units={handTracking.unitsPerMeter},viewerPose=magnifierViewer::get,
+            desktopRadius={handTracking.desktopSphereRadius},
+            owner={(toolbarMagnifier ?: (toolbarUi.target as? ToolbarTarget.Window)?.paneKey)
+                ?.let(submittedSurfaces::pane)?.geometry},
+            occluders=::toolbarOccluders,
+            snap={toolbarSource?.let{source->systemInfo?.let{currentSnapCell(source,it)}}},
+            pinned=toolbarMagnifier in fixedPins,lastMagnifier=workspace.fixedMagnifiers.size<=1,
+            onAction={action->
+                if(action=="focus"){
+                    val source=toolbarSource
+                    val bounds=systemInfo?.bounds()
+                    if(source!=null && bounds!=null){
+                        val rect=FocusRect((source.x-bounds[0]).toFloat()/bounds[2],(source.y-bounds[1]).toFloat()/bounds[3],
+                            (source.x+source.width-bounds[0]).toFloat()/bounds[2],(source.y+source.height-bounds[1]).toFloat()/bounds[3])
+                        requestFocus(FocusTarget(rect,"",source.id))
                     }
-                }}
-            }
-            toolbarTooltip?.let{tip->
-                val tipW=maxOf(cellW*2.2f,cellW*tip.label.length*.11f);val tipH=cellW*.40f
-                val x=WindowMenuLayout.buttonCenter(tip.index,magnifierBar,gapRatio)*cellW
-                val tipPose=Pose(transformPoint(barPose,floatArrayOf(x,cellW*.5f+tipH*.42f,.003f*unit)),barPose.rotation)
-                shownPanels+=toolbarStrip.copy(pose=tipPose,width=tipW,height=tipH)
-                Subspace{SpatialPanel(modifier=placedPanel(tipPose,tipW,tipH,density,pixelDensity)){
-                    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(Color(0xFF18232E)).trackMenuHover{tooltipPanelHovered=it!=null},contentAlignment=androidx.compose.ui.Alignment.Center){
-                        androidx.compose.foundation.text.BasicText(tip.label,Modifier.padding(horizontal=6.dp),style=androidx.compose.ui.text.TextStyle(color=Color.White),maxLines=1,softWrap=false,
-                            autoSize=androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize=6.sp,maxFontSize=48.sp,stepSize=.5f.sp))
-                    }
-                }}
-            }
-        }
-
-        SideEffect{toolbarPanels.set(shownPanels.toList());snapGridSurface.set(shownGrid)}
+                }else toolbarWindow?.let{connection.windowAction(it,action)}
+                closeToolbar()
+            },
+            onAdd=::addFixedMagnifier,
+            onPin={
+                if(toolbarMagnifier!=null){
+                    if(toolbarMagnifier in fixedPins)fixedPins.remove(toolbarMagnifier)
+                    else toolbarWindow?.let{fixedPins[toolbarMagnifier]=it}
+                }
+                closeToolbar()
+            },
+            onRemove={
+                val selected=(toolbarUi.target as? ToolbarTarget.Magnifier)?.key
+                if(selected!=null && workspace.fixedMagnifiers.size<=1){
+                    workspace=workspace.copy(magnifyWindow=false)
+                    store.save(workspace)
+                    magnification.dismiss(SystemClock.uptimeMillis())
+                }else if(selected!=null){
+                    store.recordLayout(workspace,"before removing magnifier")
+                    workspace=workspace.copy(fixedMagnifiers=workspace.fixedMagnifiers.filter{it.id!=selected})
+                    fixedPins.remove(selected);fixedRuntime.remove(selected)
+                    recordPlacement("remove magnifier")
+                }
+                magnifierPointerHover.remove(selected);closeToolbar()
+            },
+            onSnap={range->
+                val screen=systemInfo?.screens?.firstOrNull{r->toolbarSource!=null && toolbarSource.x+toolbarSource.width/2 in r.x until r.x+r.width && toolbarSource.y+toolbarSource.height/2 in r.y until r.y+r.height} ?: systemInfo?.screens?.firstOrNull{it.primary}
+                if(toolbarWindow!=null && screen!=null){
+                    val work=windowWorkArea(screen,systemInfo?.systemWindows.orEmpty())
+                    connection.windowAction(toolbarWindow,"geometry",windowGridCell(toolbarWindow,work[0],work[1],
+                        work[2],work[3],range.columns,range.rows,range.col,range.row,range.endCol,range.endRow))
+                }
+            })
     } else {
         controls()
     }

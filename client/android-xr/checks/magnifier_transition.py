@@ -11,7 +11,6 @@ panel = (root / 'WindowMagnifierPanel.kt').read_text()
 assert 'entity.shape=' not in panel.replace(' ', '')
 assert 'resources.curvedInput?.entity ?: resources.entity' in panel
 assert panel.count('.updateGeometry(') == 1
-assert 'forSphericalAperture' in panel
 assert 'transparentFit=sphericalFit' in panel
 assert panel.count('setSurfacePixelDimensions') == 1
 code = 'import kotlin.math.abs\nimport kotlin.coroutines.*\n' + native_journal() + kotlin_body('NativeVideoSurface.kt') + kotlin_body('PaneTextureInitialization.kt') + kotlin_body('PaneFirstFrame.kt') + submitted_desktop() + kotlin_body('FocusRect.kt') + kotlin_body('SubmittedSurfaces.kt') + '''

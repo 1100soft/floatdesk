@@ -45,9 +45,7 @@ import dev.floatdesk.client.net.MonitorHello
 import dev.floatdesk.client.workspace.MonitorPlacement
 import dev.floatdesk.client.workspace.Pose
 import dev.floatdesk.client.workspace.WorkspaceFile
-import dev.floatdesk.client.workspace.fitDesktopInView
 import dev.floatdesk.client.workspace.moveLayoutOrigin
-import dev.floatdesk.client.workspace.restoreDefaultDesktopSize
 import dev.floatdesk.client.workspace.deskLayout
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -61,14 +59,6 @@ internal fun layoutFor(workspace: WorkspaceFile, monitors: List<MonitorHello>): 
 
 internal fun WorkspaceFile.monitorAt(index: Int): MonitorPlacement? {
     return layouts[activeLayout]?.getOrNull(index)
-}
-
-internal fun WorkspaceFile.restoreDesktopFraming(monitors:List<MonitorHello>,viewer:Pose,angles:FloatArray,units:Float):WorkspaceFile {
-    val origin=layoutOrigin ?: monitorAt(0)?.pose ?: return this
-    if(monitors.isEmpty())return this
-    val fitted=fitDesktopInView(deskLayout(monitors.map{Triple(it.name,it.width,it.height)}),viewer,
-        angles[0],angles[1],units,sphericalWarp,centralView=true,distanceM=farthestDistanceM)
-    return restoreDefaultDesktopSize(origin,fitted)
 }
 
 internal fun SpatialMoveEvent.workspacePose(pixelDensity: PixelDensity): Pose {

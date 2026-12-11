@@ -71,6 +71,10 @@ The follow-up reference session delivered 1,484 captured native MOVE events and 
 
 Multi-finger air swipes were tried and disabled at the user’s request because they were too easy to misfire. Wink activation and configurable host gesture/action mappings remain unimplemented future work. Pinch-hold scrolling and same-hand palm middle-pinch activation are the current design.
 
+### Magnifier Hand Mouse release handoff — 11 December 2026
+
+The wearer still sees a jump on release with build `811dade`. In process 9009, button-up stayed at the accepted wrist-driven point. Native hover resumed on the same magnifier with different coordinates. At 13:33:08.786 headset time the release was at normalized desktop (0.94784, 0.41338). The first distinct hover dispatch arrived 148 ms later at (0.93899, 0.40165). Another handoff moved from (0.95733, 0.41639) to (0.97744, 0.42422) after 195 ms. The owner was unchanged in both cases. Rejecting pre-release hover samples prevents stale input but does not reconcile the wrist and native aim positions. Keep the trace and include the release handoff in the deferred drag tracking redesign.
+
 ### Desktop two-hand follow-up — 11 December 2026
 
 On build `57f70ec`, the wearer saw the idle guide in both flat and curved mode. A two-hand pinch often fell back to a one-hand grab, and successful two-hand grabs released shortly after locking. The persistent headset log for process 32338 records two successful locks at 05:33:31.090 and 05:36:30.483 on the headset clock. It does not record why failed attempts fell back or why holds ended. The build changed only idle guide geometry. Acquisition and release still use the existing native input path.

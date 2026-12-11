@@ -1488,17 +1488,11 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             for((index,placement) in workspace.layouts[workspace.activeLayout].orEmpty().withIndex()) {
                 val segments=ArrayList<Float>();val colors=ArrayList<Float>()
                 val desktop=desktopSubmissions[index]
-                val mapping=desktop?.sourceMapping
-                var keyCue:dev.floatdesk.client.media.VideoKeyLabel?=null
-                if(index==0 && keyLabel!=null && focusInfo!=null && mapping!=null){
-                    val typed=focusInfo.windows.firstOrNull{it.id==connection.typingWindow}
-                    if(typed!=null){
-                        val rect=FocusRect(typed.x.toFloat(),typed.y.toFloat(),(typed.x+typed.width).toFloat(),(typed.y+typed.height).toFloat())
-                        mapping.displayPixelPieces(rect).maxByOrNull{visible->
-                            (visible.right-visible.left)*(visible.bottom-visible.top)
-                        }?.let{keyCue=dev.floatdesk.client.media.VideoKeyLabel(keyLabel,it)}
+                val keyCue=if(index==0 && keyLabel!=null)
+                    focusInfo?.windows?.firstOrNull{it.id==connection.typingWindow}?.let{window->
+                        desktop?.sourceMapping?.let{desktopTypingLabel(keyLabel,window,it)}
                     }
-                }
+                    else null
                 if(index==0)connection.cursorWires["desktop"]?.let{wires->segments.addAll(wires.toList());repeat(wires.size/4){colors.addAll(listOf(.6f,.85f,1f))}}
                 val glow=connection.cursorLocation?.takeIf{index==0 && it.key=="desktop"}?.let{location->
                     val submitted=desktop ?: return@let null

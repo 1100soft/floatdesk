@@ -1096,18 +1096,13 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             val desktopGazeHits=contentEyeRays.map{(origin,direction)->gazePointerTarget(origin,direction,desktopSubmissions)}
             val gazeTargets=if(reliable && (nativeFocusGazeEnabled || connection.workspaceInfo.value?.windowMagnify==true || workspace.gazeToFocus))
                 desktopGazeHits.filterNotNull() else emptyList()
-            // Average binocular contacts on the same monitor; a valid single eye can still aim.
-            val rawDesktopGazeTarget = gazeTargets.firstOrNull()?.let { first ->
-                val same = gazeTargets.filter { it.monitor == first.monitor }
-                first.copy(u=same.map { it.u }.average().toFloat(),v=same.map { it.v }.average().toFloat())
-            }
+            val rawDesktopGazeTarget=binocularDesktopTarget(gazeTargets)
             val visibleMagnifiers=submittedSurfaces.visiblePanes()
                 .filter{includeSubmittedPane(it.key,workspace)}
                 .map{it.key to it.geometry}
             val paneGaze=foregroundPaneGaze(visibleMagnifiers,contentEyeRays,handTracking.unitsPerMeter){i->
                 desktopGazeHits[i]?.takeIf{connection.desktopPoint(it.monitor,it.u,it.v)!=null}?.let{hit->
-                    val pose=desktopSubmissions.getValue(hit.monitor).pose
-                    distance(contentEyeRays[i].first,transformPoint(pose,hit.local))
+                    desktopGazeDepth(contentEyeRays[i].first,hit,desktopSubmissions.getValue(hit.monitor))
                 }
             }
             val gazeBlockedByPane=paneGaze!=null

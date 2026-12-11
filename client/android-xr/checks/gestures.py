@@ -156,6 +156,14 @@ fun main() {
         check(gazePointerTarget(gazeOrigin,floatArrayOf(1f,0f,-1f),mapOf(0 to desktop))==null)
     }
     check(gazePointerTarget(gazeOrigin,forward,emptyMap())==null)
+    val firstEye=PointerTarget(0,.25f,.125f,floatArrayOf(0f,0f,0f))
+    val otherEye=firstEye.copy(u=.75f,v=.375f)
+    val otherMonitor=firstEye.copy(monitor=1,u=1f,v=1f)
+    check(binocularDesktopTarget(listOf(firstEye,otherMonitor,otherEye))==firstEye.copy(u=.5f,v=.25f))
+    check(binocularDesktopTarget(listOf(otherMonitor))==otherMonitor)
+    check(binocularDesktopTarget(emptyList())==null)
+    check(desktopGazeDepth(gazeOrigin,firstEye,flat)==1f)
+
     val preview=previewGrabGuide(initial,l,r,tracking,null)!!
     near(preview.pinches[0],startL); near(preview.pinches[1],startR)
     for(desktop in listOf(flat,flat.copy(mesh=sphere))){

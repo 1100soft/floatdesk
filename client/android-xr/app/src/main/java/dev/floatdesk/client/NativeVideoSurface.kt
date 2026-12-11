@@ -28,6 +28,18 @@ internal class NativeSurfaceLifecycle(private val tag:()->NativeTag){
         state=to;return true
     }
 
+    fun <T> allocate(create:()->T):T {
+        check(allocate()){"Previous native surface was not retired"}
+        val surface=try {
+            create()
+        }catch(failure:Throwable){
+            allocationFailed()
+            throw failure
+        }
+        check(allocated())
+        return surface
+    }
+
     fun allocate()=move("allocate",NativeSurfaceState.Allocating,NativeSurfaceState.Unallocated,NativeSurfaceState.Released)
     fun allocated()=move("allocated",NativeSurfaceState.TextureInit,NativeSurfaceState.Allocating)
     /** Creation threw before a native surface existed; nothing references it. */

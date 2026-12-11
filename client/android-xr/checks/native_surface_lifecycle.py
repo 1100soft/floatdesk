@@ -4,15 +4,50 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from production_sources import ROOT
+from production_sources import ROOT, kotlin_body
 
 sources = [ROOT / f"{name}.kt" for name in (
-    "NativeJournal", "NativeVideoSurface", "VideoSurfaceTransactions", "NativeMeshBudget",
+    "NativeJournal", "NativeVideoSurface", "VideoSurfaceTransactions", "NativeMeshBudget", "PaneTextureInitialization",
 )]
-panel=(ROOT/'WindowMagnifierPanel.kt').read_text()
-for marker in ('resources.lifecycle.allocate()','resources.lifecycle.attachProducer()','resources.lifecycle.attachInput()','lifecycle.retire('):
-    assert marker in panel, f'magnifier panes must use the surface lifecycle: {marker}'
 main='''package dev.floatdesk.client
+
+import kotlin.coroutines.*
+
+internal open class Entity {
+    fun setEnabled(value:Boolean) {}
+}
+internal data class IntSize2d(val width:Int,val height:Int)
+internal class SurfaceEntity:Entity() {
+    class Shape
+    var parent:Entity?=Entity()
+    val isDisposed=false
+    val sizes=mutableListOf<IntSize2d>()
+    fun setSurfacePixelDimensions(size:IntSize2d){sizes.add(size)}
+
+    fun removeComponent(component:InteractableComponent) {}
+}
+internal class InputEvent
+internal class InteractableComponent
+internal class MonitorMesh
+internal class MagnifiedWindow
+internal class VideoCompositor {
+    fun mirrors(mirrors:List<Unit>) {}
+    fun flushOutputs() {}
+}
+internal class WindowCapturePool {
+    class Lease(private val onClose:()->Unit) { fun close()=onClose() }
+}
+internal class CurvedMonitorInput(private val onDetach:()->Unit) {
+    val entity=Entity()
+    val updates=mutableListOf<Triple<MonitorMesh,Float,Float>>()
+    fun updateGeometry(mesh:MonitorMesh,width:Float,height:Float){updates.add(Triple(mesh,width,height))}
+    fun detach()=onDetach()
+}
+internal class TwoHandState { val busy=false;fun cancel() {} }
+internal class PaneCornerResize { fun cancel() {};fun close() {} }
+internal class MagnifierRayDrag { fun clear() {} }
+internal class RetainedSurfaceShapes(maxEntries:Int,maxBytes:Long) { fun retain(shape:SurfaceEntity.Shape) {} }
+''' + kotlin_body("MagnifierResources.kt").replace('@android.annotation.SuppressLint("RestrictedApi")','').replace('@OptIn(ExperimentalSurfaceEntityPixelDimensionsApi::class)','') + '''
 
 class Port(val calls:MutableList<String>):NativeVideoPort{
     override fun detachProducer(){calls.add("producer")}
@@ -22,6 +57,68 @@ class Port(val calls:MutableList<String>):NativeVideoPort{
 fun main(){
     val lines=mutableListOf<String>()
     NativeJournal.install(1,{0L}){lines.add(it)}
+    val allocator=NativeSurfaceLifecycle{NativeTag("pane:allocate",generation=1)}
+    val failure=IllegalStateException("native create failed")
+    check(runCatching{allocator.allocate{throw failure}}.exceptionOrNull()===failure)
+    check(allocator.state==NativeSurfaceState.Released)
+    val canvas=Any()
+    check(allocator.allocate{
+        check(allocator.state==NativeSurfaceState.Allocating)
+        canvas
+    }===canvas)
+    check(allocator.state==NativeSurfaceState.TextureInit)
+    var duplicateRan=false
+    check(runCatching{allocator.allocate{duplicateRan=true}}.isFailure && !duplicateRan)
+    lines.clear()
+    val order=mutableListOf<String>()
+    var retirement:(()->Unit)?=null
+    val resources=MagnifierResources(true){_,unparent->order.add("queued");retirement=unparent}
+    val surface=resources.lifecycle.allocate{SurfaceEntity()}
+    resources.entity=surface
+    check(resources.inputEntity===surface)
+    check(runCatching{resources.attachCapture{error("Early producer ran")}}.exceptionOrNull()?.message==
+        "Producer attached before texture initialization")
+    check(runCatching{resources.attachFlatInput{error("Early collider ran")}}.exceptionOrNull()?.message==
+        "Input attached before texture initialization")
+    var attempts=0
+    var completed=false
+    val waits=mutableListOf<Long>()
+    val initialize:suspend ()->Unit={
+        resources.initializeTexture(true,1280 to 720,{waits.add(it)}){submit->
+            if(++attempts==1)false else submit()
+        }
+    }
+    initialize.startCoroutine(object:Continuation<Unit>{
+        override val context=EmptyCoroutineContext
+        override fun resumeWith(result:Result<Unit>){result.getOrThrow();completed=true}
+    })
+    check(completed && waits==listOf(32L,32L,32L))
+    check(surface.sizes==listOf(IntSize2d(1280,720)))
+
+    resources.attachCapture{WindowCapturePool.Lease{order.add("producer")}}
+    val collider=CurvedMonitorInput{order.add("input")}
+    val attach:suspend ()->CurvedMonitorInput={resources.attachCurvedInput{collider}}
+    var attached:CurvedMonitorInput?=null
+    attach.startCoroutine(object:Continuation<CurvedMonitorInput>{
+        override val context=EmptyCoroutineContext
+        override fun resumeWith(result:Result<CurvedMonitorInput>){attached=result.getOrThrow()}
+    })
+    check(attached===collider && resources.curvedInput===collider)
+    check(resources.inputEntity===collider.entity)
+    val mesh=MonitorMesh()
+    resources.updateRetainedCollider(false,mesh,.5f,.8f)
+    check(collider.updates.isEmpty())
+    resources.updateRetainedCollider(true,mesh,.5f,.8f)
+    check(collider.updates==listOf(Triple(mesh,.5f,.8f)) && resources.inputEntity===collider.entity)
+
+    resources.countRetired={retained->check(retained);order.add("geometry")}
+    resources.detachSurface(queueGeometry=true)
+    check(order==listOf("producer","input","queued") && surface.parent!=null)
+    check(resources.entity==null && resources.curvedInput==null && resources.stream==null)
+    check(resources.lifecycle.state==NativeSurfaceState.Released)
+    checkNotNull(retirement).invoke()
+    check(order==listOf("producer","input","queued","geometry") && surface.parent==null)
+    lines.clear()
     val s=NativeSurfaceLifecycle{NativeTag("pane:1",generation=1)}
     check(!s.attachProducer() && !s.attachInput() && !s.present() && !s.retire(Port(mutableListOf())))
     check(s.refusals==4 && lines.count{it.contains("op=refused")}==4) // Refusals are logged.

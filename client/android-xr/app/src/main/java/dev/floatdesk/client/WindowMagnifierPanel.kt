@@ -224,39 +224,24 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                     val activeSphere=sphere?.let{resources.presentedSphere ?: it}
                     // Native hit data is timestamped with the collider. Do not resolve it
                     // against the newer viewer-relative pose while the pane is moving.
-                    val eventLocal by lazy { hit?.hitPosition?.let{point->
+                    val eventLocal=hit?.hitPosition?.let{point->
                         eventMatrixHit(floatArrayOf(point.x,point.y,point.z),hit.transform.data,
                             inputMesh?.width ?: active.width/factor,inputMesh?.height ?: active.height/factor,inputMesh,
                             (expected ?: entity).getScale(Space.ACTIVITY),
                             rayDirection=if(inputMesh!=null)floatArrayOf(event.direction.x,event.direction.y,event.direction.z) else null,
                             rayOrigin=if(inputMesh!=null)floatArrayOf(event.origin.x,event.origin.y,event.origin.z) else null)
-                    }?.let{point->FloatArray(3){point[it]*factor}} }
-                    val handHover=event.source==InputEvent.Source.HANDS && !moveMode.value &&
-                        (event.action==InputEvent.Action.HOVER_ENTER || event.action==InputEvent.Action.HOVER_MOVE)
-                    val aperture=if(handHover || activeSphere==null)null else if(eventLocal!=null)
-                        sphericalPanePoint(active,activeSphere,eventLocal!!)
+                    }?.let{point->FloatArray(3){point[it]*factor}}
+                    val aperture=if(activeSphere==null)null else if(eventLocal!=null)
+                        sphericalPanePoint(active,activeSphere,eventLocal)
                     else if(hit==null && capturedMove)sphericalPaneContact(active,activeSphere,ray.value)
                     else null
-                    val local=if(handHover){
-                        // The native collider identifies the pane. Use the event ray to hit its visible triangles.
-                        if(hit!=null)surfaceInputHit(ray.value,active.pose,active.width,active.height,active.mesh) else null
-                    }else if(sphere!=null)aperture?.first else eventLocal
+                    val local=if(sphere!=null)aperture?.first else eventLocal
                         ?: (if(hit!=null || capturedMove)surfaceInputHit(ray.value,active.pose,active.width,active.height,active.mesh) else null)
-                    val uv=if(!handHover && sphere!=null)aperture?.second else local?.let{point->
+                    val uv=if(sphere!=null)aperture?.second else local?.let{point->
                         val flat=active.mesh?.unproject(point) ?: point
                         val u=flat[0]/active.width+.5f
                         val v=.5f-flat[1]/active.height
                         if(u in -.001f..1.001f && v in -.001f..1.001f)u.coerceIn(0f,1f) to v.coerceIn(0f,1f) else null
-                    }
-                    if(handHover && hit!=null && event.action==InputEvent.Action.HOVER_ENTER){
-                        val native=eventLocal?.let{point->
-                            if(activeSphere!=null)sphericalPanePoint(active,activeSphere,point)?.second
-                            else {
-                                val flat=active.mesh?.unproject(point) ?: point
-                                (flat[0]/active.width+.5f) to (.5f-flat[1]/active.height)
-                            }
-                        }
-                        android.util.Log.i("Floatdesk","pane hover enter key=${topologyNow.value} nativeUv=$native renderedUv=$uv")
                     }
                     val pointerSide=event.pointerType.toString()
                     val handInput=event.source==InputEvent.Source.HANDS

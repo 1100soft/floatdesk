@@ -71,6 +71,12 @@ The follow-up reference session delivered 1,484 captured native MOVE events and 
 
 Multi-finger air swipes were tried and disabled at the user’s request because they were too easy to misfire. Wink activation and configurable host gesture/action mappings remain unimplemented future work. Pinch-hold scrolling and same-hand palm middle-pinch activation are the current design.
 
+### Desktop two-hand follow-up — 11 December 2026
+
+On build `57f70ec`, the wearer saw the idle guide in both flat and curved mode. A two-hand pinch often fell back to a one-hand grab, and successful two-hand grabs released shortly after locking. The persistent headset log for process 32338 records two successful locks at 05:33:31.090 and 05:36:30.483 on the headset clock. It does not record why failed attempts fell back or why holds ended. The build changed only idle guide geometry. Acquisition and release still use the existing native input path.
+
+Keep the grab reliability issue deferred. A future investigation should correlate native DOWN/UP/CANCEL, accepted pinch and hand samples, one-hand takeover, and the two-hand cancellation reason on one timeline. Distinguish tracking loss, pinch reopening and pose discontinuity before changing any thresholds.
+
 ### OS aiming selection — 12 November 2026
 
 The pinned Jetpack XR SDK exposes hand and gaze input sources, but no app-scoped override of Android XR's hand/eye aiming selection was found in its public SceneCore/runtime APIs. Mixed gaze-and-gesture events do not provide hover events. Floatdesk's custom screen targeting still uses native hand hover contacts; its own eye tracking and gesture processing do not force native hand-hover availability. Keeping identical hand targeting in mixed OS mode would require an independently generated hand ray and hit-test path, including two-hand grab acquisition. This is not implemented by changing session hand-tracking configuration or capturing pointers. Keep the working native coordinate conversion as the baseline.

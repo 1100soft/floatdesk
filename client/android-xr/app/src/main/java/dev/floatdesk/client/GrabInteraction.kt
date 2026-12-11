@@ -279,6 +279,14 @@ private fun grabMapping(placement:MonitorPlacement,left:FloatArray,right:FloatAr
         quaternionBetween(subtract(handRight,handLeft),subtract(worldRight,worldLeft)))
 }
 
+internal fun previewGrabGuide(placement: MonitorPlacement, desktop: SubmittedDesktop,
+                             left: PointerTarget, right: PointerTarget, tracking: GrabTracking): GrabGuide? {
+    val presented=placement.copy(pose=desktop.pose,physicalWidthM=desktop.width,physicalHeightM=desktop.height)
+    return previewGrabGuide(presented,
+        pointerSurfacePoint(left,desktop.width,desktop.height,desktop.mesh),
+        pointerSurfacePoint(right,desktop.width,desktop.height,desktop.mesh),tracking,desktop.mesh)
+}
+
 internal fun previewGrabGuide(placement: MonitorPlacement, left: FloatArray, right: FloatArray,
                              tracking: GrabTracking, mesh: MonitorMesh?): GrabGuide? {
     val handLeft=tracking.points["LEFT"] ?: return null

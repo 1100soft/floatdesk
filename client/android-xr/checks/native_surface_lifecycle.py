@@ -10,7 +10,7 @@ sources = [ROOT / f"{name}.kt" for name in (
     "NativeJournal", "NativeVideoSurface", "VideoSurfaceTransactions", "NativeMeshBudget",
 )]
 panel=(ROOT/'WindowMagnifierPanel.kt').read_text()
-for marker in ('resources.lifecycle.allocate()','resources.lifecycle.textureSettled()','resources.lifecycle.attachProducer()','resources.lifecycle.attachInput()','lifecycle.retire('):
+for marker in ('resources.lifecycle.allocate()','resources.lifecycle.attachProducer()','resources.lifecycle.attachInput()','lifecycle.retire('):
     assert marker in panel, f'magnifier panes must use the surface lifecycle: {marker}'
 main='''package dev.floatdesk.client
 

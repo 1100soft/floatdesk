@@ -21,6 +21,10 @@ internal fun gazePointerTarget(origin: FloatArray, direction: FloatArray, deskto
     return best
 }
 
+/** Convert one image contact through the pose and mesh that produced the desktop image. */
+internal fun SubmittedDesktop.pointerWorldPoint(target:PointerTarget):FloatArray =
+    transformPoint(pose,pointerSurfacePoint(target,width,height,mesh))
+
 /** Average binocular contacts on one monitor. A single valid eye can still aim. */
 internal fun binocularDesktopTarget(hits:List<PointerTarget>):PointerTarget? {
     val first=hits.firstOrNull() ?: return null

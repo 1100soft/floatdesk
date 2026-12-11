@@ -35,10 +35,12 @@ client/android-xr Jetpack XR app (Kotlin, SceneCore, Compose spatial panels)
   WorkspaceHeadTracking.kt  viewpoint and device tracking handles (T2.2)
   WorkspaceToolbarUi.kt   toolbar and snap-grid panel composition and hit bounds (T2.2)
   WorkspacePinchCapture.kt  background pinch sampling outside the gesture loop (T2.2)
+  WorkspaceFocusFraming.kt  focus-reply bounds through submitted desktop mapping (T2.1)
   PalmInputEpoch.kt       palm-callback generation guard when hand tracking drops (T2.1)
   FocusRect.kt            logical desktop coordinates shared by focus, topology and checks (T2.1)
   MagnifierContacts.kt    pointer owners and workspace pane inclusion policy (T2.1)
   SubmittedSurfaces.kt, SubmittedDesktop.kt   presented pane/desktop registry (T1.3)
+  DesktopSurfaceInteraction.kt  submitted-desktop contact projection (T2.1)
   SurfaceHit.kt           submitted-surface hit testing compiled whole by JVM checks (T2.1)
   DesktopScene.kt         desktop presentation; MonitorMesh/MonitorWarp spherical geometry
   WindowMagnification.kt, WindowMagnifierPanel.kt   magnifier selection and pane rendering
@@ -53,7 +55,7 @@ client/android-xr Jetpack XR app (Kotlin, SceneCore, Compose spatial panels)
   net/PointerDispatch.kt  outgoing pointer/pad coalescing and reconnect epoch isolation (T2.1)
   net/DisplayRequests.kt  single in-flight display mutation with retained operation IDs (T2.1)
   media/VideoCompositor.kt  EGL compositor: crops, cutouts, cursor/typing ink, overlays
-  workspace/              WorkspaceModel.kt pure model; Workspace.kt persistence; DeskLayout.kt layout+reconcile (T2.1)
+  workspace/              WorkspaceModel.kt pure model; Workspace.kt persistence; WorkspacePlacement.kt reset/framing; DeskLayout.kt layout+reconcile (T2.1)
   checks/                 JVM and device regression scripts (see Verification)
 scripts/          verify.py, host service management, tray, setup, integration checks
 ```
@@ -66,10 +68,11 @@ Each item below exists because the alternative failed on the headset. Do not rev
 
 **Geometry and composition**
 - One geometry path. Startup, mode switches, source changes and layout preview all build geometry through the same `MonitorMesh`/`MonitorWarp`/`VideoGeometry` code. Spherical projection applies to every element that follows the flat/curved setting, with the viewer at the sphere center.
-- Submitted geometry is the truth. Visible bounds, hit testing, cursor placement, overlay depth and desktop cutouts must use the geometry a surface actually submitted. They must not use authored, provisional or guessed geometry. Presented panes and desktops publish into `SubmittedSurfaces` (owned by `WorkspaceRuntime`, not `GrabTracking`). Cutouts, gaze, companion placement, cursor topology, desktop Hand Mouse/toolbar and foreground clearance read that registry. Authored geometry remains for layout edits and the initial native request. Desktop source mapping publishes on the submitted desktop record and is shared by the desktop cursor, window toolbars, typing labels and focus replies; direct decoding keeps the configured mapping because it has no compositor frame metadata. Still open under T1.3: remaining focus-preview geometry, two-hand acquisition that needs a same-frame contact and geometry snapshot, and the authored-fallback inventory for edit previews and initial attach (stability plan).
+- Submitted geometry is the truth. Visible bounds, hit testing, cursor placement, overlay depth and desktop cutouts must use the geometry a surface actually submitted. They must not use authored, provisional or guessed geometry. Presented panes and desktops publish into `SubmittedSurfaces` (owned by `WorkspaceRuntime`, not `GrabTracking`). Cutouts, gaze, companion placement, cursor topology, desktop Hand Mouse/toolbar and foreground clearance read that registry. Authored geometry remains for layout edits and the initial native request. Desktop source mapping publishes on the submitted desktop record and is shared by the desktop cursor, window toolbars, typing labels and focus replies (`WorkspaceFocusFraming.focusReplyBounds`); direct decoding keeps the configured mapping because it has no compositor frame metadata. Image contacts on a submitted desktop share `SubmittedDesktop.pointerWorldPoint`. Still open under T1.3: remaining focus-preview geometry, two-hand acquisition that needs a same-frame contact and geometry snapshot, and the authored-fallback inventory for edit previews and initial attach (stability plan).
 - Depth sorting of separately composited external video does not work. Foreground panes are made visible by cutting apertures in the desktop mesh (`foregroundCutout`, `clippedVideoGeometry`). Only panes that have presented opaque content may cut a hole. Stale, pending or decorative surfaces must never punch passthrough.
 - Foreground fit for transient UI uses submitted geometry. For a retained curved aperture, clear both the visible aperture's triangle chords and the parent's full native canvas bounding box; an aperture alone can understate retained-mesh depth after canvas reuse. Preserve angular position and apparent size. Do not use a blanket forward offset. A fixed curved magnifier that must move forward to clear the presented desktop keeps its angular footprint by scaling the retained canvas, input and submitted geometry together. Retained companion apertures take canvas-local width/height before SceneCore applies depth scale; world-fit sizes must not be written as canvas dimensions. Grab-guide decoration lifts along the view ray without moving the logical held pixel, and stays clear of desktop triangles (`GrabGuide.kt`). Idle magnifier hand beams clear the submitted desktop only where it lies in front on the same sightline (`visiblePaneBeamContact`); held Hand Mouse and window-drag beams keep the ordinary foreground-guide path. `GrabGuideRenderer.updateRays` draws caller-supplied endpoints and does not re-clear them. Details: [architect handoff](docs/architect-handoff.md#foreground-ordering-from-submitted-geometry).
 - Depth order is policy in `workspace/WorkspacePlacement.kt` `ViewLayers`: desktop farthest, then magnifiers, panels and menus, then diagnostics nearest. Layers step in diopters.
+- Reset desktop framing lives in `WorkspacePlacement.resetDesktopForViewer` / `restoreDesktopFraming`. Legacy view-center focus is detected and reframed there; the runtime wires viewer pose and monitor sources only. The workspace-regression check covers modern and legacy Reset paths without clearing fixed magnifiers.
 
 **Native resource lifetime (highest crash risk)**
 - Treat replacing a video surface, material, mesh or collider as a transaction. Detach the video producer and input first, then retire the geometry. SplitEngine `unknown material` aborts and custom-mesh setter faults have followed every shortcut here.
@@ -212,6 +215,8 @@ This section is for whoever holds the architect role next. Update it at the end 
 
 **State as of 2026-12-11 (architecture record after `103b02e`).** Submitted-pane inclusion policy lives in `workspacePaneIncluded` (`MagnifierContacts.kt`) for whole-file focus checks; the runtime wires scene and display-control state only. Magnifier surfaces remain owned by `MagnifierResources` (texture settle, attach, and retirement without dispose). Head-tracking handles and background pinch sampling live in `WorkspaceHeadTracking` and `WorkspacePinchCapture`. Reconcile onto `origin/wip` preserves WorkspaceToolbarUi and WorkspaceEyeTracking ownership already on the tip. Details: [stability plan](docs/stability-plan.md) T2.1/T2.2.
 
+**State as of 2026-12-11 (architecture record after `edee568`).** Reset desktop framing lives in `WorkspacePlacement.resetDesktopForViewer` / `restoreDesktopFraming` for whole-file workspace-regression checks; the runtime wires viewer pose and sources only. Focus replies map through `WorkspaceFocusFraming.focusReplyBounds` on submitted desktop `sourceMapping`, and desktop image contacts share `SubmittedDesktop.pointerWorldPoint`. Reconcile onto `origin/wip` preserves WorkspaceEyeTracking, WorkspaceHeadTracking, WorkspaceToolbarUi and WorkspacePinchCapture ownership already on the tip. Details: [stability plan](docs/stability-plan.md) T2.1/T2.2.
+
 **What the headset has shown since the journal landed.**
 - Four SplitEngine aborts were attributed. All four followed curved surface creation with the producer attached before presentation, and the worst case was one Reset support press rebuilding four panes in one frame.
 - One Filament overflow followed many child-pane creations, but its journal tail had rotated out of logcat.
@@ -232,6 +237,8 @@ This section is for whoever holds the architect role next. Update it at the end 
 Keep the plan's status table current. T1.4 is complete only when ten consecutive Reset support presses and three Mountlet child open/close cycles pass on the headset.
 
 **Decision log.** Newest first. Each entry gives the date, the decision and why.
+- 2026-12-11: Reset desktop framing lives in `WorkspacePlacement.resetDesktopForViewer` / `restoreDesktopFraming`. Legacy view-center focus is detected and reframed there; JVM workspace regressions cover modern and legacy Reset without clearing fixed magnifiers (T2.1).
+- 2026-12-11: Focus replies map host regions through `WorkspaceFocusFraming.focusReplyBounds` on the submitted desktop `sourceMapping`. Desktop image contacts share `SubmittedDesktop.pointerWorldPoint` (T2.1).
 - 2026-12-11: Submitted-pane inclusion policy lives in `workspacePaneIncluded` (`MagnifierContacts.kt`). Reference, menu, shell and stored-magnifier rules stay pure; the focus check covers them, and `WorkspaceRuntime` wires scene and display-control state only (T2.1).
 - 2026-12-11: Background pinch sampling lives in `WorkspacePinchCapture.captureWorkspacePinches`. Observe the SDK publisher and poll only when it stops; never mutate scene or UI on the publisher thread (T2.2).
 - 2026-12-11: Viewpoint and device tracking handles live in `WorkspaceHeadTracking`. `WorkspaceRuntime` reacquires and reads poses only (T2.2).
@@ -245,8 +252,7 @@ Keep the plan's status table current. T1.4 is complete only when ten consecutive
 - 2026-12-10: Reset support sizes visible magnifiers from each pane's submitted capture aspect and keeps the saved aspect for hidden magnifiers. Saved aspect alone left Mountlet slots at mismatched extents after Reset.
 - 2026-12-04: Shared pose, vector and quaternion helpers live in `PoseMath.kt`. JVM checks compile that file whole (T2.1) instead of splicing helpers from `WorkspaceInteraction.kt`.
 - 2026-12-04: Pure authored workspace types live in `workspace/WorkspaceModel.kt`; JSON persistence stays in `Workspace.kt`. Checks compile the model file whole (T2.1).
-- 2026-12-04: Monitor source reconciliation (`reconcileMonitors`) lives in `workspace/DeskLayout.kt` beside default placement. Preserve poses for known `hostSourceId` values when displays are added or removed; JVM checks compile that whole file (T2.1).
-- 2026-12-04: Outgoing pointer and touchpad transport lives in `PointerDispatch`. Coalesce moves, preserve press/release edges, and clear queued input across connection epochs (T2.1).
+- 2026-12-04: Monitor source reconciliation (`reconcileMonitors`) lives in `workspace/DeskLayout.kt` beside default placement. Preserve poses for known `hostSourceId` values when displays are added or removed; JVM checks compile that whole file (T2.1).- 2026-12-04: Outgoing pointer and touchpad transport lives in `PointerDispatch`. Coalesce moves, preserve press/release edges, and clear queued input across connection epochs (T2.1).
 - 2026-12-04: Display add/remove/refresh uses `DisplayRequests` with at most one in-flight operation. Retries keep the original operation ID; a timed-out mutation reconciles by querying the host (T2.1).
 - 2026-12-04: Palm menu callbacks are gated by `PalmInputEpoch`. Bump the generation when hand tracking becomes unavailable and reject stale callback generations (T2.1).
 - 2026-12-04: Default desktop monitor placement lives in `workspace/DeskLayout.kt`. JVM checks compile that file whole (T2.1) instead of splicing `deskLayout` out of `Workspace.kt`.

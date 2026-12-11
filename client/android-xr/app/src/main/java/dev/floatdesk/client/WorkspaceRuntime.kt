@@ -50,7 +50,8 @@ import dev.floatdesk.client.workspace.withViewingDistances
 import dev.floatdesk.client.workspace.reconcileMonitors
 import dev.floatdesk.client.workspace.monitorPlaced
 import dev.floatdesk.client.workspace.rebaseLayoutOrigin
-import dev.floatdesk.client.workspace.resetDesktopAroundSeat
+import dev.floatdesk.client.workspace.resetDesktopForViewer
+import dev.floatdesk.client.workspace.restoreDesktopFraming
 import dev.floatdesk.client.workspace.withoutDesktopFocus
 import dev.floatdesk.client.workspace.recoverOrigin
 import dev.floatdesk.client.workspace.seatOrigin
@@ -229,8 +230,6 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         }
     }
     fun resetDesk() {
-        val legacyFocus=workspace.unfocusedDesktop==null &&
-            workspace.monitorAt(0)?.let{it.viewCenterU!=.5f || it.viewCenterV!=.5f}==true
         originGrab.clear()
         magnification.dismiss(SystemClock.uptimeMillis());inPlaceWindow=null
         pendingFocusMonitor=null;pendingFocusWindow=null;focusedDetailWindow=null
@@ -240,8 +239,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         val viewer=Pose(handTracking.points["VIEWER"]?.copyOf() ?: head.position.copyOf(),head.rotation.copyOf())
         val units=handTracking.unitsPerMeter
         store.recordLayout(workspace,"before reset")
-        val reset=workspace.withoutDesktopFocus().resetDesktopAroundSeat(viewer,units)
-        workspace=if(legacyFocus)reset.restoreDesktopFraming(monitors,viewer,viewHalfAngles.get(),units) else reset
+        workspace=workspace.resetDesktopForViewer(monitors.map{Triple(it.name,it.width,it.height)},
+            viewer,viewHalfAngles.get(),units)
         layoutPlacementRevision++
         store.recordLayout(workspace,"reset")
         store.save(workspace)
@@ -266,13 +265,13 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         if(workspace.layoutModeActive)return@LaunchedEffect
         val rect=reply.rect
         if(!reply.ok || rect==null) {gestureNote=reply.message.ifEmpty{"Could not focus target"};return@LaunchedEffect}
-        val mapping=submittedSurfaces.desktop(index)?.sourceMapping ?: connection.directDesktopMapping(index)
-        val displayed=mapping?.displayBounds(rect) ?: return@LaunchedEffect
+        val bounds=focusReplyBounds(rect,submittedSurfaces.desktop(index)){
+            connection.directDesktopMapping(index)
+        } ?: return@LaunchedEffect
         val screen=workspace.monitorAt(index) ?: return@LaunchedEffect
         val head=store.viewerReference ?: displayHead.get() ?: return@LaunchedEffect
         val viewer=Pose(handTracking.points["VIEWER"]?.copyOf() ?: head.position.copyOf(),head.rotation.copyOf())
         val angles=viewHalfAngles.get()
-        val bounds=floatArrayOf(displayed.left,displayed.top,displayed.right,displayed.bottom)
         grabs.values.forEach{it.cancel()};pointerControl.clear();manipulating=false
         val fitted=focusDesktopRegion(screen,bounds,viewer,angles[0],angles[1],handTracking.unitsPerMeter,workspace.sphericalWarp,workspace.desktopHome ?: screen.pose)
         if(workspace.layoutOrigin==null || workspace.desktopHome==null)
@@ -390,7 +389,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                         val legacyFocus=workspace.unfocusedDesktop==null &&
                             workspace.monitorAt(0)?.let{it.viewCenterU!=.5f || it.viewCenterV!=.5f}==true
                         workspace=if(legacyFocus && view!=null)
-                            workspace.restoreDesktopFraming(monitors,view,viewHalfAngles.get(),handTracking.unitsPerMeter)
+                            workspace.restoreDesktopFraming(monitors.map{Triple(it.name,it.width,it.height)},
+                                view,viewHalfAngles.get(),handTracking.unitsPerMeter)
                         else workspace.withoutDesktopFocus()
                         pendingFocusMonitor=null;pendingFocusWindow=null;focusedDetailWindow=null
                         store.recordLayout(workspace,"enter layout")
@@ -945,9 +945,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             val contextHands=if(workspace.handMouseActive)desktopHands+panelHands.filterValues{it.spaceKey!="reference"} else emptyMap()
             val nativeFocusGazeEnabled=(workspace.focusMode || workspace.windowGrabMode) && pointerControl.systemGazeEnabled
             val desktopSubmissions=submittedSurfaces.visibleDesktops()
-            fun desktopContact(hit:PointerTarget):FloatArray?=desktopSubmissions[hit.monitor]?.let{desktop->
-                transformPoint(desktop.pose,pointerSurfacePoint(hit,desktop.width,desktop.height,desktop.mesh))
-            }
+            fun desktopContact(hit:PointerTarget):FloatArray?=
+                desktopSubmissions[hit.monitor]?.pointerWorldPoint(hit)
             val nativeFocusGaze=if(nativeFocusGazeEnabled && !hudReading)
                 pointerControl.systemGaze()?.takeIf{it.monitor in desktopSubmissions} else null
             val desktopGazeHits=contentEyeRays.map{(origin,direction)->gazePointerTarget(origin,direction,desktopSubmissions)}

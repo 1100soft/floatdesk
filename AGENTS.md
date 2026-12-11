@@ -32,6 +32,7 @@ client/android-xr Jetpack XR app (Kotlin, SceneCore, Compose spatial panels)
   WorkspaceInputGate.kt   focus, window-grab and Hand Mouse activation gates (T2.2)
   WorkspaceCursorPublication.kt  cursor topology publication and host lease handoff (T2.2)
   WorkspaceEyeTracking.kt eye handles, SDK reconfiguration and gaze rays (T2.2)
+  WorkspaceToolbarUi.kt   toolbar and snap-grid panel composition and hit bounds (T2.2)
   PalmInputEpoch.kt       palm-callback generation guard when hand tracking drops (T2.1)
   FocusRect.kt            logical desktop coordinates shared by focus, topology and checks (T2.1)
   SubmittedSurfaces.kt, SubmittedDesktop.kt   presented pane/desktop registry (T1.3)
@@ -108,6 +109,7 @@ Each item below exists because the alternative failed on the headset. Do not rev
 **Input**
 - Resolve the owner and contact before interpreting a gesture. Pinch thresholds come from `PinchPolicy` and are shared by mouse, focus and grab. Palm buttons have separate tuning. A captured drag keeps its owner through hover loss and always releases the host button on cancel or pause. Palm menu callbacks use `PalmInputEpoch`: bump the generation when hand tracking becomes unavailable and reject stale callback generations. Outgoing pointer and touchpad datagrams go through `PointerDispatch`, which coalesces moves, preserves press/release edges, and clears queued input across connection epochs.
 - XR eye handles, fine-tracking configuration and gaze-ray sampling live in `WorkspaceEyeTracking`. Keep that platform maintenance outside the gesture coroutine body so ART can JIT the hot input loop. `WorkspaceRuntime` wires `update` and `rays` only (T2.2).
+- Window toolbar and snap-grid panel composition, hover state and published hit bounds live in `WorkspaceToolbarUi`. `WorkspaceRuntime` owns selection timing and window actions only (T2.2).
 - Hand Mouse drag-beam release state lives in `MouseDragBeam`. Keep the last rendered aim contact through the release frame; clear it when a new drag starts without that aim. `WorkspaceRuntime` wires it only; the mouse-gesture check compiles the file whole (T2.1).
 - Gesture threshold tuning is deferred at the user's request. Do not retune constants as a side effect of other work. Two-hand grab acquisition must not migrate onto a render-loop desktop submission alone; a future change needs a contact and geometry snapshot from the same native frame ([gesture issues](docs/gesture-issues.md)). Display add/remove/refresh requests use `DisplayRequests`: at most one in-flight operation, retries keep the original operation ID, and a timed-out mutation reconciles by querying host state rather than assuming failure.
 
@@ -199,6 +201,8 @@ This section is for whoever holds the architect role next. Update it at the end 
 
 **State as of 2026-12-11 (architecture record after `ebae573`).** XR eye resources live in `WorkspaceEyeTracking`: handles, SDK reconfiguration, unavailable-eye notice and gaze rays. Keeping that maintenance out of the gesture coroutine body lets ART JIT the hot input loop. `WorkspaceRuntime` wires `update` and `rays` only (T2.2). Tip `0b6b333` also carries prior extracts (`MouseDragBeam`, idle pane-beam clearance, pane-texture settle) whose architecture commits were not ancestors of this reconcile; those contracts are restored here. Details: [architect handoff](docs/architect-handoff.md).
 
+**State as of 2026-12-11 (architecture record after `2af53cd`).** `WorkspaceToolbarUi` owns toolbar and snap-grid panel composition and publishes their hit bounds; `WorkspaceRuntime` wires selection and window actions only (T2.2). Ancestor `ebae573` keeps XR eye resources in `WorkspaceEyeTracking` outside the gesture coroutine. Tip `0b6b333` also carries MouseDragBeam, idle pane-beam clearance and pane-texture settle contracts restored here because their architecture commits were not ancestors of this reconcile. Details: [stability plan](docs/stability-plan.md) T2.2.
+
 **What the headset has shown since the journal landed.**
 - Four SplitEngine aborts were attributed. All four followed curved surface creation with the producer attached before presentation, and the worst case was one Reset support press rebuilding four panes in one frame.
 - One Filament overflow followed many child-pane creations, but its journal tail had rotated out of logcat.
@@ -219,6 +223,7 @@ This section is for whoever holds the architect role next. Update it at the end 
 Keep the plan's status table current. T1.4 is complete only when ten consecutive Reset support presses and three Mountlet child open/close cycles pass on the headset.
 
 **Decision log.** Newest first. Each entry gives the date, the decision and why.
+- 2026-12-11: Window toolbar and snap-grid panel composition, hover state and published hit bounds live in `WorkspaceToolbarUi`. `WorkspaceRuntime` wires selection timing and window actions only (T2.2).
 - 2026-12-11: XR eye handles, fine-tracking configuration and gaze rays live in `WorkspaceEyeTracking`, outside the gesture coroutine body so ART can JIT the hot input loop. `WorkspaceRuntime` wires `update` and `rays` only (T2.2).
 - 2026-12-11: Idle magnifier hand beams clear the submitted desktop only where it lies in front on the same sightline (`visiblePaneBeamContact` in `GrabGuide.kt`). `GrabGuideRenderer.updateRays` draws caller-supplied endpoints and does not re-clear them.
 - 2026-12-11: Hand Mouse drag-beam release state lives in `MouseDragBeam`. Keep the last rendered aim contact through the release frame; clear it when a new drag starts without that aim. JVM checks compile that file whole (T2.1).

@@ -144,16 +144,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
             val childSphere=baseCanvas?.mesh?.takeIf{childAperture}
             val initialScale=childSphere?.let{retainedPaneDepthScale(requested.pose,projectionEye,it)} ?: 1f
             val target=if(baseCanvas!=null){
-                val extent=baseCanvas.width-.01f*baseCanvas.units
-                val aspect=requested.sourceWidth.toFloat()/requested.sourceHeight.coerceAtLeast(1)
-                // Fit returned world dimensions. The compositor and collider
-                // take canvas-local dimensions before SceneCore applies scale.
-                val (width,height)=if(childAperture)companionApertureSize(requested.width,requested.height,initialScale)
-                    else (extent*minOf(1f,aspect)) to (extent*minOf(1f,1f/aspect))
-                val sphere=requireNotNull(baseCanvas.mesh)
-                requested.copy(pose=if(requested.anchoredPlacement)aimRetainedPaneSphere(requested.pose,sphere,projectionEye)
-                    else centerPaneSphere(requested.pose,sphere,projectionEye),width=width,height=height,
-                    mesh=sphere.forSphericalAperture(width,height))
+                retainedPaneAperture(requested,baseCanvas,projectionEye,childAperture,initialScale)
             }else if(keepGeometry && savedPaneSize!=null)
                 requested.copy(mesh=resources.baseGeometry?.mesh?.forPaneExtent(requested.width,requested.height))
             else if(keepGeometry && old!=null)requested.copy(width=old.width,height=old.height,mesh=old.mesh)
@@ -180,13 +171,15 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 fun createSurface():Boolean {
                     resources.retain(initialShape)
                     resources.surfaceGeneration++
-                    check(resources.lifecycle.allocate()){"Previous native surface was not retired"}
-                    journalShape(resources.tag(),initialShape)
-                    val entity=try{NativeJournal.native(resources.tag(),"create","target=video canvas=${(baseCanvas ?: target).width}x${(baseCanvas ?: target).height} blend=${if(sphericalFit)"transparent" else "opaque"}"){SurfaceEntity.create(session,shape=initialShape,parent=null,
-                        superSampling=SurfaceEntity.SuperSampling.NONE,
-                        mediaBlendingMode=if(sphericalFit)SurfaceEntity.MediaBlendingMode.TRANSPARENT else SurfaceEntity.MediaBlendingMode.OPAQUE)}
-                    }catch(failure:Throwable){resources.lifecycle.allocationFailed();throw failure}
-                    resources.lifecycle.allocated()
+                    val entity=resources.lifecycle.allocate {
+                        journalShape(resources.tag(),initialShape)
+                        NativeJournal.native(resources.tag(),"create",
+                            "target=video canvas=${(baseCanvas ?: target).width}x${(baseCanvas ?: target).height} blend=${if(sphericalFit)"transparent" else "opaque"}"){
+                            SurfaceEntity.create(session,shape=initialShape,parent=null,
+                                superSampling=SurfaceEntity.SuperSampling.NONE,
+                                mediaBlendingMode=if(sphericalFit)SurfaceEntity.MediaBlendingMode.TRANSPARENT else SurfaceEntity.MediaBlendingMode.OPAQUE)
+                        }
+                    }
                     resources.entity=entity
                     NativeJournal.record(resources.tag(),"created","target=video entity=${System.identityHashCode(entity)} shape=${System.identityHashCode(initialShape)}")
                     resources.countRetired=NativeJournal.videoAllocated(resources.tag())
@@ -197,13 +190,8 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 while(!connection.tryNativeMeshUpdate(uploadBytes,::createSurface))delay(32)
                 val entity=checkNotNull(resources.entity)
                 // Initialize the backing before a producer can encounter a 1×1 placeholder.
-                initializePaneTexture(target.mesh?.planar==false,resources.lifecycle,::delay) {
-                    connection.tryNativeMeshUpdate {
-                        NativeJournal.native(resources.tag(),"texture-size","size=${pixelSize.first}x${pixelSize.second}"){
-                            entity.setSurfacePixelDimensions(IntSize2d(pixelSize.first,pixelSize.second))
-                        }
-                        true
-                    }
+                resources.initializeTexture(target.mesh?.planar==false,pixelSize,::delay) { update->
+                    connection.tryNativeMeshUpdate(submit=update)
                 }
                 if(!receiveInput || target.mesh?.planar==false)NativeJournal.native(resources.tag(),"collider-disable","target=video"){SurfaceInput.disableCollider(entity)}
                 if(receiveInput && target.mesh?.planar!=false){
@@ -213,7 +201,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 }
                 val listener:(InputEvent)->Unit=listener@{event->
                     val active=resources.rendered?.takeIf{resources.visible} ?: return@listener
-                    val expected=resources.curvedInput?.entity ?: resources.entity
+                    val expected=resources.inputEntity
                     val hit=event.hitInfoList.firstOrNull{it.inputEntity===expected}
                     val mesh=resources.mesh
                     val capturedMove=event.action==InputEvent.Action.MOVE || event.action==InputEvent.Action.UP
@@ -341,20 +329,22 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 val mesh=resources.mesh
                 if(mesh!=null){
                     if(resources.curvedInput==null){
-                        check(resources.lifecycle.attachInput()){"Input attached before texture initialization"}
-                        val collider=CurvedMonitorInput.create(session,entity,
-                            if(sphericalFit)mesh else base.mesh ?: mesh,6,4,
-                            if(sphericalFit)target.width else base.width,if(sphericalFit)target.height else base.height,resources.tag(),resources.listener!!)
-                        resources.curvedInput=collider
+                        val collider=resources.attachCurvedInput {
+                            CurvedMonitorInput.create(session,entity,
+                                if(sphericalFit)mesh else base.mesh ?: mesh,6,4,
+                                if(sphericalFit)target.width else base.width,
+                                if(sphericalFit)target.height else base.height,resources.tag(),resources.listener!!)
+                        }
                         resources.show(collider.entity,"collider",false)
-                    }else if(sphericalFit){
-                        resources.curvedInput?.updateGeometry(mesh,target.width,target.height)
-                    }
+                    }else resources.updateRetainedCollider(sphericalFit,mesh,target.width,target.height)
                 }else if(resources.flatInput==null){
-                    check(resources.lifecycle.attachInput()){"Input attached before texture initialization"}
-                    val component=NativeMonitorInput.create(session,resources.listener!!)
-                    NativeJournal.native(resources.tag(),"collider-attach","target=video"){check(entity.addComponent(component))}
-                    resources.flatInput=component
+                    resources.attachFlatInput {
+                        val component=NativeMonitorInput.create(session,resources.listener!!)
+                        NativeJournal.native(resources.tag(),"collider-attach","target=video"){
+                            check(entity.addComponent(component))
+                        }
+                        component
+                    }
                 }
             }
             val generation=++resources.generation
@@ -371,18 +361,18 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                     else null
                 submittedSurfaces.update(resources,pane,shown && resources.visible)
             }
-            if(!desktopMirror)check(resources.lifecycle.attachProducer()){"Producer attached before texture initialization"}
-            if(!desktopMirror){
+            if(!desktopMirror)resources.attachCapture {
+                val captureAperture=paneCaptureAperture(target,baseCanvas,sphericalFit,childAperture)
                 val output=entity.getSurface()
-                resources.stream=NativeJournal.native(resources.tag(),"producer-attach","source=${captureId ?: target.id} entity=${System.identityHashCode(entity)} output=${System.identityHashCode(output)} capture_epoch=$captureEpoch stream_generation=$generation"){connection.windowCaptures.attach(captureId ?: target.id,output,{
+                NativeJournal.native(resources.tag(),"producer-attach","source=${captureId ?: target.id} entity=${System.identityHashCode(entity)} output=${System.identityHashCode(output)} capture_epoch=$captureEpoch stream_generation=$generation"){connection.windowCaptures.attach(captureId ?: target.id,output,{
                 revealPaneFirstFrame(regionId,
                     {resources.generation==generation && !entity.isDisposed && resources.lifecycle.present()},
                     {connection.deferNativeMeshUpdates()}){
                     val frame=resources.stream?.presentedFrame()
                     NativeJournal.record(resources.tag(),"presented","window=${target.id} entity=${System.identityHashCode(entity)} output=${System.identityHashCode(output)} pts=${frame?.pts} source_size=${frame?.source?.width}x${frame?.source?.height}")
                     shown=true;retryPolicy.reset();failureToken=0;resources.visible=true;resources.hasFrame=true;resources.show(entity,"video",true);resources.curvedInput?.entity?.let{resources.show(it,"collider",true)};publishForeground();android.util.Log.i("Floatdesk","pane ready key=$topologyKey id=${target.id}");readyNow.value()}
-            },{message->if(resources.generation==generation){resources.visible=false;submittedSurfaces.withdraw(resources);if(!retainLastFrame || !resources.hasFrame)resources.show(entity,"video",false);hoverNow.value("LEFT",null,null);hoverNow.value("RIGHT",null,null);clearPointerHover();errorNow.value(message);failureToken++}},regionId=regionId,previewBounds=previewBounds,transparentFit=sphericalFit,
-                aperture=if(childAperture && baseCanvas!=null)target.width/baseCanvas.width to target.height/baseCanvas.height else null,
+            },{message->if(resources.generation==generation){resources.visible=false;submittedSurfaces.withdraw(resources);if(!retainLastFrame || !resources.hasFrame)resources.show(entity,"video",false);hoverNow.value("LEFT",null,null);hoverNow.value("RIGHT",null,null);clearPointerHover();errorNow.value(message);failureToken++}},regionId=regionId,previewBounds=previewBounds,transparentFit=captureAperture.transparentFit,
+                aperture=captureAperture.aperture,
                 expectedRegionSize=if(regionId!=null)target.sourceWidth to target.sourceHeight else null)}
             }
             fun updateStreamFrame(pane:MagnifiedWindow){
@@ -600,98 +590,4 @@ private fun logMagnifierSubmission(reason:String,window:MagnifiedWindow,entity:S
     val bounds=FloatArray(6){if(it<3)Float.POSITIVE_INFINITY else Float.NEGATIVE_INFINITY}
     for(i in geometry.positions.indices){val axis=i%3;bounds[axis]=minOf(bounds[axis],geometry.positions[i]);bounds[axis+3]=maxOf(bounds[axis+3],geometry.positions[i])}
     android.util.Log.i("Floatdesk","magnifier geometry reason=$reason id=${window.id} curved=${window.spherical} fixed=${window.fixed} shape=${entity.shape.javaClass.simpleName} extent=${window.width}x${window.height} units=${window.units} scale=${entity.getScale(Space.ACTIVITY)} pose=${window.pose.position.contentToString()} eye=${window.mesh?.eye?.contentToString()} radius=${window.mesh?.radius} bounds=${bounds.contentToString()} vertices=${geometry.positions.size/3}")
-}
-
-@android.annotation.SuppressLint("RestrictedApi")
-private class MagnifierResources(
-    val curved:Boolean,
-    private val queueRetirement:(NativeTag,()->Unit)->Unit,
-):AutoCloseable{
-    var countRetired:((Boolean)->Unit)?=null
-    var entity:SurfaceEntity?=null;var stream:dev.floatdesk.client.net.WindowCapturePool.Lease?=null
-    var journalKey="pane";var journalOwner=0L;var journalChild=0L;var surfaceGeneration=0
-    fun tag()=NativeTag(journalKey,journalOwner,journalChild,surfaceGeneration,curved)
-    val lifecycle=NativeSurfaceLifecycle(::tag)
-    fun show(target:Entity,role:String,value:Boolean){if(role=="video" && !value)lifecycle.hide();NativeJournal.enabled(tag(),role,value){target.setEnabled(value)}}
-    fun closeStream(){val lease=stream ?: return;stream=null;NativeJournal.native(tag(),"producer-detach","source=capture"){lease.close()};lifecycle.producerDetached()}
-    var mirrorRenderer:VideoCompositor?=null
-    fun detachMirror(){
-        val renderer=mirrorRenderer ?: return
-        mirrorRenderer=null
-        NativeJournal.native(tag(),"producer-detach","source=mirror"){renderer.mirrors(emptyList())}
-        renderer.flushOutputs()
-        lifecycle.producerDetached()
-    }
-    var flatInput:InteractableComponent?=null
-    var curvedInput:CurvedMonitorInput?=null
-    var mesh:MonitorMesh?=null;var listener:((InputEvent)->Unit)?=null
-    var authoredSize:Pair<Int,Int>?=null
-    var baseGeometry:MagnifiedWindow?=null
-    var rendered:MagnifiedWindow?=null;var pending:MagnifiedWindow?=null
-    var presentationScale=1f;var presentedSphere:MonitorMesh?=null
-    val free=TwoHandState();val freeContacts=mutableMapOf<String,FloatArray>()
-    val corners=PaneCornerResize();var resizing=false;var resizeFactor=1f;var resizeStart:MagnifiedWindow?=null
-    val drag=MagnifierRayDrag();var dragSide:String?=null;var dragHandSide:String?=null;var moving=false;var dragged=false;var oneHandPlaced=false
-    var moveContact:Pair<Float,Float>?=null
-    var moveStarted=0L
-    val hovering=mutableSetOf<String>()
-    val hoverTraceUv=mutableMapOf<String,Pair<Float,Float>?>()
-    var hoverTraceAt=0L
-    val capturedHands=mutableSetOf<String>()
-    var visible=false;var hasFrame=false;var generation=0;val shapes=RetainedSurfaceShapes(128,16L*1024*1024)
-    private var appliedPlacementRevision=0
-    fun applyPlacementRevision(revision:Int){
-        if(revision==appliedPlacementRevision)return
-        appliedPlacementRevision=revision
-        oneHandPlaced=false
-        pending=null
-    }
-    fun clearInteraction(){
-        if(free.busy)free.cancel();freeContacts.clear();capturedHands.clear()
-        hoverTraceUv.clear();hoverTraceAt=0L
-        corners.cancel();drag.clear();dragSide=null;dragHandSide=null;pending=null
-        resizing=false;resizeStart=null;moving=false
-        moveContact=null
-    }
-    fun retain(shape:SurfaceEntity.Shape){shapes.retain(shape)}
-    fun detachSurface(queueGeometry:Boolean=false){
-        val surface=entity
-        entity=null
-        if(surface==null){if(lifecycle.state==NativeSurfaceState.Allocating)lifecycle.allocationFailed()}
-        else lifecycle.retire(object:NativeVideoPort{
-            override fun detachProducer(){closeStream();detachMirror()}
-            override fun detachInput(){curvedInput?.detach();curvedInput=null;if(!surface.isDisposed)flatInput?.let{surface.removeComponent(it)}}
-            // Retained, not disposed: the scene may still reference the material.
-            override fun releaseGeometry(){
-                val retiredTag=tag()
-                val countRetired=countRetired
-                this@MagnifierResources.countRetired=null
-                if(surface.isDisposed){
-                    countRetired?.invoke(false)
-                    return
-                }
-                show(surface,"video",false)
-                val unparent={
-                    val retained=!surface.isDisposed
-                    if(retained)NativeJournal.native(retiredTag,"unparent","target=video entity=${System.identityHashCode(surface)}"){surface.parent=null}
-                    countRetired?.invoke(retained)
-                    Unit
-                }
-                if(queueGeometry)queueRetirement(retiredTag,unparent) else unparent()
-            }
-        })
-        curvedInput?.detach();curvedInput=null
-        flatInput=null
-        listener=null
-        rendered=null
-        baseGeometry=null
-        mesh=null
-        hasFrame=false
-    }
-    override fun close(){
-        detachMirror();clearInteraction();visible=false;generation++
-        closeStream()
-        corners.close()
-        detachSurface(queueGeometry=true)
-    }
 }

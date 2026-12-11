@@ -9,7 +9,7 @@ topology=body('CursorTopology.kt')+'\n'
 surface_hit=body('SurfaceHit.kt').replace('dev.floatdesk.client.workspace.Pose','Pose')+'\n'
 workspace=body('workspace/WorkspaceModel.kt')
 metadata=body('net/WorkspaceInfo.kt')+'\n'
-code='import kotlin.math.*\n'+body('MonitorMesh.kt')+surface_hit+body('PointerControl.kt')+body('PinchPolicy.kt')+body('MouseGestures.kt')+body('FocusRect.kt')+body('FocusInteraction.kt')+body('WorkspaceInputGate.kt')+workspace+body('workspace/DeskLayout.kt')+body('workspace/WorkspacePlacement.kt')+body('workspace/LayoutRecords.kt')+metadata+body('WindowMagnification.kt')+body('LayoutOrigin.kt')+body('LayoutAdjustment.kt')+body('LayoutGuideInk.kt')+body('WindowInteraction.kt').replace('dev.floatdesk.client.workspace.MonitorPlacement','MonitorPlacement')+body('WindowToolbarState.kt')+body('WindowMenuLayout.kt')+topology+body('VideoGeometry.kt')+body('MagnifierContacts.kt')+body('BoundedHistory.kt')+body('RenderPolicy.kt')+body('net/WindowCaptureRetry.kt')+body('net/WindowCaptureFormat.kt').replace('dev.floatdesk.client.RenderPolicy','RenderPolicy')+body('PoseMath.kt')+'\n'+kotlin_body('SubmittedDesktop.kt')+kotlin_body('SubmittedSurfaces.kt')+kotlin_body('media/ScreenPresentation.kt').replace('dev.floatdesk.client.FocusRect','FocusRect')+kotlin_body('HandMouseAim.kt')+kotlin_body('MagnifierPointerRouting.kt')+kotlin_body('ShellPanelPlacement.kt')+kotlin_body('ToolbarAnchor.kt')+kotlin_body('FocusOverlay.kt')+kotlin_body('DesktopTypingOverlay.kt')+r'''
+code='import kotlin.math.*\n'+body('MonitorMesh.kt')+surface_hit+body('PointerControl.kt')+body('PinchPolicy.kt')+body('MouseGestures.kt')+body('FocusRect.kt')+body('FocusInteraction.kt')+body('WorkspaceInputGate.kt')+workspace+body('workspace/DeskLayout.kt')+body('workspace/WorkspacePlacement.kt')+body('workspace/LayoutRecords.kt')+metadata+body('WindowMagnification.kt')+body('LayoutOrigin.kt')+body('LayoutAdjustment.kt')+body('LayoutGuideInk.kt')+body('WindowInteraction.kt').replace('dev.floatdesk.client.workspace.MonitorPlacement','MonitorPlacement')+body('WindowToolbarState.kt')+body('WindowMenuLayout.kt')+topology+body('VideoGeometry.kt')+body('MagnifierContacts.kt')+body('BoundedHistory.kt')+body('RenderPolicy.kt')+body('net/WindowCaptureRetry.kt')+body('net/WindowCaptureFormat.kt').replace('dev.floatdesk.client.RenderPolicy','RenderPolicy')+body('PoseMath.kt')+'\n'+kotlin_body('SubmittedDesktop.kt')+kotlin_body('SubmittedSurfaces.kt')+kotlin_body('media/ScreenPresentation.kt').replace('dev.floatdesk.client.FocusRect','FocusRect')+kotlin_body('NativePaneReuse.kt')+kotlin_body('RetainedPaneAperture.kt')+kotlin_body('CompanionPanePlacement.kt')+kotlin_body('HandMouseAim.kt')+kotlin_body('MagnifierPointerRouting.kt')+kotlin_body('ShellPanelPlacement.kt')+kotlin_body('SupportResetInputs.kt')+kotlin_body('ToolbarAnchor.kt')+kotlin_body('FocusOverlay.kt')+kotlin_body('DesktopTypingOverlay.kt')+r'''
 internal data class VideoKeyLabel(val text:String,val bounds:FocusRect)
 internal data class VideoAim(val segments:FloatArray,val colors:FloatArray)
 fun main() {
@@ -56,6 +56,12 @@ fun main() {
  check(panelPlacementKey(shellTop,shellOutput)=="panel:DP-2:top")
  check(panelPlacementKey(shellTop.copy(y=760),shellOutput)=="panel:DP-2:bottom")
  check(panelPlacementKey(shellTop,null)=="panel:desktop:bottom")
+ val resetInfo=shellInfo.copy(systemWindows=listOf(shellLeft,shellTop.copy(panel=false)))
+ val resetInputs=supportResetInputs(WorkspaceFile(),resetInfo,SubmittedSurfaces()){id->
+    if(id==shellLeft.id)shellLeft.copy(x=-40) else null
+ }
+ check(resetInputs.activePanels==setOf("panel:DP-2:right") && resetInputs.magnifierAspects.isEmpty())
+
  val anchorRegistry=SubmittedSurfaces()
  val toolbarTarget=ToolbarTarget.Window(42L)
  val toolbarWindows=listOf(DesktopWindow(42L,20,20,40,40))
@@ -123,6 +129,14 @@ fun main() {
     normalize3(subtract(authoredPanePose.position,movedEye.position)))<.0001f)
  val cursorPose=Pose(floatArrayOf(.2f,0f,-1.6f))
  val cursorPane=MagnifiedWindow(987,cursorPose,.6f,1.5f,400,1000,spherical=true,mesh=tallAperture)
+ val retainedCanvas=cursorPane.copy(width=1.6f,height=1.6f,mesh=squareSphere)
+ val fittedTarget=retainedPaneAperture(cursorPane,retainedCanvas,Pose(),false,1f)
+ check(abs(fittedTarget.width-.636f)<.00001f && abs(fittedTarget.height-1.59f)<.00001f)
+ check(fittedTarget.mesh?.width==fittedTarget.width && fittedTarget.mesh?.height==fittedTarget.height)
+ val childTarget=retainedPaneAperture(cursorPane.copy(width=.3f,height=.75f),retainedCanvas,Pose(),true,.5f)
+ check(childTarget.width==.6f && childTarget.height==1.5f)
+ check(childTarget.mesh?.width==childTarget.width && childTarget.mesh?.height==childTarget.height)
+
  val tallVideoRect=paneVideoContentRect(cursorPane,cursorPane.copy(width=1.6f,height=1.6f),true)
  check(abs(tallVideoRect.left-.3125f)<.00001f && abs(tallVideoRect.right-.6875f)<.00001f)
  check(abs(tallVideoRect.top-.03125f)<.00001f && abs(tallVideoRect.bottom-.96875f)<.00001f)
@@ -791,6 +805,15 @@ fun main() {
   val source=DesktopWindow(1,100,100,1200,800)
   val popup=DesktopWindow(2,1250,700,300,240)
   val note=stickyMagnifier(pane,source,popup,layerViewer)
+  val submittedParent=SubmittedPane("pane",source.id,null,1,1,pane,
+    FocusRect(source.x.toFloat(),source.y.toFloat(),(source.x+source.width).toFloat(),(source.y+source.height).toFloat()))
+  val angles=floatArrayOf(.45f,.35f)
+  check(companionPanePlacement("pane",submittedParent,null,popup,0,layerViewer,angles,null)==null)
+  val attached=companionPanePlacement("pane",submittedParent,submittedParent,popup,0,layerViewer,angles,null)!!
+  check(!attached.far && attached.pane.id==popup.id)
+  check(companionPanePlacement("pane",submittedParent,submittedParent,popup.copy(detached=true),0,layerViewer,angles,null)!!.far)
+  check(!companionPanePlacement("system:pane",submittedParent,submittedParent,popup.copy(detached=true),0,layerViewer,angles,null)!!.far)
+
   check(note.sourceWidth==300 && note.sourceHeight==240 && note.layerDistanceM<pane.layerDistanceM)
   val single=stickyMagnifier(pane,source,popup,layerViewer,viewHalfAngles=floatArrayOf(.45f,.35f))
   val wide=stickyMagnifier(pane,source,popup.copy(width=1800),layerViewer,viewHalfAngles=floatArrayOf(.45f,.35f))

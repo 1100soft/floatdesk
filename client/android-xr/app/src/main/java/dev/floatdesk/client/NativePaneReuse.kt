@@ -57,3 +57,16 @@ internal fun retainedPaneCanvasExtent(width: Float, height: Float, units: Float,
     val extent = maxOf(width, height)
     return if (child) maxOf(extent * 1.5f, units * 1.25f) else extent + .01f * units
 }
+
+internal data class PaneCaptureAperture(val transparentFit:Boolean,val aperture:Pair<Float,Float>?)
+
+/** Give the producer the same canvas-local aperture used by the retained native pane. */
+internal fun paneCaptureAperture(
+    pane:MagnifiedWindow,
+    canvas:MagnifiedWindow?,
+    retainedAperture:Boolean,
+    child:Boolean,
+):PaneCaptureAperture {
+    val aperture=if(child && canvas!=null) pane.width/canvas.width to pane.height/canvas.height else null
+    return PaneCaptureAperture(retainedAperture,aperture)
+}

@@ -1,0 +1,94 @@
+package dev.floatdesk.client
+
+import android.os.SystemClock
+import android.util.Log
+import androidx.compose.runtime.*
+import androidx.xr.runtime.Session
+import androidx.xr.scenecore.Entity
+import dev.floatdesk.client.net.DeskConnection
+import dev.floatdesk.client.net.WorkspaceInfo
+import dev.floatdesk.client.workspace.Pose
+import java.util.concurrent.atomic.AtomicReference
+
+private data class PopupOwner(val key:String,val pane:MagnifiedWindow,val rootKey:String,val assigned:MutableSet<Long>)
+
+@Composable
+internal fun WorkspaceCompanionPanes(
+    session:Session,
+    magnifierRoot:Entity,
+    connection:DeskConnection,
+    submittedSurfaces:SubmittedSurfaces,
+    submittedPaneRevision:Int,
+    renderedFixed:List<Pair<String,MagnifiedWindow>>,
+    renderedSystem:List<MagnifiedWindow>,
+    systemInfo:WorkspaceInfo?,
+    fixedViewer:Pose,
+    magnifierViewer:AtomicReference<Pose?>,
+    viewHalfAngles:AtomicReference<FloatArray>,
+    handTracking:GrabTracking,
+    magnifierHands:MagnifierContacts,
+    sphericalWarp:Boolean,
+) {
+    val submissions=remember(submittedPaneRevision){
+        submittedSurfaces.visiblePanes().associateBy{it.key}
+    }
+    val owners=(renderedFixed+renderedSystem.map{"system:${it.id}" to it}).sortedBy{(_,pane)->pane.layerDistanceM}
+        .map{(key,pane)->PopupOwner(key,pane,key,mutableSetOf(pane.id))}.toMutableList()
+    var ownerIndex=0
+    while(ownerIndex<owners.size){
+        val (ownerKey,requestedOwner,rootKey,assignedPopups)=owners[ownerIndex++]
+        key("popup-owner",ownerKey){
+            val submittedOwner=submissions[ownerKey.removePrefix("detached:")]?.takeIf{it.geometry.id==requestedOwner.id}
+            val ownerId=requestedOwner.id
+            val popups=childPaneOrder(ownerId,if(submittedOwner==null)emptyList() else connection.windowCaptures.popups(ownerId))
+                .filter{p->systemInfo?.systemWindows?.none{it.id==p.id}!=false && assignedPopups.add(p.id)}
+            var retainedSlots by remember {mutableStateOf(emptyList<Long?>())}
+            val slots=retainedChildSlots(retainedSlots,popups.map{it.id})
+            SideEffect{retainedSlots=slots}
+            val visibleParents=mutableMapOf(ownerId to submittedOwner)
+            val byId=popups.associateBy{it.id}
+            val slotById=slots.withIndex().associate{(slot,id)->id to slot}
+            val order=popups.map{slotById.getValue(it.id)} + slots.indices.filter{slots[it]==null}
+            val siblingIndices=popups.groupBy{it.transientFor ?: ownerId}.values
+                .flatMap{siblings->siblings.mapIndexed{index,popup->popup.id to index}}.toMap()
+            for(slot in order)key(slot){
+                val popup=byId[slots[slot]]
+                val parentId=popup?.transientFor ?: ownerId
+                val parentSubmission=visibleParents[parentId]
+                val placement=popup?.let{
+                    companionPanePlacement(ownerKey,submittedOwner,parentSubmission,it,
+                        siblingIndices.getValue(it.id),fixedViewer,viewHalfAngles.get(),handTracking.desktopSphereRadius)
+                }
+                val far=placement?.far==true
+                val pane=placement?.pane
+                LaunchedEffect(popup?.id,far){
+                    if(popup!=null)Log.i("Floatdesk",
+                        "child pane owner=$ownerId child=${popup.id} parent=$parentId far=$far detached=${popup.detached} slot=$slot")
+                }
+                val name="popup:$ownerKey:$slot"
+                val topologyKey=popup?.let{"menu:${it.id}:$rootKey"}
+                DisposableEffect(name,topologyKey){
+                    onDispose{
+                        topologyKey?.let{key->listOf("LEFT","RIGHT").forEach{side->magnifierHands.update(key,side,null,null)}}
+                    }
+                }
+                val actual=topologyKey?.let(submissions::get)?.takeIf{it.geometry.id==pane?.id}
+                if(actual!=null){
+                    visibleParents[actual.geometry.id]=actual
+                    if(popup?.detached==true)owners.add(PopupOwner("detached:$topologyKey",actual.geometry,rootKey,assignedPopups))
+                }
+                WindowMagnifierPanel(session,magnifierRoot,pane,connection,false,magnifierViewer,
+                    {handTracking.unitsPerMeter},handTracking,submittedSurfaces,
+                    onReady={},onError={message->Log.w("Floatdesk",message)},
+                    onHover={side,uv,contact->
+                        magnifierHands.update(topologyKey ?: name,side,uv,pane?.id,
+                            now=SystemClock.uptimeMillis(),beamContact=contact)
+                    },
+                    onPlacement={_,_->},onMoving={},topologyKey=topologyKey,projectionMode=sphericalWarp,
+                    captureId=if(popup?.detached==true)popup.id else ownerId,
+                    regionId=popup?.id?.takeUnless{popup.detached},allowManipulation=false,showFrame=false,
+                    transientSurface=true,projectFrame=false,placementViewer=fixedViewer,companionOwnerId=ownerId)
+            }
+        }
+    }
+}

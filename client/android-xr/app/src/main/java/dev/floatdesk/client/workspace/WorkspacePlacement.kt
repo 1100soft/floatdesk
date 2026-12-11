@@ -158,6 +158,25 @@ internal fun WorkspaceFile.resetDesktopAroundSeat(viewer:Pose,units:Float):Works
     return seatOrigin(viewer.copy(rotation=composeLayoutRotation(viewer.rotation,sweep)),units,units)
 }
 
+internal fun WorkspaceFile.restoreDesktopFraming(
+    sources:List<Triple<String,Int,Int>>,viewer:Pose,angles:FloatArray,units:Float,
+):WorkspaceFile {
+    val origin=layoutOrigin ?: layouts[activeLayout]?.firstOrNull()?.pose ?: return this
+    if(sources.isEmpty())return this
+    val fitted=fitDesktopInView(deskLayout(sources),viewer,angles[0],angles[1],units,sphericalWarp,
+        centralView=true,distanceM=farthestDistanceM)
+    return restoreDefaultDesktopSize(origin,fitted)
+}
+
+internal fun WorkspaceFile.resetDesktopForViewer(
+    sources:List<Triple<String,Int,Int>>,viewer:Pose,angles:FloatArray,units:Float,
+):WorkspaceFile {
+    val legacyFocus=unfocusedDesktop==null &&
+        layouts[activeLayout]?.firstOrNull()?.let{it.viewCenterU!=.5f || it.viewCenterV!=.5f}==true
+    val reset=withoutDesktopFocus().resetDesktopAroundSeat(viewer,units)
+    return if(legacyFocus)reset.restoreDesktopFraming(sources,viewer,angles,units) else reset
+}
+
 /** Preserve the authored desktop center/orientation and replace its size and view framing. */
 internal fun WorkspaceFile.restoreDefaultDesktopSize(origin:Pose,defaults:List<MonitorPlacement>):WorkspaceFile {
     val current=layouts[activeLayout]

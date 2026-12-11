@@ -256,7 +256,8 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                         if(event.action==InputEvent.Action.UP || event.action==InputEvent.Action.CANCEL)resources.capturedHands.remove(side)
                     }
                     if(hit!=null)updateSurfaceAimingIcon(expected,event.source==InputEvent.Source.GAZE_AND_GESTURE || connection.cursorLocation?.key==topologyNow.value && handInput)
-                    if(event.source==InputEvent.Source.HANDS){
+                    val keepHover=handInput && event.action==InputEvent.Action.UP && uv==null
+                    if(handInput && !keepHover){
                         if(event.action==InputEvent.Action.HOVER_EXIT || event.action==InputEvent.Action.CANCEL)hoverNow.value(side,null,null)
                         else {
                             val contact=local?.takeIf{uv!=null}?.let{transformPoint(active.pose,it)}
@@ -285,7 +286,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                     }
                     val pointerKey=(if(event.source==InputEvent.Source.GAZE_AND_GESTURE)"gaze:" else "hand:")+side
                     val pointing=uv!=null && event.action!=InputEvent.Action.HOVER_EXIT && event.action!=InputEvent.Action.CANCEL
-                    if(if(pointing)resources.hovering.add(pointerKey)else resources.hovering.remove(pointerKey))
+                    if(!keepHover && (if(pointing)resources.hovering.add(pointerKey)else resources.hovering.remove(pointerKey)))
                         pointerHoverNow.value(resources.hovering.any{it.startsWith("hand:")},resources.hovering.any{it.startsWith("gaze:")})
                     if(moveMode.value && event.action==InputEvent.Action.DOWN && local!=null && !resources.resizing && !resources.moving && !resources.free.engaged){
                         val head=viewer.get()

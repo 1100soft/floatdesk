@@ -9,7 +9,6 @@ from production_sources import kotlin_body,native_journal,submitted_desktop
 root = Path(__file__).parents[1] / 'app/src/main/java/dev/floatdesk/client'
 panel = (root / 'WindowMagnifierPanel.kt').read_text()
 assert 'entity.shape=' not in panel.replace(' ', '')
-assert 'transparentFit=sphericalFit' in panel
 code = 'import kotlin.math.abs\nimport kotlin.coroutines.*\n' + native_journal() + kotlin_body('NativeVideoSurface.kt') + kotlin_body('PaneTextureInitialization.kt') + kotlin_body('PaneFirstFrame.kt') + submitted_desktop() + kotlin_body('FocusRect.kt') + kotlin_body('SubmittedSurfaces.kt') + '''
 internal class Pose
 internal class MonitorMesh
@@ -71,6 +70,11 @@ fun main() {
         check(!sameNativePaneExtent(null,pane))
     }
     val pane = MagnifiedWindow(1.2f, .8f, true)
+    val fitCanvas=pane.copy(width=2.4f,height=3.2f)
+    check(paneCaptureAperture(pane,fitCanvas,true,true)==PaneCaptureAperture(true,.5f to .25f))
+    check(paneCaptureAperture(pane,fitCanvas,true,false)==PaneCaptureAperture(true,null))
+    check(paneCaptureAperture(pane,null,false,false)==PaneCaptureAperture(false,null))
+
     val smaller = pane.copy(width = .8f)
     val saved = 1200 to 800
     val resized = 800 to 800

@@ -45,6 +45,16 @@ fun main() {
     {if(it===latestAim)42L else 7L},{if(it==42L)41L else null})==41L)
  check(magnificationContactWindow(magnifyHands,8L,true,contactOrder,{null},{null})==8L)
  check(magnificationContactWindow(magnifyHands,8L,false,contactOrder,{null},{null})==null)
+ val panePolicy=WorkspaceFile(desktopReference=true,magnifySystemPanels=true,magnifyWindow=true,
+    fixedMagnifiers=listOf(FixedMagnifierPlacement("stored",Pose(),1f,1f)))
+ check(workspacePaneIncluded("reference",panePolicy,false,true))
+ check(workspacePaneIncluded("stored",panePolicy,false,true))
+ check(!workspacePaneIncluded("missing",panePolicy,true,false))
+ for(key in listOf("menu:42:stored","shell:42")){
+    check(workspacePaneIncluded(key,panePolicy,true,false))
+    check(!workspacePaneIncluded(key,panePolicy,true,true))
+    check(!workspacePaneIncluded(key,panePolicy,false,false))
+ }
  val shellOutput=DesktopOutput("DP-2",1000,800,-1000,0,false,false,0,emptyList())
  val shellLeft=DesktopWindow(43L,-1000,0,40,800,panel=true)
  val shellTop=DesktopWindow(44L,-1000,0,1000,40,panel=true)

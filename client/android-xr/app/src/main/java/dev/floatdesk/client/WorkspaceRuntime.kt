@@ -283,12 +283,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         clickView.playSoundEffect(android.view.SoundEffectConstants.CLICK)
     }
     var displayControlsOpen by remember { mutableStateOf(false) }
-    fun includeSubmittedPane(key:String,file:WorkspaceFile):Boolean=when{
-        key=="reference"->file.desktopReference
-        key.startsWith("menu:")->sceneActive && !displayControlsOpen
-        key.startsWith("shell:")->magnifierSurfacesAllowed(file.magnifySystemPanels,sceneActive,displayControlsOpen)
-        else->file.magnifyWindow && file.fixedMagnifiers.any{it.id==key}
-    }
+    fun includeSubmittedPane(key:String,file:WorkspaceFile):Boolean =
+        workspacePaneIncluded(key,file,sceneActive,displayControlsOpen)
     LaunchedEffect(displayControlsOpen,sceneActive){connection.setDesktopVisible(!displayControlsOpen);if(displayControlsOpen || !sceneActive){toolbarUi.selection.clear();toolbarUi.target=null}}
     var displayControlsPose by remember { mutableStateOf(workspace.control.pose) }
     fun toggleDisplays() {

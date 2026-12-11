@@ -263,6 +263,18 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                             hoverNow.value(side,uv?.let{magnifierContentPoint(active,it)},contact)
                             if(event.action==InputEvent.Action.HOVER_ENTER)
                                 android.util.Log.i("Floatdesk","pane beam enter key=${topologyNow.value} curved=${active.mesh!=null} side=$side uv=$uv contact=${contact?.contentToString()}")
+                            if(topologyNow.value!="reference" && event.action==InputEvent.Action.HOVER_MOVE){
+                                val previous=resources.hoverTraceUv.put(side,uv)
+                                val jump=previous!=null && uv!=null &&
+                                    (kotlin.math.abs(uv.first-previous.first)>.15f || kotlin.math.abs(uv.second-previous.second)>.15f)
+                                val now=android.os.SystemClock.uptimeMillis()
+                                val interval=if(jump)100L else 500L
+                                if(now-resources.hoverTraceAt>=interval){
+                                    resources.hoverTraceAt=now
+                                    val frame=resources.stream?.presentedFrame()
+                                    android.util.Log.i("Floatdesk","pane beam sample ${resources.tag()} side=$side event=${event.timestamp} jump=$jump previous=$previous uv=$uv hit=${hit?.hitPosition} local=${local?.contentToString()} contact=${contact?.contentToString()} ray=${event.origin}/${event.direction} extent=${active.width}x${active.height} input=${mesh?.width}x${mesh?.height} canvas=${sphere?.width}x${sphere?.height} scale=$factor source=${frame?.source?.width}x${frame?.source?.height} pts=${frame?.pts}")
+                                }
+                            }
                         }
                     }
                     if(freeMode.value && event.source==InputEvent.Source.HANDS && side in setOf("LEFT","RIGHT")) {
@@ -622,6 +634,8 @@ private class MagnifierResources(
     var moveContact:Pair<Float,Float>?=null
     var moveStarted=0L
     val hovering=mutableSetOf<String>()
+    val hoverTraceUv=mutableMapOf<String,Pair<Float,Float>?>()
+    var hoverTraceAt=0L
     val capturedHands=mutableSetOf<String>()
     var visible=false;var hasFrame=false;var generation=0;val shapes=RetainedSurfaceShapes(128,16L*1024*1024)
     private var appliedPlacementRevision=0
@@ -633,6 +647,7 @@ private class MagnifierResources(
     }
     fun clearInteraction(){
         if(free.busy)free.cancel();freeContacts.clear();capturedHands.clear()
+        hoverTraceUv.clear();hoverTraceAt=0L
         corners.cancel();drag.clear();dragSide=null;dragHandSide=null;pending=null
         resizing=false;resizeStart=null;moving=false
         moveContact=null

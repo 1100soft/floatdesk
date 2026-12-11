@@ -362,6 +362,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 submittedSurfaces.update(resources,pane,shown && resources.visible)
             }
             if(!desktopMirror)resources.attachCapture {
+                val captureAperture=paneCaptureAperture(target,baseCanvas,sphericalFit,childAperture)
                 val output=entity.getSurface()
                 NativeJournal.native(resources.tag(),"producer-attach","source=${captureId ?: target.id} entity=${System.identityHashCode(entity)} output=${System.identityHashCode(output)} capture_epoch=$captureEpoch stream_generation=$generation"){connection.windowCaptures.attach(captureId ?: target.id,output,{
                 revealPaneFirstFrame(regionId,
@@ -370,8 +371,8 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                     val frame=resources.stream?.presentedFrame()
                     NativeJournal.record(resources.tag(),"presented","window=${target.id} entity=${System.identityHashCode(entity)} output=${System.identityHashCode(output)} pts=${frame?.pts} source_size=${frame?.source?.width}x${frame?.source?.height}")
                     shown=true;retryPolicy.reset();failureToken=0;resources.visible=true;resources.hasFrame=true;resources.show(entity,"video",true);resources.curvedInput?.entity?.let{resources.show(it,"collider",true)};publishForeground();android.util.Log.i("Floatdesk","pane ready key=$topologyKey id=${target.id}");readyNow.value()}
-            },{message->if(resources.generation==generation){resources.visible=false;submittedSurfaces.withdraw(resources);if(!retainLastFrame || !resources.hasFrame)resources.show(entity,"video",false);hoverNow.value("LEFT",null,null);hoverNow.value("RIGHT",null,null);clearPointerHover();errorNow.value(message);failureToken++}},regionId=regionId,previewBounds=previewBounds,transparentFit=sphericalFit,
-                aperture=if(childAperture && baseCanvas!=null)target.width/baseCanvas.width to target.height/baseCanvas.height else null,
+            },{message->if(resources.generation==generation){resources.visible=false;submittedSurfaces.withdraw(resources);if(!retainLastFrame || !resources.hasFrame)resources.show(entity,"video",false);hoverNow.value("LEFT",null,null);hoverNow.value("RIGHT",null,null);clearPointerHover();errorNow.value(message);failureToken++}},regionId=regionId,previewBounds=previewBounds,transparentFit=captureAperture.transparentFit,
+                aperture=captureAperture.aperture,
                 expectedRegionSize=if(regionId!=null)target.sourceWidth to target.sourceHeight else null)}
             }
             fun updateStreamFrame(pane:MagnifiedWindow){

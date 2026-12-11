@@ -32,8 +32,7 @@ internal fun toolbarAnchor(
             val bounds=FocusRect(source.x.toFloat(),source.y.toFloat(),(source.x+source.width).toFloat(),(source.y+source.height).toFloat())
             val top=desktop.sourceMapping?.displayPixelPieces(bounds)?.minWithOrNull(
                 compareBy<FocusRect>{it.top}.thenByDescending{it.right-it.left}) ?: return null
-            fun at(u:Float)=transformPoint(desktop.pose,pointerSurfacePoint(PointerTarget(0,u,top.top,FloatArray(3)),
-                desktop.width,desktop.height,desktop.mesh))
+            fun at(u:Float)=desktop.pointerWorldPoint(PointerTarget(0,u,top.top,FloatArray(3)))
             val delta=(top.right-top.left)*.24f
             ToolbarAnchor(at(top.centerU),subtract(at(top.centerU+delta),at(top.centerU-delta)),false)
         }

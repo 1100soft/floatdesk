@@ -28,10 +28,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalDensity
-import androidx.xr.arcore.ArDevice
 import androidx.xr.arcore.Hand
 import androidx.xr.arcore.HandJointType
-import androidx.xr.arcore.RenderViewpoint
 import androidx.xr.arcore.TrackingState
 import androidx.xr.compose.platform.LocalSession
 import androidx.xr.compose.platform.LocalSpatialCapabilities
@@ -285,12 +283,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         clickView.playSoundEffect(android.view.SoundEffectConstants.CLICK)
     }
     var displayControlsOpen by remember { mutableStateOf(false) }
-    fun includeSubmittedPane(key:String,file:WorkspaceFile):Boolean=when{
-        key=="reference"->file.desktopReference
-        key.startsWith("menu:")->sceneActive && !displayControlsOpen
-        key.startsWith("shell:")->magnifierSurfacesAllowed(file.magnifySystemPanels,sceneActive,displayControlsOpen)
-        else->file.magnifyWindow && file.fixedMagnifiers.any{it.id==key}
-    }
+    fun includeSubmittedPane(key:String,file:WorkspaceFile):Boolean =
+        workspacePaneIncluded(key,file,sceneActive,displayControlsOpen)
     LaunchedEffect(displayControlsOpen,sceneActive){connection.setDesktopVisible(!displayControlsOpen);if(displayControlsOpen || !sceneActive){toolbarUi.selection.clear();toolbarUi.target=null}}
     var displayControlsPose by remember { mutableStateOf(workspace.control.pose) }
     fun toggleDisplays() {
@@ -529,73 +523,9 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         var hands = emptyList<Pair<String, Hand>>()
         val sampledHands=java.util.concurrent.atomic.AtomicReference<List<Pair<String,Hand>>>(emptyList())
         val pinchFrames=PinchFrameBuffer()
-        fun fingerSample(state: Hand.State): FingerPinch? {
-            if(state.trackingState!=TrackingState.TRACKING) return null
-            val joints=state.handJoints
-            val thumb=joints[HandJointType.THUMB_TIP]?.translation ?: return null
-            val index=joints[HandJointType.INDEX_TIP]?.translation ?: return null
-            val middle=joints[HandJointType.MIDDLE_TIP]?.translation ?: return null
-            return FingerPinch(distance(thumb,index),distance(thumb,middle),
-                (joints[HandJointType.PALM]?.translation ?: joints[HandJointType.WRIST]?.translation)?.toArray())
-        }
-        launch(Dispatchers.Default) {
-            val observers=mutableMapOf<String,Pair<Hand,kotlinx.coroutines.Job>>()
-            val flowFrames=java.util.concurrent.atomic.AtomicInteger()
-            var polledFrames=0
-            var captureStatsAt=SystemClock.uptimeMillis()
-            val observedAt=mutableMapOf<String,java.util.concurrent.atomic.AtomicLong>()
-            while(isActive) {
-                val sources=sampledHands.get()
-                val active=sources.toMap()
-                for(side in observers.keys.toList()) if(active[side] !== observers[side]?.first) {
-                    observers.remove(side)?.second?.cancel()
-                    observedAt.remove(side)
-                    pinchFrames.offerHand(side,null,SystemClock.uptimeMillis())
-                }
-                for((side,hand) in sources) {
-                    if(side !in observers) {
-                        val received=java.util.concurrent.atomic.AtomicLong(0)
-                        observedAt[side]=received
-                        // Copy only joint scalars here; never mutate scene/UI on the publisher thread.
-                        val job=launch(Dispatchers.Unconfined) {
-                            hand.state.collect { state ->
-                                if(sampledHands.get().any { it.first==side && it.second===hand }) {
-                                    val now=SystemClock.uptimeMillis()
-                                    received.set(now)
-                                    flowFrames.incrementAndGet()
-                                    pinchFrames.offerHand(side,fingerSample(state),now)
-                                }
-                            }
-                        }
-                        observers[side]=hand to job
-                    }
-                    val received=observedAt.getValue(side)
-                    val before=received.get()
-                    if(SystemClock.uptimeMillis()-before>30) {
-                        // Some SDK runtimes mutate their joint buffer without a flow emission.
-                        val state=hand.state.value
-                        val sample=fingerSample(state)
-                        if(received.get()==before && state===hand.state.value) {
-                            polledFrames++
-                            pinchFrames.offerHand(side,sample,SystemClock.uptimeMillis())
-                        }
-                    }
-                }
-                val now=SystemClock.uptimeMillis()
-                if(now-captureStatsAt>=5000) {
-                    if(sources.isNotEmpty()) Log.i("Floatdesk","pinch capture sdkFrames=${flowFrames.getAndSet(0)} fallbackFrames=$polledFrames windowMs=${now-captureStatsAt}")
-                    else flowFrames.set(0)
-                    polledFrames=0;captureStatsAt=now
-                }
-                delay(if(sources.isEmpty()) 100 else 5)
-            }
-        }
-        // This headset is stereo, so the mono viewpoint is not created. The left
-        // eye, then the device pose, is the head.
-        var viewpoint = openViewpoint(current)
-        var rightViewpoint = runCatching { RenderViewpoint.right(current) }.getOrNull()
-        var device = runCatching { ArDevice.getInstance(current) }.getOrNull()
-        Log.i("Floatdesk", "head source view=${viewpoint != null} device=${device != null}")
+        captureWorkspacePinches(sampledHands,pinchFrames)
+        val headTracking=WorkspaceHeadTracking(current)
+        Log.i("Floatdesk","head source view=${headTracking.hasViewpoint} device=${headTracking.hasDevice}")
         var trackingGuard = TrackingGuard()
         var trackingRecovery = TrackingRecovery()
         val handQuality=HandTrackingQuality()
@@ -658,9 +588,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 trackingGuard=TrackingGuard()
                 trackingRecovery=TrackingRecovery()
                 hands=emptyList()
-                viewpoint=openViewpoint(current)
-                rightViewpoint=runCatching { RenderViewpoint.right(current) }.getOrNull()
-                device=runCatching { ArDevice.getInstance(current) }.getOrNull()
+                headTracking.reacquire()
                 tick=1
                 Log.i("Floatdesk","tracking resources reacquired after wake")
             }
@@ -675,20 +603,12 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     runCatching { "RIGHT" to Hand.right(current) }.getOrNull(),
                 )
             }
-            if(tick%25==1) {
-                if(viewpoint==null) viewpoint=openViewpoint(current)
-                if(device==null) device=runCatching { ArDevice.getInstance(current) }.getOrNull()
-            }
-            val deviceState = device?.state?.value
-            // Joints and the raw viewpoint live in perception space. The desk is
-            // stored in the Compose root, so follow must convert into that same space.
-            val trackingAvailable = current.lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
-                (deviceState == null || deviceState.trackingState == TrackingState.TRACKING)
-            val perceived = viewpoint?.state?.value?.pose ?: deviceState?.devicePose?.takeIf { trackingAvailable }
-            val fovs=listOfNotNull(viewpoint?.state?.value?.fieldOfView,rightViewpoint?.state?.value?.fieldOfView)
-            val horizontal=fovs.flatMap {listOf(kotlin.math.abs(it.angleLeft),kotlin.math.abs(it.angleRight))}.filter {it.isFinite() && it>.05f}.minOrNull()
-            val vertical=fovs.flatMap {listOf(kotlin.math.abs(it.angleUp),kotlin.math.abs(it.angleDown))}.filter {it.isFinite() && it>.05f}.minOrNull()
-            if(horizontal!=null && vertical!=null)viewHalfAngles.set(floatArrayOf(horizontal,vertical))
+            if(tick%25==1)headTracking.retryMissing()
+            val deviceState=headTracking.deviceState
+            val trackingAvailable=current.lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                (deviceState==null || deviceState.trackingState==TrackingState.TRACKING)
+            val perceived=headTracking.leftPose ?: deviceState?.devicePose?.takeIf{trackingAvailable}
+            headTracking.viewHalfAngles()?.let(viewHalfAngles::set)
 
             // SpatialExternalSurface is under Compose's recommended root, whose scale/pose
             // are independent of ActivitySpace. Always target the actual surface parent.
@@ -792,7 +712,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 grips["VIEW_DIRECTION"] = floatArrayOf(-2f*(q.x*q.z+q.w*q.y),2f*(q.w*q.x-q.y*q.z),-1f+2f*(q.x*q.x+q.y*q.y))
             }
             // A sphere can be equidistant from one point: use the midpoint between the eyes.
-            val rightEye = rightViewpoint?.state?.value?.pose
+            val rightEye = headTracking.rightPose
             val viewer = if (perceived != null && rightEye != null) {
                 androidx.xr.runtime.math.Pose((perceived.translation + rightEye.translation) * 0.5f)
             } else perceived
@@ -1025,9 +945,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             val contextHands=if(workspace.handMouseActive)desktopHands+panelHands.filterValues{it.spaceKey!="reference"} else emptyMap()
             val nativeFocusGazeEnabled=(workspace.focusMode || workspace.windowGrabMode) && pointerControl.systemGazeEnabled
             val desktopSubmissions=submittedSurfaces.visibleDesktops()
-            fun desktopContact(hit:PointerTarget):FloatArray?=desktopSubmissions[hit.monitor]?.let{desktop->
-                transformPoint(desktop.pose,pointerSurfacePoint(hit,desktop.width,desktop.height,desktop.mesh))
-            }
+            fun desktopContact(hit:PointerTarget):FloatArray?=
+                desktopSubmissions[hit.monitor]?.pointerWorldPoint(hit)
             val nativeFocusGaze=if(nativeFocusGazeEnabled && !hudReading)
                 pointerControl.systemGaze()?.takeIf{it.monitor in desktopSubmissions} else null
             val desktopGazeHits=contentEyeRays.map{(origin,direction)->gazePointerTarget(origin,direction,desktopSubmissions)}

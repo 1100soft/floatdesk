@@ -163,6 +163,11 @@ fun main() {
     check(binocularDesktopTarget(listOf(otherMonitor))==otherMonitor)
     check(binocularDesktopTarget(emptyList())==null)
     check(desktopGazeDepth(gazeOrigin,firstEye,flat)==1f)
+    near(flat.pointerWorldPoint(firstEye),floatArrayOf(-.2f,.16875f,-1f))
+    val curvedDesktop=flat.copy(mesh=sphere)
+    val curvedPoint=curvedDesktop.pointerWorldPoint(firstEye)
+    near(curvedPoint,transformPoint(flat.pose,sphere.project(floatArrayOf(-.2f,.16875f,0f),onTriangles=true)))
+
 
     val preview=previewGrabGuide(initial,l,r,tracking,null)!!
     near(preview.pinches[0],startL); near(preview.pinches[1],startR)

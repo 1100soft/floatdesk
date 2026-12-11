@@ -27,6 +27,21 @@ internal class MagnifierResources(
         renderer.flushOutputs()
         lifecycle.producerDetached()
     }
+    fun attachCapture(create:()->WindowCapturePool.Lease) {
+        check(lifecycle.attachProducer()){"Producer attached before texture initialization"}
+        stream=create()
+    }
+
+    suspend fun attachCurvedInput(create:suspend ()->CurvedMonitorInput):CurvedMonitorInput {
+        check(lifecycle.attachInput()){"Input attached before texture initialization"}
+        return create().also{curvedInput=it}
+    }
+
+    fun attachFlatInput(create:()->InteractableComponent) {
+        check(lifecycle.attachInput()){"Input attached before texture initialization"}
+        flatInput=create()
+    }
+
     var flatInput:InteractableComponent?=null
     var curvedInput:CurvedMonitorInput?=null
     var mesh:MonitorMesh?=null;var listener:((InputEvent)->Unit)?=null

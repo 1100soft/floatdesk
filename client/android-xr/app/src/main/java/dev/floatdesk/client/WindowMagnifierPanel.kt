@@ -343,20 +343,24 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 val mesh=resources.mesh
                 if(mesh!=null){
                     if(resources.curvedInput==null){
-                        check(resources.lifecycle.attachInput()){"Input attached before texture initialization"}
-                        val collider=CurvedMonitorInput.create(session,entity,
-                            if(sphericalFit)mesh else base.mesh ?: mesh,6,4,
-                            if(sphericalFit)target.width else base.width,if(sphericalFit)target.height else base.height,resources.tag(),resources.listener!!)
-                        resources.curvedInput=collider
+                        val collider=resources.attachCurvedInput {
+                            CurvedMonitorInput.create(session,entity,
+                                if(sphericalFit)mesh else base.mesh ?: mesh,6,4,
+                                if(sphericalFit)target.width else base.width,
+                                if(sphericalFit)target.height else base.height,resources.tag(),resources.listener!!)
+                        }
                         resources.show(collider.entity,"collider",false)
                     }else if(sphericalFit){
                         resources.curvedInput?.updateGeometry(mesh,target.width,target.height)
                     }
                 }else if(resources.flatInput==null){
-                    check(resources.lifecycle.attachInput()){"Input attached before texture initialization"}
-                    val component=NativeMonitorInput.create(session,resources.listener!!)
-                    NativeJournal.native(resources.tag(),"collider-attach","target=video"){check(entity.addComponent(component))}
-                    resources.flatInput=component
+                    resources.attachFlatInput {
+                        val component=NativeMonitorInput.create(session,resources.listener!!)
+                        NativeJournal.native(resources.tag(),"collider-attach","target=video"){
+                            check(entity.addComponent(component))
+                        }
+                        component
+                    }
                 }
             }
             val generation=++resources.generation
@@ -373,10 +377,9 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                     else null
                 submittedSurfaces.update(resources,pane,shown && resources.visible)
             }
-            if(!desktopMirror)check(resources.lifecycle.attachProducer()){"Producer attached before texture initialization"}
-            if(!desktopMirror){
+            if(!desktopMirror)resources.attachCapture {
                 val output=entity.getSurface()
-                resources.stream=NativeJournal.native(resources.tag(),"producer-attach","source=${captureId ?: target.id} entity=${System.identityHashCode(entity)} output=${System.identityHashCode(output)} capture_epoch=$captureEpoch stream_generation=$generation"){connection.windowCaptures.attach(captureId ?: target.id,output,{
+                NativeJournal.native(resources.tag(),"producer-attach","source=${captureId ?: target.id} entity=${System.identityHashCode(entity)} output=${System.identityHashCode(output)} capture_epoch=$captureEpoch stream_generation=$generation"){connection.windowCaptures.attach(captureId ?: target.id,output,{
                 revealPaneFirstFrame(regionId,
                     {resources.generation==generation && !entity.isDisposed && resources.lifecycle.present()},
                     {connection.deferNativeMeshUpdates()}){

@@ -9,10 +9,9 @@ from production_sources import ROOT, kotlin_body
 sources = [ROOT / f"{name}.kt" for name in (
     "NativeJournal", "NativeVideoSurface", "VideoSurfaceTransactions", "NativeMeshBudget",
 )]
-panel=(ROOT/'WindowMagnifierPanel.kt').read_text()
-for marker in ('resources.lifecycle.attachProducer()','resources.lifecycle.attachInput()'):
-    assert marker in panel, f'magnifier panes must use the surface lifecycle: {marker}'
 main='''package dev.floatdesk.client
+
+import kotlin.coroutines.*
 
 internal open class Entity {
     fun setEnabled(value:Boolean) {}
@@ -67,9 +66,20 @@ fun main(){
     val resources=MagnifierResources(true){_,unparent->order.add("queued");retirement=unparent}
     val surface=resources.lifecycle.allocate{SurfaceEntity()}
     resources.entity=surface
-    check(resources.lifecycle.textureSettled() && resources.lifecycle.attachProducer() && resources.lifecycle.attachInput())
-    resources.stream=WindowCapturePool.Lease{order.add("producer")}
-    resources.curvedInput=CurvedMonitorInput{order.add("input")}
+    check(runCatching{resources.attachCapture{error("Early producer ran")}}.exceptionOrNull()?.message==
+        "Producer attached before texture initialization")
+    check(runCatching{resources.attachFlatInput{error("Early collider ran")}}.exceptionOrNull()?.message==
+        "Input attached before texture initialization")
+    check(resources.lifecycle.textureSettled())
+    resources.attachCapture{WindowCapturePool.Lease{order.add("producer")}}
+    val collider=CurvedMonitorInput{order.add("input")}
+    val attach:suspend ()->CurvedMonitorInput={resources.attachCurvedInput{collider}}
+    var attached:CurvedMonitorInput?=null
+    attach.startCoroutine(object:Continuation<CurvedMonitorInput>{
+        override val context=EmptyCoroutineContext
+        override fun resumeWith(result:Result<CurvedMonitorInput>){attached=result.getOrThrow()}
+    })
+    check(attached===collider && resources.curvedInput===collider)
     resources.countRetired={retained->check(retained);order.add("geometry")}
     resources.detachSurface(queueGeometry=true)
     check(order==listOf("producer","input","queued") && surface.parent!=null)

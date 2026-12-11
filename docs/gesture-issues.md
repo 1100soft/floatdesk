@@ -77,6 +77,10 @@ On build `57f70ec`, the wearer saw the idle guide in both flat and curved mode. 
 
 Keep the grab reliability issue deferred. A future investigation should correlate native DOWN/UP/CANCEL, accepted pinch and hand samples, one-hand takeover, and the two-hand cancellation reason on one timeline. Distinguish tracking loss, pinch reopening and pose discontinuity before changing any thresholds.
 
+### Magnifier hand beam across the desktop edge — 11 December 2026
+
+When a large magnifier slightly overlaps the bottom of the desktop, the wearer saw the beam jump to the bottom of the magnifier as the system pointer crossed its top edge. Using the fitted image rectangle for beam projection did not resolve that jump. The follow-up build `f45d928` used the event ray to reconstruct idle hover against the rendered pane and hid hand beams outside the desktop. It was reverted. In PID 5859 the log recorded valid native magnifier entries near the top (for example U 0.417, V 0.002 at 06:22:11.863 headset time), but the reconstructed ray returned no hit. The reference also lost valid contacts with this approach. Preserve native hover and investigate how its contact becomes a displayed beam endpoint before changing hit selection again.
+
 ### OS aiming selection — 12 November 2026
 
 The pinned Jetpack XR SDK exposes hand and gaze input sources, but no app-scoped override of Android XR's hand/eye aiming selection was found in its public SceneCore/runtime APIs. Mixed gaze-and-gesture events do not provide hover events. Floatdesk's custom screen targeting still uses native hand hover contacts; its own eye tracking and gesture processing do not force native hand-hover availability. Keeping identical hand targeting in mixed OS mode would require an independently generated hand ray and hit-test path, including two-hand grab acquisition. This is not implemented by changing session hand-tracking configuration or capturing pointers. Keep the working native coordinate conversion as the baseline.

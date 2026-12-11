@@ -95,6 +95,14 @@ fun main() {
  check(markerUv==(.8f to .5f))
  val markerPoint=magnifierCursorPoint(cursorPane,markerUv.first,markerUv.second)
  check(distance(markerPoint,transformPoint(cursorPose,tallAperture.project(floatArrayOf(.18f,0f,0f),onTriangles=true)))<.0001f)
+ for(mesh in listOf(null,tallAperture)){
+    val letterboxed=cursorPane.copy(sourceWidth=1000,sourceHeight=400,mesh=mesh,spherical=mesh!=null)
+    val hit=.7f to .56f
+    val uv=magnifierContentPoint(letterboxed,hit)
+    val local=floatArrayOf((hit.first-.5f)*letterboxed.width,(.5f-hit.second)*letterboxed.height,0f)
+    val nativeContact=transformPoint(cursorPose,mesh?.project(local,onTriangles=true) ?: local)
+    check(distance(magnifierCursorPoint(letterboxed,uv.first,uv.second),nativeContact)<.0001f)
+ }
  var lastVertical=1.01f
  for(step in 0..20){
     val v=.98f-step*.048f
@@ -779,10 +787,15 @@ fun main() {
  history.retain(huge);check(history.size==1)
  val contacts=MagnifierContacts()
  contacts.update("first","LEFT",.2f to .3f,42)
- contacts.update("second","LEFT",.6f to .7f,43)
+ val beamContact=floatArrayOf(.2f,.7f,-1.4f)
+ contacts.update("second","LEFT",.6f to .7f,43,beamContact=beamContact)
  contacts.update("first","LEFT",null,null)
  check(contacts["LEFT"]==(.6f to .7f) && contacts.window("LEFT")==43L)
- contacts.clear();check(contacts.isEmpty() && contacts.window("LEFT")==null)
+ check(contacts.beamContact("LEFT")===beamContact)
+ contacts.update("second","LEFT",null,null)
+ check(contacts.beamContact("LEFT")==null)
+ contacts.update("second","LEFT",.6f to .7f,43,beamContact=beamContact)
+ contacts.clear();check(contacts.isEmpty() && contacts.window("LEFT")==null && contacts.beamContact("LEFT")==null)
  for((width,height) in listOf(800 to 600,7680 to 4320,2048 to 2048,1 to 100000)){
    val size=WindowCaptureFormat.size(width,height)
    check(WindowCaptureFormat.valid(size.first,size.second) && size.first%2==0 && size.second%2==0)

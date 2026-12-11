@@ -19,7 +19,7 @@ import kotlinx.coroutines.isActive
 internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWindow?,connection:DeskConnection,
     pinned:Boolean,viewer:java.util.concurrent.atomic.AtomicReference<dev.floatdesk.client.workspace.Pose?>,
     units:()->Float,tracking:GrabTracking,submittedSurfaces:SubmittedSurfaces,
-    onReady:()->Unit,onError:(String)->Unit,onHover:(String,Pair<Float,Float>?)->Unit,
+    onReady:()->Unit,onError:(String)->Unit,onHover:(String,Pair<Float,Float>?,FloatArray?)->Unit,
     onPlacement:(MagnifiedWindow,Boolean)->Unit,onMoving:(Boolean)->Unit,onPointerHover:(hands:Boolean,gaze:Boolean)->Unit={_,_->},captureId:Long?=null,regionId:Long?=null,allowManipulation:Boolean=true,showFrame:Boolean=true,topologyKey:String?=null,receiveInput:Boolean=true,projectFrame:Boolean=true,freeManipulation:Boolean=false,desktopMirror:Boolean=false,mirrorOverlay:(()->VideoAim)?=null,projectionMode:Boolean=window?.spherical==true,transientSurface:Boolean=false,retainLastFrame:Boolean=false,savedPaneSize:Pair<Float,Float>?=null,previewBounds:dev.floatdesk.client.net.DesktopWindow?=null,placementViewer:dev.floatdesk.client.workspace.Pose?=null,placementRevision:Int=0,companionOwnerId:Long?=null,foregroundOwnerKey:String?=null){
     val readyNow=rememberUpdatedState(onReady);val errorNow=rememberUpdatedState(onError);val hoverNow=rememberUpdatedState(onHover)
     val topologyNow=rememberUpdatedState(topologyKey)
@@ -46,7 +46,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
     LaunchedEffect(failureToken,window?.id){
         if(failureToken>0 && window!=null){delay(retryPolicy.nextDelayMs());retryToken++}
     }
-    DisposableEffect(resources){onDispose{resources.entity?.takeUnless{it.isDisposed}?.let{resources.show(it,"video",false)};resources.hasFrame=false;hoverNow.value("LEFT",null);hoverNow.value("RIGHT",null);clearPointerHover();movingNow.value(false)}}
+    DisposableEffect(resources){onDispose{resources.entity?.takeUnless{it.isDisposed}?.let{resources.show(it,"video",false)};resources.hasFrame=false;hoverNow.value("LEFT",null,null);hoverNow.value("RIGHT",null,null);clearPointerHover();movingNow.value(false)}}
     fun finishPlacement(){
         if(resources.dragged || resources.resizing)(resources.pending ?: resources.rendered)?.let{placementNow.value(it,true)}
         resources.dragged=false
@@ -63,7 +63,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
         if(!retainLastFrame || window==null){
             resources.entity?.let{resources.show(it,"video",false)};resources.curvedInput?.entity?.let{resources.show(it,"collider",false)};resources.hasFrame=false
         }
-        hoverNow.value("LEFT",null);hoverNow.value("RIGHT",null);clearPointerHover()
+        hoverNow.value("LEFT",null,null);hoverNow.value("RIGHT",null,null);clearPointerHover()
         fun surfaceMode(value:MagnifiedWindow)=if(value.spherical==projectionMode)value else value.copy(spherical=projectionMode,mesh=null)
         val initial=window?.takeIf{(desktopMirror || it.id>0L) && it.sourceWidth>0 && it.sourceHeight>0}?.let(::surfaceMode) ?: return@LaunchedEffect
         val captureSettle=transientPaneDelayMs(transientSurface,regionId,resources.rendered,initial)
@@ -257,8 +257,13 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                     }
                     if(hit!=null)updateSurfaceAimingIcon(expected,event.source==InputEvent.Source.GAZE_AND_GESTURE || connection.cursorLocation?.key==topologyNow.value && handInput)
                     if(event.source==InputEvent.Source.HANDS){
-                        if(event.action==InputEvent.Action.HOVER_EXIT || event.action==InputEvent.Action.CANCEL)hoverNow.value(side,null)
-                        else hoverNow.value(side,uv?.let{magnifierContentPoint(active,it)})
+                        if(event.action==InputEvent.Action.HOVER_EXIT || event.action==InputEvent.Action.CANCEL)hoverNow.value(side,null,null)
+                        else {
+                            val contact=local?.takeIf{uv!=null}?.let{transformPoint(active.pose,it)}
+                            hoverNow.value(side,uv?.let{magnifierContentPoint(active,it)},contact)
+                            if(event.action==InputEvent.Action.HOVER_ENTER)
+                                android.util.Log.i("Floatdesk","pane beam enter key=${topologyNow.value} curved=${active.mesh!=null} side=$side uv=$uv contact=${contact?.contentToString()}")
+                        }
                     }
                     if(freeMode.value && event.source==InputEvent.Source.HANDS && side in setOf("LEFT","RIGHT")) {
                         if(local!=null && uv!=null && uv.first in 0f..1f && uv.second in 0f..1f)
@@ -363,7 +368,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                     val frame=resources.stream?.presentedFrame()
                     NativeJournal.record(resources.tag(),"presented","window=${target.id} entity=${System.identityHashCode(entity)} output=${System.identityHashCode(output)} pts=${frame?.pts} source_size=${frame?.source?.width}x${frame?.source?.height}")
                     shown=true;retryPolicy.reset();failureToken=0;resources.visible=true;resources.hasFrame=true;resources.show(entity,"video",true);resources.curvedInput?.entity?.let{resources.show(it,"collider",true)};publishForeground();android.util.Log.i("Floatdesk","pane ready key=$topologyKey id=${target.id}");readyNow.value()}
-            },{message->if(resources.generation==generation){resources.visible=false;submittedSurfaces.withdraw(resources);if(!retainLastFrame || !resources.hasFrame)resources.show(entity,"video",false);hoverNow.value("LEFT",null);hoverNow.value("RIGHT",null);clearPointerHover();errorNow.value(message);failureToken++}},regionId=regionId,previewBounds=previewBounds,transparentFit=sphericalFit,
+            },{message->if(resources.generation==generation){resources.visible=false;submittedSurfaces.withdraw(resources);if(!retainLastFrame || !resources.hasFrame)resources.show(entity,"video",false);hoverNow.value("LEFT",null,null);hoverNow.value("RIGHT",null,null);clearPointerHover();errorNow.value(message);failureToken++}},regionId=regionId,previewBounds=previewBounds,transparentFit=sphericalFit,
                 aperture=if(childAperture && baseCanvas!=null)target.width/baseCanvas.width to target.height/baseCanvas.height else null,
                 expectedRegionSize=if(regionId!=null)target.sourceWidth to target.sourceHeight else null)}
             }
@@ -572,7 +577,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
             }
         }catch(e:kotlinx.coroutines.CancellationException){throw e}
         catch(e:Exception){resources.close();errorNow.value(e.message ?: "Window magnifier unavailable");failureToken++}
-        finally{try{submittedSurfaces.withdraw(resources);topologyKey?.let{tracking.paneGuides.remove(it)};resources.detachMirror();resources.clearInteraction();movingNow.value(false);resources.visible=false;resources.generation++;resources.closeStream();if(!retainLastFrame || !resources.hasFrame)resources.entity?.let{resources.show(it,"video",false)};hoverNow.value("LEFT",null);hoverNow.value("RIGHT",null);clearPointerHover()}finally{settle("cancelled")}}
+        finally{try{submittedSurfaces.withdraw(resources);topologyKey?.let{tracking.paneGuides.remove(it)};resources.detachMirror();resources.clearInteraction();movingNow.value(false);resources.visible=false;resources.generation++;resources.closeStream();if(!retainLastFrame || !resources.hasFrame)resources.entity?.let{resources.show(it,"video",false)};hoverNow.value("LEFT",null,null);hoverNow.value("RIGHT",null,null);clearPointerHover()}finally{settle("cancelled")}}
     }
 
 }

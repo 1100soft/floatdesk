@@ -33,7 +33,12 @@ internal class VideoCompositor {
 internal class WindowCapturePool {
     class Lease(private val onClose:()->Unit) { fun close()=onClose() }
 }
-internal class CurvedMonitorInput(private val onDetach:()->Unit) { fun detach()=onDetach() }
+internal class CurvedMonitorInput(private val onDetach:()->Unit) {
+    val entity=Entity()
+    val updates=mutableListOf<Triple<MonitorMesh,Float,Float>>()
+    fun updateGeometry(mesh:MonitorMesh,width:Float,height:Float){updates.add(Triple(mesh,width,height))}
+    fun detach()=onDetach()
+}
 internal class TwoHandState { val busy=false;fun cancel() {} }
 internal class PaneCornerResize { fun cancel() {};fun close() {} }
 internal class MagnifierRayDrag { fun clear() {} }
@@ -66,6 +71,7 @@ fun main(){
     val resources=MagnifierResources(true){_,unparent->order.add("queued");retirement=unparent}
     val surface=resources.lifecycle.allocate{SurfaceEntity()}
     resources.entity=surface
+    check(resources.inputEntity===surface)
     check(runCatching{resources.attachCapture{error("Early producer ran")}}.exceptionOrNull()?.message==
         "Producer attached before texture initialization")
     check(runCatching{resources.attachFlatInput{error("Early collider ran")}}.exceptionOrNull()?.message==
@@ -80,6 +86,13 @@ fun main(){
         override fun resumeWith(result:Result<CurvedMonitorInput>){attached=result.getOrThrow()}
     })
     check(attached===collider && resources.curvedInput===collider)
+    check(resources.inputEntity===collider.entity)
+    val mesh=MonitorMesh()
+    resources.updateRetainedCollider(false,mesh,.5f,.8f)
+    check(collider.updates.isEmpty())
+    resources.updateRetainedCollider(true,mesh,.5f,.8f)
+    check(collider.updates==listOf(Triple(mesh,.5f,.8f)) && resources.inputEntity===collider.entity)
+
     resources.countRetired={retained->check(retained);order.add("geometry")}
     resources.detachSurface(queueGeometry=true)
     check(order==listOf("producer","input","queued") && surface.parent!=null)

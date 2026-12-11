@@ -44,6 +44,12 @@ internal class MagnifierResources(
 
     var flatInput:InteractableComponent?=null
     var curvedInput:CurvedMonitorInput?=null
+    val inputEntity:Entity? get()=curvedInput?.entity ?: entity
+
+    fun updateRetainedCollider(retainedAperture:Boolean,mesh:MonitorMesh,width:Float,height:Float) {
+        if(retainedAperture)curvedInput?.updateGeometry(mesh,width,height)
+    }
+
     var mesh:MonitorMesh?=null;var listener:((InputEvent)->Unit)?=null
     var authoredSize:Pair<Int,Int>?=null
     var baseGeometry:MagnifiedWindow?=null

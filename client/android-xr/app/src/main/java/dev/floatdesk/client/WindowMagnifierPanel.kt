@@ -206,7 +206,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 }
                 val listener:(InputEvent)->Unit=listener@{event->
                     val active=resources.rendered?.takeIf{resources.visible} ?: return@listener
-                    val expected=resources.curvedInput?.entity ?: resources.entity
+                    val expected=resources.inputEntity
                     val hit=event.hitInfoList.firstOrNull{it.inputEntity===expected}
                     val mesh=resources.mesh
                     val capturedMove=event.action==InputEvent.Action.MOVE || event.action==InputEvent.Action.UP
@@ -341,9 +341,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                                 if(sphericalFit)target.height else base.height,resources.tag(),resources.listener!!)
                         }
                         resources.show(collider.entity,"collider",false)
-                    }else if(sphericalFit){
-                        resources.curvedInput?.updateGeometry(mesh,target.width,target.height)
-                    }
+                    }else resources.updateRetainedCollider(sphericalFit,mesh,target.width,target.height)
                 }else if(resources.flatInput==null){
                     resources.attachFlatInput {
                         val component=NativeMonitorInput.create(session,resources.listener!!)

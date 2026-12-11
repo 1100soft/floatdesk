@@ -9,7 +9,7 @@ topology=body('CursorTopology.kt')+'\n'
 surface_hit=body('SurfaceHit.kt').replace('dev.floatdesk.client.workspace.Pose','Pose')+'\n'
 workspace=body('workspace/WorkspaceModel.kt')
 metadata=body('net/WorkspaceInfo.kt')+'\n'
-code='import kotlin.math.*\n'+body('MonitorMesh.kt')+surface_hit+body('PointerControl.kt')+body('PinchPolicy.kt')+body('MouseGestures.kt')+body('FocusRect.kt')+body('FocusInteraction.kt')+body('WorkspaceInputGate.kt')+workspace+body('workspace/DeskLayout.kt')+body('workspace/WorkspacePlacement.kt')+body('workspace/LayoutRecords.kt')+metadata+body('WindowMagnification.kt')+body('LayoutOrigin.kt')+body('LayoutAdjustment.kt')+body('LayoutGuideInk.kt')+body('WindowInteraction.kt').replace('dev.floatdesk.client.workspace.MonitorPlacement','MonitorPlacement')+body('WindowToolbarState.kt')+body('WindowMenuLayout.kt')+topology+body('VideoGeometry.kt')+body('MagnifierContacts.kt')+body('BoundedHistory.kt')+body('RenderPolicy.kt')+body('net/WindowCaptureRetry.kt')+body('net/WindowCaptureFormat.kt').replace('dev.floatdesk.client.RenderPolicy','RenderPolicy')+body('PoseMath.kt')+'\n'+kotlin_body('SubmittedDesktop.kt')+kotlin_body('SubmittedSurfaces.kt')+kotlin_body('media/ScreenPresentation.kt').replace('dev.floatdesk.client.FocusRect','FocusRect')+kotlin_body('FocusOverlay.kt')+kotlin_body('DesktopTypingOverlay.kt')+r'''
+code='import kotlin.math.*\n'+body('MonitorMesh.kt')+surface_hit+body('PointerControl.kt')+body('PinchPolicy.kt')+body('MouseGestures.kt')+body('FocusRect.kt')+body('FocusInteraction.kt')+body('WorkspaceInputGate.kt')+workspace+body('workspace/DeskLayout.kt')+body('workspace/WorkspacePlacement.kt')+body('workspace/LayoutRecords.kt')+metadata+body('WindowMagnification.kt')+body('LayoutOrigin.kt')+body('LayoutAdjustment.kt')+body('LayoutGuideInk.kt')+body('WindowInteraction.kt').replace('dev.floatdesk.client.workspace.MonitorPlacement','MonitorPlacement')+body('WindowToolbarState.kt')+body('WindowMenuLayout.kt')+topology+body('VideoGeometry.kt')+body('MagnifierContacts.kt')+body('BoundedHistory.kt')+body('RenderPolicy.kt')+body('net/WindowCaptureRetry.kt')+body('net/WindowCaptureFormat.kt').replace('dev.floatdesk.client.RenderPolicy','RenderPolicy')+body('PoseMath.kt')+'\n'+kotlin_body('SubmittedDesktop.kt')+kotlin_body('SubmittedSurfaces.kt')+kotlin_body('media/ScreenPresentation.kt').replace('dev.floatdesk.client.FocusRect','FocusRect')+kotlin_body('ToolbarAnchor.kt')+kotlin_body('FocusOverlay.kt')+kotlin_body('DesktopTypingOverlay.kt')+r'''
 internal data class VideoKeyLabel(val text:String,val bounds:FocusRect)
 internal data class VideoAim(val segments:FloatArray,val colors:FloatArray)
 fun main() {
@@ -19,6 +19,16 @@ fun main() {
  check(abs(outline.segments[2]-.475f)<.00001f)
  check(abs(outline.segments[16]-.525f)<.00001f)
  check(outline.colors.toList().chunked(3).all{it==listOf(.757f,.502f,1f)})
+ val anchorRegistry=SubmittedSurfaces()
+ val toolbarTarget=ToolbarTarget.Window(42L)
+ val toolbarWindows=listOf(DesktopWindow(42L,20,20,40,40))
+ check(toolbarAnchor(toolbarTarget,anchorRegistry,toolbarWindows)==null)
+ val desktopPose=Pose(floatArrayOf(0f,0f,-1f))
+ anchorRegistry.publishDesktop(0,Any(),SubmittedDesktop(desktopPose,2f,1f,null,spaced))
+ val windowAnchor=toolbarAnchor(toolbarTarget,anchorRegistry,toolbarWindows)!!
+ check(!windowAnchor.magnifier && abs(windowAnchor.point[0]+.59f)<.00001f)
+ check(abs(windowAnchor.point[1]-.27f)<.00001f && windowAnchor.point[2]==-1f)
+ check(toolbarAnchor(ToolbarTarget.Window(42L,"missing"),anchorRegistry,toolbarWindows)==null)
  val typing=desktopTypingLabel("A",DesktopWindow(42L,75,25,100,50),spaced)!!
  check(typing.text=="A" && abs(typing.bounds.left-.525f)<.00001f)
  check(desktopTypingLabel("A",DesktopWindow(42L,210,25,10,50),spaced)==null)

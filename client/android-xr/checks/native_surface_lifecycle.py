@@ -4,15 +4,42 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from production_sources import ROOT
+from production_sources import ROOT, kotlin_body
 
 sources = [ROOT / f"{name}.kt" for name in (
     "NativeJournal", "NativeVideoSurface", "VideoSurfaceTransactions", "NativeMeshBudget",
 )]
 panel=(ROOT/'WindowMagnifierPanel.kt').read_text()
-for marker in ('resources.lifecycle.attachProducer()','resources.lifecycle.attachInput()','lifecycle.retire('):
+for marker in ('resources.lifecycle.attachProducer()','resources.lifecycle.attachInput()'):
     assert marker in panel, f'magnifier panes must use the surface lifecycle: {marker}'
 main='''package dev.floatdesk.client
+
+internal open class Entity {
+    fun setEnabled(value:Boolean) {}
+}
+internal class SurfaceEntity:Entity() {
+    class Shape
+    var parent:Entity?=Entity()
+    val isDisposed=false
+    fun removeComponent(component:InteractableComponent) {}
+}
+internal class InputEvent
+internal class InteractableComponent
+internal class MonitorMesh
+internal class MagnifiedWindow
+internal class VideoCompositor {
+    fun mirrors(mirrors:List<Unit>) {}
+    fun flushOutputs() {}
+}
+internal class WindowCapturePool {
+    class Lease(private val onClose:()->Unit) { fun close()=onClose() }
+}
+internal class CurvedMonitorInput(private val onDetach:()->Unit) { fun detach()=onDetach() }
+internal class TwoHandState { val busy=false;fun cancel() {} }
+internal class PaneCornerResize { fun cancel() {};fun close() {} }
+internal class MagnifierRayDrag { fun clear() {} }
+internal class RetainedSurfaceShapes(maxEntries:Int,maxBytes:Long) { fun retain(shape:SurfaceEntity.Shape) {} }
+''' + kotlin_body("MagnifierResources.kt").replace('@android.annotation.SuppressLint("RestrictedApi")','') + '''
 
 class Port(val calls:MutableList<String>):NativeVideoPort{
     override fun detachProducer(){calls.add("producer")}
@@ -34,6 +61,22 @@ fun main(){
     check(allocator.state==NativeSurfaceState.TextureInit)
     var duplicateRan=false
     check(runCatching{allocator.allocate{duplicateRan=true}}.isFailure && !duplicateRan)
+    lines.clear()
+    val order=mutableListOf<String>()
+    var retirement:(()->Unit)?=null
+    val resources=MagnifierResources(true){_,unparent->order.add("queued");retirement=unparent}
+    val surface=resources.lifecycle.allocate{SurfaceEntity()}
+    resources.entity=surface
+    check(resources.lifecycle.textureSettled() && resources.lifecycle.attachProducer() && resources.lifecycle.attachInput())
+    resources.stream=WindowCapturePool.Lease{order.add("producer")}
+    resources.curvedInput=CurvedMonitorInput{order.add("input")}
+    resources.countRetired={retained->check(retained);order.add("geometry")}
+    resources.detachSurface(queueGeometry=true)
+    check(order==listOf("producer","input","queued") && surface.parent!=null)
+    check(resources.entity==null && resources.curvedInput==null && resources.stream==null)
+    check(resources.lifecycle.state==NativeSurfaceState.Released)
+    checkNotNull(retirement).invoke()
+    check(order==listOf("producer","input","queued","geometry") && surface.parent==null)
     lines.clear()
     val s=NativeSurfaceLifecycle{NativeTag("pane:1",generation=1)}
     check(!s.attachProducer() && !s.attachInput() && !s.present() && !s.retire(Port(mutableListOf())))

@@ -1,0 +1,102 @@
+package dev.floatdesk.client
+
+import androidx.xr.scenecore.Entity
+import androidx.xr.scenecore.InputEvent
+import androidx.xr.scenecore.InteractableComponent
+import androidx.xr.scenecore.SurfaceEntity
+import dev.floatdesk.client.media.VideoCompositor
+import dev.floatdesk.client.net.WindowCapturePool
+
+@android.annotation.SuppressLint("RestrictedApi")
+internal class MagnifierResources(
+    val curved:Boolean,
+    private val queueRetirement:(NativeTag,()->Unit)->Unit,
+):AutoCloseable{
+    var countRetired:((Boolean)->Unit)?=null
+    var entity:SurfaceEntity?=null;var stream:WindowCapturePool.Lease?=null
+    var journalKey="pane";var journalOwner=0L;var journalChild=0L;var surfaceGeneration=0
+    fun tag()=NativeTag(journalKey,journalOwner,journalChild,surfaceGeneration,curved)
+    val lifecycle=NativeSurfaceLifecycle(::tag)
+    fun show(target:Entity,role:String,value:Boolean){if(role=="video" && !value)lifecycle.hide();NativeJournal.enabled(tag(),role,value){target.setEnabled(value)}}
+    fun closeStream(){val lease=stream ?: return;stream=null;NativeJournal.native(tag(),"producer-detach","source=capture"){lease.close()};lifecycle.producerDetached()}
+    var mirrorRenderer:VideoCompositor?=null
+    fun detachMirror(){
+        val renderer=mirrorRenderer ?: return
+        mirrorRenderer=null
+        NativeJournal.native(tag(),"producer-detach","source=mirror"){renderer.mirrors(emptyList())}
+        renderer.flushOutputs()
+        lifecycle.producerDetached()
+    }
+    var flatInput:InteractableComponent?=null
+    var curvedInput:CurvedMonitorInput?=null
+    var mesh:MonitorMesh?=null;var listener:((InputEvent)->Unit)?=null
+    var authoredSize:Pair<Int,Int>?=null
+    var baseGeometry:MagnifiedWindow?=null
+    var rendered:MagnifiedWindow?=null;var pending:MagnifiedWindow?=null
+    var presentationScale=1f;var presentedSphere:MonitorMesh?=null
+    val free=TwoHandState();val freeContacts=mutableMapOf<String,FloatArray>()
+    val corners=PaneCornerResize();var resizing=false;var resizeFactor=1f;var resizeStart:MagnifiedWindow?=null
+    val drag=MagnifierRayDrag();var dragSide:String?=null;var dragHandSide:String?=null;var moving=false;var dragged=false;var oneHandPlaced=false
+    var moveContact:Pair<Float,Float>?=null
+    var moveStarted=0L
+    val hovering=mutableSetOf<String>()
+    val hoverTraceUv=mutableMapOf<String,Pair<Float,Float>?>()
+    var hoverTraceAt=0L
+    val capturedHands=mutableSetOf<String>()
+    var visible=false;var hasFrame=false;var generation=0;val shapes=RetainedSurfaceShapes(128,16L*1024*1024)
+    private var appliedPlacementRevision=0
+    fun applyPlacementRevision(revision:Int){
+        if(revision==appliedPlacementRevision)return
+        appliedPlacementRevision=revision
+        oneHandPlaced=false
+        pending=null
+    }
+    fun clearInteraction(){
+        if(free.busy)free.cancel();freeContacts.clear();capturedHands.clear()
+        hoverTraceUv.clear();hoverTraceAt=0L
+        corners.cancel();drag.clear();dragSide=null;dragHandSide=null;pending=null
+        resizing=false;resizeStart=null;moving=false
+        moveContact=null
+    }
+    fun retain(shape:SurfaceEntity.Shape){shapes.retain(shape)}
+    fun detachSurface(queueGeometry:Boolean=false){
+        val surface=entity
+        entity=null
+        if(surface==null){if(lifecycle.state==NativeSurfaceState.Allocating)lifecycle.allocationFailed()}
+        else lifecycle.retire(object:NativeVideoPort{
+            override fun detachProducer(){closeStream();detachMirror()}
+            override fun detachInput(){curvedInput?.detach();curvedInput=null;if(!surface.isDisposed)flatInput?.let{surface.removeComponent(it)}}
+            // Retained, not disposed: the scene may still reference the material.
+            override fun releaseGeometry(){
+                val retiredTag=tag()
+                val countRetired=countRetired
+                this@MagnifierResources.countRetired=null
+                if(surface.isDisposed){
+                    countRetired?.invoke(false)
+                    return
+                }
+                show(surface,"video",false)
+                val unparent={
+                    val retained=!surface.isDisposed
+                    if(retained)NativeJournal.native(retiredTag,"unparent","target=video entity=${System.identityHashCode(surface)}"){surface.parent=null}
+                    countRetired?.invoke(retained)
+                    Unit
+                }
+                if(queueGeometry)queueRetirement(retiredTag,unparent) else unparent()
+            }
+        })
+        curvedInput?.detach();curvedInput=null
+        flatInput=null
+        listener=null
+        rendered=null
+        baseGeometry=null
+        mesh=null
+        hasFrame=false
+    }
+    override fun close(){
+        detachMirror();clearInteraction();visible=false;generation++
+        closeStream()
+        corners.close()
+        detachSurface(queueGeometry=true)
+    }
+}

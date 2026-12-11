@@ -10,7 +10,6 @@ root = Path(__file__).parents[1] / 'app/src/main/java/dev/floatdesk/client'
 panel = (root / 'WindowMagnifierPanel.kt').read_text()
 assert 'entity.shape=' not in panel.replace(' ', '')
 assert 'resources.curvedInput?.entity ?: resources.entity' in panel
-assert 'curvedInput?.detach()' in panel
 assert panel.count('.updateGeometry(') == 1
 assert 'forSphericalAperture' in panel
 assert 'transparentFit=sphericalFit' in panel

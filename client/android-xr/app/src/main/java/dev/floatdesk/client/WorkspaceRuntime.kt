@@ -639,6 +639,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         var lastCursorTrace:CursorLocation?=null
         var lastCursorTraceAt=0L
         val mouseDragBeam=MouseDragBeam()
+        var dragReleasedAt=0L
+        var dragReleasedTarget:PointerTarget?=null
         val lastMouseContact=mutableMapOf<String,Int>()
         var lastFocusGate="<initial>"
         val handMouseAim=HandMouseAim()
@@ -1345,6 +1347,17 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 val hostPoint = target?.hostPoint(connection::desktopPoint)
                 if(dragEdge || mouse.dragging){
                     Log.i("FloatdeskDrag","dispatch down=${mouse.dragging} edge=$dragEdge sample_ms=${frame.at} aim_ms=${handTracking.nowMs} path=$mouseAimPath aim=${mouseAim?.u},${mouseAim?.v} target=${target?.u},${target?.v} host=${hostPoint?.first},${hostPoint?.second} key=${target?.spaceKey}")
+                }
+                if(dragEdge){
+                    dragReleasedAt=frame.at
+                    dragReleasedTarget=target.takeUnless{mouse.dragging}
+                    if(!mouse.dragging && target!=null && target.spaceKey!="desktop")handMouseAim.releaseDrag(handTracking.nowMs)
+                }else if(target!=null && hostPoint!=null){
+                    dragReleasedTarget?.let{previous->
+                        if(frame.at-dragReleasedAt<=1000L)
+                            Log.i("Floatdesk","drag post-release delay_ms=${frame.at-dragReleasedAt} previous=${previous.spaceKey}:${previous.u},${previous.v} next=${target.spaceKey}:${target.u},${target.v} path=$mouseAimPath host=${hostPoint.first},${hostPoint.second}")
+                        dragReleasedTarget=null
+                    }
                 }
                 if(target!=null && hostPoint!=null){
                     connection.movePointer(target.monitor,hostPoint.first,hostPoint.second,mouse.dragging,target.spaceKey)

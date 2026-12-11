@@ -32,6 +32,12 @@ fun main() {
  check(resolveHandAim(true,true,handTarget.copy(),200L).target==null)
  check(resolveHandAim(false,false,null,210L).target==null)
  check(resolveHandAim(true,true,handTarget,220L).path=="native")
+ check(resolveHandAim(true,false,null,230L).target===handTarget)
+ handAim.releaseDrag(231L)
+ check(resolveHandAim(true,false,null,235L).target==null)
+ val fresh=handAim.resolve(true,false,PointerMode.HAND,null,mapOf("LEFT" to handTarget),240L,1f,FloatArray(3),
+    {floatArrayOf(0f,0f,-.5f)},{handSurface},{_,_->handSurface.pose.position},{_,_->236L},{_,_,_->null})
+ check(fresh.target===handTarget)
  val shellOutput=DesktopOutput("DP-2",1000,800,-1000,0,false,false,0,emptyList())
  val shellLeft=DesktopWindow(43L,-1000,0,40,800,panel=true)
  val shellTop=DesktopWindow(44L,-1000,0,1000,40,panel=true)

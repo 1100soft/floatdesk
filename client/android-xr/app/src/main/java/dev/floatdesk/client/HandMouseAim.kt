@@ -20,6 +20,9 @@ internal class HandMouseAim {
     private data class Anchor(val target:PointerTarget,val hand:FloatArray,val eye:FloatArray,val contact:FloatArray)
     private var anchor:Anchor?=null
     private var anchorAt=0L
+    private var releasedAt:Long?=null
+    fun releaseDrag(now:Long) { releasedAt=now }
+
     var side:String?=null
         private set
 
@@ -40,13 +43,17 @@ internal class HandMouseAim {
     ):MouseAimResult {
         if(!enabled){
             anchor=null
+            releasedAt=null
             return MouseAimResult(null)
         }
         if(!engaged){
             if(now-anchorAt>180L)anchor=null
+            val release=releasedAt
             val selected=hands.entries.takeIf{mode==PointerMode.HAND}
+                ?.filter{(hand,target)->release==null || hand!=side || (eventTime(hand,target) ?: 0L)>release}
                 ?.maxByOrNull{(side,target)->eventTime(side,target) ?: 0L}
                 ?: return MouseAimResult(null)
+            releasedAt=null
             val hand=wrist(selected.key)
             if(hand!=null && eye!=null){
                 worldContact(selected.key,selected.value)?.let{contact->

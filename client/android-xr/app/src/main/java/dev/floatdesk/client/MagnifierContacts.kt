@@ -1,5 +1,7 @@
 package dev.floatdesk.client
 
+import dev.floatdesk.client.workspace.WorkspaceFile
+
 /** One owner per pointer. Disposing an old pane must not clear a newer pane's hover. */
 internal class MagnifierContacts(private val points:MutableMap<String,Pair<Float,Float>> = linkedMapOf()):Map<String,Pair<Float,Float>> by points {
     private val owners=mutableMapOf<String,String>()
@@ -23,6 +25,18 @@ internal class MagnifierContacts(private val points:MutableMap<String,Pair<Float
 /** Presentation and hit routing share this policy, including pinned panes. */
 internal fun magnifierSurfacesAllowed(enabled:Boolean,sceneActive:Boolean,workspaceOpen:Boolean)=enabled && sceneActive && !workspaceOpen
 
+
+internal fun workspacePaneIncluded(
+    key:String,
+    workspace:WorkspaceFile,
+    sceneActive:Boolean,
+    displaysOpen:Boolean,
+):Boolean=when{
+    key=="reference"->workspace.desktopReference
+    key.startsWith("menu:")->sceneActive && !displaysOpen
+    key.startsWith("shell:")->magnifierSurfacesAllowed(workspace.magnifySystemPanels,sceneActive,displaysOpen)
+    else->workspace.magnifyWindow && workspace.fixedMagnifiers.any{it.id==key}
+}
 
 /** Resolve the nearest visible support pane, retaining the first valid eye contact per pane. */
 internal fun foregroundPaneGaze(

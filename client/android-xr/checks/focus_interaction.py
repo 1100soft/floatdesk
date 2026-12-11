@@ -103,6 +103,14 @@ fun main() {
     val nativeContact=transformPoint(cursorPose,mesh?.project(local,onTriangles=true) ?: local)
     check(distance(magnifierCursorPoint(letterboxed,uv.first,uv.second),nativeContact)<.0001f)
  }
+ val overlappingMagnifier=cursorPane.copy(pose=Pose(floatArrayOf(0f,-.5f,-1.6f)))
+ val overlapHand=floatArrayOf(-.24f,-.28f,-.48f)
+ val topContact=tallAperture.project(floatArrayOf(.08f,.69f,0f),onTriangles=true)
+ val topRay=overlapHand to subtract(transformPoint(overlappingMagnifier.pose,topContact),overlapHand)
+ val visibleTop=surfaceInputHit(topRay,overlappingMagnifier.pose,overlappingMagnifier.width,
+    overlappingMagnifier.height,overlappingMagnifier.mesh)!!
+ check(distance(visibleTop,topContact)<.0001f)
+ check(sphericalPanePoint(overlappingMagnifier,tallAperture,visibleTop)!!.second.second<.05f)
  var lastVertical=1.01f
  for(step in 0..20){
     val v=.98f-step*.048f

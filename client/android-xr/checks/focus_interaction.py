@@ -238,6 +238,11 @@ fun main() {
     val largePopup=MagnifiedWindow(71,Pose(floatArrayOf(.7f,.3f,-1.1f)),1.4f,1.3f,400,350,
         spherical=curved,mesh=if(curved)MonitorMesh(1.4f,1.3f,floatArrayOf(-.7f,-.3f,1.1f)) else null)
     val foreground=foregroundMagnifierPopup(popupOwner,largePopup,popupEye,2f)
+    val closerOwner=popupOwner.copy(pose=Pose(floatArrayOf(0f,0f,-.5f)),mesh=null)
+    val shellForeground=foregroundMagnifierPopup(listOf(popupOwner,closerOwner),largePopup,popupEye,2f)
+    check(distance(shellForeground.pose.position,popupEye.position)<.5f)
+    check(distance(normalize3(shellForeground.pose.position),normalize3(largePopup.pose.position))<1e-5f)
+
     val ownerNear=if(curved)minOf(paneFrontRadius(popupOwner,popupEye),
         popupOwner.mesh!!.canvasNearDistance(viewerInMonitor(popupEye.position,popupOwner.pose.position,popupOwner.pose.rotation)))
         else paneFrontRadius(popupOwner,popupEye)

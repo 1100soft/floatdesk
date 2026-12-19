@@ -103,7 +103,10 @@ internal fun WorkspaceShellPanels(
             freeManipulation=workspace().layoutModeActive && live.panel,
             topologyKey="shell:${live.id}",projectionMode=workspace().sphericalWarp,transientSurface=!live.panel,
             previewBounds=row?.takeUnless{it.panel},placementViewer=workspace().cursorMapReference.takeIf{live.panel},
-            placementRevision=layoutPlacementRevision,showFrame=false)
+            placementRevision=layoutPlacementRevision,showFrame=false,
+            foregroundBelowKeys=if(live.panel)emptySet() else
+                workspace().fixedMagnifiers.map{it.id}.toSet()+"reference"+
+                    shellRows.filter{it.panel}.map{"shell:${it.id}"})
     }}
     return renderedSystem
 }

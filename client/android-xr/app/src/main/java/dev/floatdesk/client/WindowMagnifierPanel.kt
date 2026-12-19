@@ -20,8 +20,9 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
     pinned:Boolean,viewer:java.util.concurrent.atomic.AtomicReference<dev.floatdesk.client.workspace.Pose?>,
     units:()->Float,tracking:GrabTracking,submittedSurfaces:SubmittedSurfaces,
     onReady:()->Unit,onError:(String)->Unit,onHover:(String,Pair<Float,Float>?,FloatArray?)->Unit,
-    onPlacement:(MagnifiedWindow,Boolean)->Unit,onMoving:(Boolean)->Unit,onPointerHover:(hands:Boolean,gaze:Boolean)->Unit={_,_->},captureId:Long?=null,regionId:Long?=null,allowManipulation:Boolean=true,showFrame:Boolean=true,topologyKey:String?=null,receiveInput:Boolean=true,projectFrame:Boolean=true,freeManipulation:Boolean=false,desktopMirror:Boolean=false,mirrorOverlay:(()->VideoAim)?=null,projectionMode:Boolean=window?.spherical==true,transientSurface:Boolean=false,retainLastFrame:Boolean=false,savedPaneSize:Pair<Float,Float>?=null,previewBounds:dev.floatdesk.client.net.DesktopWindow?=null,placementViewer:dev.floatdesk.client.workspace.Pose?=null,placementRevision:Int=0,companionOwnerId:Long?=null,foregroundOwnerKey:String?=null){
+    onPlacement:(MagnifiedWindow,Boolean)->Unit,onMoving:(Boolean)->Unit,onPointerHover:(hands:Boolean,gaze:Boolean)->Unit={_,_->},captureId:Long?=null,regionId:Long?=null,allowManipulation:Boolean=true,showFrame:Boolean=true,topologyKey:String?=null,receiveInput:Boolean=true,projectFrame:Boolean=true,freeManipulation:Boolean=false,desktopMirror:Boolean=false,mirrorOverlay:(()->VideoAim)?=null,projectionMode:Boolean=window?.spherical==true,transientSurface:Boolean=false,retainLastFrame:Boolean=false,savedPaneSize:Pair<Float,Float>?=null,previewBounds:dev.floatdesk.client.net.DesktopWindow?=null,placementViewer:dev.floatdesk.client.workspace.Pose?=null,placementRevision:Int=0,companionOwnerId:Long?=null,foregroundOwnerKey:String?=null,foregroundBelowKeys:Set<String> = emptySet()){
     val readyNow=rememberUpdatedState(onReady);val errorNow=rememberUpdatedState(onError);val hoverNow=rememberUpdatedState(onHover)
+    val foregroundBelowNow=rememberUpdatedState(foregroundBelowKeys)
     val topologyNow=rememberUpdatedState(topologyKey)
     val placementViewerNow=rememberUpdatedState(placementViewer)
     val placementRevisionNow=rememberUpdatedState(placementRevision)
@@ -74,7 +75,9 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
         val projectionEye=placementViewerNow.value ?: initialViewer
         fun fitForeground(frame:MagnifiedWindow,eye:dev.floatdesk.client.workspace.Pose,previous:MagnifiedWindow?=null):MagnifiedWindow {
             val owner=foregroundOwnerKey?.let(submittedSurfaces::pane)?.geometry
+            val below=foregroundBelowNow.value
             return when {
+                below.isNotEmpty()->foregroundMagnifierPopup(below.mapNotNull{submittedSurfaces.pane(it)?.geometry},frame,eye,tracking.desktopSphereRadius)
                 owner!=null->foregroundMagnifierPopup(owner,frame,eye,tracking.desktopSphereRadius)
                 companionOwnerId!=null || resources.oneHandPlaced->frame
                 else->placePaneInsideDesktop(frame,eye,tracking.desktopSphereRadius,previous)
@@ -82,7 +85,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
         }
         fun requestPlacement(window:MagnifiedWindow):MagnifiedWindow {
             val frame=if(projectFrame)magnifierFrame(window,window,projectionEye,units(),true)else projectPaneAtPlacement(window,window,projectionEye,true)
-            return if(foregroundOwnerKey!=null)fitForeground(frame,projectionEye)
+            return if(foregroundOwnerKey!=null || foregroundBelowNow.value.isNotEmpty())fitForeground(frame,projectionEye)
                 else if(companionOwnerId!=null)frame else placePaneInsideDesktop(frame,projectionEye,tracking.desktopSphereRadius)
         }
         fun usesChildAperture(requested:MagnifiedWindow)=usesRetainedPaneAperture(
@@ -517,10 +520,10 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 val presented=fitForeground(frame,projectionEye,prior)
                 val nativeSphere=baseCanvas?.mesh ?: target.mesh?.takeUnless{it.planar}
                 val layerScale=when{
-                    nativeSphere!=null && (resources.oneHandPlaced || childAperture || foregroundOwnerKey!=null)->
+                    nativeSphere!=null && (resources.oneHandPlaced || childAperture || foregroundOwnerKey!=null || foregroundBelowNow.value.isNotEmpty())->
                         retainedPaneDepthScale(presented.pose,projectionEye,nativeSphere)
                     fixedCanvas!=null->retainedDesktopClearanceScale(presented,fixedCanvas,tracking.desktopSphereRadius)
-                    foregroundOwnerKey!=null->presented.width/target.width
+                    foregroundOwnerKey!=null || foregroundBelowNow.value.isNotEmpty()->presented.width/target.width
                     else->1f
                 }
                 val scaleChanged=kotlin.math.abs(layerScale-resources.presentationScale)>.001f
@@ -533,7 +536,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 val placedSphere=resources.presentedSphere ?: nativeSphere
                 val actualPose=when{
                     placedSphere==null->presented.pose
-                    foregroundOwnerKey!=null || baseCanvas!=null && (presented.anchoredPlacement || childAperture)->aimRetainedPaneSphere(presented.pose,placedSphere,projectionEye)
+                    foregroundOwnerKey!=null || foregroundBelowNow.value.isNotEmpty() || baseCanvas!=null && (presented.anchoredPlacement || childAperture)->aimRetainedPaneSphere(presented.pose,placedSphere,projectionEye)
                     baseCanvas!=null || resources.oneHandPlaced->centerPaneSphere(presented.pose,placedSphere,projectionEye)
                     else->presented.pose
                 }

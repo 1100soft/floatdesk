@@ -546,14 +546,21 @@ internal fun stickyMagnifier(owner:MagnifiedWindow,source:DesktopWindow,popup:De
 internal fun foregroundMagnifierPopup(
     owner:MagnifiedWindow,popup:MagnifiedWindow,viewer:Pose,desktopRadius:Float?,
 ):MagnifiedWindow{
-    val ownerOrigin=distance(owner.pose.position,viewer.position)
-    val ownerFront=paneFrontRadius(owner,viewer)
-    val nativeCanvasNear=owner.mesh?.takeUnless{it.planar}?.canvasNearDistance(
-        viewerInMonitor(viewer.position,owner.pose.position,owner.pose.rotation))
-        ?.takeIf{it>.02f*owner.units} ?: ownerFront
-    // A transparent canvas can sort as a whole. Put the child ahead of its
-    // full bounds as well as the visible aperture's triangle depth.
-    val ownerRadius=minOf(ownerFront,nativeCanvasNear,ownerOrigin).takeIf{it>.02f*owner.units}
+    return foregroundMagnifierPopup(listOf(owner),popup,viewer,desktopRadius)
+}
+
+internal fun foregroundMagnifierPopup(
+    owners:List<MagnifiedWindow>,popup:MagnifiedWindow,viewer:Pose,desktopRadius:Float?,
+):MagnifiedWindow{
+    val ownerRadius=owners.mapNotNull{owner->
+        val ownerOrigin=distance(owner.pose.position,viewer.position)
+        val ownerFront=paneFrontRadius(owner,viewer)
+        val nativeCanvasNear=owner.mesh?.takeUnless{it.planar}?.canvasNearDistance(
+            viewerInMonitor(viewer.position,owner.pose.position,owner.pose.rotation))
+            ?.takeIf{it>.02f*owner.units} ?: ownerFront
+        // A transparent canvas may sort by its full bounds.
+        minOf(ownerFront,nativeCanvasNear,ownerOrigin).takeIf{it>.02f*owner.units}
+    }.minOrNull()
     val radius=listOfNotNull(ownerRadius,desktopRadius?.takeIf{it.isFinite() && it>0f}).minOrNull()
     return placePaneInsideDesktop(popup,viewer,radius)
 }

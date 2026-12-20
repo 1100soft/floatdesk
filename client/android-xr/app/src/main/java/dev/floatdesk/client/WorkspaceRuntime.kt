@@ -1165,42 +1165,10 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                         val inToolbar=toolbarUi.hovered || toolbarUi.gridHovered
                         val heldAimSide=handMouseAim.side.takeIf{workspace.handMouseActive && (mouseGestures.engaged || mouseReleasedThisTick)}
                         val dragHand=windowGrab.handSide
-                        val aimingHands=if(show)(contactsNow.keys+magnifierHands.keys+listOfNotNull(heldAimSide,dragHand)) else emptySet()
-                        val eye=handTracking.points["VIEWER"] ?: handTracking.points["HEAD"]
-                        val desktop=desktopSubmissions[0]
-                        val rays=aimingHands.mapNotNull{side->
-                            val origin=grips[side] ?: return@mapNotNull null
-                            val key=magnifierHands.paneKey(side)
-                            val pane=visibleMagnifiers.firstOrNull{it.first==key}?.second
-                            val contact=if(side==dragHand){
-                                val ref=submittedReference ?: return@mapNotNull null
-                                val hit=heldDragContact?.second ?: return@mapNotNull null
-                                val bounded=hit.copy(u=hit.u.coerceIn(0f,1f),v=hit.v.coerceIn(0f,1f))
-                                transformPoint(ref.pose,pointerSurfacePoint(bounded,ref.width,ref.height,ref.mesh))
-                            }else if(side==heldAimSide){
-                                heldBeamContact ?: return@mapNotNull null
-                            }else if(pane!=null){
-                                magnifierHands.beamContact(side) ?: return@mapNotNull null
-                            }else{
-                                val hit=contactsNow[side] ?: return@mapNotNull null
-                                if(inToolbar && pointerControl.departed(side))return@mapNotNull null
-                                desktopContact(hit) ?: return@mapNotNull null
-                            }
-                            val unit=handTracking.unitsPerMeter
-                            if(pane!=null && side!=heldAimSide && side!=dragHand){
-                                val desktopRange=handTracking.desktopSphereRadius
-                                val desktopDepth=if(eye!=null && desktop!=null &&
-                                    (desktopRange==null || distance(contact,eye)>desktopRange))
-                                    surfaceRayDistance(desktop.pose,desktop.width,desktop.height,desktop.mesh,eye,subtract(contact,eye))
-                                    else null
-                                side to (origin to visiblePaneBeamContact(contact,eye,unit,desktopDepth))
-                            }else{
-                                val desktopRange=handTracking.desktopSphereRadius
-                                val endpoint=visibleGrabContact(contact,eye,unit)
-                                side to (foregroundGuidePoint(origin,eye,unit,desktopRange) to
-                                    foregroundGuidePoint(endpoint,eye,unit,desktopRange))
-                            }
-                        }.toMap()
+                        val rays=workspaceAimRays(show,inToolbar,contactsNow,grips,magnifierHands,
+                            visibleMagnifiers,desktopSubmissions,submittedReference,heldDragContact?.second,
+                            heldAimSide,heldBeamContact,dragHand,handTracking.unitsPerMeter,
+                            handTracking.desktopSphereRadius,pointerControl::departed)
                         renderer.updateRays(root,rays,handTracking.unitsPerMeter,true)
                     }
                     redrawAim.set(draw)

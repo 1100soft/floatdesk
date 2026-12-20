@@ -9,7 +9,7 @@ topology=body('CursorTopology.kt')+'\n'
 surface_hit=body('SurfaceHit.kt').replace('dev.floatdesk.client.workspace.Pose','Pose')+'\n'
 workspace=body('workspace/WorkspaceModel.kt')
 metadata=body('net/WorkspaceInfo.kt')+'\n'
-code='import kotlin.math.*\n'+body('MonitorMesh.kt')+surface_hit+body('PointerControl.kt')+body('PinchPolicy.kt')+body('MouseGestures.kt')+body('FocusRect.kt')+body('FocusInteraction.kt')+body('WorkspaceInputGate.kt')+workspace+body('workspace/DeskLayout.kt')+body('workspace/WorkspacePlacement.kt')+body('workspace/LayoutRecords.kt')+metadata+body('WindowMagnification.kt')+body('LayoutOrigin.kt')+body('LayoutAdjustment.kt')+body('LayoutGuideInk.kt')+body('WindowInteraction.kt').replace('dev.floatdesk.client.workspace.MonitorPlacement','MonitorPlacement')+body('WindowToolbarState.kt')+body('WindowMenuLayout.kt')+topology+body('VideoGeometry.kt')+body('MagnifierContacts.kt')+body('BoundedHistory.kt')+body('RenderPolicy.kt')+body('net/WindowCaptureRetry.kt')+body('net/WindowCaptureFormat.kt').replace('dev.floatdesk.client.RenderPolicy','RenderPolicy')+body('PoseMath.kt')+'\n'+kotlin_body('SubmittedDesktop.kt')+kotlin_body('DesktopSurfaceInteraction.kt')+kotlin_body('WorkspaceFocusFraming.kt')+kotlin_body('SubmittedSurfaces.kt')+kotlin_body('media/ScreenPresentation.kt').replace('dev.floatdesk.client.FocusRect','FocusRect')+kotlin_body('NativePaneReuse.kt')+kotlin_body('RetainedPaneAperture.kt')+kotlin_body('CompanionPanePlacement.kt')+kotlin_body('HandMouseAim.kt')+kotlin_body('MagnifierPointerRouting.kt')+kotlin_body('ShellPanelPlacement.kt')+kotlin_body('SupportResetInputs.kt')+kotlin_body('ToolbarAnchor.kt')+kotlin_body('FocusOverlay.kt')+kotlin_body('DesktopTypingOverlay.kt')+kotlin_body('media/VideoAim.kt')+kotlin_body('WorkspaceVideoOverlays.kt')+r'''
+code='import kotlin.math.*\n'+body('MonitorMesh.kt')+surface_hit+body('PointerControl.kt')+body('PinchPolicy.kt')+body('MouseGestures.kt')+body('FocusRect.kt')+body('FocusInteraction.kt')+body('WorkspaceInputGate.kt')+workspace+body('workspace/DeskLayout.kt')+body('workspace/WorkspacePlacement.kt')+body('workspace/LayoutRecords.kt')+metadata+body('WindowMagnification.kt')+body('LayoutOrigin.kt')+body('LayoutAdjustment.kt')+body('LayoutGuideInk.kt')+body('WindowInteraction.kt').replace('dev.floatdesk.client.workspace.MonitorPlacement','MonitorPlacement')+body('WindowToolbarState.kt')+body('WindowMenuLayout.kt')+topology+body('VideoGeometry.kt')+body('MagnifierContacts.kt')+body('BoundedHistory.kt')+body('RenderPolicy.kt')+body('net/WindowCaptureRetry.kt')+body('net/WindowCaptureFormat.kt').replace('dev.floatdesk.client.RenderPolicy','RenderPolicy')+body('PoseMath.kt')+'\n'+kotlin_body('SubmittedDesktop.kt')+kotlin_body('DesktopSurfaceInteraction.kt')+kotlin_body('WorkspaceFocusFraming.kt')+kotlin_body('SubmittedSurfaces.kt')+kotlin_body('media/ScreenPresentation.kt').replace('dev.floatdesk.client.FocusRect','FocusRect')+kotlin_body('NativePaneReuse.kt')+kotlin_body('RetainedPaneAperture.kt')+kotlin_body('CompanionPanePlacement.kt')+kotlin_body('HandMouseAim.kt')+kotlin_body('MagnifierPointerRouting.kt')+kotlin_body('ShellPanelPlacement.kt')+kotlin_body('SupportResetInputs.kt')+kotlin_body('ToolbarAnchor.kt')+kotlin_body('FocusOverlay.kt')+kotlin_body('DesktopTypingOverlay.kt')+kotlin_body('media/VideoAim.kt')+kotlin_body('WorkspaceVideoOverlays.kt')+kotlin_body('GrabGuide.kt')+kotlin_body('WorkspaceAimRays.kt')+r'''
 fun main() {
  val spaced=ScreenPresentation(floatArrayOf(0f,0f,.5f,1f,.5f,0f,1f,1f),.1f,FocusRect(0f,0f,200f,100f))
  val frame=SubmittedDesktop(Pose(),2f,1f,null,spaced)
@@ -117,6 +117,25 @@ fun main() {
  check(referenceVideoAim(true,referenceContacts,referenceHover,spaced).segments.contentEquals(outline.segments))
  check(referenceVideoAim(false,referenceContacts,referenceHover,spaced).segments.isEmpty())
  check(referenceVideoAim(true,emptyMap(),referenceHover,spaced).segments.isEmpty())
+ val beamHands=MagnifierContacts()
+ val beamGrips=mapOf("LEFT" to floatArrayOf(0f,0f,-.2f),"VIEWER" to FloatArray(3))
+ val beamContacts=mapOf("LEFT" to PointerTarget(0,.5f,.5f,FloatArray(3)))
+ val beamDesktop=mapOf(0 to overlayDesktop)
+ val beamPane=MagnifiedWindow(42L,Pose(floatArrayOf(0f,0f,-.6f)),.5f,.5f,500,500)
+ fun rays(show:Boolean=true,toolbar:Boolean=false,held:String?=null,heldPoint:FloatArray?=null,
+          drag:String?=null,dragHit:PointerTarget?=null,desktops:Map<Int,SubmittedDesktop> = beamDesktop)=
+    workspaceAimRays(show,toolbar,beamContacts,beamGrips,beamHands,listOf("reference" to beamPane),
+       desktops,beamPane,dragHit,held,heldPoint,drag,1f,null){true}
+ check(abs(rays().getValue("LEFT").second[2]+.992f)<.00001f)
+ check(rays(show=false).isEmpty() && rays(toolbar=true).isEmpty() && rays(desktops=emptyMap()).isEmpty())
+ val heldPoint=floatArrayOf(0f,0f,-.4f)
+ check(abs(rays(held="LEFT",heldPoint=heldPoint).getValue("LEFT").second[2]+.396f)<.00001f)
+ beamHands.update("reference","LEFT",.5f to .5f,42L,beamContact=floatArrayOf(.2f,0f,-1.5f))
+ val clearBeam=rays().getValue("LEFT").second
+ check(clearBeam[2]>-1f && abs(clearBeam[0]/clearBeam[2]+.2f/1.5f)<.00001f)
+ val dragBeam=rays(drag="LEFT",dragHit=PointerTarget(0,1.5f,.5f,FloatArray(3),"reference")).getValue("LEFT").second
+ check(abs(dragBeam[0]/dragBeam[2]+.25f/.6f)<.00001f)
+
 
 
 

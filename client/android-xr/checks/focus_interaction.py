@@ -9,7 +9,20 @@ topology=body('CursorTopology.kt')+'\n'
 surface_hit=body('SurfaceHit.kt').replace('dev.floatdesk.client.workspace.Pose','Pose')+'\n'
 workspace=body('workspace/WorkspaceModel.kt')
 metadata=body('net/WorkspaceInfo.kt')+'\n'
-code='import kotlin.math.*\n'+body('MonitorMesh.kt')+surface_hit+body('PointerControl.kt')+body('PinchPolicy.kt')+body('MouseGestures.kt')+body('FocusRect.kt')+body('FocusInteraction.kt')+body('WorkspaceInputGate.kt')+workspace+body('workspace/DeskLayout.kt')+body('workspace/WorkspacePlacement.kt')+body('workspace/LayoutRecords.kt')+metadata+body('WindowMagnification.kt')+body('LayoutOrigin.kt')+body('LayoutAdjustment.kt')+body('LayoutGuideInk.kt')+body('WindowInteraction.kt').replace('dev.floatdesk.client.workspace.MonitorPlacement','MonitorPlacement')+body('WindowToolbarState.kt')+body('WindowMenuLayout.kt')+topology+body('VideoGeometry.kt')+body('MagnifierContacts.kt')+body('BoundedHistory.kt')+body('RenderPolicy.kt')+body('net/WindowCaptureRetry.kt')+body('net/WindowCaptureFormat.kt').replace('dev.floatdesk.client.RenderPolicy','RenderPolicy')+body('PoseMath.kt')+'\n'+kotlin_body('SubmittedDesktop.kt')+kotlin_body('DesktopSurfaceInteraction.kt')+kotlin_body('WorkspaceFocusFraming.kt')+kotlin_body('SubmittedSurfaces.kt')+kotlin_body('media/ScreenPresentation.kt').replace('dev.floatdesk.client.FocusRect','FocusRect')+kotlin_body('NativePaneReuse.kt')+kotlin_body('RetainedPaneAperture.kt')+kotlin_body('CompanionPanePlacement.kt')+kotlin_body('HandMouseAim.kt')+kotlin_body('MagnifierPointerRouting.kt')+kotlin_body('ShellPanelPlacement.kt')+kotlin_body('SupportResetInputs.kt')+kotlin_body('ToolbarAnchor.kt')+kotlin_body('FocusOverlay.kt')+kotlin_body('DesktopTypingOverlay.kt')+kotlin_body('media/VideoAim.kt')+kotlin_body('WorkspaceVideoOverlays.kt')+kotlin_body('GrabGuide.kt')+kotlin_body('WorkspaceAimRays.kt')+r'''
+code='import kotlin.math.*\n'+body('MonitorMesh.kt')+surface_hit+body('PointerControl.kt')+body('PinchPolicy.kt')+body('MouseGestures.kt')+body('FocusRect.kt')+body('FocusInteraction.kt')+body('WorkspaceInputGate.kt')+workspace+body('workspace/DeskLayout.kt')+body('workspace/WorkspacePlacement.kt')+body('workspace/LayoutRecords.kt')+metadata+body('WindowMagnification.kt')+body('LayoutOrigin.kt')+body('LayoutAdjustment.kt')+body('LayoutGuideInk.kt')+body('WindowInteraction.kt').replace('dev.floatdesk.client.workspace.MonitorPlacement','MonitorPlacement')+body('WindowToolbarState.kt')+body('WindowMenuLayout.kt')+topology+body('VideoGeometry.kt')+body('MagnifierContacts.kt')+body('BoundedHistory.kt')+body('RenderPolicy.kt')+body('net/WindowCaptureRetry.kt')+body('net/WindowCaptureFormat.kt').replace('dev.floatdesk.client.RenderPolicy','RenderPolicy')+body('PoseMath.kt')+'\n'+kotlin_body('SubmittedDesktop.kt')+kotlin_body('DesktopSurfaceInteraction.kt')+kotlin_body('WorkspaceFocusFraming.kt')+kotlin_body('SubmittedSurfaces.kt')+kotlin_body('media/ScreenPresentation.kt').replace('dev.floatdesk.client.FocusRect','FocusRect')+kotlin_body('NativePaneReuse.kt')+kotlin_body('RetainedPaneAperture.kt')+kotlin_body('CompanionPanePlacement.kt')+kotlin_body('HandMouseAim.kt')+kotlin_body('MagnifierPointerRouting.kt')+kotlin_body('ShellPanelPlacement.kt')+kotlin_body('SupportResetInputs.kt')+kotlin_body('ToolbarAnchor.kt')+kotlin_body('FocusOverlay.kt')+kotlin_body('DesktopTypingOverlay.kt')+kotlin_body('media/VideoAim.kt')+kotlin_body('WorkspaceVideoOverlays.kt')+kotlin_body('GrabGuide.kt')+kotlin_body('WorkspaceAimRays.kt')+kotlin_body('MouseDragBeam.kt')+kotlin_body('WorkspaceGestureDispatch.kt')+r'''
+internal object Log { fun i(tag:String,message:String) {} }
+internal class GrabTracking { var nowMs=0L;var unitsPerMeter=1f;var pointerHeld=false }
+internal fun WorkspaceFile.monitorAt(index:Int)=layouts[activeLayout]?.getOrNull(index)
+internal class DeskConnection {
+ val events=mutableListOf<String>()
+ val focusBusy=TestValue(false)
+ fun desktopPoint(monitor:Int,u:Float,v:Float)=u to v
+ fun movePointer(monitor:Int,u:Float,v:Float,dragging:Boolean,spaceKey:String){events.add("move:$dragging:$spaceKey")}
+ fun clickPointer(monitor:Int,u:Float,v:Float,button:Int){events.add("click:$button")}
+ fun touchpad(fingers:Int,x:Float,y:Float){events.add("scroll:$fingers")}
+ fun windowAction(id:Long,action:String,move:WindowMove?=null){events.add("window:$action")}
+}
+internal data class TestValue<T>(var value:T)
 fun main() {
  val spaced=ScreenPresentation(floatArrayOf(0f,0f,.5f,1f,.5f,0f,1f,1f),.1f,FocusRect(0f,0f,200f,100f))
  val frame=SubmittedDesktop(Pose(),2f,1f,null,spaced)
@@ -144,6 +157,35 @@ fun main() {
  check(gate().focusReasons(true,false).isEmpty())
  check(gate(reserved=true).windowGrabBlocked)
  check(gate(reserved=true).mouseBlocked(false,false,false))
+ // Run the production dispatch with stubbed host transport, preserving batch edges and reference ownership.
+ val dispatchConnection=DeskConnection()
+ val dispatchTracking=GrabTracking()
+ val dispatchFile=WorkspaceFile(handMouse=true)
+ val dispatchBuffer=PinchFrameBuffer()
+ val dispatchMouse=MouseGestures()
+ val dispatch=WorkspaceGestureDispatch(dispatchConnection,WindowGrabController{PinchThresholds.Default},
+    WindowDragRay(),FocusGestures(),dispatchMouse,HandMouseAim())
+ val dispatchFocus=mutableListOf<FocusTarget>()
+ val dispatchPointer=PointerTarget(0,.5f,.5f,FloatArray(3))
+ val dispatchRef=dispatchPointer.copy(spaceKey="reference")
+ fun dispatchTap(at:Long,reference:Boolean) {
+    val open=mapOf("LEFT" to FingerPinch(.05f,.05f))
+    dispatchBuffer.push(at,open)
+    dispatchBuffer.push(at+1,mapOf("LEFT" to FingerPinch(.001f,.05f)))
+    dispatchBuffer.push(at+2,open)
+    dispatchTracking.nowMs=at+2
+    val contacts=if(reference)mapOf("LEFT" to dispatchRef) else emptyMap()
+    dispatch.dispatch(dispatchBuffer,dispatchTracking,{dispatchFile},{Pose()},gate(),open,
+       MouseAimResult(dispatchPointer.takeUnless{reference}),false,null,
+       if(reference)mapOf("LEFT" to FocusHover(overlayTarget,overlayTarget)) else emptyMap(),contacts,
+       contacts,emptyMap(),null,null,null,{},{dispatchFocus.add(it)},{})
+ }
+ dispatchTap(100,false)
+ check(dispatchConnection.events.count{it=="click:1"}==1 && !dispatchTracking.pointerHeld && dispatchFocus.isEmpty())
+ dispatchConnection.events.clear()
+ dispatchTap(200,true)
+ check(dispatchConnection.events.none{it.startsWith("click:")} && dispatchFocus.single()==overlayTarget && !dispatchTracking.pointerHeld)
+
  check(!gate(reserved=true).mouseBlocked(false,true,false))
  check(gate(hover=true).mouseBlocked(false,true,false))
  check(gate(ambiguous=true).mouseBlocked(false,true,false))

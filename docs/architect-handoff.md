@@ -1,6 +1,6 @@
 # Floatdesk architect handoff
 
-This checkpoint follows `818cae8` and includes the recent magnification, cursor, capture and wake work. Use [XR regression requirements](xr-regression-requirements.md) as the current behavior contract. The older [refactor review](refactor-review-2026-11-16.md) and reliability notes trace earlier decisions, including features that have since changed. [Gesture issues](gesture-issues.md) records the deferred tuning and tracking problems.
+This checkpoint follows `818cae8` and includes the recent magnification, cursor, capture and wake work. Use [XR regression requirements](xr-regression-requirements.md) as the current behavior contract. The older [refactor review](history/refactor-review-2026-11-16.md) and [reliability notes](history/README.md) trace earlier decisions, including features that have since changed. [Gesture issues](gesture-issues.md) records the deferred tuning and tracking problems.
 
 ## What shipped in this checkpoint
 

@@ -29,7 +29,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.xr.arcore.Hand
-import androidx.xr.arcore.HandJointType
 import androidx.xr.arcore.TrackingState
 import androidx.xr.compose.platform.LocalSession
 import androidx.xr.compose.platform.LocalSpatialCapabilities
@@ -176,8 +175,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
     val following = latchedFollow || (holdingFist && !suppressFist)
 
     val grabs = remember { mutableMapOf<Int, TwoHandState>() }
-    val originGrab=remember{LayoutOriginGrab()}
-    var originDownAt by remember{mutableStateOf<Long?>(null)}
+    val originInteraction=remember{WorkspaceOriginInteraction()}
     DisposableEffect(session) {
         session?.scene?.panelClippingConfig=androidx.xr.scenecore.PanelClippingConfig(isDepthTestEnabled=false)
         val current = session
@@ -230,7 +228,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         }
     }
     fun resetDesk() {
-        originGrab.clear()
+        originInteraction.clear()
         magnification.dismiss(SystemClock.uptimeMillis());inPlaceWindow=null
         pendingFocusMonitor=null;pendingFocusWindow=null;focusedDetailWindow=null
         grabs.values.forEach {it.cancel()};pointerControl.clear()
@@ -250,7 +248,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
     }
     fun applyRestoredLayout(restored:WorkspaceFile) {
         pendingFocusMonitor=null;pendingFocusWindow=null;focusedDetailWindow=null
-        grabs.values.forEach{it.cancel()};originGrab.clear();originDownAt=null
+        grabs.values.forEach{it.cancel()};originInteraction.clear();originInteraction.pendingDownAt=null
         systemPlacements.clear();pointerControl.clear()
         workspace=restored
         layoutPlacementRevision++
@@ -273,10 +271,12 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         val viewer=Pose(handTracking.points["VIEWER"]?.copyOf() ?: head.position.copyOf(),head.rotation.copyOf())
         val angles=viewHalfAngles.get()
         grabs.values.forEach{it.cancel()};pointerControl.clear();manipulating=false
-        val fitted=focusDesktopRegion(screen,bounds,viewer,angles[0],angles[1],handTracking.unitsPerMeter,workspace.sphericalWarp,workspace.desktopHome ?: screen.pose)
+        val authored=workspace.unfocusedDesktop ?: screen
+        val fitted=focusDesktopRegion(screen,bounds,viewer,angles[0],angles[1],handTracking.unitsPerMeter,
+            workspace.sphericalWarp,workspace.desktopHome ?: authored.pose,authored)
         if(workspace.layoutOrigin==null || workspace.desktopHome==null)
             workspace=workspace.copy(layoutOrigin=workspace.layoutOrigin ?: screen.pose,desktopHome=workspace.desktopHome ?: screen.pose)
-        workspace=workspace.copy(unfocusedDesktop=workspace.unfocusedDesktop ?: screen).monitorPlaced(index,fitted,store,false)
+        workspace=workspace.copy(unfocusedDesktop=authored).monitorPlaced(index,fitted,store,false)
         focusedDetailWindow=selectedWindow
         gestureNote="";pendingOriginSeat=null;suppressFist=true;followGeneration+=1
         clickView.playSoundEffect(android.view.SoundEffectConstants.CLICK)
@@ -396,7 +396,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                         store.recordLayout(workspace,"enter layout")
                     }
                     val done=action==PalmAction.DONE
-                    grabs.values.forEach{it.cancel()};originGrab.clear();pointerControl.clear();manipulating=false;pendingFocusMonitor=null
+                    grabs.values.forEach{it.cancel()};originInteraction.clear();pointerControl.clear();manipulating=false;pendingFocusMonitor=null
                     toolbarUi.selection.clear();toolbarUi.target=null;toolbarUi.strip=null;toolbarUi.window=null
                     latchedFollow=false
                     connection.cancelGazeFocus()
@@ -528,19 +528,13 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         Log.i("Floatdesk","head source view=${headTracking.hasViewpoint} device=${headTracking.hasDevice}")
         var trackingGuard = TrackingGuard()
         var trackingRecovery = TrackingRecovery()
-        val handQuality=HandTrackingQuality()
-        var lastHandRejection=emptySet<String>()
-        var lastHandOverlap=false
+        val handFrames=WorkspaceHandTracking(current)
         val eyeTracking=WorkspaceEyeTracking(current,context)
         var lastPointerMode: PointerMode? = null
         var lastCursorTrace:CursorLocation?=null
         var lastCursorTraceAt=0L
-        val mouseDragBeam=MouseDragBeam()
-        var dragReleasedAt=0L
-        var dragReleasedTarget:PointerTarget?=null
-        val lastMouseContact=mutableMapOf<String,Int>()
-        var lastFocusGate="<initial>"
         val handMouseAim=HandMouseAim()
+        val gestureDispatch=WorkspaceGestureDispatch(connection,windowGrab,windowDragRay,focusGestures,mouseGestures,handMouseAim)
         val hudGaze=HudGazeRegions(dev.floatdesk.client.workspace.ViewLayers.DiagnosticsDistanceM)
         var inputWasResumed=true
         var fistHeld = 0
@@ -561,7 +555,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 sampledHands.set(emptyList())
                 if(inputWasResumed) {
                     if(pendingOriginSeat==null)pendingOriginSeat="wake"
-                    originGrab.clear();originDownAt=null;manipulating=false
+                    originInteraction.clear();originInteraction.pendingDownAt=null;manipulating=false
                     windowGrab.cancel();windowDragRay.clear();dragProxy=null;toolbarUi.selection.clear();toolbarUi.target=null
                     pinchFrames.drain(SystemClock.uptimeMillis())
                     palmInputEpoch = palmInputEpoch.update(false)
@@ -655,7 +649,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     store.viewerUnitsPerMeter=unitsPerMeter
                     if(!store.hasLayoutHistory())store.recordLayout(workspace,"restore layout")
                     pendingOriginSeat=null
-                    originGrab.clear();originDownAt=null
+                    originInteraction.clear();originInteraction.pendingDownAt=null
                     grabs.values.forEach{it.cancel()};pointerControl.clear()
                     manipulating=false;holdingFist=false;suppressFist=true;followLock=null
                     magnification.dismiss(handTracking.nowMs);inPlaceWindow=null
@@ -698,13 +692,6 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             }else null
             handTracking.desktopSphereRadius=desktopGuideRange
             connection.detailDebug(workspace.viewDetailDebug,workspace.showResources)
-            var anyFist = false
-            var anyOpen = false
-            var palmShown = false
-            val palmCandidates = mutableMapOf<String, PalmPanelState>()
-            val aimPoses=mutableMapOf<String,HandAimPose>()
-            val fingerTips = mutableMapOf<String, FloatArray>()
-            val mouseSamples = mutableMapOf<String,FingerPinch>()
             grips.clear()
             head?.let {
                 grips["HEAD"] = it.translation.toArray()
@@ -722,63 +709,22 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 if(!magnifierViewerReady)magnifierViewerReady=true
             }
             sampledHands.set(hands)
-            val handStates=hands.map { (side,hand)->val state=hand.state.value;Triple(side,state,snapshotHandJoints(state)) }
-            val handSamples=handStates.mapNotNull { (side,state,joints) ->
-                if(state.trackingState!=TrackingState.TRACKING) null else {
-                    val wrist=joints[HandJointType.WRIST];val palm=joints[HandJointType.PALM]
-                    val thumb=joints[HandJointType.THUMB_TIP];val index=joints[HandJointType.INDEX_TIP];val middle=joints[HandJointType.MIDDLE_TIP]
-                    if(wrist==null || palm==null || thumb==null || index==null || middle==null) null else {
-                        val q=wrist.rotation
-                        side to HandTrackingSample(wrist.translation.toArray(),palm.translation.toArray(),thumb.translation.toArray(),
-                            index.translation.toArray(),middle.translation.toArray(),floatArrayOf(q.x,q.y,q.z,q.w))
-                    }
-                }
-            }.toMap()
-            val quality=handQuality.update(handTracking.nowMs,handSamples)
-            val allowed=quality.rejected.isEmpty() && handSamples.isNotEmpty()
-            palmInputEpoch = palmInputEpoch.update(allowed)
-            for(side in quality.rejected) pointerControl.rejectHand(side)
-            if(quality.rejected!=lastHandRejection || quality.overlapping!=lastHandOverlap) {
-                Log.i("Floatdesk","hand quality rejected=${quality.rejected} overlap=${quality.overlapping} owner=${quality.continuousOwner} reasons=${quality.reasons}")
-                lastHandRejection=quality.rejected;lastHandOverlap=quality.overlapping
+            val handFrame=handFrames.sample(hands,root,perceived,tick % 100 == 0,panelHand,
+                workspace.pinchThresholds,handTracking){allowed,quality->
+                palmInputEpoch=palmInputEpoch.update(allowed)
+                for(side in quality.rejected)pointerControl.rejectHand(side)
             }
-            var tracking = 0
-            var rawTracking = 0
-            for ((side,state,joints) in handStates) {
-                if(state.trackingState==TrackingState.TRACKING) rawTracking++
-                if(side in quality.rejected || side !in handSamples) continue
-                if (state.trackingState == TrackingState.TRACKING) {
-                    joints[HandJointType.WRIST]?.let { pose ->
-                        val q=pose.rotation
-                        aimPoses[side]=HandAimPose(pose.translation.toArray(),floatArrayOf(q.x,q.y,q.z,q.w))
-                    }
-                    val thumb = joints[HandJointType.THUMB_TIP]?.translation
-                    val index = joints[HandJointType.INDEX_TIP]?.translation
-                    val middle = joints[HandJointType.MIDDLE_TIP]?.translation
-                    if(thumb != null && index != null && middle != null) {
-                        val q=perceived?.rotation
-                        val quaternion=if(q==null) floatArrayOf(0f,0f,0f,1f) else floatArrayOf(q.x,q.y,q.z,q.w)
-                        mouseSamples[side]=FingerPinch(distance(thumb,index),distance(thumb,middle),
-                            (joints[HandJointType.PALM]?.translation ?: joints[HandJointType.WRIST]?.translation)?.toArray(),rotateVector(quaternion,1f,0f,0f),rotateVector(quaternion,0f,1f,0f))
-                    }
-                    if (thumb != null && index != null) {
-                        if (workspace.pinchThresholds.indexClosed(side,distance(thumb,index))) handTracking.pinched.add(side)
-                        grips[side] = deskPose(current, root, androidx.xr.runtime.math.Pose((thumb + index) * 0.5f)).translation.toArray()
-                        fingerTips[side] = deskPose(current, root, androidx.xr.runtime.math.Pose(index)).translation.toArray()
-                    }
-                    palmControls(state, perceived, side, tick % 100 == 0, panelHand==side,joints)?.let { palmCandidates[side] = it.copy(pose = deskPose(current, root, it.pose.toRuntimePose()).toWorkspacePose(), unitsPerMeter = unitsPerMeter) }
-                }
-                val read = readHand(state,joints)
-                if(read == null) continue
-                tracking += 1
-                if (read.fist) anyFist = true
-                if (read.open) anyOpen = true
-                if (palmCandidates.isNotEmpty()) palmShown = true
-            }
+            val quality=handFrame.quality
+            val palmCandidates=handFrame.palmCandidates
+            val aimPoses=handFrame.aimPoses
+            val fingerTips=handFrame.fingerTips
+            val mouseSamples=handFrame.mouseSamples
+            val anyFist=handFrame.anyFist
+            val anyOpen=handFrame.anyOpen
             if (tick % 100 == 0) {
                 val note = when {
                     hands.isEmpty() -> "This app is not receiving hand joints from the system."
-                    rawTracking == 0 -> "Hand joints are paused, even though the system hands are visible."
+                    handFrame.rawTracking == 0 -> "Hand joints are paused, even though the system hands are visible."
                     head == null -> "Head pose is not updating, so follow cannot move the desk."
                     else -> ""
                 }
@@ -794,7 +740,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 }
                 Log.i(
                     "Floatdesk",
-                    "hands=${hands.size} raw=$rawTracking read=$tracking fist=$anyFist palm=$palmShown head=${head?.translation}",
+                    "hands=${hands.size} raw=${handFrame.rawTracking} read=${handFrame.tracking} fist=$anyFist palm=${handFrame.palmShown} head=${head?.translation}",
                 )
             }
             if (anyOpen && !anyFist) suppressFist = false
@@ -836,63 +782,13 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 panelEyePermissionAsked=true
                 eyePermission.launch("android.permission.EYE_TRACKING_FINE")
             }
-            val originViewer=originGrab.viewer ?: magnifierViewer.get()
-            val originGuide=if(!displayControlsOpen && workspace.layoutModeActive)
-                workspace.layoutOrigin?.let{origin->originViewer?.let{view->layoutOriginGuide(origin,view,
-                    workspace.nearestDistanceM*unitsPerMeter,workspace.farthestDistanceM*unitsPerMeter,workspace.sphericalWarp)}}else null
-            val pendingOrigin=originDownAt
-            if(pendingOrigin!=null){
-                if(!reliable || originGuide==null || manipulating || handTracking.nowMs-pendingOrigin>180L)originDownAt=null
-                else {
-                    val side=handTracking.pinched.singleOrNull()
-                    val hand=side?.let{grips[it]}
-                    val origin=workspace.layoutOrigin
-                    if(side!=null && hand!=null && origin!=null && originViewer!=null){
-                        originDownAt=null
-                        originGrab.begin(side,handTracking.nowMs,origin,originViewer,hand,unitsPerMeter)
-                        if(originGrab.active){grabs.values.forEach{it.cancel()};pointerControl.clear();updateManipulation(true)}
-                    }
-                }
-            }
-            if(originGrab.active){
-                if(originGuide==null || originViewer==null)originGrab.clear()
-                else if(reliable)originGrab.advance(grips,handTracking.pinched,handTracking.nowMs)
-                    ?.let{origin->
-                        val prior=workspace.layoutOrigin
-                        if(prior!=null && distance(prior.position,origin.position)>.001f*unitsPerMeter){
-                            rebaseOrigin(origin,unitsPerMeter)
-                        }
-                    }
-                if(!originGrab.active){updateManipulation(false,movingOrigin=true);store.save(workspace)}
-            }
-            guideRenderer?.updateLayoutOrigin(root,originGuide,unitsPerMeter,desktopGuideRange){event->
-                val side=event.pointerType.toString()
-                when(event.action){
-                    androidx.xr.scenecore.InputEvent.Action.DOWN->{
-                        if(!workspace.layoutModeActive || displayControlsOpen || manipulating || !palmInputEpoch.allowed)return@updateLayoutOrigin
-                        val origin=workspace.layoutOrigin ?: return@updateLayoutOrigin
-                        val view=magnifierViewer.get() ?: return@updateLayoutOrigin
-                        val handSide=side.takeIf{it=="LEFT" || it=="RIGHT"} ?: handTracking.pinched.singleOrNull()
-                        val hand=handSide?.let{grips[it]}
-                        if(handSide==null || hand==null){
-                            originDownAt=handTracking.nowMs
-                            return@updateLayoutOrigin
-                        }
-                        originDownAt=null
-                        originGrab.begin(handSide,handTracking.nowMs,origin,view,hand,handTracking.unitsPerMeter)
-                        if(originGrab.active){grabs.values.forEach{it.cancel()};pointerControl.clear();updateManipulation(true)}
-                    }
-                    androidx.xr.scenecore.InputEvent.Action.UP, androidx.xr.scenecore.InputEvent.Action.CANCEL->{
-                        originDownAt=null
-                        if(originGrab.active){
-                            if(side=="LEFT" || side=="RIGHT")originGrab.end(side) else originGrab.clear()
-                            if(!originGrab.active){updateManipulation(false,movingOrigin=true);store.save(workspace)}
-                        }
-                    }
-                    else->Unit
-                }
-            }
-            if(workspace.layoutModeActive && !originGrab.active) for ((index, grab) in grabs) {
+            originInteraction.update(root,guideRenderer,handTracking,reliable,desktopGuideRange,
+                workspace={workspace},viewer=magnifierViewer::get,displaysOpen={displayControlsOpen},
+                manipulating={manipulating},inputAllowed={palmInputEpoch.allowed},
+                onMoved=::rebaseOrigin,
+                onStarted={grabs.values.forEach{it.cancel()};pointerControl.clear();updateManipulation(true)},
+                onFinished={updateManipulation(false,movingOrigin=true);store.save(workspace)})
+            if(workspace.layoutModeActive && !originInteraction.active) for ((index, grab) in grabs) {
                 val wasBusy = grab.busy
                 val file = workspace
                 val placement = file.monitorAt(index) ?: continue
@@ -907,7 +803,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             val hoverHands = pointerControl.hands(grips.keys,handTracking.nowMs,aimPoses).filterValues {connection.desktopPoint(it.monitor,it.u,it.v)!=null}
             // Preview and acquisition share current validated surface UVs. Do not
             // require a second native DOWN after both physical pinches are already down.
-            if(workspace.layoutModeActive && !originGrab.active && !(toolbarUi.target!=null && (toolbarUi.hovered || toolbarUi.gridHovered || toolbarUi.gridDragging)) && listOf("LEFT","RIGHT").none{it in magnifierHands} && listOf("LEFT","RIGHT").all {it in handTracking.pinched} ) {
+            if(workspace.layoutModeActive && !originInteraction.active && !(toolbarUi.target!=null && (toolbarUi.hovered || toolbarUi.gridHovered || toolbarUi.gridDragging)) && listOf("LEFT","RIGHT").none{it in magnifierHands} && listOf("LEFT","RIGHT").all {it in handTracking.pinched} ) {
                 val left=hoverHands["LEFT"];val right=hoverHands["RIGHT"]
                 if(left!=null && right!=null && left.monitor==right.monitor) {
                     val placement=workspace.monitorAt(left.monitor)
@@ -967,7 +863,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             val magnifierGaze=paneGaze?.takeUnless{it.third=="reference"}?.let{(window,uv,key)->magnifiedTarget(magnifierContentPoint(window,uv),window.id,key)}
             val rawGazeTarget=if(toolbarGaze)null else if(gazeBlockedByPane)magnifierGaze else rawDesktopGazeTarget
             val gazeTarget=if(contextHands.isEmpty() && !hudReading) gazeStabilizer.update(rawGazeTarget?.takeIf {connection.desktopPoint(it.monitor,it.u,it.v)!=null},handTracking.nowMs) else { gazeStabilizer.reset(); null }
-            val monitorGrab=originGrab.active || grabs.values.any { it.engaged }
+            val monitorGrab=originInteraction.active || grabs.values.any { it.engaged }
             val nativeManipulation=pointerControl.nativeManipulating
             val choice = pointerControl.choose(nativeFocusGazeEnabled,gazeTarget ?: nativeFocusGaze?.takeUnless{gazeBlockedByPane},contextHands,monitorGrab || nativeManipulation,handTracking.nowMs,previewHands=desktopHands.takeIf{workspace.layoutModeActive}.orEmpty())
             if (choice.mode != lastPointerMode) {
@@ -1003,9 +899,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 ::mouseWristInDesk,::mouseSurface,::mouseWorldContact,
                 {side,target->if(target?.spaceKey=="desktop")pointerControl.contactTime(side) else magnifierHands.contactTime(side)},
                 ::magnifiedTarget)
-            val mouseAim=aim.target
             val mouseBeamContact=aim.contact
-            val mouseAimPath=aim.path
             val focusInfo=connection.workspaceInfo.value
             val capturedChildren=connection.windowCaptures.popupGroups()
             connection.typingQuietMs=workspace.typingQuietMs
@@ -1148,82 +1042,12 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 nativeManipulation=nativeManipulation,
                 ambiguousHands=quality.overlapping && quality.continuousOwner==null,
             )
-            val focusGate=inputGate.focusReasons(mouseSamples.isNotEmpty(),connection.focusBusy.value)
-            val focusGateKey="$focusGate|${workspace.pinchThresholds}"
-            if(workspace.focusMode && focusGateKey!=lastFocusGate) {
-                Log.i("Floatdesk","focus input gate=${focusGate.ifEmpty{"open"}} thresholds=${workspace.pinchThresholds}")
-                lastFocusGate=focusGateKey
-            }
             val gestureBlocked=inputGate.gestureBlocked
-            mouseDragBeam.beginFrame()
-            for(frame in pinchFrames.drain(handTracking.nowMs)) {
-                val samples=frame.samples.filterKeys { it in mouseSamples }.mapValues { (side,sample) ->
-                    val basis=mouseSamples.getValue(side)
-                    sample.copy(right=basis.right,up=basis.up)
-                }
-                if(workspace.handMouse) for((side,sample) in frame.samples) {
-                    val contact=(if(workspace.pinchThresholds.indexClosed(side,sample.indexMetres)) 1 else 0) or (if(workspace.pinchThresholds.middleClosed(side,sample.middleMetres)) 2 else 0)
-                    if(lastMouseContact.put(side,contact)!=contact) Log.i("Floatdesk",
-                        "mouse contact side=$side fingers=$contact indexMm=${sample.indexMetres*1000} middleMm=${sample.middleMetres*1000} accepted=${side in samples} blocked=$gestureBlocked sampleAge=${handTracking.nowMs-frame.at}")
-                }
-                val wasGrabbing=windowGrab.engaged
-                val grabUpdate=windowGrab.update(frame.at,workspace.windowGrabMode,inputGate.windowGrabBlocked,samples,focusHover,focusInfo,dragPoint)
-                if(wasGrabbing || windowGrab.engaged){
-                    val hit=heldDragContact?.second
-                    Log.i("FloatdeskDrag","reference sample_ms=${frame.at} held=${windowGrab.engaged} uv=${hit?.u},${hit?.v} mapped=${dragPoint?.first},${dragPoint?.second} preview=${grabUpdate.preview} move=${grabUpdate.move}")
-                }
-                if(wasGrabbing!=windowGrab.engaged)Log.i("Floatdesk","reference drag engaged=${windowGrab.engaged} aim=${windowGrab.aimSide} tracked=${dragPoint!=null} blocked=${inputGate.windowGrabBlocked} moved=${grabUpdate.move!=null} suppressFocus=${grabUpdate.suppressFocus}")
-                if(windowGrab.engaged){
-                    val side=windowGrab.aimSide;val handSide=windowGrab.handSide;val hit=focusContacts[side];val hand=dragPoses[handSide];val reference=submittedReference
-                    val desktop=workspace.monitorAt(0)?.let{base->reference?.let{base.copy(pose=it.pose,physicalWidthM=it.width,physicalHeightM=it.height)}}
-                    val source=windowGrab.source;val b=focusInfo?.bounds();val viewer=magnifierViewer.get()
-                    if(side!=null && handSide!=null && hit!=null && hand!=null && desktop!=null && source!=null && b!=null && viewer!=null)windowDragRay.begin(handSide,hand,hit,desktop,reference?.mesh,viewer,source,b,handTracking.unitsPerMeter,side)
-                }else windowDragRay.clear()
-                dragProxy=windowDragRay.pane
-                grabUpdate.raiseWindowId?.let{connection.windowAction(it,"raise")}
-                grabUpdate.move?.let{connection.windowAction(it.id,if(it.width!=null)"geometry" else "move",it)}
-                val selected=focusGestures.update(workspace.focusMode,
-                    focusGate.isNotEmpty() || grabUpdate.suppressFocus,samples,focusHover)
-                if(selected?.resetDesktop==true)resetDesk()
-                else if(selected!=null)requestFocus(selected)
-                val mouseEngaged=mouseGestures.engaged
-                val supportAim=mouseAim?.sourcePoint!=null
-                val mouse=mouseGestures.update(frame.at,workspace.handMouseActive,
-                    inputGate.mouseBlocked(mouseEngaged,supportAim,referenceFocus.isNotEmpty() && mouseAim==null),
-                    if(mouseEngaged)samples else samples.filterKeys{it !in referenceFocus},
-                    mouseAim.takeUnless{aimWasHeld && !mouseEngaged},mouseSamples)
-                mouse.scroll?.let {
-                    if(it.fingers==0) Log.i("Floatdesk","mouse scroll released at=${frame.at}")
-                    connection.touchpad(it.fingers,if(workspace.reverseHandScroll)1f-it.x else it.x,if(workspace.reverseHandScroll)1f-it.y else it.y)
-                }
-                val dragEdge=mouseDragBeam.sample(mouse,mouseAim,mouseBeamContact)
-                if(dragEdge)Log.i("Floatdesk","mouse drag=${mouse.dragging}")
-                val target = mouse.target
-                val hostPoint = target?.hostPoint(connection::desktopPoint)
-                if(dragEdge || mouse.dragging){
-                    Log.i("FloatdeskDrag","dispatch down=${mouse.dragging} edge=$dragEdge sample_ms=${frame.at} aim_ms=${handTracking.nowMs} path=$mouseAimPath aim=${mouseAim?.u},${mouseAim?.v} target=${target?.u},${target?.v} host=${hostPoint?.first},${hostPoint?.second} key=${target?.spaceKey}")
-                }
-                if(dragEdge){
-                    dragReleasedAt=frame.at
-                    dragReleasedTarget=target.takeUnless{mouse.dragging}
-                    if(!mouse.dragging && target!=null && target.spaceKey!="desktop")handMouseAim.releaseDrag(handTracking.nowMs)
-                }else if(target!=null && hostPoint!=null){
-                    dragReleasedTarget?.let{previous->
-                        if(frame.at-dragReleasedAt<=1000L)
-                            Log.i("Floatdesk","drag post-release delay_ms=${frame.at-dragReleasedAt} previous=${previous.spaceKey}:${previous.u},${previous.v} next=${target.spaceKey}:${target.u},${target.v} path=$mouseAimPath host=${hostPoint.first},${hostPoint.second}")
-                        dragReleasedTarget=null
-                    }
-                }
-                if(target!=null && hostPoint!=null){
-                    connection.movePointer(target.monitor,hostPoint.first,hostPoint.second,mouse.dragging,target.spaceKey)
-                }
-                mouse.click?.let {
-                    if(it.button==3) clickView.playSoundEffect(android.view.SoundEffectConstants.CLICK)
-                    Log.i("Floatdesk","mouse click button=${it.button}")
-                    it.target.hostPoint(connection::desktopPoint)?.let {(u,v)->connection.clickPointer(it.target.monitor,u,v,it.button)}
-                }
-            }
-            handTracking.pointerHeld=mouseGestures.engaged || windowGrab.engaged
+            gestureDispatch.dispatch(pinchFrames,handTracking,{workspace},magnifierViewer::get,inputGate,
+                mouseSamples,aim,aimWasHeld,focusInfo,focusHover,focusContacts,referenceFocus,dragPoses,
+                submittedReference,heldDragContact,dragPoint,onDragProxy={dragProxy=it},
+                onFocus={selected->if(selected.resetDesktop)resetDesk() else requestFocus(selected)},
+                onScrollContact={clickView.playSoundEffect(android.view.SoundEffectConstants.CLICK)})
             val previews = if (workspace.layoutModeActive && !monitorGrab && !nativeManipulation && !displayControlsOpen && hoverHands.keys.none{it in magnifierHands}) hoverHands.values.groupBy { it.monitor }.mapNotNull { (index,points) ->
                 val left=hoverHands["LEFT"]?.takeIf { it.monitor == index }
                 val right=hoverHands["RIGHT"]?.takeIf { it.monitor == index }
@@ -1232,34 +1056,14 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 if(points.size != 2 || left == null || right == null || placement == null || desktop == null) null else
                     previewGrabGuide(placement,desktop,left,right,handTracking)?.let { index to it }
             }.toMap() else emptyMap()
-            val referenceTargets=if(referenceFocusEnabled && !gestureBlocked)
-                focusHover.filterKeys{focusContacts[it]?.spaceKey=="reference"}.values.flatMap{listOfNotNull(it.screen,it.window)}.distinct()
-                else emptyList()
-            referenceInk.set(referenceMapping?.let{focusOutlines(referenceTargets,it)} ?: dev.floatdesk.client.media.VideoAim())
+            referenceInk.set(referenceVideoAim(referenceFocusEnabled && !gestureBlocked,
+                focusContacts,focusHover,referenceMapping))
             val keyLabel=connection.typingLabel(handTracking.nowMs)
             for((index,placement) in workspace.layouts[workspace.activeLayout].orEmpty().withIndex()) {
-                val segments=ArrayList<Float>();val colors=ArrayList<Float>()
-                val desktop=desktopSubmissions[index]
-                val keyCue=if(index==0 && keyLabel!=null)
-                    focusInfo?.windows?.firstOrNull{it.id==connection.typingWindow}?.let{window->
-                        desktop?.sourceMapping?.let{desktopTypingLabel(keyLabel,window,it)}
-                    }
-                    else null
-                if(index==0)connection.cursorWires["desktop"]?.let{wires->segments.addAll(wires.toList());repeat(wires.size/4){colors.addAll(listOf(.6f,.85f,1f))}}
-                val glow=connection.cursorLocation?.takeIf{index==0 && it.key=="desktop"}?.let{location->
-                    val submitted=desktop ?: return@let null
-                    val presented=submitted.sourceMapping ?: return@let null
-                    val bounds=presented.sourceBounds ?: return@let null
-                    val source=cursorSourceUv(location,bounds.left,bounds.top,bounds.right-bounds.left,bounds.bottom-bounds.top)
-                        ?: return@let null
-                    val uv=presented.extendedDisplayPoint(source.first,source.second) ?: return@let null
-                    val head=magnifierViewer.get() ?: return@let null
-                    val hit=PointerTarget(index,uv.first,uv.second,FloatArray(3))
-                    desktopContact(hit)?.let{point->
-                        videoCursorGlow(uv,FocusRect(0f,0f,1f,1f),submitted.width,submitted.height,distance(point,head.position))
-                    }
-                }
-                connection.aimOverlay(index,dev.floatdesk.client.media.VideoAim(segments.toFloatArray(),floatArrayOf(),maxOf(2f,placement.pixelWidth*.001f),.85f,colors.toFloatArray(),keyCue,glow))
+                val typingWindow=if(index==0 && keyLabel!=null)
+                    focusInfo?.windows?.firstOrNull{it.id==connection.typingWindow} else null
+                connection.aimOverlay(index,desktopVideoAim(index,placement.pixelWidth,desktopSubmissions[index],
+                    keyLabel,typingWindow,connection.cursorWires["desktop"],connection.cursorLocation,magnifierViewer.get()))
             }
             guideRenderer?.let { renderer ->
                 runCatching {
@@ -1276,8 +1080,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                             Log.i("FloatdeskCursor","key=${location.key} mode=${choice.mode} source=${location.sourceX},${location.sourceY} uv=${location.u},${location.v} pane=${submission?.geometry?.id} frame=${submission?.framePts}")
                         }
                     }
-                    val heldBeamContact=mouseDragBeam.endpoint(mouseBeamContact)
-                    val mouseReleasedThisTick=mouseDragBeam.releasedThisFrame
+                    val heldBeamContact=gestureDispatch.beam.endpoint(mouseBeamContact)
+                    val mouseReleasedThisTick=gestureDispatch.beam.releasedThisFrame
                     val draw: ()->Unit = {
                         val contactsNow=pointerControl.hands(grips.keys,SystemClock.uptimeMillis(),aimPoses).filterValues {connection.desktopPoint(it.monitor,it.u,it.v)!=null}
                         val show=(!workspace.layoutModeActive || handPreviewMonitor(contactsNow)==null && handTracking.paneGuides.isEmpty()) &&
@@ -1285,42 +1089,10 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                         val inToolbar=toolbarUi.hovered || toolbarUi.gridHovered
                         val heldAimSide=handMouseAim.side.takeIf{workspace.handMouseActive && (mouseGestures.engaged || mouseReleasedThisTick)}
                         val dragHand=windowGrab.handSide
-                        val aimingHands=if(show)(contactsNow.keys+magnifierHands.keys+listOfNotNull(heldAimSide,dragHand)) else emptySet()
-                        val eye=handTracking.points["VIEWER"] ?: handTracking.points["HEAD"]
-                        val desktop=desktopSubmissions[0]
-                        val rays=aimingHands.mapNotNull{side->
-                            val origin=grips[side] ?: return@mapNotNull null
-                            val key=magnifierHands.paneKey(side)
-                            val pane=visibleMagnifiers.firstOrNull{it.first==key}?.second
-                            val contact=if(side==dragHand){
-                                val ref=submittedReference ?: return@mapNotNull null
-                                val hit=heldDragContact?.second ?: return@mapNotNull null
-                                val bounded=hit.copy(u=hit.u.coerceIn(0f,1f),v=hit.v.coerceIn(0f,1f))
-                                transformPoint(ref.pose,pointerSurfacePoint(bounded,ref.width,ref.height,ref.mesh))
-                            }else if(side==heldAimSide){
-                                heldBeamContact ?: return@mapNotNull null
-                            }else if(pane!=null){
-                                magnifierHands.beamContact(side) ?: return@mapNotNull null
-                            }else{
-                                val hit=contactsNow[side] ?: return@mapNotNull null
-                                if(inToolbar && pointerControl.departed(side))return@mapNotNull null
-                                desktopContact(hit) ?: return@mapNotNull null
-                            }
-                            val unit=handTracking.unitsPerMeter
-                            if(pane!=null && side!=heldAimSide && side!=dragHand){
-                                val desktopRange=handTracking.desktopSphereRadius
-                                val desktopDepth=if(eye!=null && desktop!=null &&
-                                    (desktopRange==null || distance(contact,eye)>desktopRange))
-                                    surfaceRayDistance(desktop.pose,desktop.width,desktop.height,desktop.mesh,eye,subtract(contact,eye))
-                                    else null
-                                side to (origin to visiblePaneBeamContact(contact,eye,unit,desktopDepth))
-                            }else{
-                                val desktopRange=handTracking.desktopSphereRadius
-                                val endpoint=visibleGrabContact(contact,eye,unit)
-                                side to (foregroundGuidePoint(origin,eye,unit,desktopRange) to
-                                    foregroundGuidePoint(endpoint,eye,unit,desktopRange))
-                            }
-                        }.toMap()
+                        val rays=workspaceAimRays(show,inToolbar,contactsNow,grips,magnifierHands,
+                            visibleMagnifiers,desktopSubmissions,submittedReference,heldDragContact?.second,
+                            heldAimSide,heldBeamContact,dragHand,handTracking.unitsPerMeter,
+                            handTracking.desktopSphereRadius,pointerControl::departed)
                         renderer.updateRays(root,rays,handTracking.unitsPerMeter,true)
                     }
                     redrawAim.set(draw)

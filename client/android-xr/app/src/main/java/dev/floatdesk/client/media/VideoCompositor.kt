@@ -18,19 +18,6 @@ import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import android.view.Choreographer
 
-/** Normalized top-left video coordinates. At most 256 colored border segments and two contacts. */
-internal data class VideoAim @JvmOverloads constructor(
-    val segments: FloatArray = floatArrayOf(), val contacts: FloatArray = floatArrayOf(),
-    val thickness: Float = 2f, val opacity: Float = .18f, val colors: FloatArray = floatArrayOf(),
-    val keyLabel:VideoKeyLabel?=null,
-    val cursorGlow:dev.floatdesk.client.VideoCursorGlow?=null,
-)
-
-internal data class VideoKeyLabel(val text:String,val bounds:dev.floatdesk.client.FocusRect)
-
-internal fun VideoAim.sameInk(other:VideoAim)=keyLabel==other.keyLabel && cursorGlow==other.cursorGlow && thickness==other.thickness && opacity==other.opacity &&
-    segments.contentEquals(other.segments) && contacts.contentEquals(other.contacts) && colors.contentEquals(other.colors)
-
 internal data class VideoCrop(val left:Float,val top:Float,val right:Float,val bottom:Float,val aspect:Float)
 internal data class VideoMirror @JvmOverloads constructor(val surface:Surface,val padX:Float=0f,val padY:Float=0f,val pinned:Boolean=false,val aspect:Float=0f,val before:((Long)->Unit)?=null,val presented:(()->Unit)?=null,val crop:(()->VideoCrop?)?=null,val ink:(()->VideoAim)?=null,val minFrameIntervalNs:(()->Long)?=null,val transparentFit:Boolean=false,val aperture:Pair<Float,Float>?=null,val desktopMappingPresented:((ScreenPresentation)->Unit)?=null)
 

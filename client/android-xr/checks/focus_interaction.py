@@ -9,7 +9,7 @@ topology=body('CursorTopology.kt')+'\n'
 surface_hit=body('SurfaceHit.kt').replace('dev.floatdesk.client.workspace.Pose','Pose')+'\n'
 workspace=body('workspace/WorkspaceModel.kt')
 metadata=body('net/WorkspaceInfo.kt')+'\n'
-code='import kotlin.math.*\n'+body('MonitorMesh.kt')+surface_hit+body('PointerControl.kt')+body('PinchPolicy.kt')+body('MouseGestures.kt')+body('FocusRect.kt')+body('FocusInteraction.kt')+body('WorkspaceInputGate.kt')+workspace+body('workspace/DeskLayout.kt')+body('workspace/WorkspacePlacement.kt')+body('workspace/LayoutRecords.kt')+metadata+body('WindowMagnification.kt')+body('LayoutOrigin.kt')+body('LayoutAdjustment.kt')+body('LayoutGuideInk.kt')+body('WindowInteraction.kt').replace('dev.floatdesk.client.workspace.MonitorPlacement','MonitorPlacement')+body('WindowToolbarState.kt')+body('WindowMenuLayout.kt')+topology+body('VideoGeometry.kt')+body('MagnifierContacts.kt')+body('BoundedHistory.kt')+body('RenderPolicy.kt')+body('net/WindowCaptureRetry.kt')+body('net/WindowCaptureFormat.kt').replace('dev.floatdesk.client.RenderPolicy','RenderPolicy')+body('PoseMath.kt')+'\n'+kotlin_body('SubmittedDesktop.kt')+kotlin_body('DesktopSurfaceInteraction.kt')+kotlin_body('WorkspaceFocusFraming.kt')+kotlin_body('SubmittedSurfaces.kt')+kotlin_body('media/ScreenPresentation.kt').replace('dev.floatdesk.client.FocusRect','FocusRect')+kotlin_body('NativePaneReuse.kt')+kotlin_body('RetainedPaneAperture.kt')+kotlin_body('CompanionPanePlacement.kt')+kotlin_body('HandMouseAim.kt')+kotlin_body('MagnifierPointerRouting.kt')+kotlin_body('ShellPanelPlacement.kt')+kotlin_body('SupportResetInputs.kt')+kotlin_body('ToolbarAnchor.kt')+kotlin_body('FocusOverlay.kt')+kotlin_body('DesktopTypingOverlay.kt')+kotlin_body('media/VideoAim.kt')+kotlin_body('WorkspaceVideoOverlays.kt')+kotlin_body('GrabGuide.kt')+kotlin_body('WorkspaceAimRays.kt')+kotlin_body('MouseDragBeam.kt')+kotlin_body('WorkspaceGestureDispatch.kt')+kotlin_body('WorkspaceWindowSelection.kt')+kotlin_body('ToolbarHover.kt')+kotlin_body('ToolbarCommands.kt')+r'''
+code='import kotlin.math.*\n'+body('MonitorMesh.kt')+surface_hit+body('PointerControl.kt')+body('PinchPolicy.kt')+body('MouseGestures.kt')+body('FocusRect.kt')+body('FocusInteraction.kt')+body('WorkspaceInputGate.kt')+workspace+body('workspace/DeskLayout.kt')+body('workspace/WorkspacePlacement.kt')+body('workspace/LayoutRecords.kt')+metadata+body('WindowMagnification.kt')+body('LayoutOrigin.kt')+body('LayoutAdjustment.kt')+body('LayoutGuideInk.kt')+body('WindowInteraction.kt').replace('dev.floatdesk.client.workspace.MonitorPlacement','MonitorPlacement')+body('WindowToolbarState.kt')+body('WindowMenuLayout.kt')+topology+body('VideoGeometry.kt')+body('MagnifierContacts.kt')+body('BoundedHistory.kt')+body('RenderPolicy.kt')+body('net/WindowCaptureRetry.kt')+body('net/WindowCaptureFormat.kt').replace('dev.floatdesk.client.RenderPolicy','RenderPolicy')+body('PoseMath.kt')+'\n'+kotlin_body('SubmittedDesktop.kt')+kotlin_body('DesktopSurfaceInteraction.kt')+kotlin_body('WorkspaceFocusFraming.kt')+kotlin_body('SubmittedSurfaces.kt')+kotlin_body('media/ScreenPresentation.kt').replace('dev.floatdesk.client.FocusRect','FocusRect')+kotlin_body('NativePaneReuse.kt')+kotlin_body('RetainedPaneAperture.kt')+kotlin_body('CompanionPanePlacement.kt')+kotlin_body('HandMouseAim.kt')+kotlin_body('MagnifierPointerRouting.kt')+kotlin_body('ShellPanelPlacement.kt')+kotlin_body('SupportResetInputs.kt')+kotlin_body('ToolbarAnchor.kt')+kotlin_body('FocusOverlay.kt')+kotlin_body('DesktopTypingOverlay.kt')+kotlin_body('media/VideoAim.kt')+kotlin_body('WorkspaceVideoOverlays.kt')+kotlin_body('GrabGuide.kt')+kotlin_body('WorkspaceAimRays.kt')+kotlin_body('MouseDragBeam.kt')+kotlin_body('WorkspaceGestureDispatch.kt')+kotlin_body('WorkspaceWindowSelection.kt')+kotlin_body('ToolbarHover.kt')+kotlin_body('ToolbarCommands.kt')+kotlin_body('GazeStabilizer.kt')+kotlin_body('WorkspacePointerRouting.kt')+r'''
 internal object Log { fun i(tag:String,message:String) {} }
 internal class GrabTracking { var nowMs=0L;var unitsPerMeter=1f;var pointerHeld=false }
 internal fun WorkspaceFile.monitorAt(index:Int)=layouts[activeLayout]?.getOrNull(index)
@@ -173,6 +173,25 @@ fun main() {
  check(clearBeam[2]>-1f && abs(clearBeam[0]/clearBeam[2]+.2f/1.5f)<.00001f)
  val dragBeam=rays(drag="LEFT",dragHit=PointerTarget(0,1.5f,.5f,FloatArray(3),"reference")).getValue("LEFT").second
  check(abs(dragBeam[0]/dragBeam[2]+.25f/.6f)<.00001f)
+ val routingRays=listOf(FloatArray(3) to floatArrayOf(0f,0f,-1f))
+ val routingTarget=PointerTarget(0,.5f,.5f,FloatArray(3))
+ fun routingGaze(panes:List<Pair<String,MagnifiedWindow>> = emptyList(),toolbar:Boolean=false,hand:Boolean=false)=
+    workspaceGazeFrame(routingRays,beamDesktop,panes,1f,true,true,false,false,!hand,null,GazeStabilizer(),100,
+       {_,u,v->u to v},{uv,_,key->routingTarget.copy(u=uv.first,v=uv.second,spaceKey=key)},{toolbar})
+ check(routingGaze().pointerTarget?.spaceKey=="desktop" && routingGaze().desktopHitCount==1)
+ check(routingGaze(listOf("reference" to beamPane)).rawTarget==null)
+ check(routingGaze(listOf("mag" to beamPane)).pointerTarget?.spaceKey=="mag")
+ check(routingGaze(toolbar=true).rawTarget==null && routingGaze(hand=true).pointerTarget==null)
+ val routingRegistry=SubmittedSurfaces()
+ routingRegistry.publishDesktop(0,Any(),overlayDesktop)
+ val routingController=HandMouseAim()
+ fun routeMouse(held:Boolean,at:Long)=resolveWorkspaceMouseAim(routingController,true,held,PointerMode.HAND,
+    routingTarget.takeIf{held},mapOf("LEFT" to routingTarget),at,1f,FloatArray(3),routingRegistry,emptyList(),
+    MagnifierContacts(),PointerControl(),{_,_,_->null},{floatArrayOf(0f,0f,-.2f)})
+ check(routeMouse(false,100).target===routingTarget)
+ val routingAim=routeMouse(true,105)
+ check(routingAim.path=="wrist" && routingAim.contact!!.contentEquals(floatArrayOf(0f,0f,-1f)))
+
 
 
 

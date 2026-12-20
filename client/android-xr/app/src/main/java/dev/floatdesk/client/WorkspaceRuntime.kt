@@ -44,16 +44,12 @@ import dev.floatdesk.client.workspace.WorkspaceFile
 import dev.floatdesk.client.workspace.WorkspaceStore
 import dev.floatdesk.client.workspace.focusDesktopRegion
 import dev.floatdesk.client.workspace.ViewLayers
-import dev.floatdesk.client.workspace.repairDesktopPlacement
-import dev.floatdesk.client.workspace.withViewingDistances
 import dev.floatdesk.client.workspace.reconcileMonitors
 import dev.floatdesk.client.workspace.monitorPlaced
 import dev.floatdesk.client.workspace.rebaseLayoutOrigin
 import dev.floatdesk.client.workspace.resetDesktopForViewer
 import dev.floatdesk.client.workspace.restoreDesktopFraming
 import dev.floatdesk.client.workspace.withoutDesktopFocus
-import dev.floatdesk.client.workspace.recoverOrigin
-import dev.floatdesk.client.workspace.seatOrigin
 import dev.floatdesk.client.workspace.rebaseSupportingPlacement
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -440,8 +436,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         captureWorkspacePinches(sampledHands,pinchFrames)
         val headTracking=WorkspaceHeadTracking(current)
         Log.i("Floatdesk","head source view=${headTracking.hasViewpoint} device=${headTracking.hasDevice}")
-        var trackingGuard = TrackingGuard()
-        var trackingRecovery = TrackingRecovery()
+        val trackingPlacement=WorkspaceTrackingPlacement(store)
         val handFrames=WorkspaceHandTracking(current)
         val eyeTracking=WorkspaceEyeTracking(current,context)
         var lastPointerMode: PointerMode? = null
@@ -492,8 +487,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 delay(100);continue
             }
             if(!inputWasResumed) {
-                trackingGuard=TrackingGuard()
-                trackingRecovery=TrackingRecovery()
+                trackingPlacement.reacquire()
                 hands=emptyList()
                 headTracking.reacquire()
                 tick=1
@@ -532,57 +526,21 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             handTracking.unitsPerMeter = unitsPerMeter
             handTracking.nowMs = SystemClock.uptimeMillis()
             handTracking.pinched.clear()
-            displayHead.set(candidateHead?.toWorkspacePose())
-            val reliable = trackingGuard.update(handTracking.nowMs, candidateHead?.takeIf { trackingAvailable }?.translation?.toArray(),
-                candidateHead?.let { floatArrayOf(it.rotation.x,it.rotation.y,it.rotation.z,it.rotation.w) },unitsPerMeter)
-            val head = candidateHead?.takeIf { reliable }
-            if(head!=null) {
-                val reference=head.toWorkspacePose()
-                val usableWorkspace=workspace.repairDesktopPlacement(reference,viewHalfAngles.get(),unitsPerMeter)
-                if(usableWorkspace!==workspace){
-                    workspace=usableWorkspace
-                    store.viewerReference=reference
-                    store.viewerUnitsPerMeter=unitsPerMeter
-                    store.save(workspace)
-                    store.recordLayout(workspace,"recover invalid desktop placement")
-                    followLock=null
-                    grabs.values.forEach{it.cancel()}
-                    Log.w("Floatdesk","Recovered invalid desktop placement")
-                }
-                val recovery=trackingRecovery.update(handTracking.nowMs,true,reference.position,reference.rotation,unitsPerMeter)
-                val trigger=pendingOriginSeat ?: if(recovery!=null)"tracking_loss" else null
-                if(trigger!=null && !workspace.layouts[workspace.activeLayout].isNullOrEmpty()){
-                    val oldUnits=workspace.referenceUnitsPerMeter ?: unitsPerMeter
-                    val before=workspace.layoutOrigin
-                    workspace=if(recovery!=null && trigger!="wake" && trigger!="launch")
-                        workspace.recoverOrigin(Pose(recovery.first,recovery.second),reference,unitsPerMeter,oldUnits)
-                    else workspace.seatOrigin(reference,unitsPerMeter,oldUnits)
-                    if(workspace.cursorMapReference==null)workspace=workspace.copy(cursorMapReference=reference)
-                    store.viewerReference=reference
-                    store.viewerUnitsPerMeter=unitsPerMeter
-                    if(!store.hasLayoutHistory())store.recordLayout(workspace,"restore layout")
+            val candidateReference=candidateHead?.toWorkspacePose()
+            displayHead.set(candidateReference)
+            val reliable=trackingPlacement.update(handTracking.nowMs,candidateReference,trackingAvailable,unitsPerMeter,
+                viewHalfAngles::get,{workspace},{pendingOriginSeat},onWorkspace={workspace=it},
+                onRecovered={followLock=null;grabs.values.forEach{it.cancel()}},
+                onSeated={
                     pendingOriginSeat=null
                     originInteraction.clear();originInteraction.pendingDownAt=null
                     grabs.values.forEach{it.cancel()};pointerControl.clear()
                     manipulating=false;holdingFist=false;suppressFist=true;followLock=null
                     windowSelection.dismiss(handTracking.nowMs);windowSelection.inPlaceWindow=null
-                    val after=workspace.layoutOrigin
-                    Log.i("FloatdeskLayout","op=seat_origin trigger=$trigger before=${before?.position?.contentToString()}/${before?.rotation?.contentToString()} after=${after?.position?.contentToString()}/${after?.rotation?.contentToString()}")
-                }
-                store.viewerReference=reference
-                store.viewerUnitsPerMeter=unitsPerMeter
-                if(workspace.legacyDistances && pendingOriginSeat==null){
-                    workspace=workspace.withViewingDistances(ViewLayers.DefaultNearestM,ViewLayers.DefaultFarthestM).copy(legacyDistances=false)
-                    ViewLayers.configure(workspace.nearestDistanceM,workspace.farthestDistanceM)
-                    store.save(workspace)
-                }
-
-            }
-            if (!reliable) {
-                trackingRecovery.update(handTracking.nowMs,false,null,null,unitsPerMeter)
-                // Head quality controls follow, not availability of independently tracked hands.
-                followLock = null
-            }
+                })
+            val head=candidateHead?.takeIf{reliable}
+            // Head quality controls follow, not availability of independently tracked hands.
+            if(!reliable)followLock=null
             val eyeRays=eyeTracking.rays(root,deviceState?.devicePose.takeIf{trackingAvailable})
             val hudHead=displayHead.get()
             val hudReading=hudHead!=null && eyeRays.any{(origin,direction)->
@@ -895,12 +853,13 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 }
             }
             val wantFollow = pendingOriginSeat==null && !workspace.layoutModeActive && !manipulating && head != null && (latchedFollow || (holdingFist && !suppressFist))
+            val currentFollowLock=followLock
             if (!wantFollow) {
-                if (followLock != null) {
+                if (currentFollowLock != null) {
                     store.save(workspace)
                     followLock = null
                 }
-            } else if (followLock == null) {
+            } else if (currentFollowLock == null) {
                 followLock = FollowLock.capture(head,workspace)
                 gestureNote = if (latchedFollow) {
                     "Following, latched with the button. Use Unlock follow to stop."
@@ -908,7 +867,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     "Following while the fist stays closed."
                 }
             } else {
-                workspace = followLock.advance(head, workspace)
+                workspace = currentFollowLock.advance(head, workspace)
             }
         }
     }

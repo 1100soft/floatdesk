@@ -635,34 +635,12 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 onMoved=::rebaseOrigin,
                 onStarted={grabs.values.forEach{it.cancel()};pointerControl.clear();updateManipulation(true)},
                 onFinished={updateManipulation(false,movingOrigin=true);store.save(workspace)})
-            if(workspace.layoutModeActive && !originInteraction.active) for ((index, grab) in grabs) {
-                val wasBusy = grab.busy
-                val file = workspace
-                val placement = file.monitorAt(index) ?: continue
-                grab.advance(handTracking, placement)?.let {
-                    workspace=file.monitorPlaced(index,it.copy(freePose=true),store,false)
-                }
-                if (wasBusy && !grab.busy) {
-                    updateManipulation(false)
-                    store.save(workspace)
-                }
-            }
+            advanceDesktopGrabs(workspace.layoutModeActive && !originInteraction.active,grabs,handTracking,store,
+                workspace={workspace},onWorkspace={workspace=it},onManipulate={updateManipulation(it)})
             val hoverHands = pointerControl.hands(grips.keys,handTracking.nowMs,aimPoses).filterValues {connection.desktopPoint(it.monitor,it.u,it.v)!=null}
-            // Preview and acquisition share current validated surface UVs. Do not
-            // require a second native DOWN after both physical pinches are already down.
-            if(workspace.layoutModeActive && !originInteraction.active && !(toolbarUi.target!=null && (toolbarUi.hovered || toolbarUi.gridHovered || toolbarUi.gridDragging)) && listOf("LEFT","RIGHT").none{it in magnifierHands} && listOf("LEFT","RIGHT").all {it in handTracking.pinched} ) {
-                val left=hoverHands["LEFT"];val right=hoverHands["RIGHT"]
-                if(left!=null && right!=null && left.monitor==right.monitor) {
-                    val placement=workspace.monitorAt(left.monitor)
-                    val grab=grabs[left.monitor]
-                    if(placement!=null && grab!=null && !grab.engaged) {
-                        val wasBusy=grab.busy;val mesh=pointerControl.meshes[left.monitor]
-                        for((side,hit) in listOf("LEFT" to left,"RIGHT" to right))
-                            grab.acquire(side,pointerSurfacePoint(hit,placement.physicalWidthM,placement.physicalHeightM,mesh),placement,handTracking,mesh)
-                        if(wasBusy!=grab.busy) updateManipulation(grab.busy)
-                    }
-                }
-            }
+            acquireDesktopGrab(workspace.layoutModeActive && !originInteraction.active &&
+                !(toolbarUi.target!=null && (toolbarUi.hovered || toolbarUi.gridHovered || toolbarUi.gridDragging)),
+                workspace,grabs,handTracking,pointerControl.meshes,hoverHands,magnifierHands){updateManipulation(it)}
             palmInteraction.updateGaze(handTracking.nowMs,workspace,latchedFollow,palmEditing,contentEyeRays,
                 mouseSamples,onAction={palmActionNow.value(it)},onDiagnostics={hits->
                     if(tick%50==0)Log.i("Floatdesk","panel gaze resources=${eyeTracking.count} tracked=${eyeTracking.tracked} open=${eyeTracking.open} device=${deviceState?.trackingState} rays=${eyeRays.size} hits=$hits")
@@ -766,14 +744,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 submittedReference,heldDragContact,dragPoint,onDragProxy={dragProxy=it},
                 onFocus={selected->if(selected.resetDesktop)resetDesk() else requestFocus(selected)},
                 onScrollContact={clickView.playSoundEffect(android.view.SoundEffectConstants.CLICK)})
-            val previews = if (workspace.layoutModeActive && !monitorGrab && !nativeManipulation && !displayControlsOpen && hoverHands.keys.none{it in magnifierHands}) hoverHands.values.groupBy { it.monitor }.mapNotNull { (index,points) ->
-                val left=hoverHands["LEFT"]?.takeIf { it.monitor == index }
-                val right=hoverHands["RIGHT"]?.takeIf { it.monitor == index }
-                val desktop=desktopSubmissions[index]
-                val placement=workspace.monitorAt(index)
-                if(points.size != 2 || left == null || right == null || placement == null || desktop == null) null else
-                    previewGrabGuide(placement,desktop,left,right,handTracking)?.let { index to it }
-            }.toMap() else emptyMap()
+            val previews=desktopGrabPreviews(workspace.layoutModeActive && !monitorGrab && !nativeManipulation && !displayControlsOpen,
+                workspace,hoverHands,magnifierHands,desktopSubmissions,handTracking)
             referenceInk.set(referenceVideoAim(referenceFocusEnabled && !gestureBlocked,
                 focusContacts,focusHover,referenceMapping))
             val keyLabel=connection.typingLabel(handTracking.nowMs)

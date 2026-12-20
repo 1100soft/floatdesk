@@ -9,7 +9,7 @@ topology=body('CursorTopology.kt')+'\n'
 surface_hit=body('SurfaceHit.kt').replace('dev.floatdesk.client.workspace.Pose','Pose')+'\n'
 workspace=body('workspace/WorkspaceModel.kt')
 metadata=body('net/WorkspaceInfo.kt')+'\n'
-code='import kotlin.math.*\n'+body('MonitorMesh.kt')+surface_hit+body('PointerControl.kt')+body('PinchPolicy.kt')+body('MouseGestures.kt')+body('FocusRect.kt')+body('FocusInteraction.kt')+body('WorkspaceInputGate.kt')+workspace+body('workspace/DeskLayout.kt')+body('workspace/WorkspacePlacement.kt')+body('workspace/LayoutRecords.kt')+metadata+body('WindowMagnification.kt')+body('LayoutOrigin.kt')+body('LayoutAdjustment.kt')+body('LayoutGuideInk.kt')+body('WindowInteraction.kt').replace('dev.floatdesk.client.workspace.MonitorPlacement','MonitorPlacement')+body('WindowToolbarState.kt')+body('WindowMenuLayout.kt')+topology+body('VideoGeometry.kt')+body('MagnifierContacts.kt')+body('BoundedHistory.kt')+body('RenderPolicy.kt')+body('net/WindowCaptureRetry.kt')+body('net/WindowCaptureFormat.kt').replace('dev.floatdesk.client.RenderPolicy','RenderPolicy')+body('PoseMath.kt')+'\n'+kotlin_body('SubmittedDesktop.kt')+kotlin_body('DesktopSurfaceInteraction.kt')+kotlin_body('WorkspaceFocusFraming.kt')+kotlin_body('SubmittedSurfaces.kt')+kotlin_body('media/ScreenPresentation.kt').replace('dev.floatdesk.client.FocusRect','FocusRect')+kotlin_body('NativePaneReuse.kt')+kotlin_body('RetainedPaneAperture.kt')+kotlin_body('CompanionPanePlacement.kt')+kotlin_body('HandMouseAim.kt')+kotlin_body('MagnifierPointerRouting.kt')+kotlin_body('ShellPanelPlacement.kt')+kotlin_body('SupportResetInputs.kt')+kotlin_body('ToolbarAnchor.kt')+kotlin_body('FocusOverlay.kt')+kotlin_body('DesktopTypingOverlay.kt')+kotlin_body('media/VideoAim.kt')+kotlin_body('WorkspaceVideoOverlays.kt')+kotlin_body('GrabGuide.kt')+kotlin_body('WorkspaceAimRays.kt')+kotlin_body('MouseDragBeam.kt')+kotlin_body('WorkspaceGestureDispatch.kt')+kotlin_body('WorkspaceWindowSelection.kt')+r'''
+code='import kotlin.math.*\n'+body('MonitorMesh.kt')+surface_hit+body('PointerControl.kt')+body('PinchPolicy.kt')+body('MouseGestures.kt')+body('FocusRect.kt')+body('FocusInteraction.kt')+body('WorkspaceInputGate.kt')+workspace+body('workspace/DeskLayout.kt')+body('workspace/WorkspacePlacement.kt')+body('workspace/LayoutRecords.kt')+metadata+body('WindowMagnification.kt')+body('LayoutOrigin.kt')+body('LayoutAdjustment.kt')+body('LayoutGuideInk.kt')+body('WindowInteraction.kt').replace('dev.floatdesk.client.workspace.MonitorPlacement','MonitorPlacement')+body('WindowToolbarState.kt')+body('WindowMenuLayout.kt')+topology+body('VideoGeometry.kt')+body('MagnifierContacts.kt')+body('BoundedHistory.kt')+body('RenderPolicy.kt')+body('net/WindowCaptureRetry.kt')+body('net/WindowCaptureFormat.kt').replace('dev.floatdesk.client.RenderPolicy','RenderPolicy')+body('PoseMath.kt')+'\n'+kotlin_body('SubmittedDesktop.kt')+kotlin_body('DesktopSurfaceInteraction.kt')+kotlin_body('WorkspaceFocusFraming.kt')+kotlin_body('SubmittedSurfaces.kt')+kotlin_body('media/ScreenPresentation.kt').replace('dev.floatdesk.client.FocusRect','FocusRect')+kotlin_body('NativePaneReuse.kt')+kotlin_body('RetainedPaneAperture.kt')+kotlin_body('CompanionPanePlacement.kt')+kotlin_body('HandMouseAim.kt')+kotlin_body('MagnifierPointerRouting.kt')+kotlin_body('ShellPanelPlacement.kt')+kotlin_body('SupportResetInputs.kt')+kotlin_body('ToolbarAnchor.kt')+kotlin_body('FocusOverlay.kt')+kotlin_body('DesktopTypingOverlay.kt')+kotlin_body('media/VideoAim.kt')+kotlin_body('WorkspaceVideoOverlays.kt')+kotlin_body('GrabGuide.kt')+kotlin_body('WorkspaceAimRays.kt')+kotlin_body('MouseDragBeam.kt')+kotlin_body('WorkspaceGestureDispatch.kt')+kotlin_body('WorkspaceWindowSelection.kt')+kotlin_body('ToolbarHover.kt')+r'''
 internal object Log { fun i(tag:String,message:String) {} }
 internal class GrabTracking { var nowMs=0L;var unitsPerMeter=1f;var pointerHeld=false }
 internal fun WorkspaceFile.monitorAt(index:Int)=layouts[activeLayout]?.getOrNull(index)
@@ -119,6 +119,21 @@ fun main() {
  check(!windowAnchor.magnifier && abs(windowAnchor.point[0]+.59f)<.00001f)
  check(abs(windowAnchor.point[1]-.27f)<.00001f && windowAnchor.point[2]==-1f)
  check(toolbarAnchor(ToolbarTarget.Window(42L,"missing"),anchorRegistry,toolbarWindows)==null)
+ val toolbarHit=PointerTarget(0,.5f,.5f,FloatArray(3))
+ fun toolbarTargetFor(eye:Boolean,pane:String?=null,hand:PointerTarget?=null,child:PointerTarget?=null,
+                      paneHover:Map<String,Pair<Boolean,Boolean>> = emptyMap())=
+    toolbarHoverTarget(eye,pane,child?.let{mapOf("LEFT" to it)}.orEmpty(),
+       hand?.let{mapOf("RIGHT" to it)}.orEmpty(),paneHover,toolbarHit,toolbarHit,
+       {it=="mag"},{true},{it==42L || it==43L},{42L})
+ check(toolbarTargetFor(false)==null)
+ check(toolbarTargetFor(true)==ToolbarTarget.Window(42L))
+ check(toolbarTargetFor(false,hand=toolbarHit)==ToolbarTarget.Window(42L))
+ check(toolbarTargetFor(true,pane="mag")==ToolbarTarget.Magnifier("mag"))
+ check(toolbarTargetFor(false,pane="mag")==null)
+ check(toolbarTargetFor(false,paneHover=mapOf("mag" to (true to false)))==ToolbarTarget.Magnifier("mag"))
+ check(toolbarTargetFor(true,pane="mag",child=toolbarHit.copy(spaceKey="menu:43:mag"))==ToolbarTarget.Window(43L,"menu:43:mag"))
+ check(toolbarTargetFor(true,pane="shell:9")==null)
+
  val typing=desktopTypingLabel("A",DesktopWindow(42L,75,25,100,50),spaced)!!
  check(typing.text=="A" && abs(typing.bounds.left-.525f)<.00001f)
  check(desktopTypingLabel("A",DesktopWindow(42L,210,25,10,50),spaced)==null)

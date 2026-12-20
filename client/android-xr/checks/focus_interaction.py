@@ -74,6 +74,14 @@ fun main() {
  check(panelPlacementKey(shellTop,shellOutput)=="panel:DP-2:top")
  check(panelPlacementKey(shellTop.copy(y=760),shellOutput)=="panel:DP-2:bottom")
  check(panelPlacementKey(shellTop,null)=="panel:desktop:bottom")
+ val leftPanel=MagnifiedWindow(shellLeft.id,Pose(),1f,1f,shellLeft.width,shellLeft.height)
+ val topPanel=MagnifiedWindow(shellTop.id,Pose(),1f,1f,shellTop.width,shellTop.height)
+ val shellPanels=listOf(leftPanel to shellLeft,topPanel to shellTop)
+ val shellPopup=DesktopWindow(45L,-900,100,100,100)
+ check(shellPopupAnchor(shellPopup,shellPanels,-200f to 12f)==(shellTop.id to (-200f to 12f)))
+ check(shellPopupAnchor(shellPopup,shellPanels,null)==(shellLeft.id to (-960f to 150f)))
+ check(shellPopupAnchor(shellPopup,emptyList(),null)==null)
+
  val resetInfo=shellInfo.copy(systemWindows=listOf(shellLeft,shellTop.copy(panel=false)))
  val resetInputs=supportResetInputs(WorkspaceFile(),resetInfo,SubmittedSurfaces()){id->
     if(id==shellLeft.id)shellLeft.copy(x=-40) else null
@@ -230,6 +238,11 @@ fun main() {
     val largePopup=MagnifiedWindow(71,Pose(floatArrayOf(.7f,.3f,-1.1f)),1.4f,1.3f,400,350,
         spherical=curved,mesh=if(curved)MonitorMesh(1.4f,1.3f,floatArrayOf(-.7f,-.3f,1.1f)) else null)
     val foreground=foregroundMagnifierPopup(popupOwner,largePopup,popupEye,2f)
+    val closerOwner=popupOwner.copy(pose=Pose(floatArrayOf(0f,0f,-.5f)),mesh=null)
+    val shellForeground=foregroundMagnifierPopup(listOf(popupOwner,closerOwner),largePopup,popupEye,2f)
+    check(distance(shellForeground.pose.position,popupEye.position)<.5f)
+    check(distance(normalize3(shellForeground.pose.position),normalize3(largePopup.pose.position))<1e-5f)
+
     val ownerNear=if(curved)minOf(paneFrontRadius(popupOwner,popupEye),
         popupOwner.mesh!!.canvasNearDistance(viewerInMonitor(popupEye.position,popupOwner.pose.position,popupOwner.pose.rotation)))
         else paneFrontRadius(popupOwner,popupEye)

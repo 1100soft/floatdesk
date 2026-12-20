@@ -29,7 +29,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.xr.arcore.Hand
-import androidx.xr.arcore.HandJointType
 import androidx.xr.arcore.TrackingState
 import androidx.xr.compose.platform.LocalSession
 import androidx.xr.compose.platform.LocalSpatialCapabilities
@@ -530,9 +529,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         Log.i("Floatdesk","head source view=${headTracking.hasViewpoint} device=${headTracking.hasDevice}")
         var trackingGuard = TrackingGuard()
         var trackingRecovery = TrackingRecovery()
-        val handQuality=HandTrackingQuality()
-        var lastHandRejection=emptySet<String>()
-        var lastHandOverlap=false
+        val handFrames=WorkspaceHandTracking(current)
         val eyeTracking=WorkspaceEyeTracking(current,context)
         var lastPointerMode: PointerMode? = null
         var lastCursorTrace:CursorLocation?=null
@@ -700,13 +697,6 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             }else null
             handTracking.desktopSphereRadius=desktopGuideRange
             connection.detailDebug(workspace.viewDetailDebug,workspace.showResources)
-            var anyFist = false
-            var anyOpen = false
-            var palmShown = false
-            val palmCandidates = mutableMapOf<String, PalmPanelState>()
-            val aimPoses=mutableMapOf<String,HandAimPose>()
-            val fingerTips = mutableMapOf<String, FloatArray>()
-            val mouseSamples = mutableMapOf<String,FingerPinch>()
             grips.clear()
             head?.let {
                 grips["HEAD"] = it.translation.toArray()
@@ -724,63 +714,22 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 if(!magnifierViewerReady)magnifierViewerReady=true
             }
             sampledHands.set(hands)
-            val handStates=hands.map { (side,hand)->val state=hand.state.value;Triple(side,state,snapshotHandJoints(state)) }
-            val handSamples=handStates.mapNotNull { (side,state,joints) ->
-                if(state.trackingState!=TrackingState.TRACKING) null else {
-                    val wrist=joints[HandJointType.WRIST];val palm=joints[HandJointType.PALM]
-                    val thumb=joints[HandJointType.THUMB_TIP];val index=joints[HandJointType.INDEX_TIP];val middle=joints[HandJointType.MIDDLE_TIP]
-                    if(wrist==null || palm==null || thumb==null || index==null || middle==null) null else {
-                        val q=wrist.rotation
-                        side to HandTrackingSample(wrist.translation.toArray(),palm.translation.toArray(),thumb.translation.toArray(),
-                            index.translation.toArray(),middle.translation.toArray(),floatArrayOf(q.x,q.y,q.z,q.w))
-                    }
-                }
-            }.toMap()
-            val quality=handQuality.update(handTracking.nowMs,handSamples)
-            val allowed=quality.rejected.isEmpty() && handSamples.isNotEmpty()
-            palmInputEpoch = palmInputEpoch.update(allowed)
-            for(side in quality.rejected) pointerControl.rejectHand(side)
-            if(quality.rejected!=lastHandRejection || quality.overlapping!=lastHandOverlap) {
-                Log.i("Floatdesk","hand quality rejected=${quality.rejected} overlap=${quality.overlapping} owner=${quality.continuousOwner} reasons=${quality.reasons}")
-                lastHandRejection=quality.rejected;lastHandOverlap=quality.overlapping
+            val handFrame=handFrames.sample(hands,root,perceived,tick % 100 == 0,panelHand,
+                workspace.pinchThresholds,handTracking){allowed,quality->
+                palmInputEpoch=palmInputEpoch.update(allowed)
+                for(side in quality.rejected)pointerControl.rejectHand(side)
             }
-            var tracking = 0
-            var rawTracking = 0
-            for ((side,state,joints) in handStates) {
-                if(state.trackingState==TrackingState.TRACKING) rawTracking++
-                if(side in quality.rejected || side !in handSamples) continue
-                if (state.trackingState == TrackingState.TRACKING) {
-                    joints[HandJointType.WRIST]?.let { pose ->
-                        val q=pose.rotation
-                        aimPoses[side]=HandAimPose(pose.translation.toArray(),floatArrayOf(q.x,q.y,q.z,q.w))
-                    }
-                    val thumb = joints[HandJointType.THUMB_TIP]?.translation
-                    val index = joints[HandJointType.INDEX_TIP]?.translation
-                    val middle = joints[HandJointType.MIDDLE_TIP]?.translation
-                    if(thumb != null && index != null && middle != null) {
-                        val q=perceived?.rotation
-                        val quaternion=if(q==null) floatArrayOf(0f,0f,0f,1f) else floatArrayOf(q.x,q.y,q.z,q.w)
-                        mouseSamples[side]=FingerPinch(distance(thumb,index),distance(thumb,middle),
-                            (joints[HandJointType.PALM]?.translation ?: joints[HandJointType.WRIST]?.translation)?.toArray(),rotateVector(quaternion,1f,0f,0f),rotateVector(quaternion,0f,1f,0f))
-                    }
-                    if (thumb != null && index != null) {
-                        if (workspace.pinchThresholds.indexClosed(side,distance(thumb,index))) handTracking.pinched.add(side)
-                        grips[side] = deskPose(current, root, androidx.xr.runtime.math.Pose((thumb + index) * 0.5f)).translation.toArray()
-                        fingerTips[side] = deskPose(current, root, androidx.xr.runtime.math.Pose(index)).translation.toArray()
-                    }
-                    palmControls(state, perceived, side, tick % 100 == 0, panelHand==side,joints)?.let { palmCandidates[side] = it.copy(pose = deskPose(current, root, it.pose.toRuntimePose()).toWorkspacePose(), unitsPerMeter = unitsPerMeter) }
-                }
-                val read = readHand(state,joints)
-                if(read == null) continue
-                tracking += 1
-                if (read.fist) anyFist = true
-                if (read.open) anyOpen = true
-                if (palmCandidates.isNotEmpty()) palmShown = true
-            }
+            val quality=handFrame.quality
+            val palmCandidates=handFrame.palmCandidates
+            val aimPoses=handFrame.aimPoses
+            val fingerTips=handFrame.fingerTips
+            val mouseSamples=handFrame.mouseSamples
+            val anyFist=handFrame.anyFist
+            val anyOpen=handFrame.anyOpen
             if (tick % 100 == 0) {
                 val note = when {
                     hands.isEmpty() -> "This app is not receiving hand joints from the system."
-                    rawTracking == 0 -> "Hand joints are paused, even though the system hands are visible."
+                    handFrame.rawTracking == 0 -> "Hand joints are paused, even though the system hands are visible."
                     head == null -> "Head pose is not updating, so follow cannot move the desk."
                     else -> ""
                 }
@@ -796,7 +745,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 }
                 Log.i(
                     "Floatdesk",
-                    "hands=${hands.size} raw=$rawTracking read=$tracking fist=$anyFist palm=$palmShown head=${head?.translation}",
+                    "hands=${hands.size} raw=${handFrame.rawTracking} read=${handFrame.tracking} fist=$anyFist palm=${handFrame.palmShown} head=${head?.translation}",
                 )
             }
             if (anyOpen && !anyFist) suppressFist = false

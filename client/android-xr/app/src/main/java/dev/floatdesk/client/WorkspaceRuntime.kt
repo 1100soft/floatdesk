@@ -175,8 +175,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
     val following = latchedFollow || (holdingFist && !suppressFist)
 
     val grabs = remember { mutableMapOf<Int, TwoHandState>() }
-    val originGrab=remember{LayoutOriginGrab()}
-    var originDownAt by remember{mutableStateOf<Long?>(null)}
+    val originInteraction=remember{WorkspaceOriginInteraction()}
     DisposableEffect(session) {
         session?.scene?.panelClippingConfig=androidx.xr.scenecore.PanelClippingConfig(isDepthTestEnabled=false)
         val current = session
@@ -229,7 +228,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         }
     }
     fun resetDesk() {
-        originGrab.clear()
+        originInteraction.clear()
         magnification.dismiss(SystemClock.uptimeMillis());inPlaceWindow=null
         pendingFocusMonitor=null;pendingFocusWindow=null;focusedDetailWindow=null
         grabs.values.forEach {it.cancel()};pointerControl.clear()
@@ -249,7 +248,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
     }
     fun applyRestoredLayout(restored:WorkspaceFile) {
         pendingFocusMonitor=null;pendingFocusWindow=null;focusedDetailWindow=null
-        grabs.values.forEach{it.cancel()};originGrab.clear();originDownAt=null
+        grabs.values.forEach{it.cancel()};originInteraction.clear();originInteraction.pendingDownAt=null
         systemPlacements.clear();pointerControl.clear()
         workspace=restored
         layoutPlacementRevision++
@@ -397,7 +396,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                         store.recordLayout(workspace,"enter layout")
                     }
                     val done=action==PalmAction.DONE
-                    grabs.values.forEach{it.cancel()};originGrab.clear();pointerControl.clear();manipulating=false;pendingFocusMonitor=null
+                    grabs.values.forEach{it.cancel()};originInteraction.clear();pointerControl.clear();manipulating=false;pendingFocusMonitor=null
                     toolbarUi.selection.clear();toolbarUi.target=null;toolbarUi.strip=null;toolbarUi.window=null
                     latchedFollow=false
                     connection.cancelGazeFocus()
@@ -560,7 +559,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 sampledHands.set(emptyList())
                 if(inputWasResumed) {
                     if(pendingOriginSeat==null)pendingOriginSeat="wake"
-                    originGrab.clear();originDownAt=null;manipulating=false
+                    originInteraction.clear();originInteraction.pendingDownAt=null;manipulating=false
                     windowGrab.cancel();windowDragRay.clear();dragProxy=null;toolbarUi.selection.clear();toolbarUi.target=null
                     pinchFrames.drain(SystemClock.uptimeMillis())
                     palmInputEpoch = palmInputEpoch.update(false)
@@ -654,7 +653,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     store.viewerUnitsPerMeter=unitsPerMeter
                     if(!store.hasLayoutHistory())store.recordLayout(workspace,"restore layout")
                     pendingOriginSeat=null
-                    originGrab.clear();originDownAt=null
+                    originInteraction.clear();originInteraction.pendingDownAt=null
                     grabs.values.forEach{it.cancel()};pointerControl.clear()
                     manipulating=false;holdingFist=false;suppressFist=true;followLock=null
                     magnification.dismiss(handTracking.nowMs);inPlaceWindow=null
@@ -787,63 +786,13 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 panelEyePermissionAsked=true
                 eyePermission.launch("android.permission.EYE_TRACKING_FINE")
             }
-            val originViewer=originGrab.viewer ?: magnifierViewer.get()
-            val originGuide=if(!displayControlsOpen && workspace.layoutModeActive)
-                workspace.layoutOrigin?.let{origin->originViewer?.let{view->layoutOriginGuide(origin,view,
-                    workspace.nearestDistanceM*unitsPerMeter,workspace.farthestDistanceM*unitsPerMeter,workspace.sphericalWarp)}}else null
-            val pendingOrigin=originDownAt
-            if(pendingOrigin!=null){
-                if(!reliable || originGuide==null || manipulating || handTracking.nowMs-pendingOrigin>180L)originDownAt=null
-                else {
-                    val side=handTracking.pinched.singleOrNull()
-                    val hand=side?.let{grips[it]}
-                    val origin=workspace.layoutOrigin
-                    if(side!=null && hand!=null && origin!=null && originViewer!=null){
-                        originDownAt=null
-                        originGrab.begin(side,handTracking.nowMs,origin,originViewer,hand,unitsPerMeter)
-                        if(originGrab.active){grabs.values.forEach{it.cancel()};pointerControl.clear();updateManipulation(true)}
-                    }
-                }
-            }
-            if(originGrab.active){
-                if(originGuide==null || originViewer==null)originGrab.clear()
-                else if(reliable)originGrab.advance(grips,handTracking.pinched,handTracking.nowMs)
-                    ?.let{origin->
-                        val prior=workspace.layoutOrigin
-                        if(prior!=null && distance(prior.position,origin.position)>.001f*unitsPerMeter){
-                            rebaseOrigin(origin,unitsPerMeter)
-                        }
-                    }
-                if(!originGrab.active){updateManipulation(false,movingOrigin=true);store.save(workspace)}
-            }
-            guideRenderer?.updateLayoutOrigin(root,originGuide,unitsPerMeter,desktopGuideRange){event->
-                val side=event.pointerType.toString()
-                when(event.action){
-                    androidx.xr.scenecore.InputEvent.Action.DOWN->{
-                        if(!workspace.layoutModeActive || displayControlsOpen || manipulating || !palmInputEpoch.allowed)return@updateLayoutOrigin
-                        val origin=workspace.layoutOrigin ?: return@updateLayoutOrigin
-                        val view=magnifierViewer.get() ?: return@updateLayoutOrigin
-                        val handSide=side.takeIf{it=="LEFT" || it=="RIGHT"} ?: handTracking.pinched.singleOrNull()
-                        val hand=handSide?.let{grips[it]}
-                        if(handSide==null || hand==null){
-                            originDownAt=handTracking.nowMs
-                            return@updateLayoutOrigin
-                        }
-                        originDownAt=null
-                        originGrab.begin(handSide,handTracking.nowMs,origin,view,hand,handTracking.unitsPerMeter)
-                        if(originGrab.active){grabs.values.forEach{it.cancel()};pointerControl.clear();updateManipulation(true)}
-                    }
-                    androidx.xr.scenecore.InputEvent.Action.UP, androidx.xr.scenecore.InputEvent.Action.CANCEL->{
-                        originDownAt=null
-                        if(originGrab.active){
-                            if(side=="LEFT" || side=="RIGHT")originGrab.end(side) else originGrab.clear()
-                            if(!originGrab.active){updateManipulation(false,movingOrigin=true);store.save(workspace)}
-                        }
-                    }
-                    else->Unit
-                }
-            }
-            if(workspace.layoutModeActive && !originGrab.active) for ((index, grab) in grabs) {
+            originInteraction.update(root,guideRenderer,handTracking,reliable,desktopGuideRange,
+                workspace={workspace},viewer=magnifierViewer::get,displaysOpen={displayControlsOpen},
+                manipulating={manipulating},inputAllowed={palmInputEpoch.allowed},
+                onMoved=::rebaseOrigin,
+                onStarted={grabs.values.forEach{it.cancel()};pointerControl.clear();updateManipulation(true)},
+                onFinished={updateManipulation(false,movingOrigin=true);store.save(workspace)})
+            if(workspace.layoutModeActive && !originInteraction.active) for ((index, grab) in grabs) {
                 val wasBusy = grab.busy
                 val file = workspace
                 val placement = file.monitorAt(index) ?: continue
@@ -858,7 +807,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             val hoverHands = pointerControl.hands(grips.keys,handTracking.nowMs,aimPoses).filterValues {connection.desktopPoint(it.monitor,it.u,it.v)!=null}
             // Preview and acquisition share current validated surface UVs. Do not
             // require a second native DOWN after both physical pinches are already down.
-            if(workspace.layoutModeActive && !originGrab.active && !(toolbarUi.target!=null && (toolbarUi.hovered || toolbarUi.gridHovered || toolbarUi.gridDragging)) && listOf("LEFT","RIGHT").none{it in magnifierHands} && listOf("LEFT","RIGHT").all {it in handTracking.pinched} ) {
+            if(workspace.layoutModeActive && !originInteraction.active && !(toolbarUi.target!=null && (toolbarUi.hovered || toolbarUi.gridHovered || toolbarUi.gridDragging)) && listOf("LEFT","RIGHT").none{it in magnifierHands} && listOf("LEFT","RIGHT").all {it in handTracking.pinched} ) {
                 val left=hoverHands["LEFT"];val right=hoverHands["RIGHT"]
                 if(left!=null && right!=null && left.monitor==right.monitor) {
                     val placement=workspace.monitorAt(left.monitor)
@@ -918,7 +867,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             val magnifierGaze=paneGaze?.takeUnless{it.third=="reference"}?.let{(window,uv,key)->magnifiedTarget(magnifierContentPoint(window,uv),window.id,key)}
             val rawGazeTarget=if(toolbarGaze)null else if(gazeBlockedByPane)magnifierGaze else rawDesktopGazeTarget
             val gazeTarget=if(contextHands.isEmpty() && !hudReading) gazeStabilizer.update(rawGazeTarget?.takeIf {connection.desktopPoint(it.monitor,it.u,it.v)!=null},handTracking.nowMs) else { gazeStabilizer.reset(); null }
-            val monitorGrab=originGrab.active || grabs.values.any { it.engaged }
+            val monitorGrab=originInteraction.active || grabs.values.any { it.engaged }
             val nativeManipulation=pointerControl.nativeManipulating
             val choice = pointerControl.choose(nativeFocusGazeEnabled,gazeTarget ?: nativeFocusGaze?.takeUnless{gazeBlockedByPane},contextHands,monitorGrab || nativeManipulation,handTracking.nowMs,previewHands=desktopHands.takeIf{workspace.layoutModeActive}.orEmpty())
             if (choice.mode != lastPointerMode) {

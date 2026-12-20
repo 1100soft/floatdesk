@@ -42,6 +42,7 @@ client/android-xr Jetpack XR app (Kotlin, SceneCore, Compose spatial panels)
   WorkspaceOriginInteraction.kt  origin grip acquisition, pending contact and release (T2.2)
   WorkspaceVideoOverlays.kt  desktop and reference overlay assembly (T2.1)
   WorkspaceAimRays.kt     aiming-beam endpoints on submitted geometry (T2.1)
+  WorkspaceGestureDispatch.kt  batched pinch dispatch for grab, focus and Hand Mouse (T2.1)
   WorkspaceFocusFraming.kt  focus-reply bounds through submitted desktop mapping (T2.1)
   ShellPanelPlacement.kt   panel placement keys and shell popup anchors (T2.1)
   PalmInputEpoch.kt       palm-callback generation guard when hand tracking drops (T2.1)
@@ -137,6 +138,7 @@ Each item below exists because the alternative failed on the headset. Do not rev
 - Native hand snapshot collection lives in `WorkspaceHandTracking`. Pinch, palm and grab inputs share one joint snapshot and the tracking-quality gate. `WorkspaceRuntime` samples through that owner only (T2.2).
 - Origin grip acquisition, pending contact and release live in `WorkspaceOriginInteraction`. `WorkspaceRuntime` wires moved, started and finished callbacks only (T2.2).
 - Aiming-beam endpoint calculation lives in `workspaceAimRays` (`WorkspaceAimRays.kt`). Desktop, magnifier, held-drag and toolbar-departed cases stay pure; the focus check compiles that file whole. `WorkspaceRuntime` supplies the current contacts and submitted records only (T2.1).
+- Batched pinch dispatch lives in `WorkspaceGestureDispatch`. Window grab, focus and Hand Mouse keep their existing order and diagnostics. `WorkspaceRuntime` supplies samples, gates, aim and callbacks only. The focus check compiles that file whole (T2.1/T2.2).
 - Which submitted panes are included lives in `workspacePaneIncluded` (`MagnifierContacts.kt`): reference, menu, shell and stored-magnifier rules stay pure and JVM-checked. `WorkspaceRuntime` wires scene and display-control state only (T2.1).
 - Hand Mouse drag-beam release state lives in `MouseDragBeam`. Keep the last rendered aim contact through the release frame; clear it when a new drag starts without that aim. `WorkspaceRuntime` wires it only; the mouse-gesture check compiles the file whole (T2.1).
 - Gesture threshold tuning is deferred at the user's request. Do not retune constants as a side effect of other work. Two-hand grab acquisition must not migrate onto a render-loop desktop submission alone; a future change needs a contact and geometry snapshot from the same native frame ([gesture issues](docs/gesture-issues.md)). Display add/remove/refresh requests use `DisplayRequests`: at most one in-flight operation, retries keep the original operation ID, and a timed-out mutation reconciles by querying host state rather than assuming failure.
@@ -247,6 +249,8 @@ This section is for whoever holds the architect role next. Update it at the end 
 
 **State as of 2026-12-20 (architecture record after `2fc7c28`).** Aiming-beam endpoints live in `WorkspaceAimRays`; desktop contacts use submitted `pointerWorldPoint`, held window drags use the submitted reference mesh, and idle magnifier beams keep `visiblePaneBeamContact` clearance. The runtime wires contacts and submitted geometry only. Missing ancestor ownership for overlay, hand-snapshot, origin-grip, reference, fixed-magnifier, shell-panel and related extracts is restored on this tip. Details: [stability plan](docs/stability-plan.md) T2.1/T2.2.
 
+**State as of 2026-12-20 (architecture record after `6ba7fea`).** Batched pinch dispatch lives in `WorkspaceGestureDispatch`; window grab, focus and Hand Mouse keep their existing order. The runtime supplies samples, gates, aim and callbacks only. Missing ancestor ownership for aiming-beam, overlay, hand-snapshot, origin-grip, reference, fixed-magnifier, shell-panel and related extracts is restored on this tip. Details: [stability plan](docs/stability-plan.md) T2.1/T2.2.
+
 **What the headset has shown since the journal landed.**
 - Four SplitEngine aborts were attributed. All four followed curved surface creation with the producer attached before presentation, and the worst case was one Reset support press rebuilding four panes in one frame.
 - One Filament overflow followed many child-pane creations, but its journal tail had rotated out of logcat.
@@ -267,6 +271,7 @@ This section is for whoever holds the architect role next. Update it at the end 
 Keep the plan's status table current. T1.4 is complete only when ten consecutive Reset support presses and three Mountlet child open/close cycles pass on the headset.
 
 **Decision log.** Newest first. Each entry gives the date, the decision and why.
+- 2026-12-20: Batched pinch dispatch lives in `WorkspaceGestureDispatch`. Window grab, focus and Hand Mouse keep their existing order and diagnostics. Runtime supplies samples, gates, aim and callbacks only. JVM focus checks compile that file whole (T2.1/T2.2).
 - 2026-12-20: Aiming-beam endpoints live in `WorkspaceAimRays`. Desktop contacts use submitted `pointerWorldPoint`; held window drags map on the submitted reference mesh. Idle magnifier beams use `visiblePaneBeamContact`; held Hand Mouse and window-drag beams keep the ordinary foreground-guide path. JVM focus checks compile that file whole (T2.1).
 - 2026-12-20: Desktop and reference overlay assembly lives in `WorkspaceVideoOverlays`. Ink uses submitted desktop `sourceMapping` and `pointerWorldPoint`. `VideoAim` lives in `media/VideoAim.kt`; JVM checks compile both whole (T2.1).
 - 2026-12-20: Origin grip acquisition, pending contact and release live in `WorkspaceOriginInteraction`. Runtime wires moved, started and finished callbacks only (T2.2).

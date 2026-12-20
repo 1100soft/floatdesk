@@ -533,12 +533,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         var lastPointerMode: PointerMode? = null
         var lastCursorTrace:CursorLocation?=null
         var lastCursorTraceAt=0L
-        val mouseDragBeam=MouseDragBeam()
-        var dragReleasedAt=0L
-        var dragReleasedTarget:PointerTarget?=null
-        val lastMouseContact=mutableMapOf<String,Int>()
-        var lastFocusGate="<initial>"
         val handMouseAim=HandMouseAim()
+        val gestureDispatch=WorkspaceGestureDispatch(connection,windowGrab,windowDragRay,focusGestures,mouseGestures,handMouseAim)
         val hudGaze=HudGazeRegions(dev.floatdesk.client.workspace.ViewLayers.DiagnosticsDistanceM)
         var inputWasResumed=true
         var fistHeld = 0
@@ -903,9 +899,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 ::mouseWristInDesk,::mouseSurface,::mouseWorldContact,
                 {side,target->if(target?.spaceKey=="desktop")pointerControl.contactTime(side) else magnifierHands.contactTime(side)},
                 ::magnifiedTarget)
-            val mouseAim=aim.target
             val mouseBeamContact=aim.contact
-            val mouseAimPath=aim.path
             val focusInfo=connection.workspaceInfo.value
             val capturedChildren=connection.windowCaptures.popupGroups()
             connection.typingQuietMs=workspace.typingQuietMs
@@ -1048,82 +1042,12 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 nativeManipulation=nativeManipulation,
                 ambiguousHands=quality.overlapping && quality.continuousOwner==null,
             )
-            val focusGate=inputGate.focusReasons(mouseSamples.isNotEmpty(),connection.focusBusy.value)
-            val focusGateKey="$focusGate|${workspace.pinchThresholds}"
-            if(workspace.focusMode && focusGateKey!=lastFocusGate) {
-                Log.i("Floatdesk","focus input gate=${focusGate.ifEmpty{"open"}} thresholds=${workspace.pinchThresholds}")
-                lastFocusGate=focusGateKey
-            }
             val gestureBlocked=inputGate.gestureBlocked
-            mouseDragBeam.beginFrame()
-            for(frame in pinchFrames.drain(handTracking.nowMs)) {
-                val samples=frame.samples.filterKeys { it in mouseSamples }.mapValues { (side,sample) ->
-                    val basis=mouseSamples.getValue(side)
-                    sample.copy(right=basis.right,up=basis.up)
-                }
-                if(workspace.handMouse) for((side,sample) in frame.samples) {
-                    val contact=(if(workspace.pinchThresholds.indexClosed(side,sample.indexMetres)) 1 else 0) or (if(workspace.pinchThresholds.middleClosed(side,sample.middleMetres)) 2 else 0)
-                    if(lastMouseContact.put(side,contact)!=contact) Log.i("Floatdesk",
-                        "mouse contact side=$side fingers=$contact indexMm=${sample.indexMetres*1000} middleMm=${sample.middleMetres*1000} accepted=${side in samples} blocked=$gestureBlocked sampleAge=${handTracking.nowMs-frame.at}")
-                }
-                val wasGrabbing=windowGrab.engaged
-                val grabUpdate=windowGrab.update(frame.at,workspace.windowGrabMode,inputGate.windowGrabBlocked,samples,focusHover,focusInfo,dragPoint)
-                if(wasGrabbing || windowGrab.engaged){
-                    val hit=heldDragContact?.second
-                    Log.i("FloatdeskDrag","reference sample_ms=${frame.at} held=${windowGrab.engaged} uv=${hit?.u},${hit?.v} mapped=${dragPoint?.first},${dragPoint?.second} preview=${grabUpdate.preview} move=${grabUpdate.move}")
-                }
-                if(wasGrabbing!=windowGrab.engaged)Log.i("Floatdesk","reference drag engaged=${windowGrab.engaged} aim=${windowGrab.aimSide} tracked=${dragPoint!=null} blocked=${inputGate.windowGrabBlocked} moved=${grabUpdate.move!=null} suppressFocus=${grabUpdate.suppressFocus}")
-                if(windowGrab.engaged){
-                    val side=windowGrab.aimSide;val handSide=windowGrab.handSide;val hit=focusContacts[side];val hand=dragPoses[handSide];val reference=submittedReference
-                    val desktop=workspace.monitorAt(0)?.let{base->reference?.let{base.copy(pose=it.pose,physicalWidthM=it.width,physicalHeightM=it.height)}}
-                    val source=windowGrab.source;val b=focusInfo?.bounds();val viewer=magnifierViewer.get()
-                    if(side!=null && handSide!=null && hit!=null && hand!=null && desktop!=null && source!=null && b!=null && viewer!=null)windowDragRay.begin(handSide,hand,hit,desktop,reference?.mesh,viewer,source,b,handTracking.unitsPerMeter,side)
-                }else windowDragRay.clear()
-                dragProxy=windowDragRay.pane
-                grabUpdate.raiseWindowId?.let{connection.windowAction(it,"raise")}
-                grabUpdate.move?.let{connection.windowAction(it.id,if(it.width!=null)"geometry" else "move",it)}
-                val selected=focusGestures.update(workspace.focusMode,
-                    focusGate.isNotEmpty() || grabUpdate.suppressFocus,samples,focusHover)
-                if(selected?.resetDesktop==true)resetDesk()
-                else if(selected!=null)requestFocus(selected)
-                val mouseEngaged=mouseGestures.engaged
-                val supportAim=mouseAim?.sourcePoint!=null
-                val mouse=mouseGestures.update(frame.at,workspace.handMouseActive,
-                    inputGate.mouseBlocked(mouseEngaged,supportAim,referenceFocus.isNotEmpty() && mouseAim==null),
-                    if(mouseEngaged)samples else samples.filterKeys{it !in referenceFocus},
-                    mouseAim.takeUnless{aimWasHeld && !mouseEngaged},mouseSamples)
-                mouse.scroll?.let {
-                    if(it.fingers==0) Log.i("Floatdesk","mouse scroll released at=${frame.at}")
-                    connection.touchpad(it.fingers,if(workspace.reverseHandScroll)1f-it.x else it.x,if(workspace.reverseHandScroll)1f-it.y else it.y)
-                }
-                val dragEdge=mouseDragBeam.sample(mouse,mouseAim,mouseBeamContact)
-                if(dragEdge)Log.i("Floatdesk","mouse drag=${mouse.dragging}")
-                val target = mouse.target
-                val hostPoint = target?.hostPoint(connection::desktopPoint)
-                if(dragEdge || mouse.dragging){
-                    Log.i("FloatdeskDrag","dispatch down=${mouse.dragging} edge=$dragEdge sample_ms=${frame.at} aim_ms=${handTracking.nowMs} path=$mouseAimPath aim=${mouseAim?.u},${mouseAim?.v} target=${target?.u},${target?.v} host=${hostPoint?.first},${hostPoint?.second} key=${target?.spaceKey}")
-                }
-                if(dragEdge){
-                    dragReleasedAt=frame.at
-                    dragReleasedTarget=target.takeUnless{mouse.dragging}
-                    if(!mouse.dragging && target!=null && target.spaceKey!="desktop")handMouseAim.releaseDrag(handTracking.nowMs)
-                }else if(target!=null && hostPoint!=null){
-                    dragReleasedTarget?.let{previous->
-                        if(frame.at-dragReleasedAt<=1000L)
-                            Log.i("Floatdesk","drag post-release delay_ms=${frame.at-dragReleasedAt} previous=${previous.spaceKey}:${previous.u},${previous.v} next=${target.spaceKey}:${target.u},${target.v} path=$mouseAimPath host=${hostPoint.first},${hostPoint.second}")
-                        dragReleasedTarget=null
-                    }
-                }
-                if(target!=null && hostPoint!=null){
-                    connection.movePointer(target.monitor,hostPoint.first,hostPoint.second,mouse.dragging,target.spaceKey)
-                }
-                mouse.click?.let {
-                    if(it.button==3) clickView.playSoundEffect(android.view.SoundEffectConstants.CLICK)
-                    Log.i("Floatdesk","mouse click button=${it.button}")
-                    it.target.hostPoint(connection::desktopPoint)?.let {(u,v)->connection.clickPointer(it.target.monitor,u,v,it.button)}
-                }
-            }
-            handTracking.pointerHeld=mouseGestures.engaged || windowGrab.engaged
+            gestureDispatch.dispatch(pinchFrames,handTracking,{workspace},magnifierViewer::get,inputGate,
+                mouseSamples,aim,aimWasHeld,focusInfo,focusHover,focusContacts,referenceFocus,dragPoses,
+                submittedReference,heldDragContact,dragPoint,onDragProxy={dragProxy=it},
+                onFocus={selected->if(selected.resetDesktop)resetDesk() else requestFocus(selected)},
+                onScrollContact={clickView.playSoundEffect(android.view.SoundEffectConstants.CLICK)})
             val previews = if (workspace.layoutModeActive && !monitorGrab && !nativeManipulation && !displayControlsOpen && hoverHands.keys.none{it in magnifierHands}) hoverHands.values.groupBy { it.monitor }.mapNotNull { (index,points) ->
                 val left=hoverHands["LEFT"]?.takeIf { it.monitor == index }
                 val right=hoverHands["RIGHT"]?.takeIf { it.monitor == index }
@@ -1156,8 +1080,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                             Log.i("FloatdeskCursor","key=${location.key} mode=${choice.mode} source=${location.sourceX},${location.sourceY} uv=${location.u},${location.v} pane=${submission?.geometry?.id} frame=${submission?.framePts}")
                         }
                     }
-                    val heldBeamContact=mouseDragBeam.endpoint(mouseBeamContact)
-                    val mouseReleasedThisTick=mouseDragBeam.releasedThisFrame
+                    val heldBeamContact=gestureDispatch.beam.endpoint(mouseBeamContact)
+                    val mouseReleasedThisTick=gestureDispatch.beam.releasedThisFrame
                     val draw: ()->Unit = {
                         val contactsNow=pointerControl.hands(grips.keys,SystemClock.uptimeMillis(),aimPoses).filterValues {connection.desktopPoint(it.monitor,it.u,it.v)!=null}
                         val show=(!workspace.layoutModeActive || handPreviewMonitor(contactsNow)==null && handTracking.paneGuides.isEmpty()) &&

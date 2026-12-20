@@ -1439,25 +1439,20 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         val layoutBasis=workspace.monitorAt(0)?.let{desktop->workspace.layoutOrigin?.let{desktop.copy(pose=it)} ?: desktop}
         val fixedViewer=if(magnifierViewerReady)magnifierViewer.get() else null
         if(magnifierRoot!=null && layoutBasis!=null && fixedViewer!=null){
-            val enabled=magnifierSurfacesAllowed(workspace.desktopReference,sceneActive && pendingOriginSeat==null,displayControlsOpen)
-            val unit=handTracking.unitsPerMeter
-            val record=workspace.referencePlacement ?: run {
-                val origin=Pose(transformPoint(fixedViewer,floatArrayOf(.32f*unit,-.22f*unit,-MagnifierDistanceM*unit)),fixedViewer.rotation)
-                saveFixedMagnifier("reference",MagnifiedWindow(-1,origin,.42f*unit,.25f*unit,layoutBasis.pixelWidth,layoutBasis.pixelHeight),layoutBasis,unit)
-            }
-            if(enabled && workspace.referencePlacement==null)SideEffect{workspace=workspace.copy(referencePlacement=record);store.save(workspace)}
-            val display=workspace.monitorAt(0) ?: layoutBasis
-            val source=dev.floatdesk.client.net.DesktopWindow(-1,0,0,display.pixelWidth,display.pixelHeight)
-            val pane=fixedMagnifier(record,layoutBasis,source,fixedViewer,unit,
-                workspace.sphericalWarp && RenderPolicy.CustomMeshes,referencePane,updateGeometry=false)
-            WindowMagnifierPanel(session,magnifierRoot,pane.takeIf{enabled},connection,false,magnifierViewer,{handTracking.unitsPerMeter},handTracking,submittedSurfaces,
-                {},{message->Log.w("Floatdesk",message)},
-                {side,uv,contact->magnifierHands.update("reference",side,uv,-1,now=SystemClock.uptimeMillis(),beamContact=contact)},{next,changed->
+            WorkspaceReferencePane(session,magnifierRoot,layoutBasis,fixedViewer,magnifierViewer,
+                connection,workspace,referencePane,{sceneActive && pendingOriginSeat==null},displayControlsOpen,
+                layoutPlacementRevision,handTracking,submittedSurfaces,magnifierHands,referenceInk::get,
+                saveInitialPlacement={record->workspace=workspace.copy(referencePlacement=record);store.save(workspace)},
+                onPlacement={next,changed,unit->
                     referencePane=next
-                    if(changed && "reference" in fixedEditing)workspace=workspace.copy(referencePlacement=saveFixedMagnifier("reference",next,layoutBasis,unit))
-                },{moving->if(moving)fixedEditing.add("reference")else if(fixedEditing.remove("reference"))recordPlacement("reference gesture");magnifierMoving=fixedEditing.isNotEmpty()},
-                topologyKey="reference",showFrame=false,
-                allowManipulation=workspace.layoutModeActive,freeManipulation=workspace.layoutModeActive,desktopMirror=true,projectionMode=workspace.sphericalWarp,mirrorOverlay=referenceInk::get,placementRevision=layoutPlacementRevision)
+                    if(changed && "reference" in fixedEditing)
+                        workspace=workspace.copy(referencePlacement=saveFixedMagnifier("reference",next,layoutBasis,unit))
+                },
+                onMoving={moving->
+                    if(moving)fixedEditing.add("reference")
+                    else if(fixedEditing.remove("reference"))recordPlacement("reference gesture")
+                    magnifierMoving=fixedEditing.isNotEmpty()
+                })
         }
         val renderedFixed=if(session!=null && magnifierRoot!=null && layoutBasis!=null && fixedViewer!=null){
             WorkspaceFixedMagnifiers(session,magnifierRoot,layoutBasis,fixedViewer,magnifierViewer,

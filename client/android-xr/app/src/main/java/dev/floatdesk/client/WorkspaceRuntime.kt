@@ -375,7 +375,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     }
                     val done=action==PalmAction.DONE
                     grabs.values.forEach{it.cancel()};originInteraction.clear();pointerControl.clear();manipulating=false;pendingFocusMonitor=null
-                    toolbarUi.selection.clear();toolbarUi.target=null;toolbarUi.strip=null;toolbarUi.window=null
+                    toolbarUi.close()
                     latchedFollow=false
                     connection.cancelGazeFocus()
                     workspace=workspace.copy(layoutMode=!done)
@@ -1117,45 +1117,11 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             includePane = ::includeSubmittedPane,
         )
 
-        val toolbarWindow=toolbarUi.window
-        val toolbarSource=systemInfo?.windows?.firstOrNull{it.id==toolbarWindow}
-        val toolbarMagnifier=(toolbarUi.target as? ToolbarTarget.Magnifier)?.key
-        fun closeToolbar(){
-            toolbarUi.selection.clear()
-            toolbarUi.target=null
-            toolbarUi.strip=null
-            toolbarUi.window=null
-        }
-        WorkspaceToolbarPanels(toolbarUi,workspace.layoutModeActive,density,pixelDensity,
+        WorkspaceWindowToolbar(toolbarUi,workspace,systemInfo,density,pixelDensity,
             units={handTracking.unitsPerMeter},viewerPose=magnifierViewer::get,
-            desktopRadius={handTracking.desktopSphereRadius},
-            owner={(toolbarMagnifier ?: (toolbarUi.target as? ToolbarTarget.Window)?.paneKey)
-                ?.let(submittedSurfaces::pane)?.geometry},
-            occluders=::toolbarOccluders,
-            snap={toolbarSource?.let{source->systemInfo?.let{currentSnapCell(source,it)}}},
-            pinned=toolbarMagnifier in fixedPins,lastMagnifier=workspace.fixedMagnifiers.size<=1,
-            onAction={action->
-                if(action=="focus"){
-                    val source=toolbarSource
-                    val bounds=systemInfo?.bounds()
-                    if(source!=null && bounds!=null){
-                        val rect=FocusRect((source.x-bounds[0]).toFloat()/bounds[2],(source.y-bounds[1]).toFloat()/bounds[3],
-                            (source.x+source.width-bounds[0]).toFloat()/bounds[2],(source.y+source.height-bounds[1]).toFloat()/bounds[3])
-                        requestFocus(FocusTarget(rect,"",source.id))
-                    }
-                }else toolbarWindow?.let{connection.windowAction(it,action)}
-                closeToolbar()
-            },
-            onAdd=::addFixedMagnifier,
-            onPin={
-                if(toolbarMagnifier!=null){
-                    if(toolbarMagnifier in fixedPins)fixedPins.remove(toolbarMagnifier)
-                    else toolbarWindow?.let{fixedPins[toolbarMagnifier]=it}
-                }
-                closeToolbar()
-            },
-            onRemove={
-                val selected=(toolbarUi.target as? ToolbarTarget.Magnifier)?.key
+            desktopRadius={handTracking.desktopSphereRadius},submissions=submittedSurfaces,occluders=::toolbarOccluders,
+            connection=connection,fixedPins=fixedPins,requestFocus=::requestFocus,onAdd=::addFixedMagnifier,
+            onRemove={selected->
                 if(selected!=null && workspace.fixedMagnifiers.size<=1){
                     workspace=workspace.copy(magnifyWindow=false)
                     store.save(workspace)
@@ -1166,15 +1132,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     fixedPins.remove(selected);fixedRuntime.remove(selected)
                     recordPlacement("remove magnifier")
                 }
-                magnifierPointerHover.remove(selected);closeToolbar()
-            },
-            onSnap={range->
-                val screen=systemInfo?.screens?.firstOrNull{r->toolbarSource!=null && toolbarSource.x+toolbarSource.width/2 in r.x until r.x+r.width && toolbarSource.y+toolbarSource.height/2 in r.y until r.y+r.height} ?: systemInfo?.screens?.firstOrNull{it.primary}
-                if(toolbarWindow!=null && screen!=null){
-                    val work=windowWorkArea(screen,systemInfo?.systemWindows.orEmpty())
-                    connection.windowAction(toolbarWindow,"geometry",windowGridCell(toolbarWindow,work[0],work[1],
-                        work[2],work[3],range.columns,range.rows,range.col,range.row,range.endCol,range.endRow))
-                }
+                magnifierPointerHover.remove(selected)
             })
     } else {
         controls()

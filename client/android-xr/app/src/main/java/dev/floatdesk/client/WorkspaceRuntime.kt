@@ -273,10 +273,12 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         val viewer=Pose(handTracking.points["VIEWER"]?.copyOf() ?: head.position.copyOf(),head.rotation.copyOf())
         val angles=viewHalfAngles.get()
         grabs.values.forEach{it.cancel()};pointerControl.clear();manipulating=false
-        val fitted=focusDesktopRegion(screen,bounds,viewer,angles[0],angles[1],handTracking.unitsPerMeter,workspace.sphericalWarp,workspace.desktopHome ?: screen.pose)
+        val authored=workspace.unfocusedDesktop ?: screen
+        val fitted=focusDesktopRegion(screen,bounds,viewer,angles[0],angles[1],handTracking.unitsPerMeter,
+            workspace.sphericalWarp,workspace.desktopHome ?: authored.pose,authored)
         if(workspace.layoutOrigin==null || workspace.desktopHome==null)
             workspace=workspace.copy(layoutOrigin=workspace.layoutOrigin ?: screen.pose,desktopHome=workspace.desktopHome ?: screen.pose)
-        workspace=workspace.copy(unfocusedDesktop=workspace.unfocusedDesktop ?: screen).monitorPlaced(index,fitted,store,false)
+        workspace=workspace.copy(unfocusedDesktop=authored).monitorPlaced(index,fitted,store,false)
         focusedDetailWindow=selectedWindow
         gestureNote="";pendingOriginSeat=null;suppressFist=true;followGeneration+=1
         clickView.playSoundEffect(android.view.SoundEffectConstants.CLICK)

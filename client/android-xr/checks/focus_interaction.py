@@ -1338,6 +1338,16 @@ fun main() {
   }
   check(fitted.pixelWidth==original.pixelWidth && fitted.pixelHeight==original.pixelHeight)
  }
+ // The focused rectangle must stay inside the authored Reset footprint, even after repeated focus.
+ val authored=original.copy(pose=Pose(floatArrayOf(0f,0f,-2f)),physicalWidthM=.8f,physicalHeightM=.5f)
+ val smallRect=floatArrayOf(.2f,.3f,.6f,.7f)
+ for(spherical in listOf(false,true)) {
+  val first=focusDesktopRegion(authored,smallRect,Pose(),.65f,.5f,1f,spherical,authored.pose)
+  val again=focusDesktopRegion(first,smallRect,Pose(),.65f,.5f,1f,spherical,authored.pose,authored)
+  check(abs(first.physicalWidthM*.4f-authored.physicalWidthM)<.0001f)
+  check(first.physicalHeightM*.4f<=authored.physicalHeightM+.0001f)
+  check(abs(first.physicalWidthM-again.physicalWidthM)<.0001f && abs(first.physicalHeightM-again.physicalHeightM)<.0001f)
+ }
  val deskOutput=DesktopOutput("panels",1920,1080,0,0,false,true,2,emptyList())
  val work=windowWorkArea(deskOutput,listOf(DesktopWindow(1,0,1030,1920,50,true),
     DesktopWindow(2,0,0,44,1030,true),DesktopWindow(3,200,200,800,280,false)))

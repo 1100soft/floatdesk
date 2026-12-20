@@ -12,6 +12,9 @@ import androidx.compose.ui.unit.sp
 import androidx.xr.compose.subspace.SpatialPanel
 import androidx.xr.compose.spatial.Subspace
 import androidx.xr.scenecore.PixelDensity
+import dev.floatdesk.client.net.DeskConnection
+import dev.floatdesk.client.net.WorkspaceInfo
+import dev.floatdesk.client.workspace.WorkspaceFile
 import dev.floatdesk.client.workspace.Pose
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.delay
@@ -29,6 +32,48 @@ internal class WorkspaceToolbarUi {
     val gridPresence=SnapGridPresence()
     val panels=AtomicReference<List<ToolbarStrip>>(emptyList())
     val gridSurface=AtomicReference<ToolbarStrip?>(null)
+
+    fun close(){
+        selection.clear()
+        target=null
+        strip=null
+        window=null
+    }
+}
+
+/** Wire window actions to the toolbar's currently presented owner. */
+@Composable
+internal fun WorkspaceWindowToolbar(toolbarUi:WorkspaceToolbarUi,workspace:WorkspaceFile,info:WorkspaceInfo?,
+                                    density:Density,pixelDensity:PixelDensity,units:()->Float,
+                                    viewerPose:()->Pose?,desktopRadius:()->Float?,submissions:SubmittedSurfaces,
+                                    occluders:()->List<MagnifiedWindow>,connection:DeskConnection,
+                                    fixedPins:MutableMap<String,Long>,requestFocus:(FocusTarget)->Unit,
+                                    onAdd:()->Unit,onRemove:(String?)->Unit) {
+    val toolbarWindow=toolbarUi.window
+    val toolbarSource=info?.windows?.firstOrNull{it.id==toolbarWindow}
+    val toolbarMagnifier=(toolbarUi.target as? ToolbarTarget.Magnifier)?.key
+    WorkspaceToolbarPanels(toolbarUi,workspace.layoutModeActive,density,pixelDensity,units,viewerPose,desktopRadius,
+        owner={(toolbarMagnifier ?: (toolbarUi.target as? ToolbarTarget.Window)?.paneKey)
+            ?.let(submissions::pane)?.geometry},occluders=occluders,
+        snap={toolbarSource?.let{source->info?.let{currentSnapCell(source,it)}}},
+        pinned=toolbarMagnifier in fixedPins,lastMagnifier=workspace.fixedMagnifiers.size<=1,
+        onAction={action->
+            if(action=="focus")toolbarFocusTarget(toolbarSource,info)?.let(requestFocus)
+            else toolbarWindow?.let{connection.windowAction(it,action)}
+            toolbarUi.close()
+        },onAdd=onAdd,
+        onPin={
+            if(toolbarMagnifier!=null){
+                if(toolbarMagnifier in fixedPins)fixedPins.remove(toolbarMagnifier)
+                else toolbarWindow?.let{fixedPins[toolbarMagnifier]=it}
+            }
+            toolbarUi.close()
+        },onRemove={
+            onRemove((toolbarUi.target as? ToolbarTarget.Magnifier)?.key)
+            toolbarUi.close()
+        },onSnap={range->
+            toolbarSnapMove(toolbarWindow,toolbarSource,info,range)?.let{connection.windowAction(it.id,"geometry",it)}
+        })
 }
 
 @Composable

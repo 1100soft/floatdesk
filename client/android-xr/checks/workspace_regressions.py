@@ -11,7 +11,17 @@ source += '\n' + kotlin_body('workspace/DeskLayout.kt').replace('max(', 'kotlin.
 source+='\n'+'\n'.join(line for line in (root/'workspace/WorkspacePlacement.kt').read_text().splitlines() if not line.startswith(('package ','import ')))
 source+='\n'+(root/'workspace/LayoutRecords.kt').read_text().split('\n',1)[1]
 source+='\n'+kotlin_body('PoseMath.kt')
+source+='\n'+kotlin_body('TrackingGuard.kt')+kotlin_body('WorkspaceTrackingPlacement.kt')
 code=source+'''
+internal object Log { fun i(tag:String,message:String){};fun w(tag:String,message:String){} }
+internal class WorkspaceStore {
+ var viewerReference:Pose?=null
+ var viewerUnitsPerMeter=1f
+ val reasons=mutableListOf<String>()
+ fun save(workspace:WorkspaceFile){}
+ fun recordLayout(workspace:WorkspaceFile,reason:String){reasons.add(reason)}
+ fun hasLayoutHistory()=reasons.isNotEmpty()
+}
 fun main() {
  val seat=LayoutSeat()
  fun near(a:Float,b:Float)=kotlin.math.abs(a-b)<.00001f
@@ -38,6 +48,29 @@ fun main() {
  val migrationInput=WorkspaceFile(layoutOrigin=migrationOrigin,referenceUnitsPerMeter=2f,
     layouts=mutableMapOf("Desk" to mutableListOf(legacyScreen)),
     fixedMagnifiers=listOf(legacySupport))
+ // Verify the runtime coordinator waits for stable tracking and seats on explicit launch/wake.
+ val trackingStore=WorkspaceStore()
+ val trackingPlacement=WorkspaceTrackingPlacement(trackingStore)
+ var trackedWorkspace=migrationInput
+ var pendingSeat:String?="launch"
+ var seatCount=0
+ val rolledHead=Pose(floatArrayOf(.2f,.4f,1f),floatArrayOf(0f,0f,.70710677f,.70710677f))
+ fun track(at:Long,head:Pose?)=trackingPlacement.update(at,head,head!=null,2f,{floatArrayOf(.65f,.5f)},
+    {trackedWorkspace},{pendingSeat},{trackedWorkspace=it},{error("Valid desktop must not be repaired")},
+    {seatCount++;pendingSeat=null})
+ for(at in 100L..300L step 100)check(!track(at,rolledHead))
+ check(seatCount==0 && track(400,rolledHead) && seatCount==1)
+ check(trackedWorkspace.workspaceSeat(2f)!!.rotation.indices.all{near(trackedWorkspace.workspaceSeat(2f)!!.rotation[it],rolledHead.rotation[it])})
+ val launchOrigin=trackedWorkspace.layoutOrigin!!
+ check(track(500,rolledHead) && trackedWorkspace.layoutOrigin===launchOrigin)
+ check(!track(600,null))
+ val upwardHead=Pose(floatArrayOf(.2f,.4f,1f),floatArrayOf(.70710677f,0f,0f,.70710677f))
+ for(at in 700L..1000L step 100)track(at,upwardHead)
+ check(seatCount==2 && trackingStore.viewerReference!!.rotation.contentEquals(upwardHead.rotation))
+ trackingPlacement.reacquire();pendingSeat="wake"
+ for(at in 1100L..1400L step 100)track(at,rolledHead)
+ check(seatCount==3 && pendingSeat==null && trackingStore.reasons==listOf("restore layout"))
+ check(trackedWorkspace.workspaceSeat(2f)!!.rotation.indices.all{near(trackedWorkspace.workspaceSeat(2f)!!.rotation[it],rolledHead.rotation[it])})
  val migrated=migrationInput.toLayoutRecords()
  val migratedScreen=migrated.desktops.getValue("Desk").single().resolve(migrated.seat,.9f,1.2f)
  check((0..2).all{near(migratedScreen.pose.position[it],floatArrayOf(1f,0f,0f)[it])})

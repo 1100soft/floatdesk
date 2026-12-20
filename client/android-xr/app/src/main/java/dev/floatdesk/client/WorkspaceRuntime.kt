@@ -679,62 +679,30 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             val desktopSubmissions=submittedSurfaces.visibleDesktops()
             fun desktopContact(hit:PointerTarget):FloatArray?=
                 desktopSubmissions[hit.monitor]?.pointerWorldPoint(hit)
-            val nativeFocusGaze=if(nativeFocusGazeEnabled && !hudReading)
-                pointerControl.systemGaze()?.takeIf{it.monitor in desktopSubmissions} else null
-            val desktopGazeHits=contentEyeRays.map{(origin,direction)->gazePointerTarget(origin,direction,desktopSubmissions)}
-            val gazeTargets=if(reliable && (nativeFocusGazeEnabled || connection.workspaceInfo.value?.windowMagnify==true || workspace.gazeToFocus))
-                desktopGazeHits.filterNotNull() else emptyList()
-            val rawDesktopGazeTarget=binocularDesktopTarget(gazeTargets)
             val visibleMagnifiers=submittedSurfaces.visiblePanes()
-                .filter{includeSubmittedPane(it.key,workspace)}
-                .map{it.key to it.geometry}
-            val paneGaze=foregroundPaneGaze(visibleMagnifiers,contentEyeRays,handTracking.unitsPerMeter){i->
-                desktopGazeHits[i]?.takeIf{connection.desktopPoint(it.monitor,it.u,it.v)!=null}?.let{hit->
-                    desktopGazeDepth(contentEyeRays[i].first,hit,desktopSubmissions.getValue(hit.monitor))
-                }
-            }
-            val gazeBlockedByPane=paneGaze!=null
-            // The toolbar is opaque to gaze: nothing behind it may take focus, magnify or move the eye mouse.
-            val toolbarGaze=toolbarUi.gazeOver(contentEyeRays)
-            val magnifierGaze=paneGaze?.takeUnless{it.third=="reference"}?.let{(window,uv,key)->magnifiedTarget(magnifierContentPoint(window,uv),window.id,key)}
-            val rawGazeTarget=if(toolbarGaze)null else if(gazeBlockedByPane)magnifierGaze else rawDesktopGazeTarget
-            val gazeTarget=if(contextHands.isEmpty() && !hudReading) gazeStabilizer.update(rawGazeTarget?.takeIf {connection.desktopPoint(it.monitor,it.u,it.v)!=null},handTracking.nowMs) else { gazeStabilizer.reset(); null }
+                .filter{includeSubmittedPane(it.key,workspace)}.map{it.key to it.geometry}
+            val gaze=workspaceGazeFrame(contentEyeRays,desktopSubmissions,visibleMagnifiers,unitsPerMeter,
+                reliable,nativeFocusGazeEnabled || connection.workspaceInfo.value?.windowMagnify==true || workspace.gazeToFocus,
+                nativeFocusGazeEnabled,hudReading,contextHands.isEmpty(),pointerControl.systemGaze(),
+                gazeStabilizer,handTracking.nowMs,connection::desktopPoint,::magnifiedTarget,
+                toolbarGaze={toolbarUi.gazeOver(contentEyeRays)})
+            val paneGaze=gaze.paneGaze
             val monitorGrab=originInteraction.active || grabs.values.any { it.engaged }
             val nativeManipulation=pointerControl.nativeManipulating
-            val choice = pointerControl.choose(nativeFocusGazeEnabled,gazeTarget ?: nativeFocusGaze?.takeUnless{gazeBlockedByPane},contextHands,monitorGrab || nativeManipulation,handTracking.nowMs,previewHands=desktopHands.takeIf{workspace.layoutModeActive}.orEmpty())
+            val choice = pointerControl.choose(nativeFocusGazeEnabled,gaze.pointerTarget,contextHands,monitorGrab || nativeManipulation,handTracking.nowMs,previewHands=desktopHands.takeIf{workspace.layoutModeActive}.orEmpty())
             if (choice.mode != lastPointerMode) {
-                Log.i("Floatdesk","mouse source=${choice.mode} hands=${hoverHands.mapValues {it.value.monitor}} eyes=${gazeTargets.size} native=$nativeManipulation palm=${palmInteraction.panel!=null}")
+                Log.i("Floatdesk","mouse source=${choice.mode} hands=${hoverHands.mapValues {it.value.monitor}} eyes=${gaze.desktopHitCount} native=$nativeManipulation palm=${palmInteraction.panel!=null}")
                 lastPointerMode = choice.mode
             }
             dimPointer = workspace.handMouseActive && choice.mode == PointerMode.HAND
-            fun mouseSurface(target:PointerTarget):MouseAimSurface?{
-                if(target.spaceKey=="desktop")return submittedSurfaces.desktop(target.monitor)?.let{
-                    MouseAimSurface(it.pose,it.width,it.height,it.mesh)
-                }
-                return visibleMagnifiers.firstOrNull{it.first==target.spaceKey}?.second?.let{
-                    MouseAimSurface(it.pose,it.width,it.height,it.mesh,it)
-                }
-            }
-            fun mouseWristInDesk(side:String?):FloatArray? =
-                aimPoses[side]?.position?.let{point->
+            val aimWasHeld=mouseGestures.engaged
+            val aim=resolveWorkspaceMouseAim(handMouseAim,workspace.handMouseActive,aimWasHeld,choice.mode,
+                mouseGestures.heldTarget,contextHands,handTracking.nowMs,unitsPerMeter,magnifierViewer.get()?.position,
+                submittedSurfaces,visibleMagnifiers,magnifierHands,pointerControl,::magnifiedTarget,
+                wristInDesk={side->aimPoses[side]?.position?.let{point->
                     deskPose(current,root,androidx.xr.runtime.math.Pose(Vector3(point[0],point[1],point[2])))
                         .translation.toArray()
-                }
-            fun mouseWorldContact(side:String,target:PointerTarget):FloatArray?{
-                val surface=mouseSurface(target) ?: return null
-                surface.window?.let{window->
-                    val uv=magnifierHands[side] ?: return null
-                    return magnifierCursorPoint(window,uv.first,uv.second)
-                }
-                val local=pointerSurfacePoint(target,surface.width,surface.height,surface.mesh)
-                return transformPoint(surface.pose,local)
-            }
-            val aimWasHeld=mouseGestures.engaged
-            val aim=handMouseAim.resolve(workspace.handMouseActive,aimWasHeld,choice.mode,mouseGestures.heldTarget,
-                contextHands,handTracking.nowMs,unitsPerMeter,magnifierViewer.get()?.position,
-                ::mouseWristInDesk,::mouseSurface,::mouseWorldContact,
-                {side,target->if(target?.spaceKey=="desktop")pointerControl.contactTime(side) else magnifierHands.contactTime(side)},
-                ::magnifiedTarget)
+                }})
             val mouseBeamContact=aim.contact
             val focusInfo=connection.workspaceInfo.value
             val capturedChildren=connection.windowCaptures.popupGroups()
@@ -749,10 +717,10 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             }
             val shellGaze=paneOwner?.let{id->focusInfo?.systemWindows?.any{it.id==id}}==true
             val toolbarEngaged=toolbarUi.updatePresence(handTracking.nowMs,contentEyeRays,desktopHands,
-                grips,::desktopContact,toolbarGaze)
+                grips,::desktopContact,gaze.toolbarGaze)
             windowSelection.update(handTracking.nowMs,workspace,focusInfo,capturedChildren,paneGaze,paneOwner,popupGaze,
-                handChild,shellGaze,rawGazeTarget,rawDesktopGazeTarget,pointerControl,magnifierHands,desktopHands,panelHands,
-                pointerMode=choice.mode,hasEyeRays=eyeRays.isNotEmpty(),toolbarGaze=toolbarGaze,toolbarEngaged=toolbarEngaged,
+                handChild,shellGaze,gaze.rawTarget,gaze.desktopTarget,pointerControl,magnifierHands,desktopHands,panelHands,
+                pointerMode=choice.mode,hasEyeRays=eyeRays.isNotEmpty(),toolbarGaze=gaze.toolbarGaze,toolbarEngaged=toolbarEngaged,
                 windowGrabbing=windowGrab.engaged,mouseEngaged=mouseGestures.engaged,typingLocked=typingLocked,
                 hudReading=hudReading,magnifierMoving=magnifierMoving,reliable=reliable,resumed=resumed,
                 displaysOpen=displayControlsOpen,palmOpen=palmInteraction.panel!=null,monitorGrab=monitorGrab,nativeManipulation=nativeManipulation)
@@ -772,7 +740,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 referenceMapping?.desktopPoint(hit.u,hit.v)?.let{(u,v)->focusInfo.hover(u,v,capturedChildren)}?.let{side to it}
             }.toMap() else emptyMap()
             toolbarUi.updateHover(handTracking.nowMs,workspace,focusInfo,capturedChildren,pointerControl,
-                paneGaze,panelHands,hoverHands,magnifierHands,magnifierPointerHover,rawDesktopGazeTarget,
+                paneGaze,panelHands,hoverHands,magnifierHands,magnifierPointerHover,gaze.desktopTarget,
                 hudReading,contentEyeRays,grips["VIEWER"] ?: grips["HEAD"],::desktopContact,connection::desktopPoint,
                 toolbarEngaged,windowGrab.engaged || magnifierMoving || monitorGrab || nativeManipulation ||
                     displayControlsOpen || palmInteraction.panel!=null || !sceneActive || !resumed,submittedSurfaces,::toolbarStripFor)

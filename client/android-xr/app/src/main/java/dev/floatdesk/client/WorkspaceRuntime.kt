@@ -404,13 +404,6 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     palmPanel=if(done)null else palmPanel?.copy(page=PalmPage.LAYOUT)
                     store.save(workspace)
                 }
-                PalmAction.UNDO,PalmAction.REDO -> {
-                    if(!manipulating && !magnifierMoving){
-                        val restored=store.stepLayout(workspace,if(action==PalmAction.UNDO)-1 else 1)
-                        Log.i("FloatdeskLayout","op=palm_result action=$action applied=${restored!=null}")
-                        restored?.let(::applyRestoredLayout)
-                    }
-                }
                 PalmAction.RESET_ORIGIN -> {
                     val desktop=workspace.monitorAt(0)?.pose
                     val prior=workspace.layoutOrigin
@@ -420,60 +413,20 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                         store.recordLayout(workspace,"reset origin")
                     }
                 }
-                PalmAction.ALIGN_AXES,PalmAction.SNAP_OBJECTS,PalmAction.FACE_USER,PalmAction.AUTO_ADJUST -> {
-                    val view=magnifierViewer.get() ?: displayHead.get()
-                    if(view!=null && !manipulating && !magnifierMoving){
-                        val adjustment=when(action){
-                            PalmAction.ALIGN_AXES->LayoutAdjustment.ALIGN
-                            PalmAction.SNAP_OBJECTS->LayoutAdjustment.SNAP
-                            PalmAction.FACE_USER->LayoutAdjustment.FACE
-                            else->LayoutAdjustment.AUTO
-                        }
-                        val visiblePanes=submittedSurfaces.visiblePanes()
-                            .filter{!it.key.startsWith("menu:") && includeSubmittedPane(it.key,workspace)}
-                            .map{it.geometry}
-                        val contentSizes=visiblePanes.mapNotNull{pane->pane.layoutFootprint?.id?.let{id->
-                            val image=magnifierContentRect(pane)
-                            id to (pane.width*(image.right-image.left) to pane.height*(image.bottom-image.top))
-                        }}.toMap()
-                        val aspects=contentSizes.mapValues{(_,size)->size.first/size.second}
-                        val adjusted=try{
-                            workspace.adjustLayout(adjustment,view,handTracking.unitsPerMeter,contentSizes,contentSizes.keys,workspace.supportSeats(contentSizes.keys,aspects))
-                        }catch(failure:IllegalArgumentException){
-                            Log.w("Floatdesk","Layout adjustment rejected invalid geometry",failure)
-                            null
-                        }
-                        if(adjusted!=null && adjusted!==workspace){
-                            workspace=adjusted
+                PalmAction.ALIGN_AXES,PalmAction.SNAP_OBJECTS,PalmAction.FACE_USER,PalmAction.AUTO_ADJUST,
+                PalmAction.RESET_SUPPORT,PalmAction.UNDO,PalmAction.REDO,
+                PalmAction.SAVE_1,PalmAction.SAVE_2,PalmAction.SAVE_3,
+                PalmAction.LOAD_1,PalmAction.LOAD_2,PalmAction.LOAD_3 -> {
+                    executeLayoutCommand(action,workspace,manipulating || magnifierMoving,
+                        store,connection,submittedSurfaces,handTracking.unitsPerMeter,
+                        magnifierViewer.get() ?: displayHead.get(),layoutPlacementRevision,
+                        includePane=::includeSubmittedPane,
+                        onAdjusted={next,reason,reset->
+                            workspace=next
+                            if(reset)layoutPlacementRevision++
                             systemPlacements.clear()
-                            store.recordLayout(workspace,adjustment.name.lowercase())
-                        }
-                    }
-                }
-                PalmAction.RESET_SUPPORT -> {
-                    if(!manipulating && !magnifierMoving){
-                        val reset=try{
-                            val inputs=supportResetInputs(workspace,connection.workspaceInfo.value,
-                                submittedSurfaces,connection.windowCaptures::source)
-                            Log.i("FloatdeskLayout","op=reset_support active_panels=${inputs.activePanels}")
-                            workspace.resetSupportObjects(handTracking.unitsPerMeter,inputs.activePanels,inputs.magnifierAspects)
-                        }catch(failure:IllegalArgumentException){
-                            Log.w("Floatdesk","Support reset rejected invalid geometry",failure)
-                            null
-                        }
-                        Log.i("FloatdeskLayout","op=palm_result action=$action applied=${reset!=null && reset!==workspace}")
-                        if(reset!=null && reset!==workspace){
-                            val before=workspace.fixedMagnifiers.associateBy{it.id}
-                            reset.fixedMagnifiers.forEach{next->
-                                val old=before[next.id]
-                                Log.i("FloatdeskLayout","op=reset_magnifier pane=${next.id} before=${old?.widthM}x${old?.heightM} after=${next.widthM}x${next.heightM} revision=${layoutPlacementRevision+1}")
-                            }
-                            workspace=reset
-                            layoutPlacementRevision++
-                            systemPlacements.clear()
-                            store.recordLayout(workspace,"reset support")
-                        }
-                    }
+                            store.recordLayout(workspace,reason)
+                        },onRestored=::applyRestoredLayout,onPreviews={savedLayoutPreviews=it})
                 }
                 PalmAction.PANELS -> { workspace=workspace.copy(magnifySystemPanels=!workspace.magnifySystemPanels);store.save(workspace) }
                 PalmAction.REFERENCE -> { workspace=workspace.copy(desktopReference=!workspace.desktopReference);store.save(workspace) }
@@ -483,19 +436,6 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     followGeneration += 1
                     workspace = workspace.copy(sphericalWarp = RenderPolicy.SphericalDesktop && !workspace.sphericalWarp)
                     store.save(workspace)
-                }
-                PalmAction.SAVE_1,PalmAction.SAVE_2,PalmAction.SAVE_3 -> {
-                    if(!manipulating && !magnifierMoving){
-                        store.saveLayoutSlot(action.ordinal-PalmAction.SAVE_1.ordinal,workspace,connection.layoutMapDebug)
-                        savedLayoutPreviews=store.layoutPreviews()
-                    }
-                }
-                PalmAction.LOAD_1,PalmAction.LOAD_2,PalmAction.LOAD_3 -> {
-                    if(!manipulating && !magnifierMoving){
-                        val restored=store.restoreLayoutSlot(action.ordinal-PalmAction.LOAD_1.ordinal,workspace)
-                        Log.i("FloatdeskLayout","op=palm_result action=$action applied=${restored!=null}")
-                        restored?.let(::applyRestoredLayout)
-                    }
                 }
                 PalmAction.DIAGNOSTICS -> { workspace = workspace.copy(viewDetailDebug = !workspace.viewDetailDebug); store.save(workspace) }
                 PalmAction.AIM_MAGNIFY -> {workspace=workspace.copy(aimToMagnify=!workspace.aimToMagnify);store.save(workspace)}

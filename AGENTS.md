@@ -38,6 +38,10 @@ client/android-xr Jetpack XR app (Kotlin, SceneCore, Compose spatial panels)
   WorkspaceShellPanels.kt  shell panel and popup composition (T2.2)
   WorkspaceFixedMagnifiers.kt  fixed magnifier composition (T2.2)
   WorkspaceReferencePane.kt  desktop reference pane composition (T2.2)
+  WorkspaceHandTracking.kt  native hand snapshot collection and quality gate (T2.2)
+  WorkspaceOriginInteraction.kt  origin grip acquisition, pending contact and release (T2.2)
+  WorkspaceVideoOverlays.kt  desktop and reference overlay assembly (T2.1)
+  WorkspaceAimRays.kt     aiming-beam endpoints on submitted geometry (T2.1)
   WorkspaceFocusFraming.kt  focus-reply bounds through submitted desktop mapping (T2.1)
   ShellPanelPlacement.kt   panel placement keys and shell popup anchors (T2.1)
   PalmInputEpoch.kt       palm-callback generation guard when hand tracking drops (T2.1)
@@ -58,6 +62,7 @@ client/android-xr Jetpack XR app (Kotlin, SceneCore, Compose spatial panels)
   net/DeskConnection.kt   control channel, decoders, native mesh submission gate
   net/PointerDispatch.kt  outgoing pointer/pad coalescing and reconnect epoch isolation (T2.1)
   net/DisplayRequests.kt  single in-flight display mutation with retained operation IDs (T2.1)
+  media/VideoAim.kt         overlay ink model compiled whole by JVM checks (T2.1)
   media/VideoCompositor.kt  EGL compositor: crops, cutouts, cursor/typing ink, overlays
   workspace/              WorkspaceModel.kt pure model; Workspace.kt persistence; WorkspacePlacement.kt reset/framing; DeskLayout.kt layout+reconcile (T2.1)
   checks/                 JVM and device regression scripts (see Verification)
@@ -78,6 +83,8 @@ Each item below exists because the alternative failed on the headset. Do not rev
 - Depth order is policy in `workspace/WorkspacePlacement.kt` `ViewLayers`: desktop farthest, then magnifiers, panels and menus, then diagnostics nearest. Layers step in diopters.
 - Reset desktop framing lives in `WorkspacePlacement.resetDesktopForViewer` / `restoreDesktopFraming`. Legacy view-center focus is detected and reframed there; the runtime wires viewer pose and monitor sources only. The workspace-regression check covers modern and legacy Reset paths without clearing fixed magnifiers.
 - Focus framing lives in `focusDesktopRegion`. Fit the selected region inside the central view and cap scale to the authored unfocused desktop footprint, including on repeated focus. The runtime supplies that authored record.
+- Desktop and reference overlay ink lives in `WorkspaceVideoOverlays`. Assembly uses the submitted desktop `sourceMapping` and `pointerWorldPoint`. `VideoAim` lives in `media/VideoAim.kt` so checks compile it whole. The runtime supplies typing, cursor and viewer state only (T2.1).
+- Aiming-beam endpoints live in `WorkspaceAimRays`. Desktop contacts use submitted `pointerWorldPoint`; held window drags map the reference UV on the submitted reference mesh. Idle magnifier beams clear the submitted desktop through `visiblePaneBeamContact`. Held Hand Mouse and window-drag beams keep the ordinary foreground-guide path. `GrabGuideRenderer.updateRays` draws those endpoints. The runtime supplies contacts, grips, submitted geometry and hold/drag state only (T2.1).
 
 **Native resource lifetime (highest crash risk)**
 - Treat replacing a video surface, material, mesh or collider as a transaction. Detach the video producer and input first, then retire the geometry. SplitEngine `unknown material` aborts and custom-mesh setter faults have followed every shortcut here.
@@ -127,6 +134,9 @@ Each item below exists because the alternative failed on the headset. Do not rev
 - Shell panel and popup composition lives in `WorkspaceShellPanels`. Placement keys live in `ShellPanelPlacement.panelPlacementKey`; popup anchors live in `shellPopupAnchor` (hovered panel, else nearest). Shell popups pass `foregroundBelowKeys` so fit uses submitted magnifier, reference and panel canvases. `WorkspaceRuntime` wires viewer, layout-mode edits and persistence callbacks only (T2.2/T2.1).
 - Fixed magnifier composition lives in `WorkspaceFixedMagnifiers`. Slot selection, capture owner resolution and pane enablement stay there; `WorkspaceRuntime` wires pins, placement saves and hover only (T2.2).
 - Desktop reference pane composition lives in `WorkspaceReferencePane`. Initial placement, enablement, desktop-mirror presentation and hover stay there; `WorkspaceRuntime` wires scene readiness, persistence saves and layout-mode edits only (T2.2).
+- Native hand snapshot collection lives in `WorkspaceHandTracking`. Pinch, palm and grab inputs share one joint snapshot and the tracking-quality gate. `WorkspaceRuntime` samples through that owner only (T2.2).
+- Origin grip acquisition, pending contact and release live in `WorkspaceOriginInteraction`. `WorkspaceRuntime` wires moved, started and finished callbacks only (T2.2).
+- Aiming-beam endpoint calculation lives in `workspaceAimRays` (`WorkspaceAimRays.kt`). Desktop, magnifier, held-drag and toolbar-departed cases stay pure; the focus check compiles that file whole. `WorkspaceRuntime` supplies the current contacts and submitted records only (T2.1).
 - Which submitted panes are included lives in `workspacePaneIncluded` (`MagnifierContacts.kt`): reference, menu, shell and stored-magnifier rules stay pure and JVM-checked. `WorkspaceRuntime` wires scene and display-control state only (T2.1).
 - Hand Mouse drag-beam release state lives in `MouseDragBeam`. Keep the last rendered aim contact through the release frame; clear it when a new drag starts without that aim. `WorkspaceRuntime` wires it only; the mouse-gesture check compiles the file whole (T2.1).
 - Gesture threshold tuning is deferred at the user's request. Do not retune constants as a side effect of other work. Two-hand grab acquisition must not migrate onto a render-loop desktop submission alone; a future change needs a contact and geometry snapshot from the same native frame ([gesture issues](docs/gesture-issues.md)). Display add/remove/refresh requests use `DisplayRequests`: at most one in-flight operation, retries keep the original operation ID, and a timed-out mutation reconciles by querying host state rather than assuming failure.
@@ -225,7 +235,17 @@ This section is for whoever holds the architect role next. Update it at the end 
 
 **State as of 2026-12-11 (architecture record after `edee568`).** Reset desktop framing lives in `WorkspacePlacement.resetDesktopForViewer` / `restoreDesktopFraming` for whole-file workspace-regression checks; the runtime wires viewer pose and sources only. Focus replies map through `WorkspaceFocusFraming.focusReplyBounds` on submitted desktop `sourceMapping`, and desktop image contacts share `SubmittedDesktop.pointerWorldPoint`. Reconcile onto `origin/wip` preserves WorkspaceEyeTracking, WorkspaceHeadTracking, WorkspaceToolbarUi and WorkspacePinchCapture ownership already on the tip. Details: [stability plan](docs/stability-plan.md) T2.1/T2.2.
 
-**State as of 2026-12-20 (architecture record after `8a15785`).** Reconcile merges reviewed `ef61ffd` onto `origin/wip`. Shell panel and popup composition lives in `WorkspaceShellPanels`; popup anchors live in `ShellPanelPlacement.shellPopupAnchor`. Shell popups fit ahead of submitted magnifier, reference and panel canvases via `foregroundBelowKeys` and multi-owner `foregroundMagnifierPopup`. Fixed magnifier composition lives in `WorkspaceFixedMagnifiers`; desktop reference pane composition lives in `WorkspaceReferencePane`. Focus framing caps to the authored unfocused desktop footprint. `origin/wip` Reset-framing and related ownership remain. Details: [stability plan](docs/stability-plan.md) T2.2, [regression requirements](docs/xr-regression-requirements.md).
+**State as of 2026-12-19 (architecture record after `8406db9`).** Shell panel and popup composition lives in `WorkspaceShellPanels`; the runtime wires viewer, layout-mode edits and persistence callbacks only. Popup anchors live in `ShellPanelPlacement.shellPopupAnchor` (hovered panel, else nearest) beside existing placement keys. Missing ancestor ownership for Reset framing, focus-reply mapping, MagnifierResources and related extracts is restored on this tip. Details: [stability plan](docs/stability-plan.md) T2.1/T2.2.
+
+**State as of 2026-12-19 (architecture record after `1d145ae`).** Shell popups fit ahead of submitted magnifier, reference and panel canvases. `WorkspaceShellPanels` supplies `foregroundBelowKeys`; `WindowMagnifierPanel` fits through `foregroundMagnifierPopup` using submitted pane records, clearing both aperture chords and the full retained canvas while preserving apparent placement and size. Details: [regression requirements](docs/xr-regression-requirements.md), [architect handoff](docs/architect-handoff.md#foreground-ordering-from-submitted-geometry).
+
+**State as of 2026-12-20 (architecture record after `33c3de0`).** Fixed magnifier composition lives in `WorkspaceFixedMagnifiers`; the runtime wires pins, placement saves and hover only. Missing ancestor ownership for shell panels, popup foreground fit and related extracts is restored on this tip. Details: [stability plan](docs/stability-plan.md) T2.2.
+
+**State as of 2026-12-20 (architecture record after `781efa8`).** Desktop reference pane composition lives in `WorkspaceReferencePane`; the runtime wires scene readiness, persistence saves and layout-mode edits only. Missing ancestor ownership for fixed magnifiers, shell panels, popup foreground fit and related extracts is restored on this tip. Details: [stability plan](docs/stability-plan.md) T2.2.
+
+**State as of 2026-12-20 (architecture record after `7b215d4`).** Desktop and reference overlay assembly lives in `WorkspaceVideoOverlays`; `VideoAim` lives in `media/VideoAim.kt` for whole-file checks. Focus framing caps to the authored unfocused desktop footprint. Native hand snapshots live in `WorkspaceHandTracking`; origin grip lives in `WorkspaceOriginInteraction`. Missing ancestor ownership for reference, fixed magnifiers, shell panels and related extracts is restored on this tip. Details: [stability plan](docs/stability-plan.md) T2.1/T2.2, [regression requirements](docs/xr-regression-requirements.md).
+
+**State as of 2026-12-20 (architecture record after `2fc7c28`).** Aiming-beam endpoints live in `WorkspaceAimRays`; desktop contacts use submitted `pointerWorldPoint`, held window drags use the submitted reference mesh, and idle magnifier beams keep `visiblePaneBeamContact` clearance. The runtime wires contacts and submitted geometry only. Missing ancestor ownership for overlay, hand-snapshot, origin-grip, reference, fixed-magnifier, shell-panel and related extracts is restored on this tip. Details: [stability plan](docs/stability-plan.md) T2.1/T2.2.
 
 **What the headset has shown since the journal landed.**
 - Four SplitEngine aborts were attributed. All four followed curved surface creation with the producer attached before presentation, and the worst case was one Reset support press rebuilding four panes in one frame.
@@ -247,6 +267,10 @@ This section is for whoever holds the architect role next. Update it at the end 
 Keep the plan's status table current. T1.4 is complete only when ten consecutive Reset support presses and three Mountlet child open/close cycles pass on the headset.
 
 **Decision log.** Newest first. Each entry gives the date, the decision and why.
+- 2026-12-20: Aiming-beam endpoints live in `WorkspaceAimRays`. Desktop contacts use submitted `pointerWorldPoint`; held window drags map on the submitted reference mesh. Idle magnifier beams use `visiblePaneBeamContact`; held Hand Mouse and window-drag beams keep the ordinary foreground-guide path. JVM focus checks compile that file whole (T2.1).
+- 2026-12-20: Desktop and reference overlay assembly lives in `WorkspaceVideoOverlays`. Ink uses submitted desktop `sourceMapping` and `pointerWorldPoint`. `VideoAim` lives in `media/VideoAim.kt`; JVM checks compile both whole (T2.1).
+- 2026-12-20: Origin grip acquisition, pending contact and release live in `WorkspaceOriginInteraction`. Runtime wires moved, started and finished callbacks only (T2.2).
+- 2026-12-20: Native hand snapshot collection lives in `WorkspaceHandTracking`. Pinch, palm and grab share one joint snapshot and the tracking-quality gate (T2.2).
 - 2026-12-20: Focus framing caps the selected region to the authored unfocused desktop footprint, including on repeated focus. `focusDesktopRegion` owns that cap; the runtime supplies the authored record.
 - 2026-12-20: Desktop reference pane composition lives in `WorkspaceReferencePane`. Runtime wires scene readiness, persistence saves and layout-mode edits only (T2.2).
 - 2026-12-20: Fixed magnifier composition lives in `WorkspaceFixedMagnifiers`. Runtime wires pins, placement saves and hover only (T2.2).

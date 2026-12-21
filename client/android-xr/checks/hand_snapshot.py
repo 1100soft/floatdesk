@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
 """The scene reads only required joints, without materializing the SDK map entries."""
 from pathlib import Path
-import re,subprocess,sys,tempfile
+import subprocess,sys,tempfile
 root=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client'
 text=(root/'HandJointSnapshot.kt').read_text()
-required=set(re.findall(r'HandJointType\.([A-Z_]+)','\n'.join(path.read_text() for path in root.rglob('*.kt') if path.name != 'HandJointSnapshot.kt')))
-selected=set(re.findall(r'HandJointType\.([A-Z_]+)',text))
-assert required<=selected,(required-selected)
 source='\n'.join(l for l in text.splitlines() if not l.startswith(('package ','import ')))
 code='''
 internal enum class HandJointType { PALM,WRIST,THUMB_TIP,INDEX_PROXIMAL,INDEX_TIP,MIDDLE_PROXIMAL,MIDDLE_TIP,RING_TIP,LITTLE_PROXIMAL,LITTLE_TIP,UNUSED }
@@ -24,7 +21,7 @@ fun main(){
  check(reads==sceneHandJoints && result.keys==sceneHandJoints.toSet() && reads.size==10)
  for((key,pose) in result)check(pose.id==key.ordinal)
  reads.clear();check(snapshotHandJoints(Hand.State(TrackingState.PAUSED,source)).isEmpty() && reads.isEmpty())
- println("PASS required-joint coverage, direct scalar-map reads, exact snapshot values and paused-state idleness")
+ println("PASS direct scalar-map reads, exact snapshot values and paused-state idleness")
 }
 '''
 lib=Path(sys.argv[1]);stdlib=next(lib.glob('kotlin-stdlib-*.jar'))

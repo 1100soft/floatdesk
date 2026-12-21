@@ -8,7 +8,7 @@ This tree is the LAN proof of concept: RandR 1.5 regions, MIT-SHM capture, XDama
 
 Run `floatdesk tray` (requires PySide6), or install a desktop launcher with `python3 scripts/install-tray.py`. The tray offers service controls, output status, logs and first-time backend setup. Status polling pauses while hidden; visible Qt helpers run without IBus input contexts. The server observes screen changes through a persistent native RandR connection.
 
-Use **Settings → Workspace** in the headset to add, resize or remove independent desktop screens from a pre-provisioned VKMS pool. A pre-provisioned pool supports this without a reboot or privileged commands during use. Drag screen rectangles in Workspace to arrange them with snapping. Workspace lists actual modes and accepts custom dimensions without a product count/resolution limit; host metadata supplies an advisory resource estimate. External layout changes reload automatically. See [multi-monitor behavior](docs/multi-monitor.md) and [first-time setup](docs/virtual-display-setup.md).
+Use **Settings → Workspace** in the headset to add, resize or remove independent desktop screens from a pre-provisioned VKMS pool. A pre-provisioned pool supports this without a reboot or privileged commands during use. Drag screen rectangles in Workspace to arrange them with snapping. Workspace lists actual modes and accepts custom dimensions without a product count/resolution limit; host metadata supplies an advisory resource estimate. External layout changes reload automatically. See [first-time setup](docs/virtual-display-setup.md).
 
 Requires an X11 session (`DISPLAY`) and GStreamer with an H.264 encoder (`x264enc` is the portable fallback; `vah264enc`, `vaapih264enc`, and `nvh264enc` are used automatically when present).
 
@@ -36,7 +36,7 @@ cargo build --release
 journalctl --user -u floatdesk-live -f
 ```
 
-`scripts/serve-existing.sh` installs a persistent graphical-session user unit through `scripts/manage-host.py`. It imports the current `DISPLAY` and `XAUTHORITY`, starts `floatdesk-live`, and does not stop an already running host. The unit restarts the host after a crash, logs to the journal, and is tied to the graphical session so it comes back after logout and reboot. Stop it with `systemctl --user stop floatdesk-live`. To change launch arguments, stop it and rerun the script. `FLOATDESK_BIN` can select a different executable. Recent reliability notes are in [docs/reliability-2026-11-17.md](docs/reliability-2026-11-17.md) and [docs/reliability-2026-11-18.md](docs/reliability-2026-11-18.md).
+`scripts/serve-existing.sh` installs a persistent graphical-session user unit through `scripts/manage-host.py`. It imports the current `DISPLAY` and `XAUTHORITY`, starts `floatdesk-live`, and does not stop an already running host. The unit restarts the host after a crash, logs to the journal, and is tied to the graphical session so it comes back after logout and reboot. Stop it with `systemctl --user stop floatdesk-live`. To change launch arguments, stop it and rerun the script. `FLOATDESK_BIN` can select a different executable.
 
 On a cold start, the headset centers the desktop and moves the saved arrangement with it. Under **Settings → Connection**, save the computer’s Wake-on-LAN adapter MAC address to have Floatdesk send a magic packet when it starts. This requires Wake-on-LAN to be enabled on the computer and a local network that forwards the broadcast to that adapter.
 
@@ -50,80 +50,58 @@ floatdesk restore
 
 ## Android XR client
 
-`client/android-xr` is a Jetpack XR app. It decodes RTP video with `MediaCodec` into a `SpatialExternalSurface`, receives the cursor within the video, and stores screen poses in the workspace. Room anchoring is available when supported by the headset.
-
-The headset finds the computer on the LAN by itself. `floatdesk serve` announces itself once a second. Open the app and wait until the status says it found the machine. There is no address to type.
-
-Face an open palm toward yourself to show the control panel centered 0.40 metres ahead for comfortable fingertip touch, and touch its buttons with the other hand. It no longer follows the palm. A firmly clenched fist held briefly makes the desk follow your head; the Follow button toggles persistent follow.
-
-Pinch two points separated by at least five degrees in your view to manipulate a monitor in 3D. Grab and mouse index pinches share the same binary contact threshold. Hand translation, depth, rotation, and separation move and scale a miniature monitor held between your hands. Free manipulation keeps the chosen depth and orientation. Reset returns the layout origin to the configured farthest distance (1.2 metres by default). **Settings → Viewing distance** sets the nearest layer (default 0.90 m) and that farthest distance. A wireframe, fixed contact markers, and tethers show the mapping. Aiming beams and mouse contact rings hide during preview/grabbing. Aim beams, grab tethers, and contact markers use retained 3D meshes positioned in front of the desktop. Window-menu markers follow the projected window edge, and the menu faces the viewer. Closely spaced contacts are rejected, and releasing either pinch or losing tracking ends the grab. During manipulation a native snapshot replaces the video visually so the guides stay visible; spherical snapshots update their projected geometry while held. The hidden video surface continues receiving frames and reappears on release. **Reset desk** centers the layout origin in your view, restores the desktop’s default fitted size, and preserves object offsets. A palm-facing gesture opens the **Layout** submenu until you select **Done**. Its one-hand and two-hand modes display the near cyan grip and far violet marker, with straight axes in flat mode and great-circle axes in spherical mode. Pinch and drag the cyan grip to reposition the origin while the layout objects stay in place.
-
-Use **Enable spherical / Disable spherical** on the palm panel for a viewer-centered spherical desktop with dynamic geometry. A geodesic map straightens the axis you look toward while retaining curvature in peripheral regions. The desktop focus stays at the configured farthest radius; vertices retain their distance from the eye center. Head direction deforms the mesh; flat mode keeps its original geometry. Original video pixels are used. Geometry freezes during mouse pinches and native move/resize. During a custom two-hand spherical grab, a reusable native snapshot grid shows the current projected result at up to 10 Hz. Very wide fields compress far peripheral angular spacing to avoid spherical overlap while preserving the local viewed region. Video, hit testing, snapshots and backing controls share the geometry. Streaming resolution is unchanged. The HUD and supporting video panes follow the same projection setting. Each pane keeps a native surface for each projection mode it has used. The curved desktop mesh leaves openings behind visible foreground video panes so the compositor cannot paint desktop pixels over them. The Android XR control panels use the platform’s planar panel geometry.
-
-When Android reports severe thermal throttling, Floatdesk slows geometry updates and suspends optional desktop detail passes. At critical status or hotter it pauses video while keeping the controls available, then resumes after two seconds at moderate status or cooler. A return to severe restarts that wait.
-
-The palm menu groups supporting objects, mode switches, and aim interactions, with Reset, Layout, and Settings within reach. Layout groups adjustment tools, history, and matched load/save rows. The aim interaction group contains **Hand mouse**, **Tap to focus**, **Drag to move**, and **Hands off**. Hands off temporarily suspends all three hand interactions and retains their settings.
-
-Tap to focus and Drag to move operate on the desktop reference. Both are enabled by default and can be used together. A stationary pinch selects and a moving pinch drags. Hand mouse operates on the main desktop and supporting video panes other than the desktop reference. In the window menu, **Focus on this window** explicitly activates and frames the window. In the snap grid, drag across cells and release to apply the selected rectangle.
-
-Selection raises/activates a window when applicable, moves the computer mouse to the ray contact captured at pinch-down, and reframes that region at the desktop’s saved position using Reset’s view-fit policy. The whole desktop stays available; no separate window video stream is needed. Spherical projection anchors the selected region, so off-center windows can fill the view without pulling its center elsewhere. Focus selection fits a central 36° × 24° region rather than filling the headset FOV. Focus leaves the Follow setting as configured. **Hand mouse** restores cursor control; **Reset desk** recenters the saved arrangement.
-
-**Streaming settings** include encoder effort, bitrate, sharpening and diagnostics. Floatdesk uses window-based patches to show source-native detail for selected windows.
-
-Workspace Settings also provides **Fast / Balanced / Quality** encoder presets, a bitrate override (Mbps; 0 uses the host default), and GPU sharpening. **Show diagnostics** works independently of experimental streaming. **Show diagnostics** is the master visibility switch for the entire HUD; **Live resources** includes host/headset CPU and memory, available GPU counters, FPS/Mbps, capture/encode times and client image/redraw rates. Bright Host, Headset, Stream and Quality clusters sit outside Focus’s central target rectangle. One head-relative foreground UI group carries square, transparent, spherically projected text patches; UI depth testing is disabled so enlarged desktop video cannot cover them. There is no center panel or background. CPU usage is summed across cores (200% = two busy cores). Mbps specifies the target compressed-video bitrate, not measured network speed. Sharpening defaults to zero and cannot recover missing source detail.
-
-The Quality HUD reports actual frame sampling: **BG pixels 4.00:1** means one retained background pixel per four source pixels; **BG samples 25.0%** expresses the same spatial reduction as a percentage. These are sampling ratios, not H.264/HEVC byte compression. **HD 12.5% crop** is the source-native patch's share of the captured visible rectangle, including gaps in that rectangle. Full-native frames show background off and 100% HD coverage.
-
-The diagnostics HUD shows stream statistics, desktop geometry, and optional host and headset resource telemetry.
-
-Mouse distances are measured between tracked joint positions, not the physical skin gap. Workspace temporarily hides the desktop while open so its controls remain accessible. Resolution fields request a numeric keypad; pinch fields request a decimal keypad. **Settings → Pinch thresholds** saves per-hand index/middle contact distances in millimetres. Mouse, focus and two-hand grabbing all read this profile, with the same boundary for contact and release; smaller values require firmer contact. Existing workspace values start from the legacy defaults, and sensitivity never adapts automatically. Each mouse gesture rearms independently when its own closed condition becomes false, without requiring other fingers to open. Palm-button pinch tuning is separate.
-
-**Hand mouse** controls pointing, clicking and dragging. Bring the tracked thumb and index tips into contact range, then release for a left click; pinch twice quickly for a double-click. Move while pinching to start a drag, or hold for 350 ms to press down before moving. Release to drop. The hand beam tracks the current contact while dragging. Pinch thumb and middle finger with the index open for right-click. Pinch thumb, index and middle together for middle-click. The clicking hand can point away while the other hand aims. When two-hand manipulation is enabled, two rays on the same object reserve the interaction for preview and grabbing. Opening the palm controls, losing the clicking hand or disabling Hand mouse cancels the gesture and releases a drag. The host also releases a held button after 300 ms without updates.
-
-Pinch thumb and middle finger, then move that hand vertically or horizontally to scroll immediately. Scrolling follows palm translation so squeezing the fingers does not count as hand movement. An 8 mm movement threshold suppresses small tracking jitter; there is no hold delay. A time-based filter and movement deadband stabilize the scroll. The direction is reversed by default and can be changed under Settings → Pinches. The cursor stays at the initial target; release ends scrolling without right-clicking. A middle pinch that does not enter scrolling right-clicks on release, regardless of hold duration. The index only needs to be outside its own contact range, rather than fully extended. Scrolling requires writable `/dev/uinput` and `libevdev.so.2` on the Linux host. Air swipes with raised fingers are disabled. On Linux, middle-click commonly pastes the primary selection; it is distinct from Ctrl+V clipboard paste.
-
-The palm panel supports eye focus independently of the OS aiming method, subject to Android's eye-tracking permission. Permitted eye tracking stays ready while the app is active, so showing or briefly losing the panel does not restart sensor acquisition. Look at a button until it highlights, then pinch that hand's thumb and middle finger to activate. Keep the other three fingers extended. Open the pinch before activating again. Buttons flash on activation and use the system touch sound when enabled. Ordinary blinking is not an activation gesture. Direct tapping with the other hand remains available. Discrete sticky focus helps with gaze jitter; continuous desktop gaze still depends on tracking accuracy and may be unsuitable for small targets.
-
-In spherical mode, the hidden flat video owner is disabled so its native body cannot compete with the curved interaction mesh. The system move/resize rectangle sits behind the image, aligned with the viewer-facing tangent plane in spherical mode, with corners projected onto the image corners; returning to flat mode restores the original owner and handles.
-
-Use the **Edit** pencil on either palm menu to customize that page. Drag buttons and labels on the half-button grid. Select **Add label** or tap an existing label to edit it in place, then press **Done** on the system keyboard. Confirming an empty label removes it. **Save** stores the layout across restarts, and **Cancel** discards the draft.
-
-Entering **Layout** restores the full desktop at its saved position and shows the 2D map. The palm menu groups motion modes, adjustment commands, and saved layouts. In the default layout, the **Saved layouts** group saves on the lower row and restores from the thumbnails above. In Layout, one-hand auto layout supports angular dragging and resize corners. Two-hand manual layout supports free transforms. Align, Snap, Face, and Auto adjust act on the arrangement. Snap seats logical cursor rectangles in nearest-first order, examining the edges of each placed rectangle in order and choosing the shortest clear displacement, including diagonal moves. Undo and Redo step through recent layout changes, and Reset is also available in Layout. The headset records up to 40 layout snapshots in its private `layout-history.json`. Reset origin moves the axes back to the desktop center while the layout objects stay in place. Window actions, focus, and hand mouse resume on **Done**. Previewing never moves the monitor.
-
-**Gesture reliability is incomplete and further tuning is deferred.** Quick pinches, repeated/triple clicks, hand asymmetry and duplicate-hand behavior are recorded in [the deferred gesture issues](docs/gesture-issues.md). Automated replay checks do not establish reliable physical touch detection.
-
-What changed after the first LAN proof of concept is recorded in [CHANGES.md](CHANGES.md). Regression checks and the limits of those checks are in [the Android checks README](client/android-xr/checks/README.md).
-
-Plasma does not treat a RandR monitor with no physical output as a desktop, so a legacy virtual `Floatdesk-N` region stays empty. Use the VKMS screen controls above for independent desktops, or stream existing outputs:
+The Jetpack XR app discovers the computer on the LAN and streams the combined desktop. Open the app and wait for the host connection. Install the APK with the Android SDK when developing locally.
 
 ```bash
-./target/release/floatdesk serve --existing
+cd client/android-xr
+./gradlew :app:assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-## Layout
+### Workspace and layout
+
+Face an open palm toward yourself to show the control panel centered 0.40 metres ahead. Touch its buttons with the other hand, or look at a button until it highlights and pinch the palm hand's thumb and middle finger. Eye focus requires Android's eye-tracking permission. Use **Edit** on either palm menu to customize its buttons and labels.
+
+- **Follow** toggles persistent head follow. Holding a deliberate fist briefly also activates follow.
+- **Reset desktop** returns the authored arrangement to view and clears temporary focus. Placements are relative to the workspace origin and use the full orientation of the wearer's head when re-seated. The same arrangement works while reclining or lying sideways.
+- **Layout** exposes the origin, corner resize handles, object movement, Align, Snap, Face, Auto adjust, Undo, Redo and saved layout slots. Pinch two points on one object for free manipulation. Select **Done** to resume ordinary input.
+- **Reset support objects** restores support positions and sizes. **Settings → Viewing distance** sets the nearest and farthest depth layers (0.90 m and 1.2 m by default).
+- The spherical projection switch changes between flat and curved presentation. Curved content follows a viewer-centered sphere while retaining the streaming resolution.
+
+The headset's **Settings → Workspace** screen manages the host outputs. Drag screen rectangles to arrange them, and drop a virtual screen in the Trash to remove it. Closing Workspace restores the desktop and magnifiers.
+
+### Desktop input and focus
+
+**Hand mouse** works on the main desktop, magnifiers and other supporting video panes. **Tap to focus** and **Drag to move** work on the desktop reference. Both are enabled by default. **Hands off** temporarily suspends those three interactions and retains their settings.
+
+- Thumb-to-index pinch clicks on release. Repeat for multiple clicks. Move while pinching or hold briefly to start a drag, then release to drop.
+- Thumb-to-middle pinch with index open right-clicks on release. Move that hand while pinching to scroll. The default scroll direction is reversed and adjustable under **Settings → Pinches**.
+- Pinch thumb, index and middle together for middle-click. Linux middle-click commonly pastes the primary selection.
+- **Settings → Pinch thresholds** saves separate index and middle contact distances for each hand. Distances describe tracked joint positions. Smaller values require firmer contact.
+- A stationary index pinch on the reference focuses a window, and middle selects a screen. The selected region fits inside the authored desktop footprint and central view. Moving an index pinch drags a window. The window toolbar also provides Focus and snap-grid choices.
+- With a physical mouse, the cyan indicator identifies the current cursor owner across connected surfaces.
+
+For persistent hand rays, choose **Settings → Input → Aiming method → Use hand aiming only** in Android XR. Hand tracking depends on the headset's sensors. Known gesture limitations are recorded in [gesture issues](docs/gesture-issues.md).
+
+### Magnifiers and streaming
+
+**Gaze to magnify** and **Aim to magnify** select windows after a short dwell. The palm **Magnifier** switch shows or hides saved magnifier panes. The pane menu adds or removes a magnifier and pins its window. Explicit X11 companion windows, menus and dialogs appear with their owner. A newly selected magnified window is raised once so clicks reach the visible content. The focus and magnification settings include a typing quiet period.
+
+Streaming settings provide encoder effort, bitrate, sharpening and diagnostics. Window-based detail patches preserve source-native detail where needed. The diagnostics HUD reports host and headset CPU and memory, thermal severity, stream FPS and bitrate, image/redraw rates and sample ratios. The **Live resources** switch controls resource display. CPU usage is summed across cores (200% means two busy cores).
+
+When Android reports severe thermal throttling, Floatdesk slows geometry updates. Critical or hotter status pauses video while keeping controls accessible. Video resumes after cooling.
+
+## Development and verification
 
 ```text
-crates/protocol    control datagrams, RTP H.264, workspace math
-crates/host        X11 capture, GStreamer encoder, RTP session
+crates/protocol    Control datagrams, RTP and workspace math
+crates/host        X11 capture, GStreamer encoder and session
 client/android-xr  Jetpack XR receiver
-benchmarks         netem helper for latency, jitter, and loss
-packaging          systemd unit
+scripts           Host setup, verification and diagnostics
 ```
 
-Explicit resize handles and the two-point controller are available. Whole-image one-hand grabbing is disabled; the exposed system rectangle provides one-hand fallback movement. Flat video and standard handles retain the original Compose-owned surface. Spherical video uses a separate native canvas and a transparent interaction mesh with matching geometry. Two-point contacts use raw native hit events: remove the activity-root scale, then apply the event's hit transform to obtain screen-local coordinates. The prior native movement implementation remains covered by regression checks; it is not attached to the monitor body. Rearming a rejected two-point grab does not disable normal handles. Head-quality checks gate follow independently of tracked hands, so a paused head signal does not erase valid hand samples. A visible activity stays awake and reapplies tracking configuration on resume. Android XR still controls sensor availability and physical safety boundaries.
+The [XR regression requirements](docs/xr-regression-requirements.md) define current behavior. The [architect handoff](docs/architect-handoff.md) describes subsystem ownership, and [historical notes](docs/history/README.md) record past implementations and experiments.
 
-For persistent hand rays, choose **Settings → Input → Aiming method → Use hand aiming only**. The mixed eye/hand mode can switch away from hand aiming; hand-only mode was confirmed to remove the need to wave the hands to restore rays. This does not override tracking loss when the headset cannot see a hand.
+Run `python3 scripts/verify.py` for sequential Rust, Python and JVM checks. Use `--group integration` for host/private-X checks and `--group android` for the APK build and lint. See [the Android checks README](client/android-xr/checks/README.md) for headset verification and coverage limits.
 
-Hand-state updates queue joint scalars immediately, with polling fallback for runtimes that do not emit buffer changes. Overlapping identities and pose jumps are guarded; a previously established owner can retain mouse input while a new clone is rejected. Uncertain input hides the palm panel and invalidates delayed callbacks. Normal palm presentation is unchanged; the duplicated system hand visual remains unresolved.
-
-After substantial tracking-loss jumps, an unanchored workspace is restored relative to the last trusted view once tracking stabilizes. Normal head movement and small recovery drift retain world-relative placement. This does not suppress Android XR's system low-light warning or guarantee room localization while tracking is unavailable.
-
-The host resynchronizes Qt/Plasma monitor geometry after layout changes, including moves that keep the total framebuffer size unchanged. This prevents missing desktop-background coverage from leaving old window fragments on an output. Monitor refresh rates remain at their chosen minimum.
-
-In Focus mode, Android XR’s mixed eye/hand aiming can target windows and screens through native gaze when no current hand ray targets the desktop. Current hand targets keep priority and two-hand preview still blocks selection. Hand mouse uses hand aim exclusively. Native target icons are hidden on desktop surfaces, while UI panels retain their pointer feedback.
-
-Desktop focus keeps its reference surface at the configured farthest distance. Explicit depth input changes size; ordinary head movement does not. Flat mode maintains plane clearance when tilted; large spherical desktops use a view-focused, bounded mesh grid so triangle chords cannot cut into the foreground HUD region.
-
-**Gaze to magnify** and **Aim to magnify** select a window after a short dwell. The palm **Magnifier** switch shows or hides the saved magnifier panes. X11 companion windows with explicit transient ownership appear with their owner in the magnified view. Independent windows remain separate even when they share an application or process. Magnifier panes keep saved desktop-relative placements. Use the pane menu to add or remove one or to pin its window. Curved panes use mesh video and matching triangle input. Flat panes re-aim during manual movement and keep their orientation during sideways head movement. Captured detail also sharpens the original window on the desktop using the same decoder. Focus & magnification settings also contain the configurable typing lock for automatic gaze focus.
-
-The [architect handoff](docs/architect-handoff.md) records current subsystem contracts and stability priorities. The [runtime architecture review](docs/refactor-review-2026-11-16.md) describes module responsibilities, resource ownership and validation limits. Run `python3 scripts/verify.py` for sequential, bounded-memory Rust/Python/JVM checks; add `--group integration` or `--group android` to select platform checks. Magnifiers suspend while Workspace is open. Headset diagnostics include thermal severity (`T:`), independently of stream FPS and free memory.
+On the development host, `python3 scripts/headset-matrix.py --soak-since "1 hour ago"` summarizes minute resource and frame-counter samples from the persistent XR log. The same script accepts `--soak-log` with a saved capture. The headset matrix and [crash-route inventory](docs/xr-crash-routes.md) document native crash evidence and device-only checks.

@@ -12,6 +12,7 @@ internal class LocalResources(
     private val memoryIntervalMs: Long = 5000,
     private val onThermal: (Int,Long) -> Unit = {_,_->},
     private val diagnosticsVisible: () -> Boolean = {true},
+    private val onSoak: (LocalSoakSample) -> Unit = {},
     private val publish: (String) -> Unit,
 ) : AutoCloseable {
     @Volatile private var running = true
@@ -22,6 +23,9 @@ internal class LocalResources(
         val memory = Debug.MemoryInfo()
         var memoryDue = 0L
         var hasMemory = false
+        var soakAt=at
+        var soakCpu=cpu
+        var soakDue=0L
         while (running) {
             try { Thread.sleep(1000) } catch (_: InterruptedException) { break }
             if (!running) break
@@ -30,11 +34,21 @@ internal class LocalResources(
             onThermal(thermal,now)
             val next = Process.getElapsedCpuTime()
             val percent = (next - cpu) * 100.0 / (now - at).coerceAtLeast(1)
-            if(!diagnosticsVisible()){at=now;cpu=next;continue}
+            val visible=diagnosticsVisible()
+            val sampleSoak=now>=soakDue
+            if(!visible && !sampleSoak){at=now;cpu=next;continue}
             if (now >= memoryDue) {
                 hasMemory = runCatching { Debug.getMemoryInfo(memory) }.isSuccess
                 memoryDue = now + memoryIntervalMs
             }
+            if(sampleSoak){
+                runCatching {
+                    onSoak(LocalSoakSample(now,(next-soakCpu)*100.0/(now-soakAt).coerceAtLeast(1),
+                        if(hasMemory)memory.totalPss/1024.0 else null,thermal))
+                }.onFailure{android.util.Log.w("Floatdesk","Soak sample failed",it)}
+                soakAt=now;soakCpu=next;soakDue=now+60_000L
+            }
+            if(!visible){at=now;cpu=next;continue}
             val thermalText = when (thermal) {
                 0 -> "normal"
                 1 -> "light"

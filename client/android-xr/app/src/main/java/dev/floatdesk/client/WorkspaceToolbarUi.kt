@@ -157,8 +157,11 @@ internal fun WorkspaceToolbarPanels(
             val tipPose=Pose(transformPoint(barPose,floatArrayOf(x,cellW*.5f+tipH*.42f,.003f*unit)),barPose.rotation)
             shownPanels+=toolbarStrip.copy(pose=tipPose,width=tipW,height=tipH)
             Subspace{SpatialPanel(modifier=placedPanel(tipPose,tipW,tipH,density,pixelDensity)){
-                androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(Color(0xFF18232E)).trackMenuHover{tooltipPanelHovered=it!=null},contentAlignment=androidx.compose.ui.Alignment.Center){
-                    androidx.compose.foundation.text.BasicText(tip.label,Modifier.padding(horizontal=6.dp),style=androidx.compose.ui.text.TextStyle(color=Color.White),maxLines=1,softWrap=false,
+                androidx.compose.foundation.layout.Box(
+                    Modifier.fillMaxSize().background(Color(0xFF18232E)).trackMenuHover{tooltipPanelHovered=it!=null},
+                    contentAlignment=androidx.compose.ui.Alignment.Center){
+                    androidx.compose.foundation.text.BasicText(tip.label,Modifier.padding(horizontal=6.dp),
+                        style=androidx.compose.ui.text.TextStyle(color=Color.White),maxLines=1,softWrap=false,
                         autoSize=androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize=6.sp,maxFontSize=48.sp,stepSize=.5f.sp))
                 }
             }}

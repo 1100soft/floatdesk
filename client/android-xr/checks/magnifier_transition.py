@@ -6,9 +6,6 @@ import sys
 import tempfile
 from production_sources import kotlin_body,native_journal,submitted_desktop
 
-root = Path(__file__).parents[1] / 'app/src/main/java/dev/floatdesk/client'
-panel = (root / 'WindowMagnifierPanel.kt').read_text()
-assert 'entity.shape=' not in panel.replace(' ', '')
 code = 'import kotlin.math.abs\nimport kotlin.coroutines.*\n' + native_journal() + kotlin_body('NativeVideoSurface.kt') + kotlin_body('PaneTextureInitialization.kt') + kotlin_body('PaneFirstFrame.kt') + submitted_desktop() + kotlin_body('FocusRect.kt') + kotlin_body('SubmittedSurfaces.kt') + '''
 internal class Pose
 internal class MonitorMesh

@@ -52,7 +52,7 @@ client/android-xr Jetpack XR app (Kotlin, SceneCore, Compose spatial panels)
   media/VideoCompositor.kt  EGL compositor: crops, cutouts, cursor/typing ink, overlays
   workspace/              persisted workspace, placement, ViewLayers depth policy; DeskLayout.kt default monitor layout (T2.1)
   checks/                 JVM and device regression scripts (see Verification)
-scripts/          verify.py, host service management, tray, setup, integration checks
+scripts/          verify.py, check-native-wiring.py, host service management, tray, setup, integration checks
 ```
 
 Data flow: the host captures the combined X11 arrangement as one desktop stream, plus window-based detail patches and per-window XComposite captures for magnifiers (TCP on control port + 2). Companion windows (menus, dialogs, children) share their owner's capture atlas and arrive as crops with per-frame metadata. The headset decodes with `MediaCodec`, composites through `VideoCompositor`, and presents on SceneCore `SurfaceEntity` custom meshes. Each magnifier that shows an owner gets its own companion panes and input identity while sharing that capture. Input goes back as pointer, click and touchpad datagrams. The host owns the real cursor position and its logical topology.
@@ -146,8 +146,8 @@ Each item below exists because the alternative failed on the headset. Do not rev
 
 ## Verification
 
-- `python3 scripts/verify.py` runs the Rust (fmt, tests, clippy `-D warnings`), Python (ruff) and JVM groups sequentially with bounded memory. Add `--group android` for the debug build and lint, and `--group integration` for the host release build and private-X checks. Use `--only jvm-<name>` to select individual checks. The input, placement and geometry subset is `--group jvm --only jvm-focus_interaction --only jvm-gestures --only jvm-workspace_regressions`.
-- JVM checks compile extracted production code with platform substitutes. They cannot validate SceneCore rendering, native hit coordinates, tracking or the compositor.
+- `python3 scripts/verify.py` runs the Rust (fmt, tests, clippy `-D warnings`), Python (ruff and `python-native-wiring`) and JVM groups sequentially with bounded memory. Add `--group android` for the debug build and lint, and `--group integration` for the host release build and private-X checks. Use `--only jvm-<name>` to select individual checks. The input, placement and geometry subset is `--group jvm --only jvm-focus_interaction --only jvm-gestures --only jvm-workspace_regressions`.
+- JVM checks compile extracted production code with platform substitutes. They cannot validate SceneCore rendering, native hit coordinates, tracking or the compositor. `scripts/check-native-wiring.py` is the static guard that `WindowMagnifierPanel` does not assign the native video shape and that `HandJointSnapshot` includes every joint used elsewhere.
 - Headset work uses `~/Android/Sdk/platform-tools/adb` outside the sandbox. Run `scripts/headset-matrix.py` for the device matrix. It records wearer scenarios as `not-run` unless the wearer answers, and calls `scripts/xr-crash-report.py` on a new crash. Reports go to `.agent-artifacts/crash-reports/`, and each crash belongs in the crash-route inventory with its report path.
 - Environment: run the Android build with `GRADLE_USER_HOME=$HOME/.gradle` outside the sandbox, because the sandbox points Gradle at an empty cache. Run the integration group outside the sandbox, because its checks signal child processes. Never use `git stash`, because other agents work in this tree.
 
@@ -190,11 +190,12 @@ This section is for whoever holds the architect role next. Update it at the end 
 - Wearer confirmed physical cursor transfers both ways at the visible pane edge without jumping after the cursor-publication extract.
 - Several regressions the user deferred are listed in the plan's review section.
 
-**Current implementation status, 2026-12-21.** The main T2.2 runtime now has 999 lines, including wiring for the extracted hand snapshot, gesture dispatch, window selection, toolbar interaction, palm interaction, layout commands, origin recovery, pointer routing and desktop-grab integration. The wearer confirmed the preceding migrations through `10e4e3e`. The two final extractions and the minute soak logging are installed together. The stability plan records the remaining verification gates.
+**Current implementation status, 2026-12-21.** The main T2.2 runtime now has 999 lines, including wiring for the extracted hand snapshot, gesture dispatch, window selection, toolbar interaction, palm interaction, layout commands, origin recovery, pointer routing and desktop-grab integration. The wearer confirmed the preceding migrations through `10e4e3e`. The two final extractions and the minute soak logging are installed together. Behavioral JVM checks compile whole production files. Static native wiring safeguards for magnifier shape ownership and required hand-joint coverage live in `scripts/check-native-wiring.py`. The stability plan records the remaining verification gates.
 
 **Open priorities.** Read the [stability plan](docs/stability-plan.md) and the current [architect handoff](docs/architect-handoff.md). T1.4 remains open for intermittent crashes and counted headset stress evidence. T1.3's native two-hand acquisition handoff remains deferred pending same-frame contact and geometry work. T1.6 was explicitly limited to measurement for this plan. T3.2 now captures minute statistics during normal use, without keeping the headset awake. Continue collecting crash evidence and preserve the user's deferred-issue list.
 
 **Decision log.** Newest first. Each entry gives the date, the decision and why.
+- 2026-12-21: Static native wiring safeguards live in `scripts/check-native-wiring.py` and run in the Python verification group. They guard magnifier shape ownership and required hand-joint coverage. Behavioral JVM checks compile whole production files without declaration markers or those source-text assertions (T2.1).
 - 2026-12-21: Keep manual verification batched at the wearer’s request. T2.2 module ownership is updated above. Grouping uses one ordered `WindowGroupingSnapshot::apply` entry point, and the soak sampler runs once per minute through the existing resource worker and logs to the persistent host capture.
 - 2026-12-04: Outgoing pointer and touchpad transport lives in `PointerDispatch`. Coalesce moves, preserve press/release edges, and clear queued input across connection epochs (T2.1).
 - 2026-12-04: Display add/remove/refresh uses `DisplayRequests` with at most one in-flight operation. Retries keep the original operation ID; a timed-out mutation reconciles by querying the host (T2.1).

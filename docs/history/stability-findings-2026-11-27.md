@@ -1,6 +1,6 @@
 # Stability plan findings, 2026-11-27
 
-This is the implementing agent's report on the [stability plan](stability-plan.md) for architect review. The base is `40c5078`. Nothing is committed: every change below is uncommitted in the working tree. The status table in the plan has the one-line summary for each task. This file has the evidence, the open decisions and the steps that need the wearer.
+This is the implementing agent's report on the [stability plan](../stability-plan.md) for architect review. The base is `40c5078`. Nothing is committed: every change below is uncommitted in the working tree. The status table in the plan has the one-line summary for each task. This file has the evidence, the open decisions and the steps that need the wearer.
 
 ## Summary
 

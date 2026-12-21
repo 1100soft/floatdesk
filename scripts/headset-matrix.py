@@ -211,6 +211,117 @@ def prompt(name, steps):
     return {"p": "pass", "f": "fail", "s": "skipped"}[answer[:1]], notes
 
 
+def soak_samples(log):
+    """Read one structured sample per process/elapsed-time pair, including missing metrics."""
+    samples = []
+    seen = set()
+    for line in log.splitlines():
+        prefix, marker, payload = line.partition("soak_sample ")
+        if not marker:
+            continue
+        try:
+            sample = json.loads(payload)
+            key = (int(sample["pid"]), int(sample["elapsedMs"]))
+        except (ValueError, TypeError, KeyError):
+            continue
+        if key in seen:
+            continue
+        seen.add(key)
+        timestamp = re.match(r"\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d+", prefix.strip())
+        sample["time"] = timestamp.group(0) if timestamp else prefix.strip()
+        samples.append(sample)
+    return samples
+
+
+def soak_table(samples):
+    fields = [
+        ("Time", "time"),
+        ("PID", "pid"),
+        ("Elapsed ms", "elapsedMs"),
+        ("Live", "live"),
+        ("Retired", "retired"),
+        ("Released", "released"),
+        ("XR CPU %", "xrCpuPct"),
+        ("XR PSS MiB", "xrPssMiB"),
+        ("Image FPS", "imageFps"),
+        ("Redraw FPS", "redrawFps"),
+        ("Host CPU %", "hostCpuPct"),
+        ("Host RSS MiB", "hostRssMiB"),
+        ("Host FPS", "hostFps"),
+        ("Thermal", "thermal"),
+        ("Rendering", "rendering"),
+        ("Thermal pause", "thermalPaused"),
+    ]
+
+    def cell(value):
+        if value is None:
+            return "—"
+        if isinstance(value, bool):
+            return "yes" if value else "no"
+        return (
+            f"{value:.1f}" if isinstance(value, float) else str(value).replace("|", "/")
+        )
+
+    lines = ["", "## Soak trend", ""]
+    if not samples:
+        return lines + ["No soak samples found in the selected log interval."]
+    lines.extend(
+        [
+            "One row per recorded minute, with a baseline at connection start. FPS uses counter deltas; the first sample and compositor replacements have no FPS baseline. CPU is per core. Retired and released counts are cumulative per process.",
+            "",
+            "| " + " | ".join(label for label, _ in fields) + " |",
+            "| " + " | ".join("---" for _ in fields) + " |",
+        ]
+    )
+    lines.extend(
+        "| " + " | ".join(cell(row.get(key)) for _, key in fields) + " |"
+        for row in samples
+    )
+    return lines
+
+
+def summarize_soak(args):
+    if args.soak_log:
+        log = args.soak_log.read_text(errors="replace")
+        source = str(args.soak_log)
+    else:
+        result = subprocess.run(
+            [
+                "journalctl",
+                "--user",
+                "-u",
+                "floatdesk-xr-log.service",
+                "--since",
+                args.soak_since,
+                "--grep",
+                "soak_sample ",
+                "-o",
+                "cat",
+                "--no-pager",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        if result.returncode and (result.returncode != 1 or result.stderr.strip()):
+            result.check_returncode()
+        log = result.stdout
+        source = f"Host capture since {args.soak_since}"
+    samples = soak_samples(log)
+    meta = {
+        "started": datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
+        "commit": subprocess.run(
+            ["git", "-C", str(ROOT), "describe", "--always", "--dirty"],
+            capture_output=True,
+            text=True,
+        ).stdout.strip(),
+        "device": source,
+        "soak_samples": samples,
+    }
+    stem = write([], meta, args.out)
+    print(f"Wrote {len(samples)} soak samples to {stem}.json and {stem}.md")
+
+
 def write(results, meta, out):
     out.mkdir(parents=True, exist_ok=True)
     stem = out / ("matrix-" + meta["started"].replace(":", "").replace("-", ""))
@@ -222,14 +333,18 @@ def write(results, meta, out):
         "",
         f"Commit `{meta['commit']}`. {meta['device']}.",
         "",
-        "| Scenario | Kind | Result | Notes |",
-        "| --- | --- | --- | --- |",
     ]
+    if results:
+        lines.extend(
+            ["| Scenario | Kind | Result | Notes |", "| --- | --- | --- | --- |"]
+        )
     for r in results:
         notes = r["notes"].replace("|", "/").replace("\n", " ")
         if r.get("crash"):
             notes += f" Crash: {r['crash']}"
         lines.append(f"| {r['name']} | {r['kind']} | {r['result']} | {notes} |")
+    if "soak_samples" in meta:
+        lines.extend(soak_table(meta["soak_samples"]))
     stem.with_suffix(".md").write_text("\n".join(lines) + "\n")
     return stem
 
@@ -249,7 +364,20 @@ def main():
         "--out", type=Path, default=ROOT / ".agent-artifacts/headset-matrix"
     )
     parser.add_argument("--list", action="store_true")
+    soak = parser.add_mutually_exclusive_group()
+    soak.add_argument(
+        "--soak-since",
+        help="Summarize captured soak samples since a journalctl time, e.g. '1 hour ago'",
+    )
+    soak.add_argument(
+        "--soak-log",
+        type=Path,
+        help="Summarize an existing logcat capture without using the headset",
+    )
     args = parser.parse_args()
+    if args.soak_since or args.soak_log:
+        summarize_soak(args)
+        return
     if args.list:
         for name, _ in AUTOMATED:
             print(f"{name}\tautomated")

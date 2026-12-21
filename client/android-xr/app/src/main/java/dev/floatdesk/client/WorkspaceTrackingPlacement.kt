@@ -51,7 +51,9 @@ internal class WorkspaceTrackingPlacement(private val store:WorkspaceStore) {
             if(!store.hasLayoutHistory())store.recordLayout(workspace(),"restore layout")
             onSeated()
             val after=workspace().layoutOrigin
-            Log.i("FloatdeskLayout","op=seat_origin trigger=$trigger before=${before?.position?.contentToString()}/${before?.rotation?.contentToString()} after=${after?.position?.contentToString()}/${after?.rotation?.contentToString()}")
+            Log.i("FloatdeskLayout","op=seat_origin trigger=$trigger " +
+                "before=${before?.position?.contentToString()}/${before?.rotation?.contentToString()} " +
+                "after=${after?.position?.contentToString()}/${after?.rotation?.contentToString()}")
         }
         store.viewerReference=reference
         store.viewerUnitsPerMeter=units

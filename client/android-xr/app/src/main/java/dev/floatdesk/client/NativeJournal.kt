@@ -1,5 +1,7 @@
 package dev.floatdesk.client
 
+internal data class NativeVideoCounts(val live:Int,val retired:Int,val released:Int)
+
 /** Identity of the native object an operation touches. Slot keys, X11 IDs and surface generations stay separate. */
 internal data class NativeTag(val pane:String,val owner:Long=0L,val child:Long=0L,val generation:Int=0,val curved:Boolean=false)
 
@@ -77,6 +79,9 @@ internal object NativeJournal {
             }
         }
     }
+
+    @Synchronized
+    fun videoCounts()=NativeVideoCounts(liveVideoSurfaces,retiredVideoSurfaces,releasedVideoSurfaces)
 
     private fun recordVideoCounts(tag:NativeTag,transition:String) {
         record(tag,"video-counts","transition=$transition live=$liveVideoSurfaces retired=$retiredVideoSurfaces released=$releasedVideoSurfaces")

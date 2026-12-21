@@ -172,8 +172,10 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
     fun onOutputPresented(callback:()->Unit){outputPresented=callback}
     private var basePresented:(()->Unit)?=null
     fun onBasePresented(callback:()->Unit){if(!closed)handler.post{basePresented=callback}}
-    private var baseFrames=0L
-    private var swaps=0L
+    private val frameCounterGeneration=nextFrameCounterGeneration.incrementAndGet()
+    @Volatile private var baseFrames=0L
+    @Volatile private var swaps=0L
+    fun frameCounters()=dev.floatdesk.client.net.FrameCounters(frameCounterGeneration,baseFrames,swaps)
     private var submitNs=0L
     private var statsAt=0L;private var statsBase=0L;private var statsSwaps=0L;private var statsSubmit=0L
     @Volatile private var presentationStats="XR image 0fps · submit 0ms"
@@ -614,6 +616,7 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
     }
 
     companion object {
+        private val nextFrameCounterGeneration=java.util.concurrent.atomic.AtomicLong()
         private const val VERTEX="""
             attribute vec2 position;
             uniform mat4 textureMatrix;

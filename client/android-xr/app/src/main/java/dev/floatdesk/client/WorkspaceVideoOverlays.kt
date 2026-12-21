@@ -6,10 +6,13 @@ import dev.floatdesk.client.net.DesktopWindow
 import dev.floatdesk.client.workspace.Pose
 
 internal fun referenceVideoAim(enabled:Boolean,contacts:Map<String,PointerTarget>,
-                               hover:Map<String,FocusHover>,mapping:ScreenPresentation?):VideoAim {
-    val targets=if(enabled)hover.filterKeys{contacts[it]?.spaceKey=="reference"}
-        .values.flatMap{listOfNotNull(it.screen,it.window)}.distinct() else emptyList()
-    return mapping?.let{focusOutlines(targets,it)} ?: VideoAim()
+                               hover:Map<String,FocusHover>,mapping:ScreenPresentation?,
+                               dragSource:DesktopWindow?=null,dragTarget:WindowMove?=null):VideoAim {
+    if(!enabled || mapping==null)return VideoAim()
+    if(dragSource!=null)return referenceDragOutlines(dragSource,dragTarget,mapping)
+    val targets=hover.filterKeys{contacts[it]?.spaceKey=="reference"}
+        .values.flatMap{listOfNotNull(it.screen,it.window)}.distinct()
+    return focusOutlines(targets,mapping)
 }
 
 internal fun desktopVideoAim(index:Int,pixelWidth:Int,desktop:SubmittedDesktop?,

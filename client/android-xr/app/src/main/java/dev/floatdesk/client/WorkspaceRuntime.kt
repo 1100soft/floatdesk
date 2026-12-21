@@ -160,7 +160,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         if(connection.requestFocus(target)){pendingFocusMonitor=0;pendingFocusWindow=target.windowId}
     }
     val focusGestures=remember {FocusGestures {pinchSettings.value}}
-    val following = latchedFollow || (holdingFist && !suppressFist)
+    val following = workspace.followRequested(latchedFollow,holdingFist,suppressFist)
 
     val grabs = remember { mutableMapOf<Int, TwoHandState>() }
     val originInteraction=remember{WorkspaceOriginInteraction()}
@@ -349,7 +349,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 PalmAction.RESET -> resetDesk()
                 PalmAction.TAP_TO_FOCUS -> {workspace=workspace.copy(tapToFocus=!workspace.tapToFocus);store.save(workspace)}
                 PalmAction.DRAG_TO_MOVE -> {workspace=workspace.copy(dragToMove=!workspace.dragToMove);store.save(workspace)}
-                PalmAction.HANDS_OFF -> {workspace=workspace.copy(handsOff=!workspace.handsOff);store.save(workspace)}
+                PalmAction.HANDS_OFF -> {workspace=workspace.copy(handsOff=!workspace.handsOff);if(workspace.handsOff){holdingFist=false;suppressFist=true};store.save(workspace)}
                 PalmAction.SEARCH -> { connection.disconnect(); connection.start(context) }
                 PalmAction.SETTINGS -> { session?.scene?.requestFullSpace();toggleDisplays() }
                 PalmAction.HAND_MOUSE -> { workspace=workspace.copy(handMouse=!workspace.handMouse);store.save(workspace) }
@@ -614,9 +614,10 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     "hands=${hands.size} raw=${handFrame.rawTracking} read=${handFrame.tracking} fist=$anyFist palm=${handFrame.palmShown} head=${head?.translation}",
                 )
             }
-            if (anyOpen && !anyFist) suppressFist = false
+            if (workspace.handsOff) suppressFist = true
+            else if (anyOpen && !anyFist) suppressFist = false
             val fingerContact=mouseSamples.any{(side,sample)->workspace.pinchThresholds.indexClosed(side,sample.indexMetres) || workspace.pinchThresholds.middleClosed(side,sample.middleMetres)}
-            if (anyFist && !suppressFist && !fingerContact) {
+            if (anyFist && workspace.fistFollowAllowed(suppressFist) && !fingerContact) {
                 fistHeld += 1
                 holdingFist = fistHeld >= 16
             } else {
@@ -746,8 +747,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 onScrollContact={clickView.playSoundEffect(android.view.SoundEffectConstants.CLICK)})
             val previews=desktopGrabPreviews(workspace.layoutModeActive && !monitorGrab && !nativeManipulation && !displayControlsOpen,
                 workspace,hoverHands,magnifierHands,desktopSubmissions,handTracking)
-            referenceInk.set(referenceVideoAim(referenceFocusEnabled && !gestureBlocked,
-                focusContacts,focusHover,referenceMapping))
+            referenceInk.set(referenceVideoAim(referenceFocusEnabled && !gestureBlocked && (heldDragContact==null || windowGrab.engaged),
+                focusContacts,focusHover,referenceMapping,windowGrab.source,windowGrab.preview))
             val keyLabel=connection.typingLabel(handTracking.nowMs)
             for((index,placement) in workspace.layouts[workspace.activeLayout].orEmpty().withIndex()) {
                 val typingWindow=if(index==0 && keyLabel!=null)
@@ -792,7 +793,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     renderer.close()
                 }
             }
-            val wantFollow = pendingOriginSeat==null && !workspace.layoutModeActive && !manipulating && head != null && (latchedFollow || (holdingFist && !suppressFist))
+            val wantFollow = pendingOriginSeat==null && !workspace.layoutModeActive && !manipulating && head != null && (workspace.followRequested(latchedFollow,holdingFist,suppressFist))
             val currentFollowLock=followLock
             if (!wantFollow) {
                 if (currentFollowLock != null) {

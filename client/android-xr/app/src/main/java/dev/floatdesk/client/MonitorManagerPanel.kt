@@ -144,6 +144,9 @@ internal fun MonitorManagerPanel(connection: DeskConnection,spacing:Float,onSpac
         }
         var selectedName by remember {mutableStateOf<String?>(null)}
         var choosing by remember {mutableStateOf(false)}
+        androidx.compose.runtime.LaunchedEffect(names,sizes,positions,state.requestId) {
+            android.util.Log.i("Floatdesk","workspace picker rows=$names sizes=$sizes positions=$positions monitor_status=${state.names} status_sizes=${state.screens} status_positions=${state.positions} request=${state.requestId}")
+        }
         val index=names.indexOf(selectedName).takeIf{it>=0} ?: sizes.indices.firstOrNull{
             (screens?.getOrNull(it)?.role ?: state.roles.getOrNull(it))==1
         } ?: 0
@@ -152,14 +155,17 @@ internal fun MonitorManagerPanel(connection: DeskConnection,spacing:Float,onSpac
             val output=screens?.getOrNull(index)
             val managed=removable[index]
             val current=sizes[index]
-            Box{
-                Button(onClick={choosing=true},modifier=Modifier.fillMaxWidth()){
-                    Text("Screen ${index+1} · $name · ${current.first} × ${current.second} ▾")
-                }
-                androidx.compose.material3.DropdownMenu(expanded=choosing,onDismissRequest={choosing=false}){
-                    names.forEachIndexed{i,label->
-                        val kind=when(role(i)){3->"Built-in";2->"Physical";1->"Virtual";else->"Display"}
-                        androidx.compose.material3.DropdownMenuItem(text={Text("${i+1} · $label · $kind")},onClick={selectedName=label;choosing=false})
+            Button(onClick={choosing=!choosing},modifier=Modifier.fillMaxWidth()){
+                Text("Screen ${index+1} · $name · ${current.first} × ${current.second} ${if(choosing)"▴" else "▾"}")
+            }
+            if(choosing) {
+                names.forEachIndexed{i,label->
+                    val kind=when(role(i)){3->"Built-in";2->"Physical";1->"Virtual";else->"Display"}
+                    androidx.compose.material3.TextButton(
+                        onClick={selectedName=label;choosing=false},
+                        modifier=Modifier.fillMaxWidth(),
+                    ){
+                        Text("${i+1} · $label · $kind")
                     }
                 }
             }

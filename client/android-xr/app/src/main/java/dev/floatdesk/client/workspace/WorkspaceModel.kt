@@ -85,4 +85,7 @@ internal data class WorkspaceFile(
     val handMouseActive get()=handMouse && !layoutModeActive && !handsOff
     val focusMode get()=!layoutModeActive && !handsOff && tapToFocus
     val windowGrabMode get()=!layoutModeActive && !handsOff && dragToMove
+    fun fistFollowAllowed(suppressed:Boolean)=!handsOff && !suppressed
+    fun followRequested(latched:Boolean,holdingFist:Boolean,suppressed:Boolean)=
+        latched || (holdingFist && fistFollowAllowed(suppressed))
 }

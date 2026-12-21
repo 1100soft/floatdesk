@@ -120,7 +120,7 @@ Each item below exists because the alternative failed on the headset. Do not rev
 - "The 32 ms texture-initialization wait makes surface creation safe." Panes have it and still abort when several are created together.
 - "The journal will be there after a crash." The logcat main buffer rotates, and one Filament overflow lost its journal tail that way. Run `scripts/xr-crash-report.py` promptly after a crash. `adb logcat -c` erases the evidence, so never run it.
 - "Removed features are missing features." Eye Mouse, floating magnifiers, whole-image one-hand grab, per-output streams and Dynamic/gaze-driven viewed-area streaming were removed on purpose.
-- "Renaming a Kotlin declaration is safe if it compiles." Many JVM checks splice production source by string markers (for example `marker(w,'internal data class Pose')`) or assert on source text. A missing marker now fails with the check name and the marker text. Run the checks after moving or renaming code.
+- "Renaming a Kotlin declaration is safe if it compiles." The JVM checks now compile whole production source files with platform substitutes. Run the checks after moving or renaming code. `scripts/check-native-wiring.py` separately guards the native shape ownership and required hand-joint coverage.
 
 ## Rules for implementation agents
 

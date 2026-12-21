@@ -136,6 +136,8 @@ internal fun checkReferenceDragFeedback() {
  check(gapPieces.size==2 && gapPieces[0].right<gapPieces[1].left)
  val source=DesktopWindow(77,100,100,200,200)
  val info=WorkspaceInfo(listOf(DesktopOutput("screen",1000,1000,0,0,false,true,3,emptyList())),0,emptyList(),0,8,1000000,60,"",false,windowFocus=true,windows=listOf(source))
+ check(snapWindowDrop(source,10,10,.7f,.7f,info,3 to 2)==WindowMove(77,666,500,334,500))
+ check(snapWindowDrop(source,10,10,.5f,.5f,info,0 to 0)==snapWindowMove(source,10,10,info))
  val drag=WindowGrabController{PinchThresholds.Default}
  fun step(at:Long,closed:Boolean,u:Float=.2f,v:Float=.2f)=drag.update(at,true,false,
      mapOf("LEFT" to FingerPinch(if(closed).001f else .1f,.1f)),

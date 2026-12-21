@@ -58,7 +58,7 @@ internal class WorkspaceGestureDispatch(
             val trackingClosed=trackedSide?.let{side->mouseSamples[side]?.let{
                 workspace().pinchThresholds.indexClosed(side,it.indexMetres)
             }}==true
-            val grabUpdate=windowGrab.update(frame.at,workspace().windowGrabMode,inputGate.windowGrabBlocked,samples,focusHover,focusInfo,dragPoint.takeIf{trackingClosed})
+            val grabUpdate=windowGrab.update(frame.at,workspace().windowGrabMode,inputGate.windowGrabBlocked,samples,focusHover,focusInfo,dragPoint.takeIf{trackingClosed},workspace().dragGridColumns to workspace().dragGridRows)
             if(wasGrabbing || windowGrab.engaged){
                 val hit=heldDragContact?.second
                 Log.i("FloatdeskDrag","reference sample_ms=${frame.at} held=${windowGrab.engaged} uv=${hit?.u},${hit?.v} " +

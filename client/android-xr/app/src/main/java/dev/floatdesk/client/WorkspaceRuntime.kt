@@ -49,6 +49,7 @@ import dev.floatdesk.client.workspace.monitorPlaced
 import dev.floatdesk.client.workspace.rebaseLayoutOrigin
 import dev.floatdesk.client.workspace.resetDesktopForViewer
 import dev.floatdesk.client.workspace.restoreDesktopFraming
+import dev.floatdesk.client.workspace.restoreDesktopFraming
 import dev.floatdesk.client.workspace.withoutDesktopFocus
 import dev.floatdesk.client.workspace.rebaseSupportingPlacement
 import kotlinx.coroutines.Dispatchers
@@ -916,7 +917,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,activityResumed
                     if(moving)fixedEditing.add("reference")
                     else if(fixedEditing.remove("reference"))recordPlacement("reference gesture")
                     magnifierMoving=fixedEditing.isNotEmpty()
-                })
+                },onPointerHover={hands,gaze->magnifierPointerHover["reference"]=hands to gaze})
         }
         val renderedFixed=if(session!=null && magnifierRoot!=null && layoutBasis!=null && fixedViewer!=null){
             WorkspaceFixedMagnifiers(session,magnifierRoot,layoutBasis,fixedViewer,magnifierViewer,
@@ -981,6 +982,20 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,activityResumed
             units={handTracking.unitsPerMeter},viewerPose=magnifierViewer::get,
             desktopRadius={handTracking.desktopSphereRadius},submissions=submittedSurfaces,occluders=::toolbarOccluders,
             connection=connection,fixedPins=fixedPins,requestFocus=::requestFocus,onAdd=::addFixedMagnifier,
+            onReferenceReset={
+                val viewer=magnifierViewer.get()
+                if(viewer!=null){
+                    store.recordLayout(workspace,"before reset desktop size")
+                    workspace=workspace.withoutDesktopFocus().restoreDesktopFraming(
+                        monitors.map{Triple(it.name,it.width,it.height)},viewer,viewHalfAngles.get(),handTracking.unitsPerMeter)
+                    layoutPlacementRevision++
+                    recordPlacement("reset desktop size")
+                }
+            },
+            onReferenceGrid={columns,rows->
+                workspace=workspace.copy(dragGridColumns=columns,dragGridRows=rows)
+                store.save(workspace)
+            },
             onRemove={selected->
                 if(selected!=null && workspace.fixedMagnifiers.size<=1){
                     workspace=workspace.copy(magnifyWindow=false)

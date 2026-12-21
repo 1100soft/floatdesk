@@ -55,7 +55,7 @@ internal fun WorkspaceToolbarUi.updateHover(now:Long,workspace:WorkspaceFile,inf
                                             stripFor:(ToolbarTarget?)->ToolbarStrip?) {
     val systemGaze=if(hudReading)null else pointerControl.systemGaze()
     val hover=toolbarHoverTarget(pointerControl.systemGazeEnabled,paneGaze?.third,panelHands,hoverHands,magnifierPointerHover,
-        systemGaze,rawDesktopGazeTarget,isMagnifier={key->workspace.fixedMagnifiers.any{it.id==key}},
+        systemGaze,rawDesktopGazeTarget,isMagnifier={key->key=="reference" || workspace.fixedMagnifiers.any{it.id==key}},
         isDesktopHand={it !in magnifierHands},isWindow={id->info?.windows?.any{it.id==id}==true},
         windowAt={hit->hit.takeIf{it.monitor==0}?.let{desktopPoint(it.monitor,it.u,it.v)}
             ?.let{(u,v)->info?.hover(u,v,capturedChildren)?.window?.windowId}})

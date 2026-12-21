@@ -67,13 +67,20 @@ internal fun WindowToolbarIndicator(highlight: State<ToolbarStrip?>, density: De
 @Composable
 internal fun WindowToolbar(window: Long?, magnifier: Boolean, snap: SnapCell?, snapExpanded: Boolean, cell: Dp, gap: Dp,
                            onHover: (Boolean) -> Unit, onTooltip: (WindowToolbarTooltip?) -> Unit, onSnapHover: (Boolean) -> Unit,
-                           onSnapToggle: () -> Unit, onAction: (String) -> Unit, onAdd: () -> Unit, onRemove: () -> Unit,lastMagnifier:Boolean,pinned:Boolean, onPin: () -> Unit) {
+                           onSnapToggle: () -> Unit, onAction: (String) -> Unit, onAdd: () -> Unit, onRemove: () -> Unit,lastMagnifier:Boolean,pinned:Boolean, onPin: () -> Unit,reference:Boolean=false) {
     fun tooltip(index:Int):(String?)->Unit={label->onTooltip(label?.let{WindowToolbarTooltip(it,index)})}
     val firstWindowButton=if(magnifier)3 else 0
     MaterialTheme(colorScheme = darkColorScheme()) {
         CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp(0f)) {
             Row(Modifier.background(ToolbarSurface).trackMenuHover { onHover(it != null) }.padding(gap),
                 horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
+                if(reference){
+                    MenuIcon("focus","Reset desktop size",cell,true,tooltip(0)){onAction("reset-size")}
+                    MenuIcon("snap","Choose window drag grid",cell,true,
+                        {tooltip(1)(it);onSnapHover(it!=null)},snap=snap,active=snapExpanded,onClick=onSnapToggle)
+                    MenuIcon("close","Restore automatic drag snapping",cell,true,tooltip(2)){onAction("reset-grid")}
+                    Spacer(Modifier.size(cell))
+                } else {
                 if (magnifier) {
                     MenuIcon("add", "Add a magnifier", cell, true, tooltip(0), onClick = onAdd)
                     MenuIcon("pin", if(pinned) "Unpin this window" else "Pin this window",cell,window!=null,tooltip(1),active=pinned,onClick=onPin)
@@ -85,6 +92,7 @@ internal fun WindowToolbar(window: Long?, magnifier: Boolean, snap: SnapCell?, s
                     { tooltip(firstWindowButton+1)(it); onSnapHover(it != null) }, snap = snap, active = snapExpanded, onClick = onSnapToggle)
                 MenuIcon("close", "Close window", cell, window != null, tooltip(firstWindowButton+2)) { onAction("close") }
                 MenuIcon("focus","Focus on this window",cell,window!=null,tooltip(firstWindowButton+3)){onAction("focus")}
+                }
             }
         }
     }

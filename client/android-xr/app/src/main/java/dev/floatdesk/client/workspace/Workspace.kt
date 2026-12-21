@@ -206,7 +206,7 @@ private fun encode(workspace: WorkspaceFile): JSONObject {
         .put("control", encodePanel(workspace.control))
         .put("spherical_warp", workspace.sphericalWarp)
         .put("reverse_hand_scroll",workspace.reverseHandScroll).put("wake_mac",workspace.wakeMac).put("hand_mouse", workspace.handMouse).put("desktop_reference",workspace.desktopReference)
-        .put("tap_to_focus",workspace.tapToFocus).put("drag_to_move",workspace.dragToMove).put("hands_off",workspace.handsOff).put("cursor_remap",workspace.cursorRemap).put("window_grab_mode",workspace.windowGrabMode).put("focus_mode",workspace.focusMode).put("gaze_to_focus",workspace.gazeToFocus).put("aim_to_magnify",workspace.aimToMagnify).put("magnify_window",workspace.magnifyWindow).put("typing_quiet_ms",workspace.typingQuietMs)
+        .put("tap_to_focus",workspace.tapToFocus).put("drag_to_move",workspace.dragToMove).put("drag_grid_columns",workspace.dragGridColumns).put("drag_grid_rows",workspace.dragGridRows).put("hands_off",workspace.handsOff).put("cursor_remap",workspace.cursorRemap).put("window_grab_mode",workspace.windowGrabMode).put("focus_mode",workspace.focusMode).put("gaze_to_focus",workspace.gazeToFocus).put("aim_to_magnify",workspace.aimToMagnify).put("magnify_window",workspace.magnifyWindow).put("typing_quiet_ms",workspace.typingQuietMs)
         .put("magnify_system_panels",workspace.magnifySystemPanels)
         .put("fixed_magnifiers",encodePlacements(workspace.fixedMagnifiers))
         .put("system_panels",encodePlacements(workspace.systemPanels))
@@ -260,6 +260,8 @@ private fun decode(json: JSONObject): WorkspaceFile {
         tapToFocus=json.optBoolean("tap_to_focus",true),
         dragToMove=json.optBoolean("drag_to_move",true),
         handsOff=json.optBoolean("hands_off",false),
+        dragGridColumns=json.optInt("drag_grid_columns",0).coerceIn(0,3),
+        dragGridRows=json.optInt("drag_grid_rows",0).coerceIn(0,3),
         cursorRemap=json.optBoolean("cursor_remap",true),
         gazeToFocus=json.optBoolean("gaze_to_focus",json.optBoolean("magnify_window",false)),
         aimToMagnify=json.optBoolean("aim_to_magnify",false),

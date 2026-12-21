@@ -39,7 +39,7 @@ internal class WindowGrabController(private val thresholds:()->PinchThresholds){
     val aimSide get()=hold?.aimSide
     val handSide get()=hold?.side
     val preview get()=hold?.candidate
-    fun update(now:Long,enabled:Boolean,blocked:Boolean,samples:Map<String,FingerPinch>,hover:Map<String,FocusHover>,info:WorkspaceInfo?,dragPoint:Pair<Float,Float>?=null):WindowGrabUpdate {
+    fun update(now:Long,enabled:Boolean,blocked:Boolean,samples:Map<String,FingerPinch>,hover:Map<String,FocusHover>,info:WorkspaceInfo?,dragPoint:Pair<Float,Float>?=null,grid:Pair<Int,Int> = 0 to 0):WindowGrabUpdate {
         closed.keys.retainAll(samples.keys)
         val presses=samples.mapValues{(side,sample)->
             val down=thresholds().indexClosed(side,sample.indexMetres)
@@ -64,7 +64,7 @@ internal class WindowGrabController(private val thresholds:()->PinchThresholds){
                     if(h.outsideAt==null)h.outsideAt=now
                     if(now-h.outsideAt!!>=WindowInteractionPolicy.MotionConfirmMs)h.moved=true
                 }else h.outsideAt=null
-                if(h.moved)h.candidate=snapWindowDrop(h.window,h.window.x+dx,h.window.y+dy,contact.first,contact.second,h.layout)
+                if(h.moved)h.candidate=snapWindowDrop(h.window,h.window.x+dx,h.window.y+dy,contact.first,contact.second,h.layout,grid)
             }
             if(released){hold=null;return WindowGrabUpdate(move=h.candidate,suppressFocus=h.leftTapSlop)}
             return WindowGrabUpdate(preview=h.candidate,suppressFocus=h.leftTapSlop,raiseWindowId=h.window.id.takeIf{h.moved && !wasMoving})
@@ -103,10 +103,17 @@ internal fun windowWorkArea(screen:DesktopOutput,panels:List<DesktopWindow>):Int
 }
 
 /** Edge regions select the same half/quarter cells exposed by the visual grid menu. */
-internal fun snapWindowDrop(window:DesktopWindow,x:Int,y:Int,u:Float,v:Float,info:WorkspaceInfo):WindowMove {
+internal fun snapWindowDrop(window:DesktopWindow,x:Int,y:Int,u:Float,v:Float,info:WorkspaceInfo,grid:Pair<Int,Int> = 0 to 0):WindowMove {
     val bounds=info.bounds() ?: return WindowMove(window.id,x,y)
     val px=bounds[0]+u*bounds[2];val py=bounds[1]+v*bounds[3]
     val screen=info.screens.firstOrNull{px>=it.x && px<it.x+it.width && py>=it.y && py<it.y+it.height} ?: return snapWindowMove(window,x,y,info)
+    val (gridColumns,gridRows)=grid
+    if(gridColumns in 1..3 && gridRows in 1..3){
+        val work=windowWorkArea(screen,info.systemWindows)
+        val col=(((px-work[0])/work[2])*gridColumns).toInt().coerceIn(0,gridColumns-1)
+        val row=(((py-work[1])/work[3])*gridRows).toInt().coerceIn(0,gridRows-1)
+        return windowGridCell(window.id,work[0],work[1],work[2],work[3],gridColumns,gridRows,col,row)
+    }
     val sx=(px-screen.x)/screen.width;val sy=(py-screen.y)/screen.height
     val edge=WindowInteractionPolicy.GridEdgeFraction
     val corner=(sx<.25f || sx>.75f) && (sy<.25f || sy>.75f)

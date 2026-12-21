@@ -60,6 +60,8 @@ internal data class WorkspaceFile(
     val referenceUnitsPerMeter:Float?=null,
     val tapToFocus:Boolean=true,
     val dragToMove:Boolean=true,
+    val dragGridColumns:Int=0,
+    val dragGridRows:Int=0,
     val handsOff:Boolean=false,
     val cursorRemap:Boolean=true,
     val gazeToFocus:Boolean=false,

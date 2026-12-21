@@ -35,6 +35,7 @@ internal fun WorkspaceReferencePane(
     saveInitialPlacement:(FixedMagnifierPlacement)->Unit,
     onPlacement:(MagnifiedWindow,Boolean,Float)->Unit,
     onMoving:(Boolean)->Unit,
+    onPointerHover:(Boolean,Boolean)->Unit,
 ) {
     val enabled=magnifierSurfacesAllowed(workspace.desktopReference,sceneReady(),displaysOpen)
     val unit=tracking.unitsPerMeter
@@ -54,7 +55,7 @@ internal fun WorkspaceReferencePane(
         onHover={side,uv,contact->
             contacts.update("reference",side,uv,-1,now=SystemClock.uptimeMillis(),beamContact=contact)
         },
-        onPlacement={next,changed->onPlacement(next,changed,unit)},onMoving=onMoving,topologyKey="reference",showFrame=false,
+        onPlacement={next,changed->onPlacement(next,changed,unit)},onMoving=onMoving,onPointerHover=onPointerHover,topologyKey="reference",showFrame=false,
         allowManipulation=workspace.layoutModeActive,freeManipulation=workspace.layoutModeActive,
         desktopMirror=true,projectionMode=workspace.sphericalWarp,mirrorOverlay=ink,
         placementRevision=placementRevision)

@@ -41,6 +41,27 @@ fn values(link: &X11Link, window: u32, property: u32, kind: AtomEnum) -> Result<
         .map_err(Error::x11)?;
     Ok(reply.value32().map(|v| v.collect()).unwrap_or_default())
 }
+fn vroid_class(value: &[u8]) -> bool {
+    value
+        .split(|b| *b == 0)
+        .any(|part| part == b"steam_app_1486350")
+}
+
+/// Wine's VRoid location dropdown has no transient property or menu type.
+fn vroid_dropdown_parent(popup: &FocusWindow, candidates: &[FocusWindow]) -> Option<u32> {
+    let mut containing = candidates.iter().filter(|parent| {
+        parent.width > popup.width
+            && parent.height > popup.height
+            && parent.x <= popup.x
+            && parent.y <= popup.y
+            && i64::from(parent.x) + i64::from(parent.width)
+                >= i64::from(popup.x) + i64::from(popup.width)
+            && i64::from(parent.y) + i64::from(parent.height)
+                >= i64::from(popup.y) + i64::from(popup.height)
+    });
+    let parent = containing.next()?.id;
+    containing.next().is_none().then_some(parent)
+}
 /// Thunderbird identifies Compose by role, but does not set WM_TRANSIENT_FOR.
 fn thunderbird_compose_links(roles: &[(u32, u32, Vec<u8>)]) -> Vec<(u32, u32)> {
     roles
@@ -435,6 +456,18 @@ pub fn window_popups(link: &X11Link, client: u32) -> Result<Vec<FocusWindow>> {
     .copied();
     let transient = atom(link, b"WM_TRANSIENT_FOR")?;
     let types = atom(link, b"_NET_WM_WINDOW_TYPE")?;
+    let window_class = |id| -> Result<Vec<u8>> {
+        Ok(link
+            .conn
+            .get_property(false, id, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 128)
+            .map_err(Error::x11)?
+            .reply()
+            .map_err(Error::x11)?
+            .value)
+    };
+    let owner_is_vroid = vroid_class(&window_class(client)?);
+    let dialog_type = atom(link, b"_NET_WM_WINDOW_TYPE_DIALOG")?;
+    let normal_type = atom(link, b"_NET_WM_WINDOW_TYPE_NORMAL")?;
     let owner_is_dock = values(link, client, types, AtomEnum::ATOM)?
         .contains(&atom(link, b"_NET_WM_WINDOW_TYPE_DOCK")?);
     let menu_types = [
@@ -524,8 +557,61 @@ pub fn window_popups(link: &X11Link, client: u32) -> Result<Vec<FocusWindow>> {
             let companion = !a.override_redirect
                 && (kinds.is_empty() || kinds.iter().any(|t| companion_types.contains(t)))
                 && !values(link, id, state, AtomEnum::ATOM)?.contains(&hidden);
+            let vroid_parent = if owner_is_vroid
+                && a.override_redirect
+                && direct_parent.is_none()
+                && kinds == [normal_type]
+                && vroid_class(&window_class(id)?)
+                && values(link, id, pid_atom, AtomEnum::CARDINAL)?
+                    .first()
+                    .copied()
+                    == owner_pid
+                && owner_pid.is_some()
+            {
+                let g = link
+                    .conn
+                    .get_geometry(id)
+                    .map_err(Error::x11)?
+                    .reply()
+                    .map_err(Error::x11)?;
+                let p = link
+                    .conn
+                    .translate_coordinates(id, link.root, 0, 0)
+                    .map_err(Error::x11)?
+                    .reply()
+                    .map_err(Error::x11)?;
+                let popup = FocusWindow {
+                    id,
+                    x: p.dst_x.into(),
+                    y: p.dst_y.into(),
+                    width: g.width.into(),
+                    height: g.height.into(),
+                    panel: false,
+                    transient_for: None,
+                    modal: false,
+                    detached: false,
+                };
+                let mut dialogs = Vec::new();
+                for row in &catalogue {
+                    if belongs_to_client(Some(row.id))?
+                        && values(link, row.id, types, AtomEnum::ATOM)?.contains(&dialog_type)
+                        && values(link, row.id, pid_atom, AtomEnum::CARDINAL)?
+                            .first()
+                            .copied()
+                            == owner_pid
+                        && vroid_class(&window_class(row.id)?)
+                    {
+                        dialogs.push(row.clone());
+                    }
+                }
+                vroid_dropdown_parent(&popup, &dialogs)
+            } else {
+                None
+            };
             let capture_parent = if owned && (menu || a.override_redirect || companion) {
                 direct_parent
+            } else if vroid_parent.is_some() {
+                vroid_parent
             } else if menu && direct_parent.is_none() && belongs_to_client(active)? {
                 // Some toolkits leave the context menu's parent unset. Resolve it
                 // to the active window within this already-validated capture tree.
@@ -1404,6 +1490,187 @@ pub fn window_action(value: &serde_json::Value) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vroid_dropdown_requires_unique_containing_dialog() {
+        assert!(vroid_class(b"steam_app_1486350\0steam_app_1486350\0"));
+        assert!(!vroid_class(b"steam_app_14863500\0other\0"));
+        let row = |id, x, y, width, height| FocusWindow {
+            id,
+            x,
+            y,
+            width,
+            height,
+            panel: false,
+            transient_for: None,
+            modal: false,
+            detached: false,
+        };
+        let dropdown = row(3, 3864, 2423, 198, 162);
+        let dialog = row(2, 3790, 2396, 420, 239);
+        assert_eq!(
+            vroid_dropdown_parent(&dropdown, std::slice::from_ref(&dialog)),
+            Some(2)
+        );
+        assert_eq!(
+            vroid_dropdown_parent(&dropdown, &[dialog.clone(), dialog.clone()]),
+            None
+        );
+        assert_eq!(
+            vroid_dropdown_parent(&dropdown, &[dialog.clone(), row(4, 0, 0, 100, 100)]),
+            Some(2)
+        );
+        assert_eq!(
+            vroid_dropdown_parent(&dropdown, &[dialog.clone(), row(4, 3800, 2400, 400, 220)]),
+            None
+        );
+        assert_eq!(
+            vroid_dropdown_parent(&dropdown, &[row(4, 0, 0, 100, 100)]),
+            None
+        );
+    }
+
+    #[test]
+    #[ignore = "requires a private synthetic X display"]
+    fn vroid_dropdown_is_discovered_under_its_dialog() {
+        use x11rb::protocol::xproto::{CreateWindowAux, PropMode, WindowClass};
+        use x11rb::wrapper::ConnectionExt as _;
+        assert_eq!(
+            std::env::var("FLOATDESK_SYNTHETIC_DISPLAY").as_deref(),
+            Ok("1")
+        );
+        let link = X11Link::open().unwrap();
+        let screen = &link.conn.setup().roots[link.screen];
+        let owner = link.conn.generate_id().unwrap();
+        let dialog = link.conn.generate_id().unwrap();
+        let popup = link.conn.generate_id().unwrap();
+        for (id, x, y, w, h, redirect) in [
+            (owner, 0, 0, 800, 600, 0),
+            (dialog, 100, 100, 420, 239, 0),
+            (popup, 174, 127, 198, 162, 1),
+        ] {
+            link.conn
+                .create_window(
+                    screen.root_depth,
+                    id,
+                    screen.root,
+                    x,
+                    y,
+                    w,
+                    h,
+                    0,
+                    WindowClass::INPUT_OUTPUT,
+                    screen.root_visual,
+                    &CreateWindowAux::new().override_redirect(redirect),
+                )
+                .unwrap()
+                .check()
+                .unwrap();
+            link.conn
+                .change_property8(
+                    PropMode::REPLACE,
+                    id,
+                    AtomEnum::WM_CLASS,
+                    AtomEnum::STRING,
+                    b"steam_app_1486350\0steam_app_1486350\0",
+                )
+                .unwrap()
+                .check()
+                .unwrap();
+            link.conn
+                .change_property32(
+                    PropMode::REPLACE,
+                    id,
+                    atom(&link, b"_NET_WM_PID").unwrap(),
+                    AtomEnum::CARDINAL,
+                    &[42],
+                )
+                .unwrap()
+                .check()
+                .unwrap();
+            link.conn.map_window(id).unwrap().check().unwrap();
+        }
+        let stacking = atom(&link, b"_NET_CLIENT_LIST_STACKING").unwrap();
+        let active = atom(&link, b"_NET_ACTIVE_WINDOW").unwrap();
+        link.conn
+            .change_property32(
+                PropMode::REPLACE,
+                link.root,
+                atom(&link, b"_NET_SUPPORTED").unwrap(),
+                AtomEnum::ATOM,
+                &[stacking, active],
+            )
+            .unwrap()
+            .check()
+            .unwrap();
+        link.conn
+            .change_property32(
+                PropMode::REPLACE,
+                link.root,
+                stacking,
+                AtomEnum::WINDOW,
+                &[owner, dialog],
+            )
+            .unwrap()
+            .check()
+            .unwrap();
+        link.conn
+            .change_property32(
+                PropMode::REPLACE,
+                dialog,
+                AtomEnum::WM_TRANSIENT_FOR,
+                AtomEnum::WINDOW,
+                &[owner],
+            )
+            .unwrap()
+            .check()
+            .unwrap();
+        for (id, kind) in [
+            (dialog, b"_NET_WM_WINDOW_TYPE_DIALOG".as_slice()),
+            (popup, b"_NET_WM_WINDOW_TYPE_NORMAL".as_slice()),
+        ] {
+            link.conn
+                .change_property32(
+                    PropMode::REPLACE,
+                    id,
+                    atom(&link, b"_NET_WM_WINDOW_TYPE").unwrap(),
+                    AtomEnum::ATOM,
+                    &[atom(&link, kind).unwrap()],
+                )
+                .unwrap()
+                .check()
+                .unwrap();
+        }
+        link.conn.flush().unwrap();
+        for _ in 0..30 {
+            if observed_catalogue().1.iter().any(|w| w.id == dialog) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let rows = window_popups(&link, owner).unwrap();
+        assert_eq!(
+            rows.iter()
+                .find(|w| w.id == popup)
+                .and_then(|w| w.transient_for),
+            Some(dialog)
+        );
+        link.conn
+            .change_property32(
+                PropMode::REPLACE,
+                popup,
+                atom(&link, b"_NET_WM_PID").unwrap(),
+                AtomEnum::CARDINAL,
+                &[43],
+            )
+            .unwrap()
+            .check()
+            .unwrap();
+        assert!(window_popups(&link, owner)
+            .unwrap()
+            .iter()
+            .all(|w| w.id != popup));
+    }
 
     #[test]
     #[ignore = "requires a private synthetic X display"]

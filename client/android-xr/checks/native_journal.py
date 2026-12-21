@@ -49,11 +49,13 @@ fun main() {
     val retire=NativeJournal.videoAllocated(tag)
     val release=NativeJournal.videoAllocated(tag.copy(generation=4))
     check(lines.last().contains("live=2 retired=0 released=0"))
+    check(NativeJournal.videoCounts()==NativeVideoCounts(2,0,0))
     retire(true)
     check(lines.last().contains("live=1 retired=1 released=0"))
     release(false)
     val counts=lines.last()
     check(counts.contains("live=0 retired=1 released=1"))
+    check(NativeJournal.videoCounts()==NativeVideoCounts(0,1,1))
     val countLines=lines.size
     retire(true);release(false)
     check(lines.size==countLines)

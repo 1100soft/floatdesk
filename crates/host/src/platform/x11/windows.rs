@@ -152,6 +152,28 @@ fn blender_secondary_links(windows: &[(u32, u32, bool)]) -> Vec<(u32, u32)> {
         .collect()
 }
 
+/// The metadata collected for the named ownership exceptions. Explicit X11 ownership wins.
+#[derive(Default)]
+struct WindowGroupingSnapshot {
+    thunderbird_roles: Vec<(u32, u32, Vec<u8>)>,
+    brave_roles: Vec<(FocusWindow, u32, BraveWindowRole)>,
+    blender_windows: Vec<(u32, u32, bool)>,
+}
+
+impl WindowGroupingSnapshot {
+    fn apply(&self, windows: &mut [FocusWindow]) {
+        for (child, owner) in thunderbird_compose_links(&self.thunderbird_roles)
+            .into_iter()
+            .chain(brave_extension_links(&self.brave_roles))
+            .chain(blender_secondary_links(&self.blender_windows))
+        {
+            if let Some(row) = windows.iter_mut().find(|row| row.id == child) {
+                row.transient_for.get_or_insert(owner);
+            }
+        }
+    }
+}
+
 pub fn catalogue() -> Result<(bool, Vec<FocusWindow>)> {
     let link = X11Link::open()?;
     let supported = values(
@@ -183,10 +205,8 @@ pub fn catalogue() -> Result<(bool, Vec<FocusWindow>)> {
     let transient = atom(&link, b"WM_TRANSIENT_FOR")?;
     let role = atom(&link, b"WM_WINDOW_ROLE")?;
     let leader = atom(&link, b"WM_CLIENT_LEADER")?;
-    let mut thunderbird_roles = Vec::new();
     let pid_atom = atom(&link, b"_NET_WM_PID")?;
-    let mut brave_roles = Vec::new();
-    let mut blender_windows = Vec::new();
+    let mut grouping = WindowGroupingSnapshot::default();
     let mut windows = Vec::new();
     for id in values(&link, link.root, stacking, AtomEnum::WINDOW)?
         .into_iter()
@@ -269,7 +289,7 @@ pub fn catalogue() -> Result<(bool, Vec<FocusWindow>)> {
                             .ok()
                             .and_then(|reply| reply.reply().ok()),
                     ) {
-                        thunderbird_roles.push((id, group, role.value));
+                        grouping.thunderbird_roles.push((id, group, role.value));
                     }
                 }
             }
@@ -298,7 +318,7 @@ pub fn catalogue() -> Result<(bool, Vec<FocusWindow>)> {
                             .and_then(|ids| ids.first().copied())
                             .filter(|id| *id != 0)
                         {
-                            brave_roles.push((window.clone(), pid, role));
+                            grouping.brave_roles.push((window.clone(), pid, role));
                         }
                     }
                 }
@@ -315,22 +335,16 @@ pub fn catalogue() -> Result<(bool, Vec<FocusWindow>)> {
                             .and_then(|cookie| cookie.reply().ok())
                             .map(|reply| reply.value)
                             .unwrap_or_default();
-                        blender_windows.push((id, pid, blender_main_title(&title)));
+                        grouping
+                            .blender_windows
+                            .push((id, pid, blender_main_title(&title)));
                     }
                 }
             }
             windows.push(window);
         }
     }
-    for (child, owner) in thunderbird_compose_links(&thunderbird_roles)
-        .into_iter()
-        .chain(brave_extension_links(&brave_roles))
-        .chain(blender_secondary_links(&blender_windows))
-    {
-        if let Some(row) = windows.iter_mut().find(|row| row.id == child) {
-            row.transient_for.get_or_insert(owner);
-        }
-    }
+    grouping.apply(&mut windows);
     Ok((true, windows))
 }
 /// A popup can extend beyond its owner; preserve that extent in capture and input mapping.
@@ -1488,6 +1502,66 @@ mod tests {
         roles.push((5, 10, b"3pane".to_vec()));
         assert!(thunderbird_compose_links(&roles).is_empty());
     }
+    #[test]
+    fn ordered_grouping_preserves_explicit_and_standalone_ownership() {
+        let row = |id, x, y, width, height, transient_for| FocusWindow {
+            id,
+            x,
+            y,
+            width,
+            height,
+            panel: false,
+            transient_for,
+            modal: false,
+            detached: false,
+        };
+        let mut windows = vec![
+            row(1, 0, 0, 800, 600, None),
+            row(2, 100, 100, 400, 300, None),
+            row(3, 100, 100, 400, 300, Some(99)),
+            row(4, 0, 0, 800, 600, None),
+            row(5, 100, 100, 300, 250, None),
+            row(6, 1500, 100, 600, 400, None),
+            row(7, 100, 100, 300, 250, None),
+            row(8, 0, 0, 800, 600, None),
+            row(9, 100, 100, 300, 250, None),
+        ];
+        let grouping = WindowGroupingSnapshot {
+            thunderbird_roles: vec![
+                (1, 10, b"3pane".to_vec()),
+                (2, 10, b"Msgcompose".to_vec()),
+                (3, 10, b"Msgcompose".to_vec()),
+            ],
+            brave_roles: vec![
+                (windows[3].clone(), 20, BraveWindowRole::Browser),
+                (windows[4].clone(), 20, BraveWindowRole::ExtensionPopup),
+                // A detached ChatGPT top-level window uses the same popup role.
+                (windows[5].clone(), 20, BraveWindowRole::ExtensionPopup),
+            ],
+            blender_windows: vec![(8, 30, true), (9, 30, false)],
+        };
+        // The standalone password manager is not a recognized extension popup.
+        assert!(brave_window_role(b"bitwarden", b"browser-window").is_none());
+        grouping.apply(&mut windows);
+        assert_eq!(
+            windows
+                .iter()
+                .map(|row| row.transient_for)
+                .collect::<Vec<_>>(),
+            vec![
+                None,
+                Some(1),
+                Some(99),
+                None,
+                Some(4),
+                None,
+                None,
+                None,
+                Some(8)
+            ]
+        );
+    }
+
     use x11rb::protocol::xproto::{CreateWindowAux, PropMode, WindowClass};
     use x11rb::wrapper::ConnectionExt as _;
     #[test]

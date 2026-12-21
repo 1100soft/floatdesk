@@ -51,6 +51,7 @@ internal class DeskConnection(
     @Volatile private var videoSharpen=0f
     @Volatile private var detailTargetFps=30
     private var localResources:LocalResources?=null
+    @Volatile private var hostSoak:HostSoakSample?=null
     private val cooling=ThermalVideoGate()
     val thermalPaused=mutableStateOf(false)
     private val optionalRenderingLimited=mutableStateOf(false)
@@ -165,9 +166,12 @@ internal class DeskConnection(
         }
         running = true
         val power=context.applicationContext.getSystemService(android.os.PowerManager::class.java)
+        hostSoak=null
+        val soakRates=SoakFrameRates()
         localResources=LocalResources(thermalStatus={power?.currentThermalStatus ?: -1},
             onThermal={level,now->main.post{if(running)updateThermal(level,now)}},
-            diagnosticsVisible={detailDiagnostics.get().let{it.showResources && it.showOverlay}}) {message->
+            diagnosticsVisible={detailDiagnostics.get().let{it.showResources && it.showOverlay}},
+            onSoak={sample->logSoakSample(sample,soakRates)}) {message->
             val value=detailDiagnostics.updateAndGet{it.copy(localResources=message)};decoders[0]?.detailDebug(value);publishResources()
         }
         outgoingThread = HandlerThread("floatdesk-input").also { it.start(); outgoing = Handler(it.looper) }
@@ -175,10 +179,26 @@ internal class DeskConnection(
         thread = Thread({ controlLoop() }, "floatdesk-control").also { it.start() }
     }
 
+    private fun logSoakSample(sample:LocalSoakSample,rates:SoakFrameRates) {
+        val native=dev.floatdesk.client.NativeJournal.videoCounts()
+        val frames=rates.sample(sample.at,decoders[0]?.windowRenderer()?.frameCounters())
+        val host=hostSoak?.takeIf{sample.at-it.at in 0..5_000L}
+        val missing=org.json.JSONObject.NULL
+        val json=org.json.JSONObject()
+            .put("pid",android.os.Process.myPid()).put("elapsedMs",sample.at)
+            .put("live",native.live).put("retired",native.retired).put("released",native.released)
+            .put("xrCpuPct",sample.cpuPct).put("xrPssMiB",sample.pssMiB ?: missing)
+            .put("thermal",sample.thermal).put("rendering",renderingActive).put("thermalPaused",heatPaused)
+            .put("imageFps",frames?.imageFps ?: missing).put("redrawFps",frames?.redrawFps ?: missing)
+            .put("hostCpuPct",host?.cpuPct ?: missing).put("hostRssMiB",host?.rssMiB ?: missing)
+            .put("hostFps",host?.fps ?: missing)
+        Log.i("Floatdesk","soak_sample $json")
+    }
+
     fun disconnect() {
         publishCursorMap(dev.floatdesk.client.CursorTopology())
         invalidateHostState()
-        localResources?.close();localResources=null
+        localResources?.close();localResources=null;hostSoak=null
         running = false
         control?.close()
         beacon?.close()
@@ -646,6 +666,7 @@ internal class DeskConnection(
                             }
                             reply?.takeIf{it.optString("type")=="resourceStats"}?.let{stats->
                                 fun n(key:String)=stats.optDouble(key,Double.NaN).takeIf{it.isFinite()}
+                                hostSoak=HostSoakSample(android.os.SystemClock.elapsedRealtime(),n("cpuPct"),n("rssMiB"),n("fps"))
                                 val gpu=n("gpuPct")?.let{String.format(java.util.Locale.ROOT,"%.0f%%",it)} ?: "n/a"
                                 val stages=if(n("captureMs")!=null && n("encodeMs")!=null)String.format(java.util.Locale.ROOT,"cap %.1fms enc %.1fms",n("captureMs"),n("encodeMs")) else "view timing n/a"
                                 val text=String.format(java.util.Locale.ROOT,"Host CPU(core) %.0f%% RSS %.0fMiB free %.0fMiB GPU(proc) %s\nHost video %.1ffps %.1fMbps · %s",n("cpuPct") ?: 0.0,n("rssMiB") ?: 0.0,n("availableMiB") ?: 0.0,gpu,n("fps") ?: 0.0,n("mbps") ?: 0.0,stages)

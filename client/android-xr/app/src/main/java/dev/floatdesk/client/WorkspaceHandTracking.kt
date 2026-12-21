@@ -73,14 +73,19 @@ internal class WorkspaceHandTracking(private val current:Session) {
                     val q=perceived?.rotation
                     val quaternion=if(q==null) floatArrayOf(0f,0f,0f,1f) else floatArrayOf(q.x,q.y,q.z,q.w)
                     mouseSamples[side]=FingerPinch(distance(thumb,index),distance(thumb,middle),
-                        (joints[HandJointType.PALM]?.translation ?: joints[HandJointType.WRIST]?.translation)?.toArray(),rotateVector(quaternion,1f,0f,0f),rotateVector(quaternion,0f,1f,0f))
+                        (joints[HandJointType.PALM]?.translation ?: joints[HandJointType.WRIST]?.translation)?.toArray(),
+                        rotateVector(quaternion,1f,0f,0f),rotateVector(quaternion,0f,1f,0f))
                 }
                 if (thumb != null && index != null) {
                     if (thresholds.indexClosed(side,distance(thumb,index))) handTracking.pinched.add(side)
                     handTracking.points[side] = deskPose(current, root, Pose((thumb + index) * 0.5f)).translation.toArray()
                     fingerTips[side] = deskPose(current, root, Pose(index)).translation.toArray()
                 }
-                palmControls(state, perceived, side, diagnostics, panelHand==side,joints)?.let { palmCandidates[side] = it.copy(pose = deskPose(current, root, it.pose.toRuntimePose()).toWorkspacePose(), unitsPerMeter = handTracking.unitsPerMeter) }
+                palmControls(state, perceived, side, diagnostics, panelHand==side,joints)?.let {
+                    palmCandidates[side] = it.copy(
+                        pose = deskPose(current, root, it.pose.toRuntimePose()).toWorkspacePose(),
+                        unitsPerMeter = handTracking.unitsPerMeter)
+                }
             }
             val read = readHand(state,joints)
             if(read == null) continue

@@ -62,6 +62,10 @@ def checks(groups: list[str], lib: str | None):
     if "python" in groups:
         yield "python-lint", ["ruff", "check", "scripts"]
         yield "python-format", ["ruff", "format", "--check", "scripts"]
+        yield (
+            "python-native-wiring",
+            [sys.executable, str(ROOT / "scripts/check-native-wiring.py")],
+        )
     if "jvm" in groups:
         library = kotlin_lib(lib)
         for path in sorted((CLIENT / "checks").glob("*.py")):
@@ -76,7 +80,7 @@ def checks(groups: list[str], lib: str | None):
                 str(CLIENT),
                 "--offline",
                 "--max-workers=2",
-                "-Dorg.gradle.jvmargs=-Xmx512m",
+                "-Dorg.gradle.jvmargs=-Xmx1536m",
                 "-Pkotlin.daemon.jvmargs=-Xmx512m",
                 ":app:assembleDebug",
                 ":app:lintDebug",

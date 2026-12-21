@@ -75,7 +75,7 @@ internal fun WindowToolbar(window: Long?, magnifier: Boolean, snap: SnapCell?, s
             Row(Modifier.background(ToolbarSurface).trackMenuHover { onHover(it != null) }.padding(gap),
                 horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
                 if(reference){
-                    MenuIcon("focus","Reset desktop size",cell,true,tooltip(0)){onAction("reset-size")}
+                    MenuIcon("reset-size","Reset desktop size",cell,true,tooltip(0)){onAction("reset-size")}
                     MenuIcon("snap","Choose window drag grid",cell,true,
                         {tooltip(1)(it);onSnapHover(it!=null)},snap=snap,active=snapExpanded,onClick=onSnapToggle)
                     MenuIcon("close","Restore automatic drag snapping",cell,true,tooltip(2)){onAction("reset-grid")}
@@ -100,13 +100,13 @@ internal fun WindowToolbar(window: Long?, magnifier: Boolean, snap: SnapCell?, s
 
 /** Every destination cell is selectable directly; the current placement is shown filled. */
 @Composable
-internal fun SnapGridMenu(window: Long?, current: SnapCell?, cell: Dp, gap: Dp, onHover: (Boolean) -> Unit, onDrag:(Boolean)->Unit,onSnap: (SnapCell) -> Unit) {
+internal fun SnapGridMenu(window: Long?, current: SnapCell?, cell: Dp, gap: Dp, onHover: (Boolean) -> Unit, onDrag:(Boolean)->Unit,wholeGrid:Boolean=false,onSnap: (SnapCell) -> Unit) {
     Column(Modifier.background(ToolbarSurface).trackMenuHover { onHover(it != null) }.padding(gap), verticalArrangement = Arrangement.spacedBy(gap)) {
         for (row in WindowMenuLayout.grids.chunked(WindowMenuLayout.columns)) {
             Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                 for ((columns, rows) in row) {
                     val selected = current?.takeIf { it.columns == columns && it.rows == rows }
-                    GridChoice(columns, rows, cell, window != null, selected, onDrag, onSnap)
+                    GridChoice(columns, rows, cell, window != null, selected, onDrag, wholeGrid, onSnap)
                 }
             }
         }
@@ -137,6 +137,11 @@ private fun MenuIcon(action: String, description: String, cell: Dp, enabled: Boo
                         drawRect(ink, Offset.Zero, size, style = outline)
                     }
                     "focus" -> {drawRect(ink,Offset(size.width*.1f,size.height*.15f),Size(size.width*.8f,size.height*.7f),style=Stroke(stroke));drawCircle(ink,size.minDimension*.15f)}
+                    "reset-size" -> {
+                        drawRect(ink,Offset(size.width*.08f,size.height*.12f),Size(size.width*.84f,size.height*.76f),style=Stroke(stroke))
+                        drawArc(ink,210f,245f,false,Offset(size.width*.27f,size.height*.23f),Size(size.width*.46f,size.height*.46f),style=Stroke(stroke))
+                        line(.25f,.26f,.25f,.49f);line(.25f,.49f,.48f,.49f)
+                    }
                     "magnifier-off" -> {drawCircle(ink,size.minDimension*.3f,style=Stroke(stroke));line(.23f,.78f,.78f,.22f)}
                     "pin" -> {line(.25f,.19f,.75f,.19f);line(.38f,.19f,.33f,.56f);line(.62f,.19f,.67f,.56f);line(.25f,.56f,.75f,.56f);line(.5f,.56f,.5f,.94f)}
                     "add" -> { line(.05f,.5f,.95f,.5f); line(.5f,.05f,.5f,.95f) }
@@ -171,7 +176,7 @@ private fun Modifier.trackMenuHoverLatest(onHover: (Offset?) -> Unit) = pointerI
 }
 
 @Composable
-private fun GridChoice(columns: Int, rows: Int, cell: Dp, enabled: Boolean, selected: SnapCell?, onDragging:(Boolean)->Unit,onChoose: (SnapCell) -> Unit) {
+private fun GridChoice(columns: Int, rows: Int, cell: Dp, enabled: Boolean, selected: SnapCell?, onDragging:(Boolean)->Unit,wholeGrid:Boolean,onChoose: (SnapCell) -> Unit) {
     var hovered by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var selection by remember { mutableStateOf<SnapCell?>(null) }
     val choose by rememberUpdatedState(onChoose)
@@ -211,9 +216,11 @@ private fun GridChoice(columns: Int, rows: Int, cell: Dp, enabled: Boolean, sele
             drawRect(color,Offset(pad+width*range.col/columns,pad+height*range.row/rows),
                 Size(width*(range.endCol-range.col+1)/columns,height*(range.endRow-range.row+1)/rows))
         }
-        selected?.let{highlight(it,SelectedCell.copy(alpha=.55f))}
+        if(wholeGrid && selected!=null)drawRect(SelectedCell.copy(alpha=.55f),Offset(pad,pad),Size(width,height))
+        else selected?.let{highlight(it,SelectedCell.copy(alpha=.55f))}
         val preview=selection ?: hovered?.let{(col,row)->SnapCell(columns,rows,col,row)}
-        preview?.let{highlight(it,Color(0xFF3988AA))}
+        if(wholeGrid && preview!=null)drawRect(Color(0xFF3988AA),Offset(pad,pad),Size(width,height))
+        else preview?.let{highlight(it,Color(0xFF3988AA))}
         drawRect(ink, Offset(pad, pad), Size(width, height), style = Stroke(size.minDimension * .025f))
         for (col in 1 until columns) drawLine(ink, Offset(pad + width * col / columns, pad), Offset(pad + width * col / columns, pad + height), size.minDimension * .02f)
         for (row in 1 until rows) drawLine(ink, Offset(pad, pad + height * row / rows), Offset(pad + width, pad + height * row / rows), size.minDimension * .02f)

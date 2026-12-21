@@ -27,10 +27,31 @@ internal class WorkspaceStore(private val file: File) {
             val focused=loaded.layouts[loaded.activeLayout]?.firstOrNull()?.let{it.viewCenterU!=.5f || it.viewCenterV!=.5f}==true
             val prior=if(focused)history.getJSONArray("entries").optJSONObject(history.optInt("index",-1))
                 ?.optJSONObject("layout")?.let{decodeLayoutSnapshot(it,loaded)} else null
-            val authored=if(prior!=null)loaded.withDesktopFrom(prior) else loaded
-            if(saved==null || legacy || prior!=null){
+            var authored=if(prior!=null)loaded.withDesktopFrom(prior) else loaded
+            // The first reference-size action incorrectly replaced the authored
+            // footprint with a fresh view fit. Recover only that exact history
+            // entry, preserving subsequent explicit layout edits.
+            val entries=history.getJSONArray("entries")
+            val index=history.optInt("index",-1)
+            val latest=entries.optJSONObject(index)
+            val snapshot=latest?.optJSONObject("layout")
+            val previous=entries.optJSONObject(index-1)?.optJSONObject("layout")
+            val badReset=latest?.optString("action")=="reset desktop size" &&
+                snapshot!=null && sameLayoutSnapshot(snapshot,encodeLayoutSnapshot(authored))
+            if(badReset && previous!=null){
+                val old=decodeLayoutSnapshot(previous,authored)
+                val before=old?.layouts?.get(authored.activeLayout).orEmpty().associateBy{it.logicalMonitorUuid}
+                val rows=authored.layouts[authored.activeLayout].orEmpty().map{screen->
+                    before[screen.logicalMonitorUuid]?.let{screen.copy(physicalWidthM=it.physicalWidthM,physicalHeightM=it.physicalHeightM)} ?: screen
+                }.toMutableList()
+                if(rows.isNotEmpty() && before.isNotEmpty()){
+                    authored=authored.copy(layouts=authored.layouts.toMutableMap().also{it[authored.activeLayout]=rows})
+                    recordLayout(authored,"repair desktop size reset")
+                }
+            }
+            if(saved==null || legacy || prior!=null || badReset){
                 runCatching{
-                    val normalized=encodeWorkspace(authored).also{if(prior==null)it.put("layout_records",records.toJson())}
+                    val normalized=encodeWorkspace(authored).also{if(prior==null && !badReset)it.put("layout_records",records.toJson())}
                     for(key in normalized.keys())json.put(key,normalized.get(key))
                     legacyKeys.forEach(json::remove)
                     write(file,json)

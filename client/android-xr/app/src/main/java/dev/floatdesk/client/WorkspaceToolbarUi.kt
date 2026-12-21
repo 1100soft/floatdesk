@@ -153,7 +153,7 @@ internal fun WorkspaceToolbarPanels(
             val ratio=grid.width/gridW
             Subspace{SpatialPanel(modifier=placedPanel(grid.pose,grid.width,grid.height,density,pixelDensity),shape=square){
                 SnapGridMenu(if(reference)-1L else toolbarWindow,currentSnap,cell*ratio,gap*ratio,
-                    onHover={toolbarUi.gridHovered=it},onDrag={toolbarUi.gridDragging=it}){range->
+                    onHover={toolbarUi.gridHovered=it},onDrag={toolbarUi.gridDragging=it},wholeGrid=reference){range->
                     onSnap(range)
                     toolbarUi.expanded=false;toolbarUi.gridHovered=false
                 }

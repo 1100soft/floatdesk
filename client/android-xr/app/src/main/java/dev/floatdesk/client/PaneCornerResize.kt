@@ -22,6 +22,7 @@ internal class PaneCornerResize : AutoCloseable {
         @Volatile var hovered=false
         var position:FloatArray?=null
         var rotation:FloatArray?=null
+        var scale=Float.NaN
     }
     private val corners=mutableListOf<Corner>()
     var journalKey="corners"
@@ -44,12 +45,14 @@ internal class PaneCornerResize : AutoCloseable {
     private var grabScale=1f
     private var objectAimed=false
     private var host:SurfaceEntity?=null
+    private var handleParent:Entity?=null
     private var callback:(Boolean,Float)->Unit={_,_->}
-    fun update(session:Session,video:SurfaceEntity,width:Float,height:Float,units:Float,distanceM:Float,tracking:GrabTracking,objectAimed:Boolean,mesh:MonitorMesh?,submitShape:(()->Boolean)->Boolean,onResize:(Boolean,Float)->Unit){
+    fun update(session:Session,video:SurfaceEntity,width:Float,height:Float,units:Float,distanceM:Float,tracking:GrabTracking,objectAimed:Boolean,mesh:MonitorMesh?,submitShape:(()->Boolean)->Boolean,independentParent:Boolean=false,onResize:(Boolean,Float)->Unit){
         if(video.isDisposed){cancel();return}
         this.width=width;this.height=height;this.objectAimed=objectAimed;callback=onResize
-        if(host!==video){
-            corners.forEach{release(it)};corners.clear();active=null;handResize=null;host=video;hostGeneration++
+        val parent=if(independentParent)video.parent ?: return else video
+        if(host!==video || handleParent!==parent){
+            corners.forEach{release(it)};corners.clear();active=null;handResize=null;host=video;handleParent=parent;hostGeneration++
             drawnShow=false;drawnThick=false;drawnHeld=false;live=false
         }
         val wantCorners=objectAimed || active!=null
@@ -74,7 +77,7 @@ internal class PaneCornerResize : AutoCloseable {
             val edge=edgeAt(center)
             val shape=SurfaceEntity.Shape.Quad(FloatSize2d(edge,edge))
             journalShape(tag(),shape)
-            val surface=NativeJournal.native(tag(),"create","target=corner:$x,$y"){SurfaceEntity.create(session,shape=shape,parent=video,superSampling=SurfaceEntity.SuperSampling.NONE)}
+            val surface=NativeJournal.native(tag(),"create","target=corner:$x,$y"){SurfaceEntity.create(session,shape=shape,parent=parent,superSampling=SurfaceEntity.SuperSampling.NONE)}
             NativeJournal.native(tag(),"texture-size","target=corner:$x,$y size=${HandlePixels}x$HandlePixels"){surface.setSurfacePixelDimensions(IntSize2d(HandlePixels,HandlePixels))}
             surface.mediaBlendingMode=SurfaceEntity.MediaBlendingMode.TRANSPARENT
             lateinit var corner:Corner
@@ -154,10 +157,15 @@ internal class PaneCornerResize : AutoCloseable {
             val rotation=localEye?.takeIf{mesh!=null}?.let{
                 facingMagnifierRotation(center,dev.floatdesk.client.workspace.Pose(it),floatArrayOf(0f,0f,0f,1f))
             } ?: floatArrayOf(0f,0f,0f,1f)
-            if(corner.position?.let{distance(it,center)<.0001f}!=true ||
+            if(independentParent || corner.position?.let{distance(it,center)<.0001f}!=true ||
                 corner.rotation?.let{q->q.indices.all{kotlin.math.abs(q[it]-rotation[it])<.0001f}}!=true){
-                corner.surface.setPose(Pose(Vector3(center[0],center[1],center[2]),
-                    androidx.xr.runtime.math.Quaternion(rotation[0],rotation[1],rotation[2],rotation[3])))
+                val pose=Pose(Vector3(center[0],center[1],center[2]),
+                    androidx.xr.runtime.math.Quaternion(rotation[0],rotation[1],rotation[2],rotation[3]))
+                corner.surface.setPose(if(independentParent)video.transformPoseTo(pose,parent) else pose)
+                if(independentParent && corner.scale!=scale){
+                    NativeJournal.native(tag(),"scale","target=corner:${corner.x},${corner.y} scale=$scale"){corner.surface.setScale(scale)}
+                    corner.scale=scale
+                }
                 corner.position=center
                 corner.rotation=rotation
             }

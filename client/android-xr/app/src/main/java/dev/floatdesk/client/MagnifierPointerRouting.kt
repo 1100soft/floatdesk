@@ -17,7 +17,7 @@ internal fun magnifierPointerTarget(
     val sourceV=(source.top-bounds[1]+uv.second*(source.bottom-source.top))/bounds[3]
     val mapped=presentation.extendedDisplayPoint(sourceU,sourceV) ?: uv
     return PointerTarget(0,mapped.first,mapped.second,FloatArray(3),spaceKey=key,
-        sourcePoint=sourceU.coerceIn(0f,1f) to sourceV.coerceIn(0f,1f))
+        sourcePoint=sourceU.coerceIn(0f,1f) to sourceV.coerceIn(0f,1f),paneUv=uv)
 }
 
 internal fun magnifierHandTargets(

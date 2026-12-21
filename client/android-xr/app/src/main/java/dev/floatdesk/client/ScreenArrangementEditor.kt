@@ -29,7 +29,7 @@ import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
 
 @Composable
-internal fun ScreenArrangementEditor(sizes:List<Pair<Int,Int>>,positions:List<Pair<Int,Int>>,names:List<String>,removable:List<Boolean>,busy:Boolean,primary:Int=0,limits:Pair<Int,Int> = 32767 to 32767,selectedName:String?,onSelect:(String)->Unit,onRemove:(String)->Unit,onApply:(List<Pair<Int,Int>>)->Unit) {
+internal fun ScreenArrangementEditor(sizes:List<Pair<Int,Int>>,positions:List<Pair<Int,Int>>,names:List<String>,removable:List<Boolean>,busy:Boolean,primary:Int=0,limits:Pair<Int,Int> = 32767 to 32767,selectedName:String?,onSelect:(String)->Unit,onRemove:(String)->Unit,onApply:(List<Pair<Int,Int>>)->Unit,modifier:Modifier=Modifier.fillMaxWidth().height(220.dp)) {
     if(sizes.isEmpty() || sizes.size!=positions.size) return
     val original=remember(sizes,positions) {sizes.mapIndexed {i,(w,h)->DesktopScreen(positions[i].first,positions[i].second,w,h)}}
     var screens by remember(original) {mutableStateOf(original)}
@@ -44,7 +44,7 @@ internal fun ScreenArrangementEditor(sizes:List<Pair<Int,Int>>,positions:List<Pa
     val density=LocalDensity.current.density
     if(overlaps.any {it}) Text("Overlapping screens: move them apart or drop an unused virtual screen in the trash.",color=Color(0xFFFFB4AB),fontSize=13.sp)
     if(connected.any {!it}) Text("Disconnected screens: reconnect them to the main group.",color=Color(0xFFFFB4AB),fontSize=13.sp)
-    BoxWithConstraints(Modifier.fillMaxWidth().height(220.dp).clipToBounds().background(Color(0xFF101720))) {
+    BoxWithConstraints(modifier.clipToBounds().background(Color(0xFF101720))) {
         val viewport=arrangementViewport(screens,maxWidth.value,(maxHeight-64.dp).value)
         val scale=viewport.scale
         val trashLeft=8f*density
@@ -118,5 +118,8 @@ internal fun ScreenArrangementEditor(sizes:List<Pair<Int,Int>>,positions:List<Pa
             TextButton(enabled=!busy && screens!=original,onClick={screens=original;preview=null;dragging=-1}){Text("Revert")}
         }
     }
-    preview?.let {Text(if(validPreview) "Screen ${dragging+1}: ${it.x}, ${it.y}" else "Screens must share an edge without overlapping.",color=if(validPreview) Color.Cyan else Color(0xFFFF6B6B),fontSize=12.sp)}
+    Text(preview?.let{if(validPreview) "Screen ${dragging+1}: ${it.x}, ${it.y}" else "Screens must share an edge without overlapping."}
+        ?: "Drag to arrange · Select a screen to edit",
+        color=if(preview==null)Color(0xFFB8D9EA) else if(validPreview) Color.Cyan else Color(0xFFFF6B6B),
+        fontSize=12.sp,maxLines=1)
 }

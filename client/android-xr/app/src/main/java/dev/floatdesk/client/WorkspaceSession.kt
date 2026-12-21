@@ -30,6 +30,8 @@ internal data class WorkspaceSessionState(val resumed:Boolean,val spatialUiAvail
 @Composable
 internal fun observeWorkspaceSession(
     session:Session?,
+    activityResumed:Boolean,
+    deviceInteractive:Boolean,
     onSession:(Session?)->Unit,
     onPauseOrStop:()->Unit,
 ):WorkspaceSessionState {
@@ -43,6 +45,7 @@ internal fun observeWorkspaceSession(
         val lifecycle=session?.lifecycleOwner?.lifecycle
         resumed=lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED)==true
         spatialUiAvailable=session?.scene?.spatialCapabilities?.containsAll(required)==true
+        WakeTrace.record("session observed present=${session!=null} resumed=$resumed spatial=$spatialUiAvailable")
         val observer=LifecycleEventObserver { _,event ->
             if(event==Lifecycle.Event.ON_PAUSE || event==Lifecycle.Event.ON_STOP)save()
             resumed=lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED)==true
@@ -54,6 +57,22 @@ internal fun observeWorkspaceSession(
             lifecycle?.removeObserver(observer)
             session?.scene?.removeSpatialCapabilitiesChangedListener(capabilities)
             onSession(null)
+        }
+    }
+    // Lifecycle and capability listeners may lag or be missed during a long standby.
+    // Reconcile only while the Activity is in the foreground and the device is awake.
+    LaunchedEffect(session,activityResumed,deviceInteractive,resumed,spatialUiAvailable){
+        val current=session ?: return@LaunchedEffect
+        if(!activityResumed || !deviceInteractive)return@LaunchedEffect
+        while(true){
+            val lifecycleReady=current.lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            val available=runCatching{current.scene.spatialCapabilities.containsAll(required)}.getOrNull()
+            if(resumed!=lifecycleReady || available!=null && spatialUiAvailable!=available)
+                WakeTrace.record("reconciled XR readiness resumed=$lifecycleReady spatial=$available")
+            resumed=lifecycleReady
+            if(available!=null)spatialUiAvailable=available
+            if(lifecycleReady && available==true)break
+            delay(1000)
         }
     }
     return WorkspaceSessionState(resumed,spatialUiAvailable)
@@ -82,7 +101,7 @@ internal fun CoordinateWorkspaceWake(
     LaunchedEffect(deviceInteractive,activityResumed,xrResumed,spatialUiAvailable){
         val ready=deviceInteractive && activityResumed && xrResumed && spatialUiAvailable
         if(ready)delay(350) // Full Space capabilities can briefly flap during transition.
-        Log.i("FloatdeskWake","ready=$ready interactive=$deviceInteractive activity_resumed=$activityResumed xr_resumed=$xrResumed spatial_available=$spatialUiAvailable")
+        WakeTrace.record("ready=$ready interactive=$deviceInteractive activity_resumed=$activityResumed xr_resumed=$xrResumed spatial_available=$spatialUiAvailable")
         onSceneActive(ready)
         connection.setRenderingActive(ready)
     }
@@ -90,7 +109,9 @@ internal fun CoordinateWorkspaceWake(
         val current=session ?: return@LaunchedEffect
         if(!deviceInteractive || !activityResumed)return@LaunchedEffect
         // A resumed session can still be showing the Home Space panel.
+        var attempts=0
         while(!sceneActive() || !spatialUiAvailable){
+            if(attempts++%5==0)WakeTrace.record("request Full Space attempt=$attempts")
             runCatching{current.scene.requestFullSpace()}.onFailure{Log.w("Floatdesk","Full-space recovery request failed",it)}
             delay(1000)
         }
@@ -99,6 +120,7 @@ internal fun CoordinateWorkspaceWake(
         val current=session ?: return@LaunchedEffect
         if(!sceneActive())return@LaunchedEffect
         Log.i("Floatdesk","scene recovery generation=${generation()}")
+        WakeTrace.record("scene recovery generation=${generation()}")
         connection.recoverRenderingOutputs()
         val hands=runCatching { current.configure(Config.Builder(current.config).setHandTracking(HandTrackingMode.BOTH).build()) }
         val head=runCatching { current.configure(Config.Builder(current.config).setDeviceTracking(DeviceTrackingMode.SPATIAL).build()) }
@@ -107,6 +129,7 @@ internal fun CoordinateWorkspaceWake(
         delay(2500)
         val root=desktopRoot().liveOrNull()
         val attached=root!=null && runCatching{root.getScale(Space.ACTIVITY)}.isSuccess
+        WakeTrace.record("scene recovery root_attached=$attached generation=${generation()}")
         if(!attached){
             onDetachedRoot()
             Log.w("Floatdesk","Rebuilding detached XR workspace after wake generation=${generation()}")

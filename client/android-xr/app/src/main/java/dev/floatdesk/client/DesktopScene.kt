@@ -180,14 +180,17 @@ internal fun DeskContent(
     if(session!=null){
         var probe by remember(session){mutableStateOf<Surface?>(null)}
         val rootCallback=rememberUpdatedState(onDeskRoot)
-        LaunchedEffect(session,probe){
+        LaunchedEffect(session,probe,sceneActive){
             val surface=probe ?: return@LaunchedEffect
+            if(!sceneActive)return@LaunchedEffect
             // On a remount the surface callback can precede SceneCore parenting.
+            // Re-resolve the actual parent after wake even if the probe Surface was retained.
             while(surface.isValid){
-                val parent=session.scene.getEntitiesOfType(androidx.xr.scenecore.SurfaceEntity::class.java)
-                    .firstOrNull{it.getSurface()===surface}?.parent.liveOrNull()
+                val parent=runCatching{session.scene.getEntitiesOfType(androidx.xr.scenecore.SurfaceEntity::class.java)
+                    .firstOrNull{it.getSurface()===surface}?.parent.liveOrNull()}.getOrNull()
                 if(parent!=null && runCatching{parent.getScale(androidx.xr.scenecore.Space.ACTIVITY)}.isSuccess){
                     rootCallback.value(parent)
+                    WakeTrace.record("workspace probe parent=${System.identityHashCode(parent)}")
                     break
                 }
                 delay(50)

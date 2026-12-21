@@ -33,6 +33,75 @@ internal data class TestValue<T>(var value:T) {
  operator fun setValue(owner:Any?,property:kotlin.reflect.KProperty<*>,next:T){value=next}
 }
 internal fun <T> mutableStateOf(value:T)=TestValue(value)
+internal fun checkDragContinuity() {
+ val aim=HandMouseAim()
+ val surface=MouseAimSurface(Pose(floatArrayOf(0f,0f,-1f)),1f,1f,null)
+ val start=PointerTarget(0,.5f,.5f,FloatArray(3))
+ var wrist:FloatArray?=floatArrayOf(0f,0f,-.5f)
+ var native=start
+ fun sample(now:Long,held:PointerTarget?)=aim.resolve(true,held!=null,PointerMode.HAND,held,
+    mapOf("LEFT" to native),now,1f,FloatArray(3),{wrist},{surface},
+    {_,target->transformPoint(surface.pose,pointerSurfacePoint(target,1f,1f,null))},{_,_->now},{_,_,_->null})
+ check(sample(0,null).target===start)
+ check(sample(10,start).target?.u==.5f)
+ wrist=floatArrayOf(.1f,0f,-.5f)
+ val moved=sample(20,start).target!!
+ check(moved.u>.5f && moved.u<=.52501f)
+ wrist=null
+ check(sample(30,start).target==null)
+ wrist=floatArrayOf(-.15f,0f,-.5f)
+ check(sample(100,start).target?.u==moved.u)
+ aim.releaseDrag(110,moved)
+ native=start.copy(u=.1f)
+ check(sample(120,null).target===moved)
+ val first=sample(130,null)
+ check(first.path=="release" && first.target!!.u<moved.u && moved.u-first.target.u<=.02501f)
+ for(t in 140L..400L step 10L)sample(t,null)
+ check(sample(410,null).target===native)
+
+ val reference=WindowDragRay()
+ val desktop=MonitorPlacement("d","desktop",Pose(floatArrayOf(0f,0f,-2f)),4f,4f,0f,1000,1000,30)
+ val hand=HandAimPose(floatArrayOf(0f,0f,-.5f),floatArrayOf(0f,0f,0f,1f))
+ val initial=PointerTarget(0,.5f,.5f,FloatArray(3),"reference")
+ reference.begin("LEFT",hand,initial,desktop,null,Pose(),DesktopWindow(42,250,250,500,500),
+    intArrayOf(0,0,1000,1000),1f)
+ reference.point(mapOf("LEFT" to hand),0)
+ val displaced=mapOf("LEFT" to hand.copy(position=floatArrayOf(.3f,0f,-.5f)))
+ val held=reference.point(displaced,10)!!.second
+ check(abs(held.u-.5f)<=.026f)
+ reference.acceptContact(held)
+ reference.point(mapOf("LEFT" to hand.copy(position=floatArrayOf(-.3f,0f,-.5f))),20)
+ reference.finish(20)
+ check(reference.releasePoint(mapOf("LEFT" to initial.copy(u=.1f)),20)?.second?.u==held.u)
+ val restored=reference.releasePoint(mapOf("LEFT" to initial.copy(u=.1f)),30)!!.second
+ check(restored.u<held.u && held.u-restored.u<=.02501f)
+ reference.clear()
+ check(reference.releasePoint(mapOf("LEFT" to initial),40)==null)
+
+ for(curved in listOf(false,true)) {
+    val pane=MagnifiedWindow(7L,Pose(floatArrayOf(0f,0f,-1f)),1f,1f,100,100,
+        curved,if(curved)MonitorMesh(1f,1f,floatArrayOf(0f,0f,1f),8,8) else null)
+    val paneSurface=MouseAimSurface(pane.pose,pane.width,pane.height,pane.mesh,pane)
+    fun target(uv:Pair<Float,Float>)=PointerTarget(0,.2f+uv.first*.4f,.3f+uv.second*.2f,
+        FloatArray(3),"magnifier",sourcePoint=(.2f+uv.first*.4f to .3f+uv.second*.2f),paneUv=uv)
+    val paneAim=HandMouseAim()
+    val initialTarget=target(.5f to .5f)
+    var hover=initialTarget
+    fun paneSample(now:Long,held:PointerTarget?)=paneAim.resolve(true,held!=null,PointerMode.HAND,held,
+        mapOf("LEFT" to hover),now,1f,FloatArray(3),{floatArrayOf(0f,0f,-.5f)},
+        {paneSurface},{_,pt->pt.paneUv!!.let{magnifierCursorPoint(pane,it.first,it.second)}},
+        {_,_->now},{uv,_,_->target(uv)})
+    paneSample(0,null);paneSample(10,initialTarget)
+    paneAim.releaseDrag(20,initialTarget)
+    hover=target(.9f to .2f)
+    check(paneSample(30,null).target===initialTarget)
+    val handoff=paneSample(40,null)
+    val uv=handoff.target!!.paneUv!!
+    check(hypot(uv.first-.5f,uv.second-.5f)<=.02501f)
+    check(handoff.target.sourcePoint==target(uv).sourcePoint)
+    check(distance(handoff.contact!!,magnifierCursorPoint(pane,uv.first,uv.second))<.00001f)
+ }
+}
 internal fun checkReferenceDragFeedback() {
  val spaced=ScreenPresentation.from(listOf(100 to 100,100 to 100),listOf(0 to 0,100 to 0),.1f)
  val referenceContacts=mapOf("LEFT" to PointerTarget(0,.5f,.5f,FloatArray(3),"reference"))
@@ -71,6 +140,7 @@ internal fun checkReferenceDragFeedback() {
    check(step(1330,false).move==snapped && drag.preview==null && drag.source==null)
 }
 fun main() {
+ checkDragContinuity()
  checkReferenceDragFeedback()
  val spaced=ScreenPresentation(floatArrayOf(0f,0f,.5f,1f,.5f,0f,1f,1f),.1f,FocusRect(0f,0f,200f,100f))
  val frame=SubmittedDesktop(Pose(),2f,1f,null,spaced)
@@ -95,10 +165,11 @@ fun main() {
  check(resolveHandAim(true,false,null,100L).target===handTarget)
  val wristAim=resolveHandAim(true,true,handTarget,105L)
  check(wristAim.path=="wrist" && wristAim.target?.u==.5f && wristAim.contact?.get(2)==-1f)
- check(resolveHandAim(true,true,handTarget.copy(),110L).path=="native")
- check(resolveHandAim(true,true,handTarget.copy(),200L).target==null)
+ val bufferedTarget=handTarget.copy()
+ check(resolveHandAim(true,true,bufferedTarget,110L).path=="wrist")
+ check(resolveHandAim(true,true,bufferedTarget,200L).target?.u==.5f)
  check(resolveHandAim(false,false,null,210L).target==null)
- check(resolveHandAim(true,true,handTarget,220L).path=="native")
+ check(resolveHandAim(true,true,handTarget,220L).path=="wrist")
  check(resolveHandAim(true,false,null,230L).target===handTarget)
  handAim.releaseDrag(231L)
  check(resolveHandAim(true,false,null,235L).target==null)

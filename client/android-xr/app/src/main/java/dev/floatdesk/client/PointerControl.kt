@@ -1,8 +1,16 @@
 package dev.floatdesk.client
 
-internal data class PointerTarget(val monitor: Int, val u: Float, val v: Float, val local: FloatArray, val spaceKey: String = "desktop",val sourcePoint:Pair<Float,Float>?=null)
+internal data class PointerTarget(val monitor: Int, val u: Float, val v: Float, val local: FloatArray, val spaceKey: String = "desktop",val sourcePoint:Pair<Float,Float>?=null,val paneUv:Pair<Float,Float>?=null)
 internal fun PointerTarget.hostPoint(desktopPoint:(Int,Float,Float)->Pair<Float,Float>?):Pair<Float,Float>? =
     sourcePoint ?: desktopPoint(monitor,u,v)
+
+/** Bound a discontinuous sample to a continuous screen-space step, even after a stalled frame. */
+internal fun dragStepFraction(from:Pair<Float,Float>,to:Pair<Float,Float>,elapsedMs:Long):Float {
+    val delta=kotlin.math.hypot(to.first-from.first,to.second-from.second)
+    if(!delta.isFinite())return 0f
+    if(delta<=.00001f)return 1f
+    return ((elapsedMs.coerceIn(0L,20L)*.0025f)/delta).coerceAtMost(1f)
+}
 
 internal data class HandAimPose(val position: FloatArray,val rotation: FloatArray)
 internal enum class PointerMode { OFF, GAZE, HAND, PREVIEW, GRAB;

@@ -54,7 +54,11 @@ internal class WorkspaceGestureDispatch(
                     "blocked=$gestureBlocked sampleAge=${handTracking.nowMs-frame.at}")
             }
             val wasGrabbing=windowGrab.engaged
-            val grabUpdate=windowGrab.update(frame.at,workspace().windowGrabMode,inputGate.windowGrabBlocked,samples,focusHover,focusInfo,dragPoint)
+            val trackedSide=windowGrab.handSide
+            val trackingClosed=trackedSide?.let{side->mouseSamples[side]?.let{
+                workspace().pinchThresholds.indexClosed(side,it.indexMetres)
+            }}==true
+            val grabUpdate=windowGrab.update(frame.at,workspace().windowGrabMode,inputGate.windowGrabBlocked,samples,focusHover,focusInfo,dragPoint.takeIf{trackingClosed})
             if(wasGrabbing || windowGrab.engaged){
                 val hit=heldDragContact?.second
                 Log.i("FloatdeskDrag","reference sample_ms=${frame.at} held=${windowGrab.engaged} uv=${hit?.u},${hit?.v} " +
@@ -64,6 +68,7 @@ internal class WorkspaceGestureDispatch(
                 "reference drag engaged=${windowGrab.engaged} aim=${windowGrab.aimSide} tracked=${dragPoint!=null} " +
                 "blocked=${inputGate.windowGrabBlocked} moved=${grabUpdate.move!=null} suppressFocus=${grabUpdate.suppressFocus}")
             if(windowGrab.engaged){
+                if(trackingClosed)windowDragRay.acceptContact(heldDragContact?.second)
                 val side=windowGrab.aimSide;val handSide=windowGrab.handSide
                 val hit=focusContacts[side];val hand=dragPoses[handSide]
                 val reference=submittedReference
@@ -74,7 +79,7 @@ internal class WorkspaceGestureDispatch(
                 if(side!=null && handSide!=null && hit!=null && hand!=null && desktop!=null &&
                     source!=null && b!=null && view!=null)
                     windowDragRay.begin(handSide,hand,hit,desktop,reference?.mesh,view,source,b,handTracking.unitsPerMeter,side)
-            }else windowDragRay.clear()
+            }else if(wasGrabbing)windowDragRay.finish(handTracking.nowMs)
             onDragProxy(windowDragRay.pane)
             grabUpdate.raiseWindowId?.let{connection.windowAction(it,"raise")}
             grabUpdate.move?.let{connection.windowAction(it.id,if(it.width!=null)"geometry" else "move",it)}
@@ -103,7 +108,7 @@ internal class WorkspaceGestureDispatch(
             if(dragEdge){
                 dragReleasedAt=frame.at
                 dragReleasedTarget=target.takeUnless{mouse.dragging}
-                if(!mouse.dragging && target!=null && target.spaceKey!="desktop")handMouseAim.releaseDrag(handTracking.nowMs)
+                if(!mouse.dragging && target!=null)handMouseAim.releaseDrag(handTracking.nowMs,target)
             }else if(target!=null && hostPoint!=null){
                 dragReleasedTarget?.let{previous->
                     if(frame.at-dragReleasedAt<=1000L)

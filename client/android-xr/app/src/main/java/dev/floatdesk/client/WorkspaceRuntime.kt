@@ -61,13 +61,12 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicReference
 
 @Composable
-internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(androidx.xr.runtime.Session?)->Unit) {
+internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,activityResumed:Boolean,onSession:(androidx.xr.runtime.Session?)->Unit) {
     val connection = remember { DeskConnection(dumpFile) }
     val deskSpace = remember { AtomicReference<Entity?>(null) }
     var deskRootVersion by remember{mutableIntStateOf(0)}
     val context = LocalContext.current
     val deviceInteractive by rememberDeviceInteractive(context)
-    val activityResumed by rememberActivityResumed(context)
     LaunchedEffect(connection) { connection.start(context) }
     DisposableEffect(connection) { onDispose { connection.disconnect() } }
     val session = LocalSession.current
@@ -79,7 +78,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         if(startupWakeMac.isNotEmpty())kotlinx.coroutines.withContext(Dispatchers.IO){sendWakeOnLan(startupWakeMac)}
     }
     var pendingOriginSeat by remember {mutableStateOf<String?>("launch")}
-    val (xrResumed,spatialUiAvailable)=observeWorkspaceSession(session,onSession){store.save(workspace)}
+    val (xrResumed,spatialUiAvailable)=observeWorkspaceSession(session,activityResumed,deviceInteractive,onSession){store.save(workspace)}
     CoordinateWorkspaceWake(
         session,deviceInteractive,activityResumed,xrResumed,spatialUiAvailable,connection,
         sceneActive={sceneActive},
@@ -708,7 +707,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             val referenceGaze=paneGaze?.takeIf{referenceFocusEnabled && it.third=="reference"}?.second?.let{uv->PointerTarget(0,uv.first,uv.second,floatArrayOf(0f,0f,0f),"reference")}
             val liveFocusContacts=focusAimContacts(referenceFocus,if(nativeFocusGazeEnabled && !hudReading)referenceGaze else null)
             val dragPoses=grips.filterKeys{it=="LEFT" || it=="RIGHT"}.mapValues{(_,point)->HandAimPose(point,floatArrayOf(0f,0f,0f,1f))}
-            val heldDragContact=if(windowGrab.engaged)windowDragRay.point(dragPoses) else null
+            val heldDragContact=if(windowGrab.engaged)windowDragRay.point(dragPoses,handTracking.nowMs) else null
             val focusContacts=heldDragContact?.let{mapOf(it)} ?: liveFocusContacts
             val referenceMapping=submittedSurfaces.pane("reference")?.sourceMapping
             val dragPoint=heldDragContact?.second?.let{hit->
@@ -778,10 +777,11 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                         val show=(!workspace.layoutModeActive || handPreviewMonitor(contactsNow)==null && handTracking.paneGuides.isEmpty()) &&
                             (palmInteraction.panel==null || workspace.layoutModeActive) && !monitorGrab && !nativeManipulation
                         val inToolbar=toolbarUi.hovered || toolbarUi.gridHovered
-                        val heldAimSide=handMouseAim.side.takeIf{workspace.handMouseActive && (mouseGestures.engaged || mouseReleasedThisTick)}
-                        val dragHand=windowGrab.handSide
+                        val heldAimSide=handMouseAim.side.takeIf{workspace.handMouseActive && (mouseGestures.engaged || mouseReleasedThisTick || aim.path=="release")}
+                        val releasedReference=windowDragRay.releasePoint(liveFocusContacts,handTracking.nowMs)
+                        val dragHand=windowGrab.handSide ?: releasedReference?.first
                         val rays=workspaceAimRays(show,inToolbar,contactsNow,grips,magnifierHands,
-                            visibleMagnifiers,desktopSubmissions,submittedReference,heldDragContact?.second,
+                            visibleMagnifiers,desktopSubmissions,submittedReference,if(windowGrab.engaged)windowDragRay.beamContact() ?: heldDragContact?.second else releasedReference?.second,
                             heldAimSide,heldBeamContact,dragHand,handTracking.unitsPerMeter,
                             handTracking.desktopSphereRadius,pointerControl::departed)
                         renderer.updateRays(root,rays,handTracking.unitsPerMeter,true)

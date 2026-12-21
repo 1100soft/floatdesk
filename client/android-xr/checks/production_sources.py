@@ -1,14 +1,6 @@
 """Production app source for platform-substituted JVM checks after modularization."""
 from pathlib import Path
 ROOT=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client'
-def marker(source,text,start=0):
-    """Index of a splice marker, failing with the check, the marker and the remedy instead of a bare ValueError."""
-    at=source.find(text,start)
-    if at<0:
-        import sys
-        raise SystemExit(f"{Path(sys.argv[0]).name}: splice marker {text!r} is missing from production source. "
-                         "A declaration was moved or renamed; point the check at its new location.")
-    return at
 def kotlin_body(name):
     """Include a whole Kotlin file in a check's package with its platform substitutes."""
     source = (ROOT / name).read_text()

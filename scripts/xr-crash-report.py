@@ -188,22 +188,32 @@ def main():
         else device_capture(
             "-b",
             "main",
+            "-b",
+            "system",
+            "-b",
+            "crash",
             "--pid",
             str(pid),
             "-s",
             "FloatdeskNative:I",
             "FloatdeskWake:I",
             "FloatdeskLayout:I",
+            "FloatdeskDrag:I",
+            "FloatdeskCursor:I",
+            "libc:F",
+            "native:F",
             "Floatdesk:I",
-            "Floatdesk:W",
-            "Floatdesk:E",
         )
     )
     if not args.main_log:
         main_text += "\n" + host_capture(rf"^[0-9-]+ [0-9:.]+ +{pid} +")
     crash_time = parse("\n".join(crash))[-1][1][:18]
     if kind == "native":
-        crash_time = native_failure_time(crash_rows, pid, crash_time)
+        crash_time = native_failure_time(
+            sorted(crash_rows + parse(main_text), key=lambda row: row[1][:18]),
+            pid,
+            crash_time,
+        )
     own = {
         line: match
         for match, line in parse(main_text)
@@ -219,6 +229,8 @@ def main():
             "Floatdesk",
             "FloatdeskWake",
             "FloatdeskLayout",
+            "FloatdeskDrag",
+            "FloatdeskCursor",
             "native",
             "libc",
             "AndroidRuntime",

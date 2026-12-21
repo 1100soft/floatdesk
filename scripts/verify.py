@@ -76,7 +76,7 @@ def checks(groups: list[str], lib: str | None):
                 str(CLIENT),
                 "--offline",
                 "--max-workers=2",
-                "-Dorg.gradle.jvmargs=-Xmx512m",
+                "-Dorg.gradle.jvmargs=-Xmx1536m",
                 "-Pkotlin.daemon.jvmargs=-Xmx512m",
                 ":app:assembleDebug",
                 ":app:lintDebug",

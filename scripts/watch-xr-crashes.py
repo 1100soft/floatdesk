@@ -15,10 +15,12 @@ HEADER = re.compile(
     rf"|[FE] AndroidRuntime\s*:\s*Process: {PACKAGE}, PID: (\d+)\b)"
 )
 REPORTER = Path(__file__).with_name("xr-crash-report.py")
+REPORT_DIR = REPORTER.resolve().parents[1] / ".agent-artifacts/crash-reports"
 
 
 def watch(lines, output):
     recent = deque(maxlen=32)
+    directory = Path(output) if output else REPORT_DIR
     for line in lines:
         match = HEADER.search(line)
         if not match:
@@ -27,15 +29,28 @@ def watch(lines, output):
         event = (line[:18], pid)
         if event in recent:
             continue
-        recent.append(event)
+        # ADB reconnect replays the retained crash buffer. Existing reports
+        # identify the incident by its device timestamp and process ID.
+        if any(
+            any(
+                saved[:18] == event[0] and HEADER.search(saved)
+                for saved in report.read_text(errors="replace").splitlines()
+            )
+            for report in directory.glob(f"xr-crash-*-pid{pid}.txt")
+        ):
+            recent.append(event)
+            continue
         # Native tombstone headers arrive before the frames written by crash_dump.
         time.sleep(2)
         command = [sys.executable, str(REPORTER), "--pid", pid, "--keep", "50"]
         if output:
             command.extend(("--out", output))
-        if subprocess.run(command, check=False).returncode:
+        result = subprocess.run(command, check=False)
+        if result.returncode:
             time.sleep(2)
-            subprocess.run(command, check=False)
+            result = subprocess.run(command, check=False)
+        if not result.returncode:
+            recent.append(event)
 
 
 def main():

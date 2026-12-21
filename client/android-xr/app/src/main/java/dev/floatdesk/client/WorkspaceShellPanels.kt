@@ -90,7 +90,12 @@ internal fun WorkspaceShellPanels(
         if(enabled)renderedSystem.add(pane)
         DisposableEffect(live.id){onDispose{systemRuntime.remove(live.id)}}
         WindowMagnifierPanel(session,magnifierRoot,pane.takeIf{enabled},connection,false,magnifierViewer,{handTracking.unitsPerMeter},handTracking,submittedSurfaces,
-            {},{message->Log.w("Floatdesk",message)},
+            {
+                if(live.panel){
+                    val actual=submittedSurfaces.pane("shell:${live.id}")?.geometry
+                    Log.i("FloatdeskLayout","op=presented_panel pane=$placementKey revision=$layoutPlacementRevision requested=${pane.width}x${pane.height} presented=${actual?.width}x${actual?.height} source=${source.width}x${source.height}")
+                }
+            },{message->Log.w("Floatdesk",message)},
             {side,uv,contact->magnifierHands.update("system:${live.id}",side,uv,pane.id,now=SystemClock.uptimeMillis(),beamContact=contact)},
             {next,manipulated->systemRuntime[live.id]=next
                 if(manipulated && editing(live.id)){

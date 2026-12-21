@@ -502,7 +502,7 @@ internal class DeskConnection(
 
     /** Let an arriving child become visible before replacing a desktop cutout mesh. */
     fun deferNativeMeshUpdates(){
-        nativeMeshBudget.deferUntil(android.os.SystemClock.uptimeMillis()+64L)
+        nativeMeshBudget.deferUntil(android.os.SystemClock.uptimeMillis()+dev.floatdesk.client.VideoSurfaceTransactions.SettleMs)
     }
 
     fun tryNativeMeshUpdate(submit:()->Boolean):Boolean=tryNativeMeshUpdate(0L,submit)

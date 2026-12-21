@@ -102,7 +102,18 @@ internal fun checkDragContinuity() {
     check(distance(handoff.contact!!,magnifierCursorPoint(pane,uv.first,uv.second))<.00001f)
  }
 }
+internal fun checkCoincidentChildren() {
+ val older=DesktopWindow(10,100,120,640,480,transientFor=1,detached=true)
+ val newer=older.copy(id=11)
+ check(childPaneOrder(1,listOf(older,newer)).map{it.id}==listOf(11L))
+ check(childPaneOrder(1,listOf(newer,older)).map{it.id}==listOf(10L))
+ check(childPaneOrder(1,listOf(older,newer.copy(x=101))).size==2)
+}
 internal fun checkReferenceDragFeedback() {
+ check(holdCursorMap(true,true,false))
+ check(!holdCursorMap(true,true,true))
+ check(!holdCursorMap(false,true,false))
+ check(!holdCursorMap(true,false,false))
  val spaced=ScreenPresentation.from(listOf(100 to 100,100 to 100),listOf(0 to 0,100 to 0),.1f)
  val referenceContacts=mapOf("LEFT" to PointerTarget(0,.5f,.5f,FloatArray(3),"reference"))
  val referenceHover=mapOf("LEFT" to FocusHover(FocusTarget(FocusRect(.25f,.25f,.75f,.75f),"desktop",42L)))
@@ -140,6 +151,7 @@ internal fun checkReferenceDragFeedback() {
    check(step(1330,false).move==snapped && drag.preview==null && drag.source==null)
 }
 fun main() {
+ checkCoincidentChildren()
  checkDragContinuity()
  checkReferenceDragFeedback()
  val spaced=ScreenPresentation(floatArrayOf(0f,0f,.5f,1f,.5f,0f,1f,1f),.1f,FocusRect(0f,0f,200f,100f))

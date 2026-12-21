@@ -368,7 +368,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 val captureAperture=paneCaptureAperture(target,baseCanvas,sphericalFit,childAperture)
                 val output=entity.getSurface()
                 NativeJournal.native(resources.tag(),"producer-attach","source=${captureId ?: target.id} entity=${System.identityHashCode(entity)} output=${System.identityHashCode(output)} capture_epoch=$captureEpoch stream_generation=$generation"){connection.windowCaptures.attach(captureId ?: target.id,output,{
-                revealPaneFirstFrame(regionId,
+                revealPaneFirstFrame(regionId,companionOwnerId!=null,
                     {resources.generation==generation && !entity.isDisposed && resources.lifecycle.present()},
                     {connection.deferNativeMeshUpdates()}){
                     val frame=resources.stream?.presentedFrame()

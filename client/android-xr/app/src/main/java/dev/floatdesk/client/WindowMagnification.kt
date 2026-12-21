@@ -118,7 +118,16 @@ internal fun samePaneGeometry(previous:MagnifiedWindow,next:MagnifiedWindow):Boo
 
 /** Parent-first traversal of one capture atlas, retaining sibling stacking order. */
 internal fun childPaneOrder(owner:Long,windows:List<DesktopWindow>):List<DesktopWindow> {
-    val children=windows.groupBy{it.transientFor ?: owner}
+    // Fully coincident siblings have the same image footprint. Keep the last
+    // (topmost) one, so native video depth cannot expose the obscured sibling.
+    val visible=windows.filterIndexed{index,window->
+        windows.drop(index+1).none{front->
+            (front.transientFor ?: owner)==(window.transientFor ?: owner) &&
+                front.x==window.x && front.y==window.y &&
+                front.width==window.width && front.height==window.height
+        }
+    }
+    val children=visible.groupBy{it.transientFor ?: owner}
     val visited=mutableSetOf(owner)
     val parents=ArrayDeque<Long>()
     parents.add(owner)

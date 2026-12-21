@@ -34,14 +34,16 @@ internal fun PublishWorkspaceCursorTopology(
             var mapViewer=file.cursorMapReference ?: (file.layoutOrigin ?: desktop?.pose)?.let{
                 Pose(transformPoint(it,floatArrayOf(0f,0f,ViewLayers.DesktopDistanceM*unitsPerMeter())),it.rotation)
             }
-            val topologyEnabled=sceneActive() && !originPending() &&
+            val topologyEnabled=sceneActive() &&
                 (file.cursorRemap || file.layoutModeActive) && !displaysOpen()
             // Keep the existing host lease during a brief output handoff.
             // Publishing an empty map here would drop physical cursor ownership.
-            if(topologyEnabled && file.cursorRemap && (desktop==null || regions.isEmpty())){
+            if(holdCursorMap(topologyEnabled,file.cursorRemap,
+                !originPending() && head!=null && desktop!=null && regions.isNotEmpty())){
                 delay(200)
                 continue
             }
+            var gain=1f
             if(topologyEnabled && head!=null && desktop!=null && sourceBounds!=null && regions.isNotEmpty()){
                 fun desktopPatch(view:Pose):CursorPatch? =
                     cursorPatches("desktop",desktop.pose,desktop.width,desktop.height,desktop.mesh,sourceBounds,
@@ -51,6 +53,10 @@ internal fun PublishWorkspaceCursorTopology(
                     desktopPatch(head)
                 }
                 val cursorView=mapViewer ?: head
+                val authored=file.unfocusedDesktop
+                gain=if(authored!=null && desktop.width>0f && desktop.height>0f)
+                    minOf(authored.physicalWidthM/desktop.width,authored.physicalHeightM/desktop.height).coerceIn(.01f,1f)
+                    else 1f
                 if(base!=null)patches+=base.copy(depth=ViewLayers.DesktopDistanceM).desktopScreens(regions.map{it.first})
                 val containedProjection=if(base!=null && desktop.mesh!=null)
                     containedCursorProjection(desktop.pose,desktop.mesh,cursorView,base.viewBounds,mapping::extendedDesktopPoint)
@@ -66,7 +72,11 @@ internal fun PublishWorkspaceCursorTopology(
                         containedProjection=containedProjection).map{it.copy(depth=pane.layerDistanceM)}
                 }
             }
-            val topology=CursorTopology(patches).logicalPixels()
+            val topology=CursorTopology(patches).logicalPixels().copy(scale=gain to gain)
+            if(holdCursorMap(topologyEnabled,file.cursorRemap,topology.patches.isNotEmpty())){
+                delay(200)
+                continue
+            }
             connection.layoutMapDebug=if(file.layoutModeActive)topology.debugSegments() else floatArrayOf()
             connection.publishCursorMap(if(file.cursorRemap)topology else CursorTopology())
             delay(200)

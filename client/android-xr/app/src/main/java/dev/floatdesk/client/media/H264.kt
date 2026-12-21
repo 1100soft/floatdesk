@@ -33,6 +33,9 @@ internal class MonitorDecoder(
     private val sps = AtomicReference<ByteArray?>(null)
     private val pps = AtomicReference<ByteArray?>(null)
     private val awaitingKey = AtomicBoolean(true)
+    @Volatile private var lastPacketAt=0L
+    @Volatile private var lastAccessUnitAt=0L
+    @Volatile private var lastDecodedAt=0L
     @Volatile private var compositor: VideoCompositor? = null
     private val sharpness=AtomicReference(0f)
     fun sharpening(value:Float){sharpness.set(value);compositor?.sharpen(value)}
@@ -63,6 +66,10 @@ internal class MonitorDecoder(
     fun detailDebug(value:dev.floatdesk.client.net.DetailDiagnostics){detailDiagnostics.set(value);compositor?.detailDebug(value)}
     fun refreshOutput(){compositor?.output(surface.get(),true)}
     fun lastPresentedAt()=compositor?.lastPresentedAt ?: 0L
+    fun streamProgress(now:Long):String {
+        fun age(time:Long)=if(time==0L)"never" else "${(now-time).coerceAtLeast(0)}ms"
+        return "packet=${age(lastPacketAt)} access_unit=${age(lastAccessUnitAt)} decoded=${age(lastDecodedAt)} presented=${age(lastPresentedAt())} queue=${pending.size} awaiting_key=${awaitingKey.get()} surface=${surface.get()?.isValid==true}"
+    }
 
     fun recoverOutput() {
         refreshOutput()
@@ -105,6 +112,7 @@ internal class MonitorDecoder(
         val packet = java.net.DatagramPacket(buffer, buffer.size)
         var packets = 0
         var lastVideoActivity = System.nanoTime()
+        var lastTimeoutLog = 0L
         try {
             socket.receiveBufferSize = 8 * 1024 * 1024
             socket.soTimeout = 20
@@ -116,6 +124,7 @@ internal class MonitorDecoder(
             val ready = try {
                 packet.setLength(buffer.size)
                 socket.receive(packet)
+                lastPacketAt=android.os.SystemClock.elapsedRealtime()
                 lastVideoActivity = System.nanoTime()
                 packets += 1
                 if (packets == 1 || packets % 600 == 0) {
@@ -135,6 +144,11 @@ internal class MonitorDecoder(
             }
             val monotonicNow = System.nanoTime()
             if (monotonicNow - lastVideoActivity >= TimeUnit.SECONDS.toNanos(3)) {
+                val elapsed=android.os.SystemClock.elapsedRealtime()
+                if(elapsed-lastTimeoutLog>=30_000L){
+                    Log.w(TAG,"video receive timeout ${streamProgress(elapsed)}")
+                    lastTimeoutLog=elapsed
+                }
                 lastVideoActivity = monotonicNow
                 depacketizer.restart()
                 recover("video packets timed out")
@@ -147,6 +161,7 @@ internal class MonitorDecoder(
                 val accessUnit = depacketizer.push(copy, copy.size)
                 if (depacketizer.consumeLoss()) recover("RTP packet loss")
                 if (accessUnit == null) continue
+                lastAccessUnitAt=android.os.SystemClock.elapsedRealtime()
                 visitAnnexB(accessUnit) { start, end ->
                     if (start < end) when (accessUnit[start].toInt() and 0x1F) {
                         7 -> sps.set(accessUnit.copyOfRange(start, end))
@@ -318,6 +333,7 @@ internal class MonitorDecoder(
                         if (realFrame) {
                             onFrame()
                             rendered += 1
+                            lastDecodedAt=android.os.SystemClock.elapsedRealtime()
                             val total = already + rendered
                             if (total == 1 || total % 30 == 0) {
                                 Log.i(TAG, "rendered=$total bytes=${info.size}")

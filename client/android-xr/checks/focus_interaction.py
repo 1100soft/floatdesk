@@ -33,7 +33,45 @@ internal data class TestValue<T>(var value:T) {
  operator fun setValue(owner:Any?,property:kotlin.reflect.KProperty<*>,next:T){value=next}
 }
 internal fun <T> mutableStateOf(value:T)=TestValue(value)
+internal fun checkReferenceDragFeedback() {
+ val spaced=ScreenPresentation.from(listOf(100 to 100,100 to 100),listOf(0 to 0,100 to 0),.1f)
+ val referenceContacts=mapOf("LEFT" to PointerTarget(0,.5f,.5f,FloatArray(3),"reference"))
+ val referenceHover=mapOf("LEFT" to FocusHover(FocusTarget(FocusRect(.25f,.25f,.75f,.75f),"desktop",42L)))
+ val dragged=DesktopWindow(77,10,20,30,40)
+ val drop=WindowMove(77,100,0,50,100)
+ val dragInk=referenceVideoAim(true,referenceContacts,referenceHover,spaced,dragged,drop)
+ val expectedDragInk=focusOutlines(listOf(
+     FocusTarget(FocusRect(.05f,.2f,.2f,.6f),"desktop",77L),
+     FocusTarget(FocusRect(.5f,0f,.75f,1f),"desktop"),
+ ),spaced)
+ check(dragInk.segments.contentEquals(expectedDragInk.segments))
+ check(dragInk.colors.contentEquals(expectedDragInk.colors))
+ check(referenceVideoAim(true,referenceContacts,referenceHover,spaced,dragged,null).segments.size==16)
+ check(referenceVideoAim(false,referenceContacts,referenceHover,spaced,dragged,drop).segments.isEmpty())
+ val gapMapping=ScreenPresentation.from(listOf(100 to 100,100 to 100),listOf(0 to 0,120 to 0),.1f)
+ val gapInk=referenceVideoAim(true,referenceContacts,referenceHover,gapMapping,
+     dragged,WindowMove(77,90,20,40,40))
+ check(gapInk.segments.size==48) // Source plus clipped destination on either side of the gap.
+ val gapPieces=gapMapping.displayPixelPieces(FocusRect(90f,20f,130f,60f))
+ check(gapPieces.size==2 && gapPieces[0].right<gapPieces[1].left)
+ val source=DesktopWindow(77,100,100,200,200)
+ val info=WorkspaceInfo(listOf(DesktopOutput("screen",1000,1000,0,0,false,true,3,emptyList())),0,emptyList(),0,8,1000000,60,"",false,windowFocus=true,windows=listOf(source))
+ val drag=WindowGrabController{PinchThresholds.Default}
+ fun step(at:Long,closed:Boolean,u:Float=.2f,v:Float=.2f)=drag.update(at,true,false,
+     mapOf("LEFT" to FingerPinch(if(closed).001f else .1f,.1f)),
+     mapOf("LEFT" to info.hover(u,v)!!),info,u to v)
+ step(1190,false)
+   step(1200,true)
+   step(1210,true,.01f,.01f)
+   val snapped=step(1320,true,.01f,.01f).preview!!
+   check(snapped==WindowMove(77,0,0,500,500) && drag.preview==snapped)
+   val fullMapping=ScreenPresentation.from(listOf(1000 to 1000),listOf(0 to 0),0f)
+   val snapInk=referenceVideoAim(true,referenceContacts,referenceHover,fullMapping,drag.source,drag.preview)
+   check(snapInk.segments.takeLast(16)==listOf(0f,0f,.5f,0f,.5f,0f,.5f,.5f,.5f,.5f,0f,.5f,0f,.5f,0f,0f))
+   check(step(1330,false).move==snapped && drag.preview==null && drag.source==null)
+}
 fun main() {
+ checkReferenceDragFeedback()
  val spaced=ScreenPresentation(floatArrayOf(0f,0f,.5f,1f,.5f,0f,1f,1f),.1f,FocusRect(0f,0f,200f,100f))
  val frame=SubmittedDesktop(Pose(),2f,1f,null,spaced)
  val focusRect=FocusRect(.25f,.25f,.75f,.75f)

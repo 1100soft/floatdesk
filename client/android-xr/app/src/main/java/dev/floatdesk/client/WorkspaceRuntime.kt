@@ -747,8 +747,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 onScrollContact={clickView.playSoundEffect(android.view.SoundEffectConstants.CLICK)})
             val previews=desktopGrabPreviews(workspace.layoutModeActive && !monitorGrab && !nativeManipulation && !displayControlsOpen,
                 workspace,hoverHands,magnifierHands,desktopSubmissions,handTracking)
-            referenceInk.set(referenceVideoAim(referenceFocusEnabled && !gestureBlocked,
-                focusContacts,focusHover,referenceMapping))
+            referenceInk.set(referenceVideoAim(referenceFocusEnabled && !gestureBlocked && (heldDragContact==null || windowGrab.engaged),
+                focusContacts,focusHover,referenceMapping,windowGrab.source,windowGrab.preview))
             val keyLabel=connection.typingLabel(handTracking.nowMs)
             for((index,placement) in workspace.layouts[workspace.activeLayout].orEmpty().withIndex()) {
                 val typingWindow=if(index==0 && keyLabel!=null)

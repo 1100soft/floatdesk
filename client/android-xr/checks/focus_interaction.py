@@ -1412,6 +1412,13 @@ fun main() {
  val paused=simultaneous.copy(handsOff=true)
  check(!paused.focusMode && !paused.windowGrabMode && !paused.handMouseActive)
  check(paused.tapToFocus && paused.dragToMove && paused.handMouse)
+ // Hands off suppresses both a new fist and an already held fist, but keeps explicit Follow.
+ check(simultaneous.fistFollowAllowed(false) && simultaneous.followRequested(false,true,false))
+ check(!paused.fistFollowAllowed(false) && !paused.followRequested(false,true,false))
+ check(paused.followRequested(true,true,false))
+ val reenabled=paused.copy(handsOff=false)
+ check(!reenabled.fistFollowAllowed(true) && !reenabled.followRequested(false,true,true))
+ check(reenabled.fistFollowAllowed(false) && reenabled.followRequested(false,true,false))
  val dragMouse=MouseGestures(thresholds={profile})
  fun dragAt(at:Long,x:Float,pinched:Boolean)=dragMouse.update(at,true,false,
     mapOf("LEFT" to FingerPinch(if(pinched).002f else .05f,.05f)),target.copy(u=x))

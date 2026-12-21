@@ -378,3 +378,7 @@ Remaining device-dependent gates:
 - T1.3: native two-hand acquisition and active manipulation geometry need a same-frame snapshot. The wearer deferred further gesture tuning. Runtime placement proposals and the direct-decoder mapping keep their documented roles.
 - T1.6: measurement is complete as requested. Pooling and delayed release remain later architect decisions.
 - T3.2: elapsed one-hour trend captured; one hour of active rendering remains unobserved. Passive capture continues during ordinary use.
+
+## Deferred implementation follow-up, 21 December 2026
+
+1. Hands off and Fist to follow. The shared workspace activation policy now gates fist acquisition and the actual Follow request. Switching Hands off ends a held fist and requires a fresh open-hand sample after re-enabling hands. The explicit Follow latch stays independent. The focus, gesture and workspace-regression JVM checks passed (3/3, `/tmp/floatdesk-verify-127vwxcv`). Headset verification follows in a combined batch.

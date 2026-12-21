@@ -17,6 +17,35 @@ internal object WindowInteractionPolicy {
 }
 internal data class WindowMove(val id:Long,val x:Int,val y:Int,val width:Int?=null,val height:Int?=null)
 internal data class WindowGrabUpdate(val move:WindowMove?=null,val preview:WindowMove?=null,val suppressFocus:Boolean=false,val raiseWindowId:Long?=null)
+
+/** Keep the full window on the union of screens when possible, including across screen seams. */
+internal fun constrainWindowMove(move:WindowMove,window:DesktopWindow,screens:List<DesktopOutput>):WindowMove {
+    if(screens.isEmpty())return move
+    val width=move.width ?: window.width;val height=move.height ?: window.height
+    if(width<=0 || height<=0)return move
+    fun covered(x:Int,y:Int):Boolean {
+        val right=x.toLong()+width;val bottom=y.toLong()+height
+        val edges=(listOf(x.toLong(),right)+screens.flatMap{listOf(it.x.toLong(),it.x.toLong()+it.width)}.filter{it>x && it<right}).distinct().sorted()
+        return edges.zipWithNext().all{(left,r)->
+            val intervals=screens.filter{it.x.toLong()<=left && it.x.toLong()+it.width>=r}
+                .map{it.y.toLong() to it.y.toLong()+it.height}.sortedBy{it.first}
+            var end=y.toLong()
+            for((top,b) in intervals){if(top>end)break;end=maxOf(end,b)}
+            end>=bottom
+        }
+    }
+    val xs=(listOf(move.x)+screens.flatMap{listOf(it.x,it.x+it.width-width)}).distinct()
+    val ys=(listOf(move.y)+screens.flatMap{listOf(it.y,it.y+it.height-height)}).distinct()
+    fun score(x:Int,y:Int):Double {val dx=x.toDouble()-move.x;val dy=y.toDouble()-move.y;return dx*dx+dy*dy}
+    val valid=xs.flatMap{x->ys.map{y->x to y}}.filter{(x,y)->covered(x,y)}.minByOrNull{(x,y)->score(x,y)}
+    // Oversized windows cannot fit: keep a reachable portion of their top edge on one screen.
+    val target=valid ?: screens.map{screen->
+        val visibleWidth=minOf(width,64,screen.width);val visibleHeight=minOf(height,32,screen.height)
+        move.x.coerceIn(screen.x-width+visibleWidth,screen.x+screen.width-visibleWidth) to
+            move.y.coerceIn(screen.y,screen.y+screen.height-visibleHeight)
+    }.minBy{(x,y)->score(x,y)}
+    return move.copy(x=target.first,y=target.second)
+}
 internal fun snapWindowMove(window:DesktopWindow,x:Int,y:Int,info:WorkspaceInfo):WindowMove {
     val tolerance=(minOf(window.width,window.height)*WindowInteractionPolicy.SnapFraction).coerceAtLeast(1f)
     val xs=info.screens.flatMap{listOf(it.x,it.x+it.width/2,it.x+it.width)}+info.windows.filter{it.id!=window.id}.flatMap{listOf(it.x,it.x+it.width)}
@@ -64,7 +93,7 @@ internal class WindowGrabController(private val thresholds:()->PinchThresholds){
                     if(h.outsideAt==null)h.outsideAt=now
                     if(now-h.outsideAt!!>=WindowInteractionPolicy.MotionConfirmMs)h.moved=true
                 }else h.outsideAt=null
-                if(h.moved)h.candidate=snapWindowDrop(h.window,h.window.x+dx,h.window.y+dy,contact.first,contact.second,h.layout,grid)
+                if(h.moved)h.candidate=constrainWindowMove(snapWindowDrop(h.window,h.window.x+dx,h.window.y+dy,contact.first,contact.second,h.layout,grid),h.window,h.layout.screens)
             }
             if(released){hold=null;return WindowGrabUpdate(move=h.candidate,suppressFocus=h.leftTapSlop)}
             return WindowGrabUpdate(preview=h.candidate,suppressFocus=h.leftTapSlop,raiseWindowId=h.window.id.takeIf{h.moved && !wasMoving})

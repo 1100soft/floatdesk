@@ -414,3 +414,9 @@ The wearer reported the reference reset-size action and subsequent palm Reset sh
 The wearer confirmed the reference reset size, reset icon and whole-grid selection work in the installed build.
 
 Curved desktop corner handles were parented to the hidden flat input surface, suppressing them with that surface. Desktop handles now use its parent in both modes and transform the same submitted corner positions into that frame, retaining their existing resize logic. Curved resize and workspace checks passed (`/tmp/floatdesk-verify-gwtn1h9q`, `/tmp/floatdesk-verify-zqgr6ruj`); Android build and lint passed (`/tmp/floatdesk-verify-1rk8kpjk`). The build was installed and launched; headset verification is pending.
+
+The wearer confirmed the desktop handles work in the installed build.
+
+Detached override-redirect menus could be discovered as companions but their separate streams failed the catalogue check. The host now revalidates an uncatalogued stream against visible catalogue owners through the existing companion-ownership rules, caches the validated owner briefly, and logs first resolution. A private X11 test passed for nested transients, unowned windows and closed menus; Rust format, tests and clippy passed (`/tmp/floatdesk-verify-mrt6mnhu`). The release host was built and the service restarted. This addresses the known far-menu stream gap; the reported VRoid dropdown has not been observed and its cause remains unconfirmed.
+
+Reference window drag previews and releases now share a bounded placement on the union of screens, including contiguous seams and excluding gaps. When a window is too large to fit, a portion of its top edge remains accessible on a screen. Focus, gesture and workspace JVM checks passed (`/tmp/floatdesk-verify-r9iwd8t0`); Android build and lint passed (`/tmp/floatdesk-verify-1rpx2k39`). The build was installed and launched; headset confirmation is pending.

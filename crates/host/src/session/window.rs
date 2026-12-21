@@ -57,6 +57,7 @@ pub(super) fn start(
                     let mut popup_background = None;
                     let mut popups = Vec::new();
                     let mut popups_at = Instant::now() - Duration::from_secs(1);
+                    let mut popup_owner_check = (0, Instant::now() - Duration::from_secs(1), None);
                     let mut mask_at = Instant::now() - Duration::from_secs(1);
                     let mut mask = Vec::<[i32; 4]>::new();
                     let mut capture = None;
@@ -107,10 +108,51 @@ pub(super) fn start(
                         let (_, windows) = crate::platform::x11::windows::observed_catalogue();
                         let system_windows =
                             crate::platform::x11::windows::observed_system_catalogue();
-                        let _window = windows
+                        let catalogued = windows
                             .iter()
                             .chain(system_windows.iter())
-                            .find(|w| w.id == id)
+                            .find(|w| w.id == id);
+                        if catalogued.is_none()
+                            && (popup_owner_check.0 != id
+                                || popup_owner_check.1.elapsed() >= Duration::from_millis(100))
+                        {
+                            let owners: Vec<_> =
+                                windows.iter().chain(&system_windows).cloned().collect();
+                            let previous = popup_owner_check.2.as_ref().map(
+                                |(owner, popup): &(
+                                    u32,
+                                    crate::platform::x11::windows::FocusWindow,
+                                )| (*owner, popup.id),
+                            );
+                            let found = crate::platform::x11::windows::owned_popup(
+                                &position_link,
+                                id,
+                                &owners,
+                                previous.map(|(owner, _)| owner),
+                            )
+                            .or_else(|| {
+                                previous.and_then(|_| {
+                                    crate::platform::x11::windows::owned_popup(
+                                        &position_link,
+                                        id,
+                                        &owners,
+                                        None,
+                                    )
+                                })
+                            });
+                            popup_owner_check = (id, Instant::now(), found);
+                            if let Some((_, popup)) = &popup_owner_check.2 {
+                                if previous.map(|(_, id)| id) != Some(popup.id) {
+                                    tracing::info!(id, parent = ?popup.transient_for, "Resolved uncatalogued companion stream");
+                                }
+                            }
+                        }
+                        let _window = catalogued
+                            .or_else(|| {
+                                (popup_owner_check.0 == id)
+                                    .then_some(popup_owner_check.2.as_ref().map(|(_, popup)| popup))
+                                    .flatten()
+                            })
                             .ok_or_else(|| Error::Msg("Window is no longer visible".into()))?;
                         let position = position_link
                             .conn

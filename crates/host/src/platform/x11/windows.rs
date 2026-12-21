@@ -580,6 +580,25 @@ pub fn window_popups(link: &X11Link, client: u32) -> Result<Vec<FocusWindow>> {
     Ok(result)
 }
 
+/// Resolve an uncatalogued popup only through a currently visible catalogue owner.
+pub fn owned_popup(
+    link: &X11Link,
+    id: u32,
+    owners: &[FocusWindow],
+    preferred: Option<u32>,
+) -> Option<(u32, FocusWindow)> {
+    owners.iter().find_map(|owner| {
+        if preferred.is_some_and(|id| id != owner.id) {
+            return None;
+        }
+        window_popups(link, owner.id)
+            .ok()?
+            .into_iter()
+            .find(|popup| popup.id == id)
+            .map(|popup| (owner.id, popup))
+    })
+}
+
 /// Trim a dock's transparent/shadow canvas to its declared reserved strip.
 /// The same intersection rule handles horizontal and vertical panels.
 fn dock_content_bounds(window: [i32; 4], root: (u32, u32), strut: &[u32]) -> [i32; 4] {
@@ -1385,6 +1404,95 @@ pub fn window_action(value: &serde_json::Value) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires a private synthetic X display"]
+    fn uncatalogued_popup_requires_live_explicit_owner() {
+        use x11rb::protocol::xproto::{CreateWindowAux, PropMode, WindowClass};
+        use x11rb::wrapper::ConnectionExt as _;
+        assert_eq!(
+            std::env::var("FLOATDESK_SYNTHETIC_DISPLAY").as_deref(),
+            Ok("1")
+        );
+        let link = X11Link::open().unwrap();
+        let screen = &link.conn.setup().roots[link.screen];
+        let owner = link.conn.generate_id().unwrap();
+        let child = link.conn.generate_id().unwrap();
+        let nested = link.conn.generate_id().unwrap();
+        let unrelated = link.conn.generate_id().unwrap();
+        for id in [owner, child, nested, unrelated] {
+            link.conn
+                .create_window(
+                    screen.root_depth,
+                    id,
+                    screen.root,
+                    0,
+                    0,
+                    80,
+                    60,
+                    0,
+                    WindowClass::INPUT_OUTPUT,
+                    screen.root_visual,
+                    &CreateWindowAux::new().override_redirect(1),
+                )
+                .unwrap()
+                .check()
+                .unwrap();
+            link.conn.map_window(id).unwrap().check().unwrap();
+        }
+        link.conn
+            .change_property32(
+                PropMode::REPLACE,
+                child,
+                AtomEnum::WM_TRANSIENT_FOR,
+                AtomEnum::WINDOW,
+                &[owner],
+            )
+            .unwrap()
+            .check()
+            .unwrap();
+        link.conn
+            .change_property32(
+                PropMode::REPLACE,
+                nested,
+                AtomEnum::WM_TRANSIENT_FOR,
+                AtomEnum::WINDOW,
+                &[child],
+            )
+            .unwrap()
+            .check()
+            .unwrap();
+        link.conn.flush().unwrap();
+        let roots = vec![FocusWindow {
+            id: owner,
+            x: 0,
+            y: 0,
+            width: 80,
+            height: 60,
+            panel: false,
+            transient_for: None,
+            modal: false,
+            detached: false,
+        }];
+        assert_eq!(
+            owned_popup(&link, child, &roots, None)
+                .unwrap()
+                .1
+                .transient_for,
+            Some(owner)
+        );
+        assert_eq!(
+            owned_popup(&link, nested, &roots, Some(owner))
+                .unwrap()
+                .1
+                .transient_for,
+            Some(child)
+        );
+        assert!(owned_popup(&link, unrelated, &roots, None).is_none());
+        assert!(owned_popup(&link, child, &[], None).is_none());
+        link.conn.unmap_window(child).unwrap().check().unwrap();
+        assert!(owned_popup(&link, child, &roots, Some(owner)).is_none());
+    }
 
     #[test]
     fn blender_secondary_windows_join_the_only_main_window() {

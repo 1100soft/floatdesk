@@ -152,7 +152,22 @@ internal fun checkReferenceDragFeedback() {
    check(snapInk.segments.takeLast(16)==listOf(0f,0f,.5f,0f,.5f,0f,.5f,.5f,.5f,.5f,0f,.5f,0f,.5f,0f,0f))
    check(step(1330,false).move==snapped && drag.preview==null && drag.source==null)
 }
+internal fun checkReferenceDropBounds() {
+ val left=DesktopOutput("left",1000,800,0,0,false,true,3,emptyList())
+ val right=left.copy(name="right",x=1000)
+ val window=DesktopWindow(5,100,100,400,300)
+ fun move(x:Int,y:Int,screens:List<DesktopOutput>)=constrainWindowMove(WindowMove(5,x,y),window,screens)
+ check(move(-40,700,listOf(left))==WindowMove(5,0,500))
+ check(move(850,200,listOf(left,right))==WindowMove(5,850,200))
+ val gap=right.copy(x=1200)
+ check(move(900,200,listOf(left,gap))==WindowMove(5,600,200))
+ check(move(1120,200,listOf(left,gap))==WindowMove(5,1200,200))
+ val large=window.copy(width=3000,height=1000)
+ val bounded=constrainWindowMove(WindowMove(5,-4000,-50),large,listOf(left,right))
+ check(bounded.x == -2936 && bounded.y == 0)
+}
 fun main() {
+ checkReferenceDropBounds()
  checkCoincidentChildren()
  checkDragContinuity()
  checkReferenceDragFeedback()

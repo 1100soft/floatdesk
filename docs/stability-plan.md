@@ -31,7 +31,7 @@ Priorities: **P0** blocks everything else. **P1** addresses crash stability. **P
 | T1.4 | P1 | Serialize native surface transactions app-wide. See the details below. Added by the architect review on 2026-11-27. | At most one surface is between allocation and presentation at a time, across panes and the desktop. Ten consecutive Reset support presses and three Mountlet child open/close cycles run without an abort on the headset. |
 | T1.5 | P1, first | Origin-relative layout model. Every object, including the desktop, is stored relative to the origin frame, and the origin is re-seated in front of the viewer on start, wake and tracking loss. This replaces the earlier "authored versus derived" task. See the details below. Revised on 2026-11-29. | The JVM invariants listed below pass. On the headset, restart, three wakes, a low-light tracking loss and a slot restore all leave every object in the same place relative to the origin, with the origin in front of the wearer. Reset support gives the same result from any head position. |
 | T1.6 | P1 | Measure, then bound, retired native surfaces. Retired surfaces are unparented and never disposed, so they accumulate. See the details below. Added on 2026-11-27. | The journal reports live and retired surface counts. A one-hour soak shows a bounded count after the chosen pooling or delayed-release policy. |
-| T3.1 | P3 | Extract X11 window grouping into a pure policy over a window-property snapshot, with one fixture test per named exception. Wait until the in-flight `windows.rs` work lands. | Thunderbird Compose, Brave popup, detached ChatGPT, separated modal child and standalone password-manager fixtures pass. |
+| T3.1 | P3 | Extract X11 window grouping into a pure policy over a window-property snapshot, with one fixture test per named exception. | Thunderbird Compose, Brave popup, detached ChatGPT, separated modal child and standalone password-manager fixtures pass. |
 | T3.2 | P3 | Soak summary. Log native allocation counts, FPS, CPU, memory and thermal state once a minute, and have the matrix script summarize them. | A one-hour run produces a trend table. |
 | T3.3 | P3 | Readability. Wrap very long lines (some exceed 700 characters) only in code you extract or rewrite. Do not reformat the whole repository. | Extracted files read cleanly, with no unrelated churn. |
 | T3.4 | P3 | Move history notes into `docs/history/` and keep the README user-facing. | Links in `AGENTS.md`, the handoff and the README still resolve. |
@@ -203,7 +203,7 @@ Audit every `(0,1,0)` or `rotateVector(..., 0f, 1f, 0f)` in placement code as pa
 
 ### T1.6 Retired native surfaces
 
-`MagnifierResources.detachSurface` retires a surface by detaching it and unparenting it, then drops the reference without `dispose()`. Disposing while SceneCore may still hold the material was a crash route, so this is deliberate. But every child canvas growth and pane close leaves a native surface behind. First add live and retired counts to the journal and the T3.2 soak summary. Then choose a policy using the soak data, either a reuse pool keyed by canvas size and projection, or a delayed `dispose()` through the T1.4 scheduler after several presented frames. Do not dispose immediately.
+`MagnifierResources.detachSurface` retires a surface by detaching it and unparenting it, then drops the reference without `dispose()`. Disposing while SceneCore may still hold the material was a crash route, so this is deliberate. Every child canvas growth and pane close leaves a native surface behind. Live, retired and released counts are in the journal and the T3.2 soak samples. Then choose a policy using the soak data, either a reuse pool keyed by canvas size and projection, or a delayed `dispose()` through the T1.4 scheduler after several presented frames. Do not dispose immediately. A one-hour device sample of those soak lines remains pending.
 
 ## Architect review, 2026-11-27 (evening)
 
@@ -214,7 +214,7 @@ Reviewed `40c5078`, `e7b6dd1` and the uncommitted work. `python3 scripts/verify.
 - `NativeSurfaceLifecycle` matches the T1.2 design: platform-free, refusals journaled, and `retire()` ordered as producer, then input, then geometry.
 - In `WindowMagnifierPanel`, the `check(...)` calls around lifecycle requests throw inside the pane coroutine. Its `catch(e:Exception)` closes the pane and reports an error, so a refusal ends that pane attempt rather than the process. This is acceptable. New code should prefer an explicit early return with the refusal already journaled.
 - The tolerant protocol decoders and the `decode_layout` bounds fix are correct and tested.
-- Grouping exceptions (Thunderbird Compose, Brave popups, Blender secondary windows, far children) are each a pure link function in `windows.rs` with its own test. That already has the shape T3.1 asked for. T3.1 now only needs a single ordered policy entry point.
+- Grouping exceptions (Thunderbird Compose, Brave popups, Blender secondary windows, far children) are each a pure link function in `windows.rs` with its own test. Ordered application of those exceptions now lives in `WindowGroupingSnapshot::apply`; explicit transient ownership wins.
 - `FarChildGap` (client) and `FAR_CHILD_GAP` (host) are the same rule in two languages. They must change together.
 
 **Decisions on the findings file:**

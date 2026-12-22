@@ -76,6 +76,7 @@ internal class MagnifierResources(
     var rendered:MagnifiedWindow?=null;var pending:MagnifiedWindow?=null
     var presentationScale=1f;var presentedSphere:MonitorMesh?=null
     val free=TwoHandState();val freeContacts=mutableMapOf<String,FloatArray>()
+    var freeTraceReadiness:String?=null
     val corners=PaneCornerResize();var resizing=false;var resizeFactor=1f;var resizeStart:MagnifiedWindow?=null
     val drag=MagnifierRayDrag();var dragSide:String?=null;var dragHandSide:String?=null;var moving=false;var dragged=false;var oneHandPlaced=false
     var moveContact:Pair<Float,Float>?=null

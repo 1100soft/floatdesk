@@ -270,11 +270,23 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                             }
                         }
                     }
-                    if(freeMode.value && event.source==InputEvent.Source.HANDS && side in setOf("LEFT","RIGHT")) {
-                        if(local!=null && uv!=null && uv.first in 0f..1f && uv.second in 0f..1f)
+                    if(freeMode.value && event.source==InputEvent.Source.HANDS) {
+                        val usableSide=side in setOf("LEFT","RIGHT")
+                        val hadContact=usableSide && side in resources.freeContacts
+                        if(usableSide && local!=null && uv!=null && uv.first in 0f..1f && uv.second in 0f..1f)
                             resources.freeContacts[side]=local
-                        if(event.action==InputEvent.Action.HOVER_EXIT || event.action==InputEvent.Action.CANCEL)
+                        if(usableSide && (event.action==InputEvent.Action.HOVER_EXIT || event.action==InputEvent.Action.CANCEL))
                             resources.freeContacts.remove(side)
+                        val hasContact=usableSide && side in resources.freeContacts
+                        if(hadContact!=hasContact || event.action==InputEvent.Action.DOWN ||
+                            event.action==InputEvent.Action.UP || event.action==InputEvent.Action.CANCEL ||
+                            event.action==InputEvent.Action.HOVER_EXIT) {
+                            android.util.Log.i("FloatdeskGrab","pane contact key=${topologyKey ?: "window:${active.id}"} " +
+                                "side=$side pointerType=$pointerSide captured=${resources.capturedHands.sorted()} " +
+                                "action=${event.action} eventTime=${event.timestamp} hit=${hit!=null} " +
+                                "uv=$uv local=${local?.contentToString()} stored=$hasContact tracked=${side in tracking.points} " +
+                                "pinched=${side in tracking.pinched} contacts=${resources.freeContacts.keys.sorted()}")
+                        }
                     }
                     val pointerKey=(if(event.source==InputEvent.Source.GAZE_AND_GESTURE)"gaze:" else "hand:")+side
                     val pointing=uv!=null && event.action!=InputEvent.Action.HOVER_EXIT && event.action!=InputEvent.Action.CANCEL
@@ -463,6 +475,14 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 if(freeMode.value && !resources.resizing) {
                     val active=resources.rendered ?: prior
                     val current=MonitorPlacement("pane","pane",active.pose,active.width,active.height,0f,active.sourceWidth,active.sourceHeight,0)
+                    val freeState="key=${topologyKey ?: "window:${active.id}"} contacts=${resources.freeContacts.keys.sorted()} " +
+                        "tracked=${tracking.points.keys.filter{it=="LEFT" || it=="RIGHT"}.sorted()} " +
+                        "pinched=${tracking.pinched.filter{it=="LEFT" || it=="RIGHT"}.sorted()} " +
+                        "busy=${resources.free.busy} engaged=${resources.free.engaged} moving=${resources.moving} resizing=${resources.resizing}"
+                    if(resources.freeTraceReadiness!=freeState){
+                        resources.freeTraceReadiness=freeState
+                        android.util.Log.i("FloatdeskGrab","pane readiness $freeState sampleAt=${tracking.nowMs}")
+                    }
                     val wasEngaged=resources.free.engaged
                     if(!wasEngaged && resources.freeContacts.keys.containsAll(listOf("LEFT","RIGHT")) &&
                         tracking.pinched.containsAll(listOf("LEFT","RIGHT"))) {
@@ -488,6 +508,11 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                         if(guide==null)tracking.paneGuides.remove(topologyKey)else tracking.paneGuides[topologyKey]=guide
                     }
                 } else {
+                    if(resources.freeTraceReadiness!=null){
+                        resources.freeTraceReadiness=null
+                        android.util.Log.i("FloatdeskGrab","pane readiness disabled key=${topologyKey ?: "window:${windowNow.value?.id}"} " +
+                            "enabled=${freeMode.value} resizing=${resources.resizing} sampleAt=${tracking.nowMs}")
+                    }
                     topologyKey?.let { tracking.paneGuides.remove(it) }
                     if(resources.free.busy){resources.free.cancel();movingNow.value(false)}
                 }

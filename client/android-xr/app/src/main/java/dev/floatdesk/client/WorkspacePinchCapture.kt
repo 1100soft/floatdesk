@@ -25,6 +25,17 @@ private fun fingerSample(state: Hand.State): FingerPinch? {
         (joints[HandJointType.PALM]?.translation ?: joints[HandJointType.WRIST]?.translation)?.toArray())
 }
 
+private fun unavailableReason(state:Hand.State):String {
+    if(state.trackingState!=TrackingState.TRACKING) return "tracking-${state.trackingState.toString().lowercase()}"
+    val joints=state.handJoints
+    return when {
+        joints[HandJointType.THUMB_TIP]?.translation==null -> "missing-thumb"
+        joints[HandJointType.INDEX_TIP]?.translation==null -> "missing-index"
+        joints[HandJointType.MIDDLE_TIP]?.translation==null -> "missing-middle"
+        else -> "missing-palm-and-wrist"
+    }
+}
+
 /** Sample on the SDK publisher and poll only when it stops emitting. */
 internal fun CoroutineScope.captureWorkspacePinches(
     sampledHands:AtomicReference<List<Pair<String,Hand>>>,
@@ -35,13 +46,24 @@ internal fun CoroutineScope.captureWorkspacePinches(
     var polledFrames=0
     var captureStatsAt=SystemClock.uptimeMillis()
     val observedAt=mutableMapOf<String,AtomicLong>()
+    val captureAvailability=mutableMapOf<String,Boolean>()
+    fun offer(side:String,state:Hand.State,at:Long,source:String) {
+        val sample=fingerSample(state)
+        val available=sample!=null
+        val changed=synchronized(captureAvailability) { captureAvailability.put(side,available)!=available }
+        if(changed) Log.i("FloatdeskPinch",
+            if(available) "capture available side=$side source=$source at=$at"
+            else "capture unavailable side=$side source=$source reason=${unavailableReason(state)} at=$at")
+        pinchFrames.offerHand(side,sample,at,source)
+    }
     while(isActive) {
         val sources=sampledHands.get()
         val active=sources.toMap()
         for(side in observers.keys.toList()) if(active[side] !== observers[side]?.first) {
             observers.remove(side)?.second?.cancel()
             observedAt.remove(side)
-            pinchFrames.offerHand(side,null,SystemClock.uptimeMillis())
+            synchronized(captureAvailability) { captureAvailability.remove(side) }
+            pinchFrames.offerHand(side,null,SystemClock.uptimeMillis(),"hand-replaced")
         }
         for((side,hand) in sources) {
             if(side !in observers) {
@@ -54,7 +76,7 @@ internal fun CoroutineScope.captureWorkspacePinches(
                             val now=SystemClock.uptimeMillis()
                             received.set(now)
                             flowFrames.incrementAndGet()
-                            pinchFrames.offerHand(side,fingerSample(state),now)
+                            offer(side,state,now,"sdk")
                         }
                     }
                 }
@@ -65,10 +87,9 @@ internal fun CoroutineScope.captureWorkspacePinches(
             if(SystemClock.uptimeMillis()-before>30) {
                 // Some SDK runtimes mutate their joint buffer without a flow emission.
                 val state=hand.state.value
-                val sample=fingerSample(state)
                 if(received.get()==before && state===hand.state.value) {
                     polledFrames++
-                    pinchFrames.offerHand(side,sample,SystemClock.uptimeMillis())
+                    offer(side,state,SystemClock.uptimeMillis(),"poll")
                 }
             }
         }

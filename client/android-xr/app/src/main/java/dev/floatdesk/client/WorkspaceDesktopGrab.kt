@@ -26,17 +26,36 @@ internal fun advanceDesktopGrabs(enabled:Boolean,grabs:Map<Int,TwoHandState>,tra
 internal fun acquireDesktopGrab(enabled:Boolean,workspace:WorkspaceFile,grabs:Map<Int,TwoHandState>,
                                 tracking:GrabTracking,meshes:Map<Int,MonitorMesh?>,
                                 hoverHands:Map<String,PointerTarget>,magnifierHands:MagnifierContacts,
+                                contactTimes:Map<String,Long?> = emptyMap(),
                                 onManipulate:(Boolean)->Unit) {
+    val left=hoverHands["LEFT"]
+    val right=hoverHands["RIGHT"]
+    for((monitor,grab) in grabs){
+        val leftPinched="LEFT" in tracking.pinched
+        val rightPinched="RIGHT" in tracking.pinched
+        val leftTracked="LEFT" in tracking.points
+        val rightTracked="RIGHT" in tracking.points
+        val leftInPane="LEFT" in magnifierHands
+        val rightInPane="RIGHT" in magnifierHands
+        val sameMonitor=left!=null && right!=null && left.monitor==right.monitor
+        val state="enabled=$enabled busy=${grab.busy} leftPinched=$leftPinched rightPinched=$rightPinched " +
+            "leftTracked=$leftTracked rightTracked=$rightTracked leftHover=${left?.monitor} rightHover=${right?.monitor} " +
+            "sameMonitor=$sameMonitor leftInPane=$leftInPane rightInPane=$rightInPane"
+        fun age(side:String)=contactTimes[side]?.let{tracking.nowMs-it} ?: -1L
+        val detail="leftHoverAgeMs=${age("LEFT")} rightHoverAgeMs=${age("RIGHT")} " +
+            "leftSpace=${left?.spaceKey} rightSpace=${right?.spaceKey}"
+        grab.traceAcquisition(monitor,tracking.nowMs,state,detail)
+    }
     if(!enabled || listOf("LEFT","RIGHT").any{it in magnifierHands || it !in tracking.pinched})return
-    val left=hoverHands["LEFT"] ?: return
-    val right=hoverHands["RIGHT"] ?: return
-    if(left.monitor!=right.monitor)return
-    val placement=workspace.monitorAt(left.monitor) ?: return
-    val grab=grabs[left.monitor] ?: return
+    val pairLeft=left ?: return
+    val pairRight=right ?: return
+    if(pairLeft.monitor!=pairRight.monitor)return
+    val placement=workspace.monitorAt(pairLeft.monitor) ?: return
+    val grab=grabs[pairLeft.monitor] ?: return
     if(grab.engaged)return
     val wasBusy=grab.busy
-    val mesh=meshes[left.monitor]
-    for((side,hit) in listOf("LEFT" to left,"RIGHT" to right))
+    val mesh=meshes[pairLeft.monitor]
+    for((side,hit) in listOf("LEFT" to pairLeft,"RIGHT" to pairRight))
         grab.acquire(side,pointerSurfacePoint(hit,placement.physicalWidthM,placement.physicalHeightM,mesh),placement,tracking,mesh)
     if(wasBusy!=grab.busy)onManipulate(grab.busy)
 }

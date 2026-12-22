@@ -642,7 +642,9 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,activityResumed
             val hoverHands = pointerControl.hands(grips.keys,handTracking.nowMs,aimPoses).filterValues {connection.desktopPoint(it.monitor,it.u,it.v)!=null}
             acquireDesktopGrab(workspace.layoutModeActive && !originInteraction.active &&
                 !(toolbarUi.target!=null && (toolbarUi.hovered || toolbarUi.gridHovered || toolbarUi.gridDragging)),
-                workspace,grabs,handTracking,pointerControl.meshes,hoverHands,magnifierHands){updateManipulation(it)}
+                workspace,grabs,handTracking,pointerControl.meshes,hoverHands,magnifierHands,
+                contactTimes=mapOf("LEFT" to pointerControl.contactTime("LEFT"),"RIGHT" to pointerControl.contactTime("RIGHT")),
+                onManipulate={updateManipulation(it)})
             palmInteraction.updateGaze(handTracking.nowMs,workspace,latchedFollow,palmEditing,contentEyeRays,
                 mouseSamples,onAction={palmActionNow.value(it)},onDiagnostics={hits->
                     if(tick%50==0)Log.i("Floatdesk","panel gaze resources=${eyeTracking.count} tracked=${eyeTracking.tracked} open=${eyeTracking.open} device=${deviceState?.trackingState} rays=${eyeRays.size} hits=$hits")

@@ -103,11 +103,12 @@ pub(super) fn handle_datagram(
                 let started = Instant::now();
                 if let Err(error) = pointer.click(x, y, button) {
                     tracing::warn!(%error,"mouse click failed");
-                } else if button == 3 {
+                } else {
                     tracing::info!(
                         sequence,
+                        button,
                         elapsed_us = started.elapsed().as_micros(),
-                        "right click processed"
+                        "remote click processed"
                     );
                 }
             }

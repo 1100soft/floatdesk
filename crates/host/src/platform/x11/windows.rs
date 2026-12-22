@@ -41,6 +41,58 @@ fn values(link: &X11Link, window: u32, property: u32, kind: AtomEnum) -> Result<
         .map_err(Error::x11)?;
     Ok(reply.value32().map(|v| v.collect()).unwrap_or_default())
 }
+fn order_by_stack(
+    link: &X11Link,
+    windows: impl IntoIterator<Item = u32>,
+    root_children: &[u32],
+    clients: &[u32],
+) -> Vec<u32> {
+    let root_rank: std::collections::HashMap<_, _> = root_children
+        .iter()
+        .enumerate()
+        .map(|(i, id)| (*id, i))
+        .collect();
+    let client_rank: std::collections::HashMap<_, _> =
+        clients.iter().enumerate().map(|(i, id)| (*id, i)).collect();
+    let mut ancestry = std::collections::HashMap::<u32, u32>::new();
+    let mut rows = Vec::new();
+    for id in windows {
+        let mut current = id;
+        let mut path = Vec::new();
+        let mut root = None;
+        loop {
+            if root_rank.contains_key(&current) {
+                root = Some(current);
+                ancestry.insert(current, current);
+                break;
+            }
+            if let Some(found) = ancestry.get(&current) {
+                root = Some(*found);
+                break;
+            }
+            path.push(current);
+            let reply = match link.conn.query_tree(current) {
+                Ok(cookie) => match cookie.reply() {
+                    Ok(reply) => reply,
+                    Err(_) => break,
+                },
+                Err(_) => break,
+            };
+            if reply.parent == current || reply.parent == 0 || reply.parent == link.root {
+                break;
+            }
+            current = reply.parent;
+        }
+        let Some(root) = root else { continue };
+        for descendant in path {
+            ancestry.insert(descendant, root);
+        }
+        let rank = client_rank.get(&id).copied().unwrap_or(root_rank[&root]);
+        rows.push((root_rank[&root], rank, id));
+    }
+    rows.sort_by_key(|row| (row.0, row.1));
+    rows.into_iter().map(|row| row.2).collect()
+}
 fn vroid_class(value: &[u8]) -> bool {
     value
         .split(|b| *b == 0)
@@ -508,8 +560,15 @@ pub fn window_popups(link: &X11Link, client: u32) -> Result<Vec<FocusWindow>> {
             .find(|row| row.id == id)
             .and_then(|row| row.transient_for)
     };
+    let mut candidates: std::collections::HashSet<u32> = tree
+        .children
+        .iter()
+        .copied()
+        .chain(clients.iter().copied())
+        .collect();
+    candidates.remove(&link.root);
     let mut result = Vec::new();
-    for id in tree.children.into_iter().chain(clients) {
+    for id in order_by_stack(link, candidates, &tree.children, &clients) {
         if id == client || result.iter().any(|w: &FocusWindow| w.id == id) {
             continue;
         }
@@ -683,6 +742,73 @@ pub fn owned_popup(
             .find(|popup| popup.id == id)
             .map(|popup| (owner.id, popup))
     })
+}
+
+/// Raise a visible companion only when it is a descendant of the requested capture owner.
+pub fn raise_owned_popup(owner: u32, target: u32, x: i32, y: i32) -> Result<()> {
+    use x11rb::protocol::xproto::{ConfigureWindowAux, StackMode};
+    let link = X11Link::open()?;
+    let (_, windows) = catalogue()?;
+    let system = observed_system_catalogue();
+    let roots: Vec<_> = windows.iter().chain(&system).collect();
+    let owner_known = roots.iter().any(|row| row.id == owner)
+        || roots.iter().any(|row| {
+            window_popups(&link, row.id)
+                .is_ok_and(|children| children.iter().any(|child| child.id == owner))
+        });
+    if !owner_known {
+        return Err(Error::Msg("Companion owner is no longer visible".into()));
+    }
+    let children = window_popups(&link, owner)?;
+    if !children.iter().any(|child| child.id == target) {
+        return Err(Error::Msg(
+            "Click target is not owned by the magnified window".into(),
+        ));
+    }
+    let attrs = link
+        .conn
+        .get_window_attributes(target)
+        .map_err(Error::x11)?
+        .reply()
+        .map_err(Error::x11)?;
+    if attrs.override_redirect {
+        link.conn
+            .configure_window(
+                target,
+                &ConfigureWindowAux::new().stack_mode(StackMode::ABOVE),
+            )
+            .map_err(Error::x11)?
+            .check()
+            .map_err(Error::x11)?;
+        link.conn
+            .get_input_focus()
+            .map_err(Error::x11)?
+            .reply()
+            .map_err(Error::x11)?;
+    } else {
+        window_action(&serde_json::json!({"windowId":target,"action":"raise"}))?;
+        link.conn
+            .get_input_focus()
+            .map_err(Error::x11)?
+            .reply()
+            .map_err(Error::x11)?;
+    }
+    for _ in 0..20 {
+        let children = window_popups(&link, owner)?;
+        let top = children.iter().rfind(|child| {
+            x >= child.x
+                && y >= child.y
+                && i64::from(x) < i64::from(child.x) + i64::from(child.width)
+                && i64::from(y) < i64::from(child.y) + i64::from(child.height)
+        });
+        if top.is_some_and(|child| child.id == target) {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    Err(Error::Msg(
+        "Window manager did not raise the magnified click target".into(),
+    ))
 }
 
 /// Trim a dock's transparent/shadow canvas to its declared reserved strip.
@@ -1670,6 +1796,128 @@ mod tests {
             .unwrap()
             .iter()
             .all(|w| w.id != popup));
+    }
+
+    #[test]
+    #[ignore = "requires a private synthetic X display"]
+    fn companion_windows_follow_x11_bottom_to_top_order() {
+        use x11rb::protocol::xproto::{CreateWindowAux, PropMode, WindowClass};
+        use x11rb::wrapper::ConnectionExt as _;
+        assert_eq!(
+            std::env::var("FLOATDESK_SYNTHETIC_DISPLAY").as_deref(),
+            Ok("1")
+        );
+        let link = X11Link::open().unwrap();
+        let screen = &link.conn.setup().roots[link.screen];
+        let owner = link.conn.generate_id().unwrap();
+        let lower = link.conn.generate_id().unwrap();
+        let upper = link.conn.generate_id().unwrap();
+        let menu = atom(&link, b"_NET_WM_WINDOW_TYPE_POPUP_MENU").unwrap();
+        for id in [owner, lower, upper] {
+            link.conn
+                .create_window(
+                    screen.root_depth,
+                    id,
+                    screen.root,
+                    100,
+                    100,
+                    200,
+                    120,
+                    0,
+                    WindowClass::INPUT_OUTPUT,
+                    screen.root_visual,
+                    &CreateWindowAux::new().override_redirect(u32::from(id != owner)),
+                )
+                .unwrap()
+                .check()
+                .unwrap();
+            link.conn.map_window(id).unwrap().check().unwrap();
+        }
+        let stacking = atom(&link, b"_NET_CLIENT_LIST_STACKING").unwrap();
+        let active = atom(&link, b"_NET_ACTIVE_WINDOW").unwrap();
+        link.conn
+            .change_property32(
+                PropMode::REPLACE,
+                link.root,
+                atom(&link, b"_NET_SUPPORTED").unwrap(),
+                AtomEnum::ATOM,
+                &[stacking, active],
+            )
+            .unwrap()
+            .check()
+            .unwrap();
+        link.conn
+            .change_property32(
+                PropMode::REPLACE,
+                link.root,
+                stacking,
+                AtomEnum::WINDOW,
+                &[owner],
+            )
+            .unwrap()
+            .check()
+            .unwrap();
+        link.conn
+            .change_property32(
+                PropMode::REPLACE,
+                link.root,
+                active,
+                AtomEnum::WINDOW,
+                &[owner],
+            )
+            .unwrap()
+            .check()
+            .unwrap();
+        for id in [lower, upper] {
+            link.conn
+                .change_property32(
+                    PropMode::REPLACE,
+                    id,
+                    AtomEnum::WM_TRANSIENT_FOR,
+                    AtomEnum::WINDOW,
+                    &[owner],
+                )
+                .unwrap()
+                .check()
+                .unwrap();
+            link.conn
+                .change_property32(
+                    PropMode::REPLACE,
+                    id,
+                    atom(&link, b"_NET_WM_WINDOW_TYPE").unwrap(),
+                    AtomEnum::ATOM,
+                    &[menu],
+                )
+                .unwrap()
+                .check()
+                .unwrap();
+        }
+        link.conn.flush().unwrap();
+        let rows = window_popups(&link, owner).unwrap();
+        assert_eq!(
+            rows.iter().map(|row| row.id).collect::<Vec<_>>(),
+            vec![lower, upper]
+        );
+        let roots = link
+            .conn
+            .query_tree(link.root)
+            .unwrap()
+            .reply()
+            .unwrap()
+            .children;
+        assert_eq!(
+            order_by_stack(&link, [upper, lower], &roots, &[]),
+            vec![lower, upper]
+        );
+        raise_owned_popup(owner, lower, 150, 150).unwrap();
+        assert_eq!(
+            window_popups(&link, owner)
+                .unwrap()
+                .iter()
+                .map(|row| row.id)
+                .collect::<Vec<_>>(),
+            vec![upper, lower]
+        );
     }
 
     #[test]

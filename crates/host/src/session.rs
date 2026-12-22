@@ -653,6 +653,112 @@ fn run(
                             if value["type"] == "aimHover" {
                                 continue;
                             }
+                            if value["type"] == "windowClick" {
+                                let allowed = shared
+                                    .client
+                                    .read()
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .as_ref()
+                                    .is_some_and(|client| client.control == from);
+                                if !allowed {
+                                    continue;
+                                }
+                                let Some(owner) = value["ownerId"]
+                                    .as_u64()
+                                    .and_then(|id| u32::try_from(id).ok())
+                                else {
+                                    continue;
+                                };
+                                let Some(window) = value["windowId"]
+                                    .as_u64()
+                                    .and_then(|id| u32::try_from(id).ok())
+                                else {
+                                    continue;
+                                };
+                                let Some(monitor) = value["monitor"]
+                                    .as_u64()
+                                    .and_then(|id| u8::try_from(id).ok())
+                                else {
+                                    continue;
+                                };
+                                let Some(button) = value["button"]
+                                    .as_u64()
+                                    .and_then(|id| u8::try_from(id).ok())
+                                    .filter(|button| matches!(button, 1..=3))
+                                else {
+                                    continue;
+                                };
+                                let Some(sequence) = value["sequence"]
+                                    .as_u64()
+                                    .and_then(|id| u32::try_from(id).ok())
+                                else {
+                                    continue;
+                                };
+                                let (Some(u), Some(v)) = (value["u"].as_f64(), value["v"].as_f64())
+                                else {
+                                    continue;
+                                };
+                                let (u, v) = (u as f32, v as f32);
+                                let fresh = shared
+                                    .client
+                                    .read()
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .as_ref()
+                                    .is_some_and(|client| {
+                                        client.click_sequence.is_none_or(|last| {
+                                            (sequence.wrapping_sub(last) as i32) > 0
+                                        })
+                                    });
+                                if !fresh {
+                                    continue;
+                                }
+                                let Some(rect) = monitors.iter().find(|rect| {
+                                    rect.index == monitor && rect.width > 0 && rect.height > 0
+                                }) else {
+                                    continue;
+                                };
+                                if !u.is_finite()
+                                    || !v.is_finite()
+                                    || !(0.0..=1.0).contains(&u)
+                                    || !(0.0..=1.0).contains(&v)
+                                {
+                                    continue;
+                                }
+                                let x = rect.x + (u * (rect.width - 1) as f32).round() as i32;
+                                let y = rect.y + (v * (rect.height - 1) as f32).round() as i32;
+                                match crate::platform::x11::windows::raise_owned_popup(
+                                    owner, window, x, y,
+                                ) {
+                                    Ok(()) => {}
+                                    Err(error) => {
+                                        tracing::warn!(%error,owner,window,"Rejected magnified companion click");
+                                        continue;
+                                    }
+                                }
+                                let mut client =
+                                    shared.client.write().unwrap_or_else(|e| e.into_inner());
+                                if let Some((x, y)) = click_position(
+                                    &mut client,
+                                    &monitors,
+                                    from,
+                                    monitor,
+                                    u,
+                                    v,
+                                    sequence,
+                                ) {
+                                    if let Err(error) = pointer.click(x, y, button) {
+                                        tracing::warn!(%error,owner,window,"Magnified companion click failed");
+                                    } else {
+                                        tracing::info!(
+                                            owner,
+                                            window,
+                                            button,
+                                            "Raised and clicked magnified companion"
+                                        );
+                                    }
+                                }
+                                continue;
+                            }
                             if value["type"] == "windowAction" {
                                 let allowed = shared
                                     .client

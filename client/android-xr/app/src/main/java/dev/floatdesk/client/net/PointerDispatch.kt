@@ -68,12 +68,16 @@ internal class PointerDispatch(
         }
     }
 
-    fun clickPointer(monitor: Int,x: Float,y: Float,button: Int) {
+    fun clickPointer(monitor: Int,x: Float,y: Float,button: Int,targetWindowId:Long?=null,captureOwnerId:Long?=null) {
         if (!connected() || !hasMonitor(monitor)) return
         val sequence=clickSeq.incrementAndGet()
         val epoch = inputEpoch.get()
         val requestedAt=System.nanoTime()/1_000_000
-        val packet=Protocol.pointerClick(monitor,x,y,button,sequence)
+        val packet=if(targetWindowId!=null && captureOwnerId!=null)
+            Protocol.workspace(org.json.JSONObject().put("type","windowClick").put("windowId",targetWindowId)
+                .put("ownerId",captureOwnerId).put("monitor",monitor).put("u",x).put("v",y)
+                .put("button",button).put("sequence",sequence).toString())
+            else Protocol.pointerClick(monitor,x,y,button,sequence)
         val handler=outgoing() ?: return
         // Atomic click commands are deduplicated by the host. Retries cannot become extra clicks.
         handler.post {

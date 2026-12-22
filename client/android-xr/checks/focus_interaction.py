@@ -23,7 +23,7 @@ internal class DeskConnection {
  fun cancelGazeFocus(){events.add("focus:cancel")}
  fun desktopPoint(monitor:Int,u:Float,v:Float)=u to v
  fun movePointer(monitor:Int,u:Float,v:Float,dragging:Boolean,spaceKey:String){events.add("move:$dragging:$spaceKey")}
- fun clickPointer(monitor:Int,u:Float,v:Float,button:Int){events.add("click:$button")}
+ fun clickPointer(monitor:Int,u:Float,v:Float,button:Int,targetWindowId:Long?=null,captureOwnerId:Long?=null){events.add(if(targetWindowId==null)"click:$button" else "click:$button:$targetWindowId:$captureOwnerId")}
  fun touchpad(fingers:Int,x:Float,y:Float){events.add("scroll:$fingers")}
  fun windowAction(id:Long,action:String,move:WindowMove?=null){events.add("window:$action")}
 }
@@ -1152,6 +1152,10 @@ fun main() {
  check(routed.getValue("RIGHT").spaceKey=="reference")
  check(magnifierHandTargets(contacts,false,::route).keys==setOf("LEFT"))
  check(route(.5f to .5f,42L,"shell:43")==null)
+ val childSubmission=SubmittedPane("menu:44:shell:43",42L,44L,1,1,routePane,FocusRect(75f,30f,125f,70f))
+ routeRegistry.update(routeOwner,childSubmission,opaqueContentPresented=true)
+ val childPointerTarget=route(.5f to .5f,43L,childSubmission.key)!!
+ check(childPointerTarget.targetWindowId==44L && childPointerTarget.captureOwnerId==42L) { "child click route got ${childPointerTarget.targetWindowId}/${childPointerTarget.captureOwnerId}" }
  routeRegistry.withdraw(routeOwner)
  check(magnifierHandTargets(contacts,false,::route).isEmpty())
  contacts.clear()

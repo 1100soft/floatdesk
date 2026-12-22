@@ -1,6 +1,6 @@
 package dev.floatdesk.client
 
-internal data class PointerTarget(val monitor: Int, val u: Float, val v: Float, val local: FloatArray, val spaceKey: String = "desktop",val sourcePoint:Pair<Float,Float>?=null,val paneUv:Pair<Float,Float>?=null)
+internal data class PointerTarget(val monitor: Int, val u: Float, val v: Float, val local: FloatArray, val spaceKey: String = "desktop",val sourcePoint:Pair<Float,Float>?=null,val paneUv:Pair<Float,Float>?=null,val targetWindowId:Long?=null,val captureOwnerId:Long?=null)
 internal fun PointerTarget.hostPoint(desktopPoint:(Int,Float,Float)->Pair<Float,Float>?):Pair<Float,Float>? =
     sourcePoint ?: desktopPoint(monitor,u,v)
 

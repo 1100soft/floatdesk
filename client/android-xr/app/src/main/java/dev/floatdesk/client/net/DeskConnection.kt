@@ -821,8 +821,8 @@ internal class DeskConnection(
     fun movePointer(monitor: Int,x: Float,y: Float,dragging: Boolean = false,spaceKey:String?=null) =
         pointerDispatch.movePointer(monitor,x,y,dragging,spaceKey)
 
-    fun clickPointer(monitor: Int,x: Float,y: Float,button: Int) =
-        pointerDispatch.clickPointer(monitor,x,y,button)
+    fun clickPointer(monitor: Int,x: Float,y: Float,button: Int,targetWindowId:Long?=null,captureOwnerId:Long?=null) =
+        pointerDispatch.clickPointer(monitor,x,y,button,targetWindowId,captureOwnerId)
 
     fun touchpad(fingers: Int,x: Float,y: Float) =
         pointerDispatch.touchpad(fingers,x,y)

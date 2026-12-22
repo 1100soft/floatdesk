@@ -41,6 +41,137 @@ fn values(link: &X11Link, window: u32, property: u32, kind: AtomEnum) -> Result<
         .map_err(Error::x11)?;
     Ok(reply.value32().map(|v| v.collect()).unwrap_or_default())
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowCaptureBounds {
+    pub capture_id: u32,
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Resolve the rendered bounds from WM-published frame extents without changing the client XID.
+pub fn window_frame_bounds(link: &X11Link, window: u32) -> Result<WindowCaptureBounds> {
+    let geometry = link
+        .conn
+        .get_geometry(window)
+        .map_err(Error::x11)?
+        .reply()
+        .map_err(Error::x11)?;
+    let position = link
+        .conn
+        .translate_coordinates(window, link.root, 0, 0)
+        .map_err(Error::x11)?
+        .reply()
+        .map_err(Error::x11)?;
+    let client = WindowCaptureBounds {
+        capture_id: window,
+        x: position.dst_x.into(),
+        y: position.dst_y.into(),
+        width: geometry.width.into(),
+        height: geometry.height.into(),
+    };
+    let frame_extents = values(
+        link,
+        window,
+        atom(link, b"_NET_FRAME_EXTENTS")?,
+        AtomEnum::CARDINAL,
+    )?;
+    let Some(extents) = frame_extents.get(..4) else {
+        return Ok(client);
+    };
+    let [left, right, top, bottom] = [
+        i64::from(extents[0]),
+        i64::from(extents[1]),
+        i64::from(extents[2]),
+        i64::from(extents[3]),
+    ];
+    if left + right + top + bottom == 0 {
+        return Ok(client);
+    }
+    let expected_x = i64::from(client.x) - left;
+    let expected_y = i64::from(client.y) - top;
+    let expected_width = i64::from(client.width) + left + right;
+    let expected_height = i64::from(client.height) + top + bottom;
+    Ok(WindowCaptureBounds {
+        capture_id: window,
+        x: i32::try_from(expected_x).unwrap_or(client.x),
+        y: i32::try_from(expected_y).unwrap_or(client.y),
+        width: u32::try_from(expected_width).unwrap_or(client.width),
+        height: u32::try_from(expected_height).unwrap_or(client.height),
+    })
+}
+
+/// Resolve a managed client to its matching frame hierarchy for pixels only.
+pub fn window_capture_target(link: &X11Link, window: u32) -> Result<WindowCaptureBounds> {
+    let frame = window_frame_bounds(link, window)?;
+    let geometry = link
+        .conn
+        .get_geometry(window)
+        .map_err(Error::x11)?
+        .reply()
+        .map_err(Error::x11)?;
+    let position = link
+        .conn
+        .translate_coordinates(window, link.root, 0, 0)
+        .map_err(Error::x11)?
+        .reply()
+        .map_err(Error::x11)?;
+    let client = WindowCaptureBounds {
+        capture_id: window,
+        x: position.dst_x.into(),
+        y: position.dst_y.into(),
+        width: geometry.width.into(),
+        height: geometry.height.into(),
+    };
+    if frame.x == client.x
+        && frame.y == client.y
+        && frame.width == client.width
+        && frame.height == client.height
+    {
+        return Ok(client);
+    }
+    let mut current = window;
+    loop {
+        let parent = link
+            .conn
+            .query_tree(current)
+            .map_err(Error::x11)?
+            .reply()
+            .map_err(Error::x11)?
+            .parent;
+        if parent == 0 || parent == link.root || parent == current {
+            return Ok(client);
+        }
+        let frame_geometry = link
+            .conn
+            .get_geometry(parent)
+            .map_err(Error::x11)?
+            .reply()
+            .map_err(Error::x11)?;
+        let frame_position = link
+            .conn
+            .translate_coordinates(parent, link.root, 0, 0)
+            .map_err(Error::x11)?
+            .reply()
+            .map_err(Error::x11)?;
+        if i32::from(frame_position.dst_x) == frame.x
+            && i32::from(frame_position.dst_y) == frame.y
+            && u32::from(frame_geometry.width) == frame.width
+            && u32::from(frame_geometry.height) == frame.height
+        {
+            return Ok(WindowCaptureBounds {
+                capture_id: parent,
+                x: frame_position.dst_x.into(),
+                y: frame_position.dst_y.into(),
+                width: frame_geometry.width.into(),
+                height: frame_geometry.height.into(),
+            });
+        }
+        current = parent;
+    }
+}
 fn order_by_stack(
     link: &X11Link,
     windows: impl IntoIterator<Item = u32>,
@@ -627,24 +758,13 @@ pub fn window_popups(link: &X11Link, client: u32) -> Result<Vec<FocusWindow>> {
                     == owner_pid
                 && owner_pid.is_some()
             {
-                let g = link
-                    .conn
-                    .get_geometry(id)
-                    .map_err(Error::x11)?
-                    .reply()
-                    .map_err(Error::x11)?;
-                let p = link
-                    .conn
-                    .translate_coordinates(id, link.root, 0, 0)
-                    .map_err(Error::x11)?
-                    .reply()
-                    .map_err(Error::x11)?;
+                let bounds = window_frame_bounds(link, id)?;
                 let popup = FocusWindow {
                     id,
-                    x: p.dst_x.into(),
-                    y: p.dst_y.into(),
-                    width: g.width.into(),
-                    height: g.height.into(),
+                    x: bounds.x,
+                    y: bounds.y,
+                    width: bounds.width,
+                    height: bounds.height,
                     panel: false,
                     transient_for: None,
                     modal: false,
@@ -694,29 +814,20 @@ pub fn window_popups(link: &X11Link, client: u32) -> Result<Vec<FocusWindow>> {
             if capture_parent.is_none() {
                 return Ok(None);
             }
-            let g = link
-                .conn
-                .get_geometry(id)
-                .map_err(Error::x11)?
-                .reply()
-                .map_err(Error::x11)?;
-            let p = link
-                .conn
-                .translate_coordinates(id, link.root, 0, 0)
-                .map_err(Error::x11)?
-                .reply()
-                .map_err(Error::x11)?;
-            Ok((g.width > 0 && g.height > 0).then_some(FocusWindow {
-                id,
-                x: p.dst_x.into(),
-                y: p.dst_y.into(),
-                width: g.width.into(),
-                height: g.height.into(),
-                panel: false,
-                transient_for: capture_parent,
-                modal: false,
-                detached: false,
-            }))
+            let bounds = window_frame_bounds(link, id)?;
+            Ok(
+                (bounds.width > 0 && bounds.height > 0).then_some(FocusWindow {
+                    id,
+                    x: bounds.x,
+                    y: bounds.y,
+                    width: bounds.width,
+                    height: bounds.height,
+                    panel: false,
+                    transient_for: capture_parent,
+                    modal: false,
+                    detached: false,
+                }),
+            )
         })();
         if let Ok(Some(window)) = item {
             result.push(window);

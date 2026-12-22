@@ -160,32 +160,21 @@ pub(super) fn start(
                             .map_err(Error::x11)?
                             .reply()
                             .map_err(Error::x11)?;
-                        let geometry = position_link
-                            .conn
-                            .get_geometry(id)
-                            .map_err(Error::x11)?
-                            .reply()
-                            .map_err(Error::x11)?;
-                        let owner_x = if _window.panel {
-                            _window.x
+                        let capture_bounds = if _window.panel {
+                            crate::platform::x11::windows::WindowCaptureBounds {
+                                capture_id: id,
+                                x: _window.x,
+                                y: _window.y,
+                                width: _window.width,
+                                height: _window.height,
+                            }
                         } else {
-                            position.dst_x.into()
+                            crate::platform::x11::windows::window_frame_bounds(&position_link, id)?
                         };
-                        let owner_y = if _window.panel {
-                            _window.y
-                        } else {
-                            position.dst_y.into()
-                        };
-                        let owner_width = if _window.panel {
-                            _window.width
-                        } else {
-                            geometry.width.into()
-                        };
-                        let owner_height = if _window.panel {
-                            _window.height
-                        } else {
-                            geometry.height.into()
-                        };
+                        let owner_x = capture_bounds.x;
+                        let owner_y = capture_bounds.y;
+                        let owner_width = capture_bounds.width;
+                        let owner_height = capture_bounds.height;
                         let (source_x, source_y, source_width, source_height) =
                             (owner_x, owner_y, owner_width, owner_height);
                         let shell_preview = system_windows
@@ -299,7 +288,7 @@ pub(super) fn start(
                             || (root_capture && native != (source_width, source_height))
                             || root_mode != root_capture
                             || current_id != id
-                            || client_size != (geometry.width, geometry.height);
+                            || client_size != (owner_width as u16, owner_height as u16);
                         // The client crops from per-frame source coordinates. Changes
                         // to atlas bounds do not require replacing its codec or EGL input.
                         if restart {
@@ -348,7 +337,7 @@ pub(super) fn start(
                             )?);
                             native = (source_width, source_height);
                             current_id = id;
-                            client_size = (geometry.width, geometry.height);
+                            client_size = (owner_width as u16, owner_height as u16);
                         }
                         let pixel_rect = |x: i32, y: i32, width: u32, height: u32| {
                             let x0 = (((x - source_x) as f64 * w as f64 / source_width as f64)
@@ -440,8 +429,16 @@ pub(super) fn start(
                                 base,
                                 MonitorRect {
                                     index: 0,
-                                    x: owner_x - i32::from(position.dst_x),
-                                    y: owner_y - i32::from(position.dst_y),
+                                    x: if _window.panel {
+                                        owner_x - i32::from(position.dst_x)
+                                    } else {
+                                        0
+                                    },
+                                    y: if _window.panel {
+                                        owner_y - i32::from(position.dst_y)
+                                    } else {
+                                        0
+                                    },
                                     width: owner_width,
                                     height: owner_height,
                                 },

@@ -109,6 +109,21 @@ internal fun checkCoincidentChildren() {
  check(childPaneOrder(1,listOf(newer,older)).map{it.id}==listOf(10L))
  check(childPaneOrder(1,listOf(older,newer.copy(x=101))).size==2)
 }
+internal fun checkPartialCompanionStackDepth() {
+ val viewer=Pose(floatArrayOf(0f,0f,0f))
+ val lower=MagnifiedWindow(10,Pose(floatArrayOf(.25f,0f,-1f)),.6f,.4f,640,480)
+ val upper=MagnifiedWindow(11,Pose(floatArrayOf(.30f,0f,-1.1f)),.6f,.4f,640,480,
+     spherical=true,mesh=MonitorMesh(.6f,.4f,floatArrayOf(.30f,0f,1.1f),8,8))
+ val upperOriginalRange=sqrt(.30f*.30f+1.1f*1.1f)
+ val (placedLower,lowerRange)=companionStackPane(lower,viewer,null)
+ val (placedUpper,upperRange)=companionStackPane(upper,viewer,lowerRange)
+ check(upperRange<lowerRange-.0029f)
+ check(abs(placedUpper.width/upperRange-upper.width/upperOriginalRange)<.00001f)
+ check(abs(placedUpper.height/upperRange-upper.height/upperOriginalRange)<.00001f)
+ check(placedUpper.mesh!=null &&
+     abs(placedUpper.mesh!!.geometryRadius/upper.mesh!!.geometryRadius-upperRange/upperOriginalRange)<.00001f)
+ check(abs(placedLower.width-lower.width)<.00001f)
+}
 internal fun checkReferenceDragFeedback() {
  check(holdCursorMap(true,true,false))
  check(!holdCursorMap(true,true,true))
@@ -169,6 +184,7 @@ internal fun checkReferenceDropBounds() {
 fun main() {
  checkReferenceDropBounds()
  checkCoincidentChildren()
+ checkPartialCompanionStackDepth()
  checkDragContinuity()
  checkReferenceDragFeedback()
  val spaced=ScreenPresentation(floatArrayOf(0f,0f,.5f,1f,.5f,0f,1f,1f),.1f,FocusRect(0f,0f,200f,100f))

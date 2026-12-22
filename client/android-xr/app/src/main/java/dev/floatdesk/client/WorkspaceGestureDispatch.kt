@@ -123,7 +123,7 @@ internal class WorkspaceGestureDispatch(
             }
             mouse.click?.let {
                 if(it.button==3) onScrollContact()
-                Log.i("Floatdesk","mouse click button=${it.button}")
+                Log.i("Floatdesk","mouse click button=${it.button} key=${it.target.spaceKey} child=${it.target.targetWindowId} owner=${it.target.captureOwnerId} uv=${it.target.paneUv}")
                 it.target.hostPoint(connection::desktopPoint)?.let {(u,v)->connection.clickPointer(it.target.monitor,u,v,it.button,it.target.targetWindowId,it.target.captureOwnerId)}
             }
         }

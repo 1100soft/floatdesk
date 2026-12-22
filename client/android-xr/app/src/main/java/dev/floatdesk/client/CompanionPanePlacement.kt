@@ -3,8 +3,29 @@ package dev.floatdesk.client
 import dev.floatdesk.client.net.DesktopWindow
 import dev.floatdesk.client.net.farFrom
 import dev.floatdesk.client.workspace.Pose
+import kotlin.math.sqrt
 
 internal data class CompanionPanePlacement(val pane:MagnifiedWindow,val far:Boolean)
+
+/** Keep each higher X11 sibling in front after desktop clearance while preserving its angular footprint. */
+internal fun companionStackPane(
+    pane:MagnifiedWindow,
+    viewer:Pose,
+    previousSiblingRange:Float?,
+    gapM:Float=.003f,
+):Pair<MagnifiedWindow,Float> {
+    val ray=FloatArray(3){pane.pose.position[it]-viewer.position[it]}
+    val range=sqrt(ray.sumOf{(it*it).toDouble()}).toFloat()
+    if(!range.isFinite() || range<.0001f)return pane to range
+    val gap=gapM.coerceAtLeast(0f)*pane.units
+    val placedRange=previousSiblingRange?.takeIf{it.isFinite()}?.let{minOf(range,it-gap)} ?: range
+    if(placedRange<=.0001f || placedRange>=range)return pane to range
+    val scale=placedRange/range
+    val position=FloatArray(3){viewer.position[it]+ray[it]*scale}
+    return pane.copy(pose=pane.pose.copy(position=position),width=pane.width*scale,
+        height=pane.height*scale,mesh=pane.mesh?.uniformlyScaled(scale),
+        layerDistanceM=placedRange/pane.units) to placedRange
+}
 
 internal fun companionPanePlacement(
     ownerKey:String,

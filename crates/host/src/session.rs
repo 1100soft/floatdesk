@@ -726,6 +726,18 @@ fn run(
                                 }
                                 let x = rect.x + (u * (rect.width - 1) as f32).round() as i32;
                                 let y = rect.y + (v * (rect.height - 1) as f32).round() as i32;
+                                tracing::info!(
+                                    owner,
+                                    window,
+                                    button,
+                                    sequence,
+                                    monitor,
+                                    u,
+                                    v,
+                                    root_x = x,
+                                    root_y = y,
+                                    "Magnified companion click requested"
+                                );
                                 match crate::platform::x11::windows::raise_owned_popup(
                                     owner, window, x, y,
                                 ) {

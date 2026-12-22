@@ -42,6 +42,12 @@ internal fun WorkspaceCompanionPanes(
             val ownerId=requestedOwner.id
             val popups=childPaneOrder(ownerId,if(submittedOwner==null)emptyList() else connection.windowCaptures.popups(ownerId))
                 .filter{p->systemInfo?.systemWindows?.none{it.id==p.id}!=false && assignedPopups.add(p.id)}
+            var priorStack by remember(ownerId){mutableStateOf(emptyList<Long>())}
+            val currentStack=popups.map{it.id}
+            if(currentStack!=priorStack){
+                Log.i("Floatdesk","companion stack owner=$ownerId bottomToTop=$currentStack")
+                SideEffect{priorStack=currentStack}
+            }
             var retainedSlots by remember {mutableStateOf(emptyList<Long?>())}
             val slots=retainedChildSlots(retainedSlots,popups.map{it.id})
             SideEffect{retainedSlots=slots}
@@ -51,6 +57,7 @@ internal fun WorkspaceCompanionPanes(
             val order=popups.map{slotById.getValue(it.id)} + slots.indices.filter{slots[it]==null}
             val siblingIndices=popups.groupBy{it.transientFor ?: ownerId}.values
                 .flatMap{siblings->siblings.mapIndexed{index,popup->popup.id to index}}.toMap()
+            val siblingRanges=mutableMapOf<Long,Float>()
             for(slot in order)key(slot){
                 val popup=byId[slots[slot]]
                 val parentId=popup?.transientFor ?: ownerId
@@ -60,7 +67,11 @@ internal fun WorkspaceCompanionPanes(
                         siblingIndices.getValue(it.id),fixedViewer,viewHalfAngles.get(),handTracking.desktopSphereRadius)
                 }
                 val far=placement?.far==true
-                val pane=placement?.pane
+                val pane=placement?.pane?.let{placed->
+                    val (stacked,range)=companionStackPane(placed,fixedViewer,siblingRanges[parentId])
+                    siblingRanges[parentId]=range
+                    stacked
+                }
                 LaunchedEffect(popup?.id,far){
                     if(popup!=null)Log.i("Floatdesk",
                         "child pane owner=$ownerId child=${popup.id} parent=$parentId far=$far detached=${popup.detached} slot=$slot")

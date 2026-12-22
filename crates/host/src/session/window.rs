@@ -239,6 +239,19 @@ pub(super) fn start(
                             if let Ok(next) =
                                 crate::platform::x11::windows::window_popups(&position_link, id)
                             {
+                                if next != popups {
+                                    let stack: Vec<_> = next
+                                        .iter()
+                                        .map(|p| {
+                                            (p.id, p.transient_for, p.x, p.y, p.width, p.height)
+                                        })
+                                        .collect();
+                                    tracing::info!(
+                                        owner = id,
+                                        ?stack,
+                                        "Updated X11 companion stack"
+                                    );
+                                }
                                 popups = next;
                             }
                             popups_at = Instant::now();

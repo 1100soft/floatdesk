@@ -1813,14 +1813,14 @@ mod tests {
         let lower = link.conn.generate_id().unwrap();
         let upper = link.conn.generate_id().unwrap();
         let menu = atom(&link, b"_NET_WM_WINDOW_TYPE_POPUP_MENU").unwrap();
-        for id in [owner, lower, upper] {
+        for (id, x, y) in [(owner, 100, 100), (lower, 100, 100), (upper, 140, 120)] {
             link.conn
                 .create_window(
                     screen.root_depth,
                     id,
                     screen.root,
-                    100,
-                    100,
+                    x,
+                    y,
                     200,
                     120,
                     0,

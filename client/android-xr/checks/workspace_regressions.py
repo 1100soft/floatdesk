@@ -10,6 +10,10 @@ source+='\n'+kotlin_body('workspace/WorkspaceModel.kt')
 source += '\n' + kotlin_body('workspace/DeskLayout.kt').replace('max(', 'kotlin.math.max(')
 source+='\n'+'\n'.join(line for line in (root/'workspace/WorkspacePlacement.kt').read_text().splitlines() if not line.startswith(('package ','import ')))
 source+='\n'+(root/'workspace/LayoutRecords.kt').read_text().split('\n',1)[1]
+workspace_source=(root/'workspace/Workspace.kt').read_text()
+monitor_placed_start=workspace_source.index('internal fun WorkspaceFile.monitorPlaced(')
+monitor_placed_end=workspace_source.index('\ninternal fun WorkspaceFile.controlPlaced(',monitor_placed_start)
+source+='\n'+workspace_source[monitor_placed_start:monitor_placed_end]
 source+='\n'+kotlin_body('PoseMath.kt')
 source+='\n'+kotlin_body('TrackingGuard.kt')+kotlin_body('WorkspaceTrackingPlacement.kt')
 code=source+'''
@@ -17,8 +21,9 @@ internal object Log { fun i(tag:String,message:String){};fun w(tag:String,messag
 internal class WorkspaceStore {
  var viewerReference:Pose?=null
  var viewerUnitsPerMeter=1f
+ var saved:WorkspaceFile?=null
  val reasons=mutableListOf<String>()
- fun save(workspace:WorkspaceFile){}
+ fun save(workspace:WorkspaceFile){saved=workspace}
  fun recordLayout(workspace:WorkspaceFile,reason:String){reasons.add(reason)}
  fun hasLayoutHistory()=reasons.isNotEmpty()
 }
@@ -198,6 +203,13 @@ fun main() {
  check(layoutOpen.copy(layoutMode=false,handMouse=false).focusMode)
 
  val old=WorkspaceFile(layoutOrigin=original.pose,layouts=mutableMapOf("Desk" to mutableListOf(original)))
+ val explicitlyScaled=original.copy(physicalWidthM=2.4f,physicalHeightM=1.6f)
+ val editStore=WorkspaceStore()
+ val edited=old.copy(layoutMode=true).monitorPlaced(0,explicitlyScaled,editStore,true)
+ check(editStore.saved===edited && edited.desktopHome===explicitlyScaled.pose)
+ val reloadedSize=edited.copy(layouts=mutableMapOf("Desk" to mutableListOf(original))).withLayoutRecords(edited.toLayoutRecords())
+ check(near(reloadedSize.layouts.getValue("Desk").single().physicalWidthM,explicitlyScaled.physicalWidthM))
+ check(near(reloadedSize.layouts.getValue("Desk").single().physicalHeightM,explicitlyScaled.physicalHeightM))
  val localOld=old.copy(referenceUnitsPerMeter=2f).inOriginFrame()
  check(localOld.layoutOrigin!!.position.contentEquals(floatArrayOf(0f,0f,0f)))
  check(localOld.layouts.getValue("Desk").single().pose.position.contentEquals(floatArrayOf(0f,0f,0f)))
@@ -339,6 +351,16 @@ fun main() {
  val resetAngles=floatArrayOf(.65f,.4f)
  val resetModern=transientFocus.resetDesktopForViewer(resetSources,resetViewer,resetAngles,1f)
  check(resetModern.toLayoutRecords().samePlacement(clear.resetDesktopAroundSeat(resetViewer,1f).toLayoutRecords()))
+ val resizedFocus=transientFocus.copy(unfocusedDesktop=explicitlyScaled)
+ val resetResized=resizedFocus.resetDesktopForViewer(resetSources,resetViewer,resetAngles,1f)
+ check(near(resetResized.layouts.getValue("Desk").single().physicalWidthM,explicitlyScaled.physicalWidthM))
+ check(near(resetResized.layouts.getValue("Desk").single().physicalHeightM,explicitlyScaled.physicalHeightM))
+ val focusRect=floatArrayOf(.45f,.45f,.55f,.55f)
+ val cappedFocus=focusDesktopRegion(original,focusRect,resetViewer,.65f,.4f,1f,true,original.pose,original)
+ val expandedFocus=focusDesktopRegion(original,focusRect,resetViewer,.65f,.4f,1f,true,original.pose,explicitlyScaled)
+ check(expandedFocus.physicalWidthM>cappedFocus.physicalWidthM)
+ check(expandedFocus.physicalWidthM*(focusRect[2]-focusRect[0])<=explicitlyScaled.physicalWidthM+.00001f)
+ check(expandedFocus.physicalHeightM*(focusRect[3]-focusRect[1])<=explicitlyScaled.physicalHeightM+.00001f)
  val legacyFocused=transientFocus.copy(unfocusedDesktop=null)
  val resetLegacy=legacyFocused.resetDesktopForViewer(resetSources,resetViewer,resetAngles,1f)
  val legacyDesktop=resetLegacy.layouts.getValue(resetLegacy.activeLayout).first()

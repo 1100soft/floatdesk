@@ -366,6 +366,7 @@ internal class DeskConnection(
     @Volatile var cursorWires=emptyMap<String,FloatArray>()
     private var lastCursorMap:dev.floatdesk.client.CursorTopology?=null
     private var lastCursorMapJson=""
+    private var lastCursorMapSummary=""
     private var cursorMapSentAt=0L
     private var cursorMapSentEpoch=-1
     fun publishCursorMap(map:dev.floatdesk.client.CursorTopology){
@@ -380,10 +381,19 @@ internal class DeskConnection(
         }
         var actual=map
         var json=actual.toCursorMapJson()
+        var coarsened=false
         while(json.toByteArray(Charsets.UTF_8).size>60000){
             val next=actual.coarsened()
             actual=if(next.patches.size<actual.patches.size)next else dev.floatdesk.client.CursorTopology()
+            coarsened=true
             json=actual.toCursorMapJson()
+        }
+        val summary=actual.patches.joinToString(";"){patch->
+            "${patch.key}:${if(patch.front)1 else 0}:${patch.source.left.toInt()},${patch.source.top.toInt()},${patch.source.right.toInt()},${patch.source.bottom.toInt()}"
+        }+"|scale=${actual.scale.first},${actual.scale.second}|coarsened=$coarsened"
+        if(summary!=lastCursorMapSummary){
+            Log.i("FloatdeskCursor","map topology epoch=${inputEpoch.get()} active=$renderingActive visible=$desktopVisible patches=${actual.patches.size} rows=$summary")
+            lastCursorMapSummary=summary
         }
         if(actual.patches.isEmpty())cursorLocation=null
         cursorTopology=actual

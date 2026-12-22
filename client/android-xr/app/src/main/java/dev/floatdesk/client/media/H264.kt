@@ -36,6 +36,8 @@ internal class MonitorDecoder(
     @Volatile private var lastPacketAt=0L
     @Volatile private var lastAccessUnitAt=0L
     @Volatile private var lastDecodedAt=0L
+    @Volatile private var lastRecoveryLogAt=0L
+    @Volatile private var lastRecoveryReason=""
     @Volatile private var compositor: VideoCompositor? = null
     private val sharpness=AtomicReference(0f)
     fun sharpening(value:Float){sharpness.set(value);compositor?.sharpen(value)}
@@ -191,7 +193,13 @@ internal class MonitorDecoder(
     }
 
     private fun recover(reason: String) {
-        if (!awaitingKey.getAndSet(true)) Log.w(TAG, "requesting IDR: $reason")
+        val now=android.os.SystemClock.elapsedRealtime()
+        val requestingKey=!awaitingKey.getAndSet(true)
+        if(requestingKey || reason!=lastRecoveryReason || now-lastRecoveryLogAt>=5_000L){
+            Log.w(TAG,"video recovery reason=$reason request_keyframe=$requestingKey ${streamProgress(now)}")
+            lastRecoveryReason=reason
+            lastRecoveryLogAt=now
+        }
         pending.clear()
         onGap()
     }

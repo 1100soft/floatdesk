@@ -43,6 +43,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
     val captureEpoch by connection.windowCaptureEpoch
     var failureToken by remember(resources){mutableIntStateOf(0)}
     var retryToken by remember(resources){mutableIntStateOf(0)}
+    var submittedLayoutRevision by remember(resources){mutableIntStateOf(-1)}
     val retryPolicy=remember(resources){dev.floatdesk.client.net.WindowCaptureRetry()}
     LaunchedEffect(failureToken,window?.id){
         if(failureToken>0 && window!=null){delay(retryPolicy.nextDelayMs());retryToken++}
@@ -363,6 +364,12 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                         regionId ?: target.id.takeIf{companionOwnerId!=null},resources.surfaceGeneration,generation,geometry,source,frame?.pts,mirrorMapping.get())
                     else null
                 submittedSurfaces.update(resources,pane,shown && resources.visible)
+                val revision=placementRevisionNow.value
+                if(topologyKey?.startsWith("shell:")==true && pane!=null && shown && resources.visible && revision!=submittedLayoutRevision){
+                    val requested=windowNow.value
+                    android.util.Log.i("FloatdeskLayout","op=submitted_panel key=$topologyKey revision=$revision surface_generation=${resources.surfaceGeneration} producer_generation=$generation requested=${requested?.width}x${requested?.height} submitted=${pane.geometry.width}x${pane.geometry.height} source=${frame?.source?.width}x${frame?.source?.height} frame=${frame?.pts}")
+                    submittedLayoutRevision=revision
+                }
             }
             if(!desktopMirror)resources.attachCapture {
                 val captureAperture=paneCaptureAperture(target,baseCanvas,sphericalFit,childAperture)

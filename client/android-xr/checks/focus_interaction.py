@@ -124,6 +124,30 @@ internal fun checkPartialCompanionStackDepth() {
      abs(placedUpper.mesh!!.geometryRadius/upper.mesh!!.geometryRadius-upperRange/upperOriginalRange)<.00001f)
  check(abs(placedLower.width-lower.width)<.00001f)
 }
+internal fun checkNestedCompanionFitUsesRootDepth() {
+ val viewer=Pose()
+ val root=magnifiedWindow(70,1200,800,viewer,.7f,.5f,1f,false,layerDistanceM=ViewLayers.MagnifierDistanceM)
+ val rootSubmission=SubmittedPane("root",70,null,1,1,root,
+     FocusRect(0f,0f,1200f,800f))
+ val firstPopup=DesktopWindow(71,1100,250,300,300,transientFor=70)
+ val first=companionPanePlacement("root",rootSubmission,rootSubmission,firstPopup,0,viewer,
+     floatArrayOf(.45f,.35f),null)!!.pane
+ val firstSource=DesktopWindow(71,firstPopup.x,firstPopup.y,firstPopup.width,firstPopup.height)
+ val firstSubmission=SubmittedPane("menu:71:root",70,71,1,1,first,
+     FocusRect(firstPopup.x.toFloat(),firstPopup.y.toFloat(),(firstPopup.x+firstPopup.width).toFloat(),
+         (firstPopup.y+firstPopup.height).toFloat()))
+ val secondPopup=DesktopWindow(72,1380,260,260,180,transientFor=71)
+ val seed=stickyMagnifier(first,firstSource,secondPopup,viewer)
+ val parentFit=foregroundMagnifierPopup(first,seed,viewer,null)
+ val rootFit=companionPanePlacement("root",rootSubmission,firstSubmission,secondPopup,0,viewer,
+     floatArrayOf(.45f,.35f),null)!!.pane
+ val parentRange=distance(parentFit.pose.position,viewer.position)
+ val rootRange=distance(rootFit.pose.position,viewer.position)
+ val seedRange=distance(seed.pose.position,viewer.position)
+ check(rootRange>parentRange+.005f)
+ check(abs(rootFit.width/rootRange-seed.width/seedRange)<.00001f)
+ check(abs(rootFit.height/rootRange-seed.height/seedRange)<.00001f)
+}
 internal fun checkReferenceDragFeedback() {
  check(holdCursorMap(true,true,false))
  check(!holdCursorMap(true,true,true))
@@ -185,6 +209,7 @@ fun main() {
  checkReferenceDropBounds()
  checkCoincidentChildren()
  checkPartialCompanionStackDepth()
+ checkNestedCompanionFitUsesRootDepth()
  checkDragContinuity()
  checkReferenceDragFeedback()
  val spaced=ScreenPresentation(floatArrayOf(0f,0f,.5f,1f,.5f,0f,1f,1f),.1f,FocusRect(0f,0f,200f,100f))

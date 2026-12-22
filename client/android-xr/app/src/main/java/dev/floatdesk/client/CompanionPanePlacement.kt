@@ -46,5 +46,7 @@ internal fun companionPanePlacement(
     val far=!ownerKey.startsWith("system:") && (popup.detached || popup.farFrom(source))
     val sticky=stickyMagnifier(parentPane,source,popup,viewer,siblingIndex,
         viewHalfAngles=viewHalfAngles.takeIf{far},center=owner?.geometry?.takeIf{far})
-    return CompanionPanePlacement(foregroundMagnifierPopup(parentPane,sticky,viewer,desktopRadius),far)
+    // Position the child next to its direct parent, but fit each nested level against the
+    // root pane. Re-fitting against the previous submenu pulls every level closer to the eye.
+    return CompanionPanePlacement(foregroundMagnifierPopup(owner?.geometry ?: parentPane,sticky,viewer,desktopRadius),far)
 }

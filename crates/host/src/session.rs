@@ -145,6 +145,8 @@ struct Shared {
     stream_active: [AtomicBool; 6],
     stream_ssrc: [AtomicU32; 6],
     stream_progress: [AtomicU64; 6],
+    last_capture_ns: [AtomicU64; 6],
+    last_capture_generation: [AtomicU64; 6],
 }
 
 pub fn serve(opts: ServeOpts) -> Result<()> {
@@ -358,6 +360,12 @@ type DisplayWorker = (
     u32,
     thread::JoinHandle<(MonitorPool, Result<()>)>,
 );
+#[derive(PartialEq)]
+struct CursorMapShape {
+    peer: SocketAddr,
+    scale: [i32; 2],
+    surfaces: Vec<(String, [i32; 4])>,
+}
 
 fn run(
     initial: &[MonitorRect],
@@ -417,6 +425,8 @@ fn run(
         stream_active: std::array::from_fn(|_| AtomicBool::new(true)),
         stream_ssrc: std::array::from_fn(|_| AtomicU32::new(0)),
         stream_progress: std::array::from_fn(|_| AtomicU64::new(0)),
+        last_capture_ns: std::array::from_fn(|_| AtomicU64::new(0)),
+        last_capture_generation: std::array::from_fn(|_| AtomicU64::new(0)),
     });
     let _window_worker = opts.listen.port().checked_add(2).and_then(|port| {
         window::start(
@@ -500,6 +510,7 @@ fn run(
     let mut window_action_sequence = std::collections::HashMap::<(SocketAddr, u32), u32>::new();
     let mut last_cursor_claim: Option<(SocketAddr, u64)> = None;
     let mut last_cursor_map: Option<(SocketAddr, u64)> = None;
+    let mut last_cursor_map_shape: Option<CursorMapShape> = None;
     let mut last_gaze_focus: Option<(SocketAddr, u32)> = None;
     let mut replies: std::collections::VecDeque<(SocketAddr, u32, Vec<u8>)> =
         std::collections::VecDeque::new();
@@ -637,6 +648,32 @@ fn run(
                                         if surfaces.iter().all(|s| s.valid())
                                             && scale.iter().all(|s| s.is_finite() && *s > 0.0)
                                         {
+                                            let shape = CursorMapShape {
+                                                peer: from,
+                                                scale: scale.map(|v| (v * 1000.0).round() as i32),
+                                                surfaces: surfaces
+                                                    .iter()
+                                                    .map(|surface| {
+                                                        (
+                                                            surface.key.clone(),
+                                                            surface
+                                                                .source
+                                                                .map(|v| v.round() as i32),
+                                                        )
+                                                    })
+                                                    .collect(),
+                                            };
+                                            if last_cursor_map_shape.as_ref() != Some(&shape) {
+                                                tracing::info!(
+                                                    %from,
+                                                    sequence,
+                                                    scale = ?scale,
+                                                    surfaces = shape.surfaces.len(),
+                                                    topology = ?shape.surfaces,
+                                                    "Accepted physical cursor map topology"
+                                                );
+                                                last_cursor_map_shape = Some(shape);
+                                            }
                                             *shared
                                                 .cursor_map
                                                 .lock()
@@ -1289,6 +1326,12 @@ fn run(
                 skipped,
                 bytes,
                 repairs = shared.repaired.load(Ordering::Relaxed),
+                monitor_capture = ?(0..6).map(|index| {
+                    let at = shared.last_capture_ns[index].load(Ordering::Relaxed);
+                    let generation = shared.last_capture_generation[index].load(Ordering::Relaxed);
+                    let age_ms = (at != 0).then(|| monotonic_ns().saturating_sub(at) / 1_000_000);
+                    (index, age_ms, generation, shared.stream_active[index].load(Ordering::Relaxed))
+                }).collect::<Vec<_>>(),
                 "session"
             );
             last_stats = Instant::now();

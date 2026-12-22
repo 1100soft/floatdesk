@@ -478,7 +478,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,activityResumed
                     deskSpace.get()?.let { parent ->
                         guideRenderer?.update(parent,emptyList())
                         guideRenderer?.updateRays(parent,emptyMap(),1f,true)
-                        guideRenderer?.updateLayoutOrigin(parent,null,handTracking.unitsPerMeter){}
+                        guideRenderer?.updateLayoutOrigin(parent,null,handTracking.unitsPerMeter,
+                            submitSurface=connection::tryAuxiliarySurfaceUpdate){}
                     }
                     toolbarUi.highlight.value=null
                 }
@@ -630,6 +631,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,activityResumed
                 eyePermission.launch("android.permission.EYE_TRACKING_FINE")
             }
             originInteraction.update(root,guideRenderer,handTracking,reliable,desktopGuideRange,
+                submitSurface=connection::tryAuxiliarySurfaceUpdate,
                 workspace={workspace},viewer=magnifierViewer::get,displaysOpen={displayControlsOpen},
                 manipulating={manipulating},inputAllowed={palmInputEpoch.allowed},
                 onMoved=::rebaseOrigin,

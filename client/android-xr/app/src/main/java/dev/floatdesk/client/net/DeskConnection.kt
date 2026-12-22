@@ -508,6 +508,8 @@ internal class DeskConnection(
         if(!main.hasCallbacks(retireVideoSurfaces))main.post(retireVideoSurfaces)
     }
     private val nativeMeshBudget=dev.floatdesk.client.NativeMeshBudget()
+    private val nativeSurfaceSubmission=dev.floatdesk.client.NativeSurfaceSubmission(videoSurfaceTransactions,
+        {submit->tryNativeMeshUpdate(submit)},{android.os.SystemClock.uptimeMillis()})
     private var nextOversizedMeshLog=0L
 
     /** Let an arriving child become visible before replacing a desktop cutout mesh. */
@@ -527,6 +529,10 @@ internal class DeskConnection(
         }
         return nativeMeshBudget.trySubmit(now,if(limitOptionalRendering)64L else 32L,uploadBytes,submit)
     }
+
+    /** Serialize non-video surfaces with the shared native mesh gate and surface settle interval. */
+    fun tryAuxiliarySurfaceUpdate(tag:dev.floatdesk.client.NativeTag,target:String,submit:()->Unit):Boolean =
+        !thermalPaused.value && nativeSurfaceSubmission.trySubmit(tag,target,submit)
 
     fun desktopPresentation(index:Int,surface:Surface):ScreenPresentation? =
         decoders[index]?.windowRenderer()?.presentedMapping(surface)

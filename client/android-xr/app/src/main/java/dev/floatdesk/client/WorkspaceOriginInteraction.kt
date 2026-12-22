@@ -17,7 +17,8 @@ internal class WorkspaceOriginInteraction {
     fun clear(){grab.clear()}
 
     fun update(root:Entity,renderer:GrabGuideRenderer?,tracking:GrabTracking,reliable:Boolean,
-               desktopRange:Float?,workspace:()->WorkspaceFile,viewer:()->Pose?,displaysOpen:()->Boolean,
+               desktopRange:Float?,submitSurface:(NativeTag,String,()->Unit)->Boolean,
+               workspace:()->WorkspaceFile,viewer:()->Pose?,displaysOpen:()->Boolean,
                manipulating:()->Boolean,inputAllowed:()->Boolean,onMoved:(Pose,Float)->Unit,
                onStarted:()->Unit,onFinished:()->Unit) {
         val units=tracking.unitsPerMeter
@@ -50,7 +51,7 @@ internal class WorkspaceOriginInteraction {
             }
             if(!grab.active)onFinished()
         }
-        renderer?.updateLayoutOrigin(root,guide,units,desktopRange){event->
+        renderer?.updateLayoutOrigin(root,guide,units,desktopRange,submitSurface){event->
             val side=event.pointerType.toString()
             when(event.action){
                 InputEvent.Action.DOWN->{

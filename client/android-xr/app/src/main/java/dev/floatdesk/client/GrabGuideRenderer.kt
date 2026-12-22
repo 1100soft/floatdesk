@@ -32,20 +32,30 @@ internal class GrabGuideRenderer private constructor(
     private var originSphere:SurfaceEntity?=null
     private val worldAxes=WorldLayoutAxes(session)
 
-    fun updateLayoutOrigin(parent:Entity,guide:LayoutOriginGuide?,units:Float,desktopRange:Float?=null,onInput:(androidx.xr.scenecore.InputEvent)->Unit) {
+    fun updateLayoutOrigin(parent:Entity,guide:LayoutOriginGuide?,units:Float,desktopRange:Float?=null,
+                           submitSurface:(NativeTag,String,()->Unit)->Boolean,onInput:(androidx.xr.scenecore.InputEvent)->Unit) {
         if(closed)return
         val hitGuide=guide?.foreground(desktopRange,units)
-        worldAxes.update(parent,hitGuide)
         if(hitGuide==null || guide==null){
+            worldAxes.update(parent,null,submitSurface)
             originCollider?.let{state(it).enabled(false)}
             originSphere?.let{state(it).enabled(false)}
             return
         }
-        val sphere=originSphere ?: createOriginSphere().also{originSphere=it}
-        val collider=originCollider ?: NativeJournal.native(NativeTag("guides"),"create","target=origin-collider"){SurfaceEntity.create(session,shape=SurfaceEntity.Shape.Quad(androidx.xr.runtime.math.FloatSize2d(1f,1f)),
-            parent=null,superSampling=SurfaceEntity.SuperSampling.NONE,mediaBlendingMode=SurfaceEntity.MediaBlendingMode.TRANSPARENT)}.also{
-            NativeJournal.native(NativeTag("guides"),"collider-attach","target=origin-collider"){check(it.addComponent(NativeMonitorInput.create(session,onInput)))}
-            originCollider=it
+        val sphere=originSphere ?: run {
+            var created:SurfaceEntity?=null
+            if(!submitSurface(NativeTag("guides"),"origin-sphere"){created=createOriginSphere()})return
+            created.also{originSphere=it} ?: return
+        }
+        val collider=originCollider ?: run {
+            var created:SurfaceEntity?=null
+            if(!submitSurface(NativeTag("guides"),"origin-collider"){
+                val entity=NativeJournal.native(NativeTag("guides"),"create","target=origin-collider"){SurfaceEntity.create(session,shape=SurfaceEntity.Shape.Quad(androidx.xr.runtime.math.FloatSize2d(1f,1f)),
+                    parent=null,superSampling=SurfaceEntity.SuperSampling.NONE,mediaBlendingMode=SurfaceEntity.MediaBlendingMode.TRANSPARENT)}
+                NativeJournal.native(NativeTag("guides"),"collider-attach","target=origin-collider"){check(entity.addComponent(NativeMonitorInput.create(session,onInput)))}
+                created=entity
+            })return
+            created.also{originCollider=it} ?: return
         }
         val normal=vector(guide.viewer.position)-vector(hitGuide.near)
         val q=facingMagnifierRotation(hitGuide.near,guide.viewer,guide.rotation)
@@ -63,6 +73,7 @@ internal class GrabGuideRenderer private constructor(
             scale(Vector3(hitGuide.gripRadius*2.65f,hitGuide.gripRadius*2.65f,1f))
             enabled(true)
         }
+        worldAxes.update(parent,hitGuide,submitSurface)
     }
 
     @OptIn(androidx.xr.scenecore.ExperimentalSurfaceEntityPixelDimensionsApi::class)

@@ -10,6 +10,8 @@ import androidx.xr.compose.subspace.layout.SpatialInputEvent
 import dev.floatdesk.client.workspace.MonitorPlacement
 import dev.floatdesk.client.workspace.Pose
 
+private const val TWO_HAND_PINCH_RELEASE_GRACE_MS = 120L
+
 internal class GrabTracking {
     val points = mutableMapOf<String, FloatArray>()
     val pinched = mutableSetOf<String>()
@@ -91,6 +93,12 @@ internal class TwoHandState {
             if(listOf("LEFT","RIGHT").all {it in tracking.pinched}) {
                 Log.i("FloatdeskGrab","native release ignored reason=pinches-still-closed action=${event.action} " +
                     "side=$side eventTime=${event.timestamp} sampleAt=${tracking.nowMs} engaged=$engaged")
+                return null
+            }
+            if(event.action==InputEvent.Action.UP && engaged) {
+                if(openSince==null)openSince=tracking.nowMs
+                Log.i("FloatdeskGrab","native release deferred reason=two-hand-pinch-grace side=$side " +
+                    "eventTime=${event.timestamp} sampleAt=${tracking.nowMs} graceMs=$TWO_HAND_PINCH_RELEASE_GRACE_MS")
                 return null
             }
             val result = if (engaged) last else null
@@ -201,7 +209,8 @@ internal class TwoHandState {
         if (tracking.nowMs - began >= 100 && required.any { it !in tracking.pinched }) {
             val opened = openSince
             if (opened == null) openSince = tracking.nowMs
-            else if (tracking.nowMs - opened >= 40) cancel("pinch-opened-sides=${required.filter{it !in tracking.pinched}.sorted()}")
+            else if (tracking.nowMs - opened >= TWO_HAND_PINCH_RELEASE_GRACE_MS)
+                cancel("pinch-opened-sides=${required.filter{it !in tracking.pinched}.sorted()} graceMs=$TWO_HAND_PINCH_RELEASE_GRACE_MS")
             return null
         }
         openSince = null

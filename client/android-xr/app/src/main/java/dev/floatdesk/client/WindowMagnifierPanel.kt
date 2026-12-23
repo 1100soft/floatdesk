@@ -497,7 +497,14 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                     if(resources.free.engaged && resources.moving){
                         resources.drag.clear();resources.dragHandSide=null;resources.dragSide=null;resources.moving=false
                     }
-                    resources.free.advance(targetFrame,tracking).placement?.let { next ->
+                    val update=resources.free.advance(targetFrame,tracking)
+                    if(update.wasEngaged && !update.engaged){
+                        // Commit the exact last frame the wearer saw. The controller's
+                        // raw placement has not passed through retained-sphere fitting.
+                        resources.freePlaced=true
+                        resources.pending=resources.rendered ?: active
+                        resources.dragged=true
+                    }else update.placement?.let { next ->
                         resources.freePlaced=true
                         resources.pending=applyTwoHandPlacement(active,next)
                         resources.dragged=true
@@ -549,7 +556,13 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 // Transient panes follow their parent by pose only. Their submitted
                 // canvas and aperture stay intact until capture dimensions change.
                 resources.applyPlacementRevision(placementRevisionNow.value)
-                val current=(resources.pending ?: windowNow.value)?.let(::surfaceMode) ?: continue
+                // While a pair is held, a brief missing pinch sample must not redraw
+                // the authored window underneath the still-visible manipulation.
+                val authoredNow=windowNow.value
+                val retainedNow=resources.rendered?.takeIf{
+                    it.id==authoredNow?.id && (resources.free.busy || resources.freePlaced)
+                }
+                val current=(resources.pending ?: retainedNow ?: authoredNow)?.let(::surfaceMode) ?: continue
                 resources.pending=null
                 val projectionEye=if(resources.moving || resources.resizing || resources.free.engaged || freeJustReleased)head else placementViewerNow.value ?: head
                 val frame=if(projectFrame)magnifierFrame(current,prior,projectionEye,units(),false)else projectPaneAtPlacement(current,prior,projectionEye,false)

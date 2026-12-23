@@ -97,10 +97,16 @@ internal class GrabGuideRenderer private constructor(
 
     private fun newGroup(edgeCount: Int): Group {
         NativeJournal.record(NativeTag("guides"),"create","target=guide-group parts=${edgeCount+2}")
-        val root = Entity.create(session, name = "Floatdesk grab guide")
+        val root=NativeJournal.native(NativeTag("guides"),"create","target=guide-group-root") {
+            Entity.create(session,name="Floatdesk grab guide")
+        }
         // The outline and pinch markers share the same retained model pool.
         val indices = List(edgeCount) { 0 } + listOf(2,3)
-        val parts = indices.map { GltfModelEntity.create(session, models[it], parent = root) }
+        val parts=indices.mapIndexed{index,model->
+            NativeJournal.native(NativeTag("guides"),"create","target=guide-group-part index=$index model=$model") {
+                GltfModelEntity.create(session,models[model],parent=root)
+            }
+        }
         return Group(root, parts)
     }
 

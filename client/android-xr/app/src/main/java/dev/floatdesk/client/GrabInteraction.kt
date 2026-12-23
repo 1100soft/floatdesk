@@ -231,7 +231,7 @@ internal class TwoHandState {
             current.pose.rotation, original.physicalWidthM, original.physicalHeightM, current)
         if(tracking.nowMs-lastAdvanceTraceAt>=250L){
             lastAdvanceTraceAt=tracking.nowMs
-            val scale=tracking.unitsPerMeter*1000f
+            val scale=1000f/tracking.unitsPerMeter.coerceAtLeast(.0001f)
             Log.i("FloatdeskGrab","pair advance sampleAt=${tracking.nowMs} " +
                 "leftDeltaMm=${distance(startLeft,stableLeft)*scale} rightDeltaMm=${distance(startRight,stableRight)*scale} " +
                 "handSpanMm=${distance(stableLeft,stableRight)*scale} " +

@@ -5,6 +5,7 @@ internal class VideoSurfaceTransactions {
     companion object {
         const val PresentationTimeoutMs=1500L
         const val SettleMs=300L
+        const val ModelAllocationIntervalMs=80L
 
         fun needsPresentationTicket(replaceCanvas:Boolean,hasPresented:Boolean)=replaceCanvas || !hasPresented
     }
@@ -49,9 +50,9 @@ internal class VideoSurfaceTransactions {
     }
 
     @Synchronized
-    fun release(ticket:Long,now:Long) {
+    fun release(ticket:Long,now:Long,settleMs:Long=SettleMs) {
         if(active!=ticket)return
         active=null
-        readyAt=now+SettleMs
+        readyAt=now+settleMs
     }
 }

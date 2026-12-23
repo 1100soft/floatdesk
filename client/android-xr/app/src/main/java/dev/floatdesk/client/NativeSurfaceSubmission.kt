@@ -8,7 +8,7 @@ internal class NativeSurfaceSubmission(
 ) {
     private val queued=mutableSetOf<Pair<String,String>>()
 
-    fun trySubmit(tag:NativeTag,target:String,submit:()->Unit):Boolean {
+    fun trySubmit(tag:NativeTag,target:String,submit:()->Unit,settleMs:Long=VideoSurfaceTransactions.SettleMs):Boolean {
         val key=tag.pane to target
         val ticket=transactions.acquire(now())
         if(ticket==null){queue(tag,target,key);return false}
@@ -25,8 +25,8 @@ internal class NativeSurfaceSubmission(
         } finally {
             if(submitted){
                 val completedAt=now()
-                transactions.release(ticket,completedAt)
-                NativeJournal.record(tag,"settled","ticket=$ticket target=$target reason=auxiliary settle_ms=${VideoSurfaceTransactions.SettleMs}")
+                transactions.release(ticket,completedAt,settleMs)
+                NativeJournal.record(tag,"settled","ticket=$ticket target=$target reason=auxiliary settle_ms=$settleMs")
             }else transactions.cancelBeforeSubmission(ticket)
         }
     }

@@ -534,6 +534,11 @@ internal class DeskConnection(
     fun tryAuxiliarySurfaceUpdate(tag:dev.floatdesk.client.NativeTag,target:String,submit:()->Unit):Boolean =
         !thermalPaused.value && nativeSurfaceSubmission.trySubmit(tag,target,submit)
 
+    /** Pace guide-model allocations through the same gate as surfaces without extending their current 80 ms cadence. */
+    fun tryAuxiliaryModelUpdate(tag:dev.floatdesk.client.NativeTag,target:String,submit:()->Unit):Boolean =
+        !thermalPaused.value && nativeSurfaceSubmission.trySubmit(tag,target,submit,
+            dev.floatdesk.client.VideoSurfaceTransactions.ModelAllocationIntervalMs)
+
     fun desktopPresentation(index:Int,surface:Surface):ScreenPresentation? =
         decoders[index]?.windowRenderer()?.presentedMapping(surface)
 

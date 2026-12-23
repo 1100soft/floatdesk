@@ -31,7 +31,6 @@ internal class GrabGuideRenderer private constructor(
     private val deferredBeamAllocations=mutableSetOf<String>()
     private var lastAimRaySides:Set<String>?=null
     private var lastAimRayTraceAt=0L
-    private var nextModelAllocationAt=0L
     private var grabTethersActive=false
     private var grabTethersPending=false
 
@@ -102,29 +101,38 @@ internal class GrabGuideRenderer private constructor(
         return entity
     }
 
-    private fun newGroup(edgeCount: Int): Group {
-        NativeJournal.record(NativeTag("guides"),"create","target=guide-group parts=${edgeCount+4}")
-        val root=NativeJournal.native(NativeTag("guides"),"create","target=guide-group-root") {
-            Entity.create(session,name="Floatdesk grab guide")
-        }
-        return Group(root,mutableListOf())
+    private fun newGroup(edgeCount: Int,submitModel:(NativeTag,String,()->Unit)->Boolean):Group? {
+        var root:Entity?=null
+        if(!submitModel(NativeTag("guides"),"guide-group-root") {
+            NativeJournal.record(NativeTag("guides"),"create","target=guide-group parts=${edgeCount+4}")
+            root=NativeJournal.native(NativeTag("guides"),"create","target=guide-group-root") {
+                Entity.create(session,name="Floatdesk grab guide")
+            }
+        })return null
+        return root?.let{Group(it,mutableListOf())}
     }
 
     /** SplitEngine must settle each model material before the next model is submitted. */
-    private fun growGroup(group:Group,edgeCount:Int,now:Long){
+    private fun growGroup(group:Group,edgeCount:Int,submitModel:(NativeTag,String,()->Unit)->Boolean){
         val total=edgeCount+4
-        if(group.parts.size>=total || now<nextModelAllocationAt)return
+        if(group.parts.size>=total)return
         val index=group.parts.size
         val model=if(index<edgeCount)0 else 2+(index-edgeCount)%2
-        group.parts+=NativeJournal.native(NativeTag("guides"),"create","target=guide-group-part index=$index model=$model") {
-            GltfModelEntity.create(session,models[model],parent=group.root)
+        var created:GltfModelEntity?=null
+        if(!submitModel(NativeTag("guides"),"guide-group-part-$index"){
+            created=NativeJournal.native(NativeTag("guides"),"create","target=guide-group-part index=$index model=$model") {
+                GltfModelEntity.create(session,models[model],parent=group.root)
+            }
+        })return
+        created?.let(group.parts::add)
+        if(group.parts.size==total){
+            group.readyAt=android.os.SystemClock.uptimeMillis()+VideoSurfaceTransactions.SettleMs
         }
-        nextModelAllocationAt=now+80L
-        if(group.parts.size==total)group.readyAt=now+VideoSurfaceTransactions.SettleMs
     }
 
     fun update(parent: Entity, guides: List<GrabGuide>,desktopRange:Float?=null,
-               submitSurface:(NativeTag,String,()->Unit)->Boolean) {
+               submitSurface:(NativeTag,String,()->Unit)->Boolean,
+               submitModel:(NativeTag,String,()->Unit)->Boolean) {
         if (closed) return
         val tethers=mutableListOf<Pair<FloatArray,FloatArray>>()
         val now=android.os.SystemClock.uptimeMillis()
@@ -140,11 +148,12 @@ internal class GrabGuideRenderer private constructor(
                 val b = guide.outline[(from + 1) % guide.outline.size]
                 FloatArray(3) { axis -> a[axis] + (b[axis] - a[axis]) * (fraction - from) }
             }
-            val group = groups.getOrNull(index) ?: newGroup(edgeCount).also { groups.add(it) }
-            group.root.parent = parent
-            growGroup(group,edgeCount,now)
-            if(group.parts.size<edgeCount+4 || now<group.readyAt){group.root.setEnabled(false);allGuidesReady=false;continue}
-            group.root.setEnabled(true)
+            val group = groups.getOrNull(index) ?: newGroup(edgeCount,submitModel)?.also { groups.add(it) }
+            if(group==null){allGuidesReady=false;continue}
+            state(group.root).parent(parent)
+            growGroup(group,edgeCount,submitModel)
+            if(group.parts.size<edgeCount+4 || now<group.readyAt){state(group.root).enabled(false);allGuidesReady=false;continue}
+            state(group.root).enabled(true)
             val unit = guide.unitsPerMeter
             for (edge in 0 until edgeCount) beam(group.parts[edge], outline[edge], outline[(edge + 1) % edgeCount], 0.0025f * unit)
             for (hand in 0..1) {
@@ -155,7 +164,7 @@ internal class GrabGuideRenderer private constructor(
                 point(group.parts[edgeCount+2+hand],contact,.006f*unit)
             }
         }
-        for (index in guides.size until groups.size) groups[index].root.setEnabled(false)
+        for (index in guides.size until groups.size) state(groups[index].root).enabled(false)
         val unit=guides.firstOrNull()?.unitsPerMeter ?: 1f
         val beamPairReady=(0..1).all{side->aimBeams[side]?.let{(beamReadyAt[it]?:0L)<=now}==true}
         grabTethersActive=tethers.isNotEmpty() && allGuidesReady && beamPairReady
@@ -191,7 +200,6 @@ internal class GrabGuideRenderer private constructor(
         // Keep a newly-created beam unattached until its material has settled.
         val readyAt=android.os.SystemClock.uptimeMillis()+VideoSurfaceTransactions.SettleMs
         beamReadyAt[entity]=readyAt
-        nextModelAllocationAt=maxOf(nextModelAllocationAt,readyAt)
         NativeJournal.record(NativeTag("guides"),"surface-settle","target=$target ready_at=$readyAt")
         return entity
     }

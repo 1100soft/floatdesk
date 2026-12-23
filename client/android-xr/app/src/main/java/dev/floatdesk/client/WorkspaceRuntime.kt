@@ -476,7 +476,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,activityResumed
                     grabs.values.forEach { it.cancel() }
                     pointerControl.clear(resetAiming=true);palmInteraction.panel=null;holdingFist=false;followLock=null
                     deskSpace.get()?.let { parent ->
-                        guideRenderer?.update(parent,emptyList(),submitSurface=connection::tryAuxiliarySurfaceUpdate)
+                        guideRenderer?.update(parent,emptyList(),submitSurface=connection::tryAuxiliarySurfaceUpdate,
+                            submitModel=connection::tryAuxiliaryModelUpdate)
                         guideRenderer?.updateRays(parent,emptyMap(),1f,true,connection::tryAuxiliarySurfaceUpdate)
                         guideRenderer?.updateLayoutOrigin(parent,null,handTracking.unitsPerMeter,
                             submitSurface=connection::tryAuxiliarySurfaceUpdate){}
@@ -764,7 +765,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,activityResumed
                     val guides=grabs.mapNotNull { (index,grab) -> workspace.monitorAt(index)?.let {
                         grab.displayGuide(TwoHandTargetFrame("desktop:$index",it,pointerControl.meshes[index]))
                     } ?: previews[index] } + handTracking.paneGuides.values
-                    renderer.update(root,guides,handTracking.desktopSphereRadius,connection::tryAuxiliarySurfaceUpdate)
+                    renderer.update(root,guides,handTracking.desktopSphereRadius,connection::tryAuxiliarySurfaceUpdate,
+                        connection::tryAuxiliaryModelUpdate)
                     val location=connection.cursorLocation
                     if(location!=null && location!=lastCursorTrace){
                         val now=handTracking.nowMs

@@ -20,3 +20,10 @@ internal fun retainedPaneAperture(
         else centerPaneSphere(requested.pose,sphere,viewer)
     return requested.copy(pose=pose,width=width,height=height,mesh=sphere.forSphericalAperture(width,height))
 }
+
+/** Convert one submitted pane frame into the retained canvas frame used by both video and input. */
+internal fun retainedPaneCanvasFrame(pane:MagnifiedWindow,presentationScale:Float):MagnifiedWindow {
+    val scale=presentationScale.takeIf{it.isFinite() && it>0f} ?: 1f
+    return pane.copy(width=pane.width/scale,height=pane.height/scale,
+        mesh=pane.mesh?.uniformlyScaled(1f/scale))
+}

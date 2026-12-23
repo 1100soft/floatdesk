@@ -560,7 +560,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 // the authored window underneath the still-visible manipulation.
                 val authoredNow=windowNow.value
                 val retainedNow=resources.rendered?.takeIf{
-                    it.id==authoredNow?.id && (resources.free.busy || resources.freePlaced)
+                    it.id==authoredNow?.id && resources.free.busy
                 }
                 val current=(resources.pending ?: retainedNow ?: authoredNow)?.let(::surfaceMode) ?: continue
                 resources.pending=null
@@ -568,11 +568,6 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 val frame=if(projectFrame)magnifierFrame(current,prior,projectionEye,units(),false)else projectPaneAtPlacement(current,prior,projectionEye,false)
                 val presented=fitForeground(frame,projectionEye,prior)
                 val previousPresentationScale=resources.presentationScale.coerceAtLeast(.0001f)
-                val localPresented=presented.copy(
-                    width=presented.width/previousPresentationScale,
-                    height=presented.height/previousPresentationScale,
-                    mesh=presented.mesh?.uniformlyScaled(1f/previousPresentationScale),
-                )
                 val nativeSphere=baseCanvas?.mesh ?: target.mesh?.takeUnless{it.planar}
                 val layerScale=when{
                     nativeSphere!=null && (resources.freePlaced || childAperture || foregroundOwnerKey!=null || foregroundBelowNow.value.isNotEmpty())->
@@ -581,8 +576,11 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                     foregroundOwnerKey!=null || foregroundBelowNow.value.isNotEmpty()->presented.width/target.width
                     else->1f
                 }
-                val sizeScale=(localPresented.width/target.width).takeIf{it.isFinite() && it>0f} ?: 1f
                 val scaleChanged=kotlin.math.abs(layerScale-resources.presentationScale)>.001f
+                val appliedScale=if(resources.resizing || !scaleChanged)resources.presentationScale else layerScale
+                val localPresented=if(nativeSphere!=null)retainedPaneCanvasFrame(presented,appliedScale)
+                    else retainedPaneCanvasFrame(presented,previousPresentationScale)
+                val sizeScale=(localPresented.width/target.width).takeIf{it.isFinite() && it>0f} ?: 1f
                 val sizeScaleChanged=kotlin.math.abs(sizeScale-resources.presentationSizeScale)>.001f
                 val nativeSizeChange=nativeSphere==null && sizeScaleChanged
                 if(!resources.resizing){
@@ -594,7 +592,6 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                     if(scaleChanged || nativeSizeChange)
                         entity.setScale(submittedScale*(layerScale*(if(nativeSphere==null)sizeScale else 1f)))
                 }
-                val appliedScale=resources.presentationScale
                 val placedSphere=resources.presentedSphere ?: nativeSphere
                 val actualPose=when{
                     placedSphere==null->presented.pose
@@ -647,7 +644,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                         "poseChanged=$poseChanged scaleChanged=$scaleChanged sizeChanged=$sizeChanged apply=${poseChanged || scaleChanged || sizeChanged}")
                 }
                 updateStreamFrame(localPresented)
-                if(sphericalFit && sizeChanged){
+                if(sphericalFit && (sizeChanged || scaleChanged)){
                     val inputMesh=localPresented.mesh ?: target.mesh
                     if(inputMesh!=null)resources.updateRetainedCollider(true,inputMesh,localPresented.width,localPresented.height)
                 }

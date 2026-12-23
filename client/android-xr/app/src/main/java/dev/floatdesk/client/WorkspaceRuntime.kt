@@ -161,7 +161,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,activityResumed
     val focusGestures=remember {FocusGestures {pinchSettings.value}}
     val following = workspace.followRequested(latchedFollow,holdingFist,suppressFist)
 
-    val grabs = remember { mutableMapOf<Int, TwoHandState>() }
+    val grabs = remember { mutableMapOf<Int, TwoHandManipulation>() }
     val originInteraction=remember{WorkspaceOriginInteraction()}
     DisposableEffect(session) {
         session?.scene?.panelClippingConfig=androidx.xr.scenecore.PanelClippingConfig(isDepthTestEnabled=false)
@@ -761,7 +761,9 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,activityResumed
             }
             guideRenderer?.let { renderer ->
                 runCatching {
-                    val guides=grabs.mapNotNull { (index,grab) -> workspace.monitorAt(index)?.let {grab.displayGuide(it,pointerControl.meshes[index])} ?: previews[index] } + handTracking.paneGuides.values
+                    val guides=grabs.mapNotNull { (index,grab) -> workspace.monitorAt(index)?.let {
+                        grab.displayGuide(TwoHandTargetFrame("desktop:$index",it,pointerControl.meshes[index]))
+                    } ?: previews[index] } + handTracking.paneGuides.values
                     renderer.update(root,guides,handTracking.desktopSphereRadius)
                     val location=connection.cursorLocation
                     if(location!=null && location!=lastCursorTrace){

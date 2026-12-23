@@ -90,7 +90,7 @@ internal fun DeskContent(
     displayControlsPose:Pose,
     onCloseDisplays:()->Unit,
     onAddFixed:()->Unit,
-    grabs: MutableMap<Int, TwoHandState>,
+    grabs: MutableMap<Int, TwoHandManipulation>,
     handTracking: GrabTracking,
     submittedSurfaces: SubmittedSurfaces,
     pointerControl: PointerControl,
@@ -208,7 +208,7 @@ internal fun DeskContent(
     layout.forEachIndexed { index, placement ->
         if(!placement.hasUsableGeometry(workspace.workspaceSeat(workspace.referenceUnitsPerMeter ?: handTracking.unitsPerMeter) ?: Pose(),workspace.referenceUnitsPerMeter ?: handTracking.unitsPerMeter))return@forEachIndexed
         androidx.compose.runtime.key(placement.hostSourceId,placement.pixelWidth,placement.pixelHeight) {
-        val hands = remember(index) { grabs.getOrPut(index) { TwoHandState() } }
+        val hands = remember(index) { grabs.getOrPut(index) { TwoHandManipulation() } }
         var nativeResize by remember(index) { mutableStateOf(false) }
         var nativeMove by remember(index) { mutableStateOf(false) }
         var nativeGestureAt by remember(index) {mutableStateOf(0L)}
@@ -476,7 +476,9 @@ internal fun DeskContent(
                         // Every event reaches the two-hand state so a second hand can take over a one-hand drag.
                         // The native listener supplies a surface-validated local contact from the
                         // raw perception-space hit; do not localize it again through ActivitySpace.
-                        val next = hands.onEvent(event, existing, pixelDensity, handTracking, warp.mesh)
+                        val next = hands.onEvent(
+                            TwoHandTargetFrame("desktop:$index",existing,warp.mesh),event,pixelDensity,handTracking,
+                        ).placement
                         if (hands.blocksNative) nativeResize = false
                         if(hands.engaged){
                             angularHand=null;angularPending=null;angularDrag.clear();nativeMove=false

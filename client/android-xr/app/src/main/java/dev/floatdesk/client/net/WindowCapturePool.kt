@@ -127,23 +127,23 @@ internal class WindowCapturePool @JvmOverloads constructor(private val connectio
         },ink={member.ink},crop={member.crop},presented={member.presentedFrame=member.candidateFrame;if((member.regionId==null || member.crop?.let{it.right>it.left && it.bottom>it.top}==true) && member.shown.compareAndSet(false,true))main.post{if(!retired && member in members.values)member.ready()}})})}
         fun close(){stream?.close();video.close()}
     }
-    internal class Lease(private val shapeAction:((()->Unit)->Boolean),private val updateAction:(Float,Float,Boolean,Float)->Unit,private val closeAction:()->Unit,private val overlayAction:(VideoAim)->Unit,private val lastFrame:()->PresentedFrame?):AutoCloseable{
+    internal class Lease(private val shapeAction:((()->Unit)->Boolean),private val updateAction:(Float,Float,Boolean,Float,Pair<Float,Float>?)->Unit,private val closeAction:()->Unit,private val overlayAction:(VideoAim)->Unit,private val lastFrame:()->PresentedFrame?):AutoCloseable{
         private var closed=false
         fun tryShapeUpdate(update:()->Unit)=!closed && shapeAction(update)
         fun presentedFrame()=lastFrame()
         fun overlay(value:VideoAim){if(!closed)overlayAction(value)}
-        fun update(padX:Float,padY:Float,pinned:Boolean,aspect:Float){if(!closed)updateAction(padX,padY,pinned,aspect)}
+        fun update(padX:Float,padY:Float,pinned:Boolean,aspect:Float,aperture:Pair<Float,Float>?=null){if(!closed)updateAction(padX,padY,pinned,aspect,aperture)}
         override fun close(){if(!closed){closed=true;closeAction()}}
     }
     @JvmOverloads fun attach(id:Long,surface:Surface,onReady:()->Unit,onError:(String)->Unit,output:WindowDestination?=null,regionId:Long?=null,previewBounds:DesktopWindow?=null,transparentFit:Boolean=false,aperture:Pair<Float,Float>?=null,expectedRegionSize:Pair<Int,Int>?=null):Lease{
         val source=sources.getOrPut(id){Source(id)};val key=Any()
         source.outputSize().let{output?.size?.invoke(it.first,it.second)}
         val member=Member(VideoMirror(surface,aspect=if(aperture==null)0f else 1f,transparentFit=transparentFit,aperture=aperture),onReady,onError,output,regionId,previewBounds,expectedRegionSize);source.members[key]=member;source.update()
-        return Lease(source.video::tryShapeUpdate,{x,y,pin,aspect->
+        return Lease(source.video::tryShapeUpdate,{x,y,pin,aspect,aperture->
             val prior=member.mirror
             if(kotlin.math.abs(prior.padX-x)>.0001f || kotlin.math.abs(prior.padY-y)>.0001f ||
-                prior.pinned!=pin || kotlin.math.abs(prior.aspect-aspect)>.0001f){
-                member.mirror=prior.copy(padX=x,padY=y,pinned=pin,aspect=aspect)
+                prior.pinned!=pin || kotlin.math.abs(prior.aspect-aspect)>.0001f || prior.aperture!=aperture){
+                member.mirror=prior.copy(padX=x,padY=y,pinned=pin,aspect=aspect,aperture=aperture)
                 source.update()
             }
         },{

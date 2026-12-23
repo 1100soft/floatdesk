@@ -58,6 +58,10 @@ internal fun retainedPaneCanvasExtent(width: Float, height: Float, units: Float,
     return if (child) maxOf(extent * 1.5f, units * 1.25f) else extent + .01f * units
 }
 
+/** Fixed support panes keep spare transparent canvas so two-hand size changes do not replace a live surface. */
+internal fun retainedResizablePaneCanvasExtent(width:Float,height:Float,units:Float):Float =
+    maxOf(maxOf(width,height)*2f,units*1.25f)
+
 internal data class PaneCaptureAperture(val transparentFit:Boolean,val aperture:Pair<Float,Float>?)
 
 /** Give the producer the same canvas-local aperture used by the retained native pane. */
@@ -66,7 +70,8 @@ internal fun paneCaptureAperture(
     canvas:MagnifiedWindow?,
     retainedAperture:Boolean,
     child:Boolean,
+    resizable:Boolean=false,
 ):PaneCaptureAperture {
-    val aperture=if(child && canvas!=null) pane.width/canvas.width to pane.height/canvas.height else null
+    val aperture=if((child || resizable) && canvas!=null) pane.width/canvas.width to pane.height/canvas.height else null
     return PaneCaptureAperture(retainedAperture,aperture)
 }

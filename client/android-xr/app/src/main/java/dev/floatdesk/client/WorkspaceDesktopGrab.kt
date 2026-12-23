@@ -4,18 +4,19 @@ import dev.floatdesk.client.workspace.WorkspaceFile
 import dev.floatdesk.client.workspace.WorkspaceStore
 import dev.floatdesk.client.workspace.monitorPlaced
 
-internal fun advanceDesktopGrabs(enabled:Boolean,grabs:Map<Int,TwoHandState>,tracking:GrabTracking,
+internal fun advanceDesktopGrabs(enabled:Boolean,grabs:Map<Int,TwoHandManipulation>,tracking:GrabTracking,
                                  store:WorkspaceStore,workspace:()->WorkspaceFile,onWorkspace:(WorkspaceFile)->Unit,
                                  onManipulate:(Boolean)->Unit) {
     if(!enabled)return
     for((index,grab) in grabs){
-        val wasBusy=grab.busy
         val file=workspace()
         val placement=file.monitorAt(index) ?: continue
-        grab.advance(tracking,placement)?.let{
-            onWorkspace(file.monitorPlaced(index,it.copy(freePose=true),store,false))
+        val frame=TwoHandTargetFrame("desktop:$index",placement,null)
+        val update=grab.advance(frame,tracking)
+        update.placement?.let{
+            onWorkspace(file.monitorPlaced(index,committedTwoHandPlacement(it),store,false))
         }
-        if(wasBusy && !grab.busy){
+        if(update.wasBusy && !update.busy){
             onManipulate(false)
             store.save(workspace())
         }
@@ -23,7 +24,7 @@ internal fun advanceDesktopGrabs(enabled:Boolean,grabs:Map<Int,TwoHandState>,tra
 }
 
 /** Preview and acquisition use current validated native UV contacts. */
-internal fun acquireDesktopGrab(enabled:Boolean,workspace:WorkspaceFile,grabs:Map<Int,TwoHandState>,
+internal fun acquireDesktopGrab(enabled:Boolean,workspace:WorkspaceFile,grabs:Map<Int,TwoHandManipulation>,
                                 tracking:GrabTracking,meshes:Map<Int,MonitorMesh?>,
                                 hoverHands:Map<String,PointerTarget>,magnifierHands:MagnifierContacts,
                                 contactTimes:Map<String,Long?> = emptyMap(),
@@ -53,11 +54,12 @@ internal fun acquireDesktopGrab(enabled:Boolean,workspace:WorkspaceFile,grabs:Ma
     val placement=workspace.monitorAt(pairLeft.monitor) ?: return
     val grab=grabs[pairLeft.monitor] ?: return
     if(grab.engaged)return
-    val wasBusy=grab.busy
     val mesh=meshes[pairLeft.monitor]
-    for((side,hit) in listOf("LEFT" to pairLeft,"RIGHT" to pairRight))
-        grab.acquire(side,pointerSurfacePoint(hit,placement.physicalWidthM,placement.physicalHeightM,mesh),placement,tracking,mesh)
-    if(wasBusy!=grab.busy)onManipulate(grab.busy)
+    val frame=TwoHandTargetFrame("desktop:${pairLeft.monitor}",placement,mesh)
+    val contacts=listOf("LEFT" to pairLeft,"RIGHT" to pairRight).map{(side,hit)->
+        TwoHandContact(frame.key,side,pointerSurfacePoint(hit,placement.physicalWidthM,placement.physicalHeightM,mesh))
+    }
+    grab.acquire(frame,contacts,tracking)?.let{if(it.wasBusy!=it.busy)onManipulate(it.busy)}
 }
 
 internal fun desktopGrabPreviews(enabled:Boolean,workspace:WorkspaceFile,hoverHands:Map<String,PointerTarget>,

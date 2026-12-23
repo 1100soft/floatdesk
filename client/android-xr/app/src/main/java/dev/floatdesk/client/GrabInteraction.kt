@@ -70,6 +70,8 @@ internal class TwoHandState {
         needsRelease = true; released.clear(); openSince = null
     }
 
+    fun lastPlacement():MonitorPlacement?=last
+
     private fun heldSideSummary()=listOf("LEFT","RIGHT").filter{it in hands}.joinToString(",")
 
     private fun rearm(tracking: GrabTracking) {
@@ -228,7 +230,7 @@ internal class TwoHandState {
         val original = base ?: return null
         val result = placeGrabbed(hands.getValue("LEFT").local, hands.getValue("RIGHT").local,
             target(startLeft, stableLeft, worldLeft), target(startRight, stableRight, worldRight),
-            current.pose.rotation, original.physicalWidthM, original.physicalHeightM, current)
+            original.pose.rotation, original.physicalWidthM, original.physicalHeightM, current)
         if(tracking.nowMs-lastAdvanceTraceAt>=250L){
             lastAdvanceTraceAt=tracking.nowMs
             val scale=1000f/tracking.unitsPerMeter.coerceAtLeast(.0001f)

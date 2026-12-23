@@ -18,7 +18,7 @@ internal class GrabGuideRenderer private constructor(
     private val session: Session,
     private val models: List<GltfModel>,
 ) : AutoCloseable {
-    private class Group(val root: Entity, val parts: List<GltfModelEntity>)
+    private class Group(val root:Entity,val parts:MutableList<GltfModelEntity>,var readyAt:Long=Long.MAX_VALUE)
     private val groups = mutableListOf<Group>()
     private var closed = false
     private val nodeStates=java.util.IdentityHashMap<Entity,NativeNodeState>()
@@ -27,6 +27,8 @@ internal class GrabGuideRenderer private constructor(
     private val aimBeams=mutableMapOf<Int,SurfaceEntity>()
     private val grabBeams=mutableMapOf<Int,SurfaceEntity>()
     private val grabContacts=mutableListOf<GltfModelEntity>()
+    private val grabContactReadyAt=mutableListOf<Long>()
+    private var nextModelAllocationAt=0L
 
     private var originCollider:SurfaceEntity?=null
     private var originSphere:SurfaceEntity?=null
@@ -100,20 +102,27 @@ internal class GrabGuideRenderer private constructor(
         val root=NativeJournal.native(NativeTag("guides"),"create","target=guide-group-root") {
             Entity.create(session,name="Floatdesk grab guide")
         }
-        // The outline and pinch markers share the same retained model pool.
-        val indices = List(edgeCount) { 0 } + listOf(2,3)
-        val parts=indices.mapIndexed{index,model->
-            NativeJournal.native(NativeTag("guides"),"create","target=guide-group-part index=$index model=$model") {
-                GltfModelEntity.create(session,models[model],parent=root)
-            }
+        return Group(root,mutableListOf())
+    }
+
+    /** SplitEngine must settle each model material before the next model is submitted. */
+    private fun growGroup(group:Group,edgeCount:Int,now:Long){
+        val total=edgeCount+2
+        if(group.parts.size>=total || now<nextModelAllocationAt)return
+        val index=group.parts.size
+        val model=if(index<edgeCount)0 else 2+index-edgeCount
+        group.parts+=NativeJournal.native(NativeTag("guides"),"create","target=guide-group-part index=$index model=$model") {
+            GltfModelEntity.create(session,models[model],parent=group.root)
         }
-        return Group(root, parts)
+        nextModelAllocationAt=now+80L
+        if(group.parts.size==total)group.readyAt=now+VideoSurfaceTransactions.SettleMs
     }
 
     fun update(parent: Entity, guides: List<GrabGuide>,desktopRange:Float?=null) {
         if (closed) return
         val tethers=mutableListOf<Pair<FloatArray,FloatArray>>()
         val contacts=mutableListOf<FloatArray>()
+        val now=android.os.SystemClock.uptimeMillis()
         for ((index, guide) in guides.withIndex()) {
             // Retain a single outline pool across flat/curved transitions.
             // Replacing groups would repeatedly create and dispose material instances.
@@ -127,6 +136,8 @@ internal class GrabGuideRenderer private constructor(
             }
             val group = groups.getOrNull(index) ?: newGroup(edgeCount).also { groups.add(it) }
             group.root.parent = parent
+            growGroup(group,edgeCount,now)
+            if(group.parts.size<edgeCount+2 || now<group.readyAt){group.root.setEnabled(false);continue}
             group.root.setEnabled(true)
             val unit = guide.unitsPerMeter
             for (edge in 0 until edgeCount) beam(group.parts[edge], outline[edge], outline[(edge + 1) % edgeCount], 0.0025f * unit)
@@ -142,7 +153,13 @@ internal class GrabGuideRenderer private constructor(
         val unit=guides.firstOrNull()?.unitsPerMeter ?: 1f
         updateGuideBeams(parent,tethers,grabBeams,.0022f*unit,1f)
         for(index in contacts.indices){
-            if(index>=grabContacts.size)grabContacts+=NativeJournal.native(NativeTag("guides"),"create","target=grab-contact"){GltfModelEntity.create(session,models[2+index%2])}
+            if(index>=grabContacts.size && index==grabContacts.size && now>=nextModelAllocationAt){
+                val model=2+index%2
+                grabContacts+=NativeJournal.native(NativeTag("guides"),"create","target=grab-contact index=$index model=$model"){GltfModelEntity.create(session,models[model])}
+                grabContactReadyAt+=now+VideoSurfaceTransactions.SettleMs
+                nextModelAllocationAt=now+80L
+            }
+            if(index>=grabContacts.size || now<grabContactReadyAt[index])continue
             state(grabContacts[index]).apply{
                 this.parent(parent);pose(Pose(vector(contacts[index])));scale(.006f*unit);enabled(true)
             }

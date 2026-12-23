@@ -80,7 +80,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
             return when {
                 below.isNotEmpty()->foregroundMagnifierPopup(below.mapNotNull{submittedSurfaces.pane(it)?.geometry},frame,eye,tracking.desktopSphereRadius)
                 owner!=null->foregroundMagnifierPopup(owner,frame,eye,tracking.desktopSphereRadius)
-                companionOwnerId!=null || resources.oneHandPlaced->frame
+                companionOwnerId!=null || resources.freePlaced->frame
                 else->placePaneInsideDesktop(frame,eye,tracking.desktopSphereRadius,previous)
             }
         }
@@ -138,9 +138,11 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
             }
             val sphericalFit=usesRetainedPaneAperture(
                 savedPaneSize!=null || childAperture,requested.spherical,requested.mesh!=null,RenderPolicy.CustomMeshes)
+            val resizablePane=sphericalFit && savedPaneSize!=null && companionOwnerId==null
             val baseCanvas=if(sphericalFit){
                 resources.baseGeometry ?: run {
-                    val extent=retainedPaneCanvasExtent(requested.width,requested.height,requested.units,childAperture)
+                    val extent=if(resizablePane)retainedResizablePaneCanvasExtent(requested.width,requested.height,requested.units)
+                        else retainedPaneCanvasExtent(requested.width,requested.height,requested.units,childAperture)
                     val eye=viewerInMonitor(projectionEye.position,requested.pose.position,requested.pose.rotation)
                     requested.copy(width=extent,height=extent,mesh=MonitorMesh(extent,extent,eye,columns=32,rows=20))
                 }
@@ -148,7 +150,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
             val childSphere=baseCanvas?.mesh?.takeIf{childAperture}
             val initialScale=childSphere?.let{retainedPaneDepthScale(requested.pose,projectionEye,it)} ?: 1f
             val target=if(baseCanvas!=null){
-                retainedPaneAperture(requested,baseCanvas,projectionEye,childAperture,initialScale)
+                retainedPaneAperture(requested,baseCanvas,projectionEye,childAperture,initialScale,resizablePane)
             }else if(keepGeometry && savedPaneSize!=null)
                 requested.copy(mesh=resources.baseGeometry?.mesh?.forPaneExtent(requested.width,requested.height))
             else if(keepGeometry && old!=null)requested.copy(width=old.width,height=old.height,mesh=old.mesh)
@@ -303,7 +305,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                     if(event.action==InputEvent.Action.MOVE && resources.moving && side==resources.dragSide && resources.dragHandSide==null && !resources.resizing){
                         val head=viewer.get()
                         if(head!=null){val ray=ray.value;val proposed=resources.drag.move(head,ray.first,ray.second)
-                            if(proposed!=null){if(!resources.dragged)movingNow.value(true);resources.dragged=true;resources.oneHandPlaced=true;resources.pending=angularMagnifierPlacement(active,head,units(),proposed)}
+                            if(proposed!=null){if(!resources.dragged)movingNow.value(true);resources.dragged=true;resources.freePlaced=true;resources.pending=angularMagnifierPlacement(active,head,units(),proposed)}
                         }
                     }
                     if((event.action==InputEvent.Action.UP || event.action==InputEvent.Action.CANCEL) && side==resources.dragSide){
@@ -339,6 +341,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 Vector3(target.width/base.width,target.height/base.height,1f) else Vector3(1f,1f,1f)
             entity.setScale(submittedScale*initialPresentationScale)
             resources.presentationScale=initialPresentationScale
+            resources.presentationSizeScale=1f
             resources.presentedSphere=initialSphere
             logMagnifierSubmission(if(reusedSurface)"reuse" else "start",target,entity)
             if(receiveInput){
@@ -384,7 +387,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 }
             }
             if(!desktopMirror)resources.attachCapture {
-                val captureAperture=paneCaptureAperture(target,baseCanvas,sphericalFit,childAperture)
+                val captureAperture=paneCaptureAperture(target,baseCanvas,sphericalFit,childAperture,resizablePane)
                 val output=entity.getSurface()
                 NativeJournal.native(resources.tag(),"producer-attach","source=${captureId ?: target.id} entity=${System.identityHashCode(entity)} output=${System.identityHashCode(output)} capture_epoch=$captureEpoch stream_generation=$generation"){connection.windowCaptures.attach(captureId ?: target.id,output,{
                 revealPaneFirstFrame(regionId,companionOwnerId!=null,
@@ -402,7 +405,8 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 val canvasHeight=baseCanvas?.height ?: (pane.height+.01f*pane.units)
                 resources.stream?.update(if(showFrame).005f*pane.units/canvasWidth else 0f,
                     if(showFrame).005f*pane.units/canvasHeight else 0f,showFrame && pinNow.value,
-                    if(sphericalFit)1f else pane.width/pane.height)
+                    if(sphericalFit)1f else pane.width/pane.height,
+                    paneCaptureAperture(pane,baseCanvas,sphericalFit,childAperture,resizablePane).aperture)
             }
             updateStreamFrame(target)
             var prior=initialPresentation
@@ -472,6 +476,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 }
                 }
                 val head=viewer.get() ?: continue
+                var freeJustReleased=false
                 if(freeMode.value && !resources.resizing) {
                     val active=resources.rendered ?: prior
                     val current=MonitorPlacement("pane","pane",active.pose,active.width,active.height,0f,active.sourceWidth,active.sourceHeight,0)
@@ -484,22 +489,21 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                         android.util.Log.i("FloatdeskGrab","pane readiness $freeState sampleAt=${tracking.nowMs}")
                     }
                     val wasEngaged=resources.free.engaged
-                    if(!wasEngaged && resources.freeContacts.keys.containsAll(listOf("LEFT","RIGHT")) &&
-                        tracking.pinched.containsAll(listOf("LEFT","RIGHT"))) {
-                        for(side in listOf("LEFT","RIGHT"))resources.free.acquire(side,resources.freeContacts.getValue(side),current,tracking,active.mesh)
-                    }
+                    val targetKey=topologyKey ?: "window:${active.id}"
+                    val targetFrame=TwoHandTargetFrame(targetKey,current,active.mesh)
+                    if(!wasEngaged && resources.freeContacts.keys.containsAll(listOf("LEFT","RIGHT")))
+                        resources.free.acquire(targetFrame,resources.freeContacts.map{(side,local)->TwoHandContact(targetKey,side,local)},tracking)
                     // A second hand takes over a one-hand drag; the two-hand release commits the placement.
                     if(resources.free.engaged && resources.moving){
                         resources.drag.clear();resources.dragHandSide=null;resources.dragSide=null;resources.moving=false
                     }
-                    resources.free.advance(tracking,current,smoothingMs=if(desktopMirror)42f else 0f)?.let { next ->
-                        resources.oneHandPlaced=false
-                        resources.pending=active.copy(pose=next.pose,width=next.physicalWidthM,height=next.physicalHeightM,freePose=true,mesh=null)
+                    resources.free.advance(targetFrame,tracking).placement?.let { next ->
+                        resources.freePlaced=true
+                        resources.pending=applyTwoHandPlacement(active,next)
                         resources.dragged=true
                     }
                     if(wasEngaged!=resources.free.engaged){
-                        if(wasEngaged)finishPlacement()
-                        movingNow.value(resources.free.engaged)
+                        if(wasEngaged)freeJustReleased=true else movingNow.value(true)
                     }
                     if(topologyKey!=null){
                         val guide=resources.free.guide ?: resources.freeContacts.takeIf{it.size==2}?.let{
@@ -538,7 +542,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                     val active=windowNow.value
                     if(hand!=null && active!=null){resources.drag.moveHand(head,hand)?.let{proposed->
                         resources.dragged=true
-                        resources.oneHandPlaced=true
+                        resources.freePlaced=true
                         resources.pending=angularMagnifierPlacement(active,head,units(),proposed,updateMesh=false)
                     }}
                 }
@@ -547,33 +551,46 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 resources.applyPlacementRevision(placementRevisionNow.value)
                 val current=(resources.pending ?: windowNow.value)?.let(::surfaceMode) ?: continue
                 resources.pending=null
-                val projectionEye=if(resources.moving || resources.resizing || resources.free.engaged)head else placementViewerNow.value ?: head
+                val projectionEye=if(resources.moving || resources.resizing || resources.free.engaged || freeJustReleased)head else placementViewerNow.value ?: head
                 val frame=if(projectFrame)magnifierFrame(current,prior,projectionEye,units(),false)else projectPaneAtPlacement(current,prior,projectionEye,false)
                 val presented=fitForeground(frame,projectionEye,prior)
+                val previousPresentationScale=resources.presentationScale.coerceAtLeast(.0001f)
+                val localPresented=presented.copy(
+                    width=presented.width/previousPresentationScale,
+                    height=presented.height/previousPresentationScale,
+                    mesh=presented.mesh?.uniformlyScaled(1f/previousPresentationScale),
+                )
                 val nativeSphere=baseCanvas?.mesh ?: target.mesh?.takeUnless{it.planar}
                 val layerScale=when{
-                    nativeSphere!=null && (resources.oneHandPlaced || childAperture || foregroundOwnerKey!=null || foregroundBelowNow.value.isNotEmpty())->
+                    nativeSphere!=null && (resources.freePlaced || childAperture || foregroundOwnerKey!=null || foregroundBelowNow.value.isNotEmpty())->
                         retainedPaneDepthScale(presented.pose,projectionEye,nativeSphere)
                     fixedCanvas!=null->retainedDesktopClearanceScale(presented,fixedCanvas,tracking.desktopSphereRadius)
                     foregroundOwnerKey!=null || foregroundBelowNow.value.isNotEmpty()->presented.width/target.width
                     else->1f
                 }
+                val sizeScale=(localPresented.width/target.width).takeIf{it.isFinite() && it>0f} ?: 1f
                 val scaleChanged=kotlin.math.abs(layerScale-resources.presentationScale)>.001f
-                if(scaleChanged && !resources.resizing){
-                    resources.presentationScale=layerScale
-                    resources.presentedSphere=nativeSphere?.uniformlyScaled(layerScale)
-                    entity.setScale(submittedScale*layerScale)
+                val sizeScaleChanged=kotlin.math.abs(sizeScale-resources.presentationSizeScale)>.001f
+                val nativeSizeChange=nativeSphere==null && sizeScaleChanged
+                if(!resources.resizing){
+                    if(scaleChanged){
+                        resources.presentationScale=layerScale
+                        resources.presentedSphere=nativeSphere?.uniformlyScaled(layerScale)
+                    }
+                    if(sizeScaleChanged)resources.presentationSizeScale=sizeScale
+                    if(scaleChanged || nativeSizeChange)
+                        entity.setScale(submittedScale*(layerScale*(if(nativeSphere==null)sizeScale else 1f)))
                 }
                 val appliedScale=resources.presentationScale
                 val placedSphere=resources.presentedSphere ?: nativeSphere
                 val actualPose=when{
                     placedSphere==null->presented.pose
                     foregroundOwnerKey!=null || foregroundBelowNow.value.isNotEmpty() || baseCanvas!=null && (presented.anchoredPlacement || childAperture)->aimRetainedPaneSphere(presented.pose,placedSphere,projectionEye)
-                    baseCanvas!=null || resources.oneHandPlaced->centerPaneSphere(presented.pose,placedSphere,projectionEye)
+                    baseCanvas!=null || resources.freePlaced->centerPaneSphere(presented.pose,placedSphere,projectionEye)
                     else->presented.pose
                 }
-                val next=presented.copy(pose=actualPose,width=target.width*appliedScale,height=target.height*appliedScale,
-                    mesh=if(scaleChanged)target.mesh?.uniformlyScaled(appliedScale) else prior.mesh)
+                val next=localPresented.copy(pose=actualPose,width=localPresented.width*appliedScale,height=localPresented.height*appliedScale,
+                    mesh=localPresented.mesh?.uniformlyScaled(appliedScale))
                 if(moveMode.value){
                     resources.corners.update(session,entity,target.width,target.height,units(),next.layerDistanceM,tracking,resources.hovering.isNotEmpty() && !resources.free.engaged,target.mesh?.takeUnless{it.planar},connection::tryCornerMeshUpdate){active,factor->
                         val start=resources.resizeStart ?: prior.also{resources.resizeStart=it}
@@ -586,18 +603,18 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                             if(kotlin.math.abs(factor-1f)>.0001f){
                                 val authored=windowNow.value ?: start
                                 placementNow.value(resizedMagnifier(authored,factor),true)
-                            }else entity.setScale(submittedScale*resources.presentationScale)
+                            }else entity.setScale(submittedScale*(resources.presentationScale*(if(nativeSphere==null)resources.presentationSizeScale else 1f)))
                             resources.resizeStart=null
                             movingNow.value(false)
                         }
                     }
                 }else{
                     resources.corners.cancel()
-                    if(resources.resizing){entity.setScale(submittedScale*resources.presentationScale);resources.resizing=false;resources.resizeStart=null;movingNow.value(false)}
+                    if(resources.resizing){entity.setScale(submittedScale*(resources.presentationScale*(if(nativeSphere==null)resources.presentationSizeScale else 1f)));resources.resizing=false;resources.resizeStart=null;movingNow.value(false)}
                 }
 
                 if(resources.resizing){
-                    val factor=resources.resizeFactor*resources.presentationScale
+                    val factor=resources.resizeFactor*resources.presentationScale*(if(nativeSphere==null)resources.presentationSizeScale else 1f)
                     if(submittedScale.x==submittedScale.y && submittedScale.y==submittedScale.z)
                         entity.setScale(submittedScale.x*factor)
                     else entity.setScale(submittedScale*factor)
@@ -605,21 +622,38 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 }
                 val poseChanged=(0..2).any{kotlin.math.abs(next.pose.position[it]-prior.pose.position[it])>.0005f} ||
                     (0..3).any{kotlin.math.abs(next.pose.rotation[it]-prior.pose.rotation[it])>.0005f}
+                val sizeChanged=kotlin.math.abs(next.width-prior.width)>.0005f || kotlin.math.abs(next.height-prior.height)>.0005f
                 if(resources.free.engaged && tracking.nowMs-resources.freeTracePresentationAt>=250L){
                     resources.freeTracePresentationAt=tracking.nowMs
                     android.util.Log.i("FloatdeskGrab","pair render key=${topologyNow.value ?: "window:${next.id}"} " +
                         "sampleAt=${tracking.nowMs} inputPose=${current.pose.position.contentToString()} " +
                         "finalPose=${next.pose.position.contentToString()} priorPose=${prior.pose.position.contentToString()} " +
                         "inputSize=${current.width}x${current.height} finalSize=${next.width}x${next.height} " +
-                        "poseChanged=$poseChanged scaleChanged=$scaleChanged apply=${poseChanged || scaleChanged}")
+                        "targetSize=${target.width}x${target.height} previousScale=$previousPresentationScale " +
+                        "depthScale=$layerScale contentScale=$sizeScale aperture=${baseCanvas?.let{"${localPresented.width/it.width},${localPresented.height/it.height}"} ?: "none"} " +
+                        "poseChanged=$poseChanged scaleChanged=$scaleChanged sizeChanged=$sizeChanged apply=${poseChanged || scaleChanged || sizeChanged}")
                 }
-                updateStreamFrame(next)
-                if(!poseChanged && !scaleChanged){publishForeground();continue}
+                updateStreamFrame(localPresented)
+                if(sphericalFit && sizeChanged){
+                    val inputMesh=localPresented.mesh ?: target.mesh
+                    if(inputMesh!=null)resources.updateRetainedCollider(true,inputMesh,localPresented.width,localPresented.height)
+                }
+                if(!poseChanged && !scaleChanged && !sizeChanged){
+                    if(freeJustReleased){
+                        resources.rendered=next;prior=next;publishForeground()
+                        placementNow.value(next,resources.dragged)
+                        resources.dragged=false
+                        movingNow.value(false)
+                    }
+                    publishForeground();continue
+                }
                 if(poseChanged){
                     val pose=next.pose;val q=pose.rotation
                     entity.setPose(Pose(Vector3(pose.position[0],pose.position[1],pose.position[2]),Quaternion(q[0],q[1],q[2],q[3])))
                 }
-                resources.rendered=next;prior=next;publishForeground();placementNow.value(next,false)
+                resources.rendered=next;prior=next;publishForeground()
+                placementNow.value(next,freeJustReleased && resources.dragged)
+                if(freeJustReleased){resources.dragged=false;movingNow.value(false)}
             }
         }catch(e:kotlinx.coroutines.CancellationException){throw e}
         catch(e:Exception){resources.close();errorNow.value(e.message ?: "Window magnifier unavailable");failureToken++}

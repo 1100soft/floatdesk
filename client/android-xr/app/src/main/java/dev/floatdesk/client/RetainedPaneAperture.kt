@@ -9,10 +9,11 @@ internal fun retainedPaneAperture(
     viewer:Pose,
     child:Boolean,
     presentationScale:Float,
+    resizable:Boolean=false,
 ):MagnifiedWindow {
     val extent=canvas.width-.01f*canvas.units
     val aspect=requested.sourceWidth.toFloat()/requested.sourceHeight.coerceAtLeast(1)
-    val (width,height)=if(child)companionApertureSize(requested.width,requested.height,presentationScale)
+    val (width,height)=if(child || resizable)companionApertureSize(requested.width,requested.height,presentationScale)
         else (extent*minOf(1f,aspect)) to (extent*minOf(1f,1f/aspect))
     val sphere=requireNotNull(canvas.mesh)
     val pose=if(requested.anchoredPlacement)aimRetainedPaneSphere(requested.pose,sphere,viewer)

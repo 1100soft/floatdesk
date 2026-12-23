@@ -55,6 +55,7 @@ internal class TwoHandState {
     private var previousLeft: FloatArray? = null
     private var previousRight: FloatArray? = null
     private var lastAcquisitionState: String? = null
+    private var lastAdvanceTraceAt=0L
 
     fun traceAcquisition(monitor:Int,now:Long,state:String,details:String) {
         if(lastAcquisitionState==state)return
@@ -228,6 +229,15 @@ internal class TwoHandState {
         val result = placeGrabbed(hands.getValue("LEFT").local, hands.getValue("RIGHT").local,
             target(startLeft, stableLeft, worldLeft), target(startRight, stableRight, worldRight),
             current.pose.rotation, original.physicalWidthM, original.physicalHeightM, current)
+        if(tracking.nowMs-lastAdvanceTraceAt>=250L){
+            lastAdvanceTraceAt=tracking.nowMs
+            val scale=tracking.unitsPerMeter*1000f
+            Log.i("FloatdeskGrab","pair advance sampleAt=${tracking.nowMs} " +
+                "leftDeltaMm=${distance(startLeft,stableLeft)*scale} rightDeltaMm=${distance(startRight,stableRight)*scale} " +
+                "handSpanMm=${distance(stableLeft,stableRight)*scale} " +
+                "output=${result!=null} pose=${result?.pose?.position?.contentToString()} " +
+                "rotation=${result?.pose?.rotation?.contentToString()} size=${result?.physicalWidthM}x${result?.physicalHeightM}")
+        }
         if (result != null) {
             last = result
             publishGuide(result, tracking)

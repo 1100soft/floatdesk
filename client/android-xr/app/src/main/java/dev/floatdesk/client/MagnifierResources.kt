@@ -74,6 +74,7 @@ internal class MagnifierResources(
     var authoredSize:Pair<Int,Int>?=null
     var baseGeometry:MagnifiedWindow?=null
     var rendered:MagnifiedWindow?=null;var pending:MagnifiedWindow?=null
+    var freeTracePresentationAt=0L
     var presentationScale=1f;var presentedSphere:MonitorMesh?=null
     val free=TwoHandState();val freeContacts=mutableMapOf<String,FloatArray>()
     var freeTraceReadiness:String?=null

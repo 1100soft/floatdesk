@@ -605,6 +605,14 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 }
                 val poseChanged=(0..2).any{kotlin.math.abs(next.pose.position[it]-prior.pose.position[it])>.0005f} ||
                     (0..3).any{kotlin.math.abs(next.pose.rotation[it]-prior.pose.rotation[it])>.0005f}
+                if(resources.free.engaged && tracking.nowMs-resources.freeTracePresentationAt>=250L){
+                    resources.freeTracePresentationAt=tracking.nowMs
+                    android.util.Log.i("FloatdeskGrab","pair render key=${topologyNow.value ?: "window:${next.id}"} " +
+                        "sampleAt=${tracking.nowMs} inputPose=${current.pose.position.contentToString()} " +
+                        "finalPose=${next.pose.position.contentToString()} priorPose=${prior.pose.position.contentToString()} " +
+                        "inputSize=${current.width}x${current.height} finalSize=${next.width}x${next.height} " +
+                        "poseChanged=$poseChanged scaleChanged=$scaleChanged apply=${poseChanged || scaleChanged}")
+                }
                 updateStreamFrame(next)
                 if(!poseChanged && !scaleChanged){publishForeground();continue}
                 if(poseChanged){

@@ -476,8 +476,8 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,activityResumed
                     grabs.values.forEach { it.cancel() }
                     pointerControl.clear(resetAiming=true);palmInteraction.panel=null;holdingFist=false;followLock=null
                     deskSpace.get()?.let { parent ->
-                        guideRenderer?.update(parent,emptyList())
-                        guideRenderer?.updateRays(parent,emptyMap(),1f,true)
+                        guideRenderer?.update(parent,emptyList(),submitSurface=connection::tryAuxiliarySurfaceUpdate)
+                        guideRenderer?.updateRays(parent,emptyMap(),1f,true,connection::tryAuxiliarySurfaceUpdate)
                         guideRenderer?.updateLayoutOrigin(parent,null,handTracking.unitsPerMeter,
                             submitSurface=connection::tryAuxiliarySurfaceUpdate){}
                     }
@@ -764,7 +764,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,activityResumed
                     val guides=grabs.mapNotNull { (index,grab) -> workspace.monitorAt(index)?.let {
                         grab.displayGuide(TwoHandTargetFrame("desktop:$index",it,pointerControl.meshes[index]))
                     } ?: previews[index] } + handTracking.paneGuides.values
-                    renderer.update(root,guides,handTracking.desktopSphereRadius)
+                    renderer.update(root,guides,handTracking.desktopSphereRadius,connection::tryAuxiliarySurfaceUpdate)
                     val location=connection.cursorLocation
                     if(location!=null && location!=lastCursorTrace){
                         val now=handTracking.nowMs
@@ -790,7 +790,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,activityResumed
                             visibleMagnifiers,desktopSubmissions,submittedReference,if(windowGrab.engaged)windowDragRay.beamContact() ?: heldDragContact?.second else releasedReference?.second,
                             heldAimSide,heldBeamContact,dragHand,handTracking.unitsPerMeter,
                             handTracking.desktopSphereRadius,pointerControl::departed)
-                        renderer.updateRays(root,rays,handTracking.unitsPerMeter,true)
+                        renderer.updateRays(root,rays,handTracking.unitsPerMeter,true,connection::tryAuxiliarySurfaceUpdate)
                     }
                     redrawAim.set(draw)
                      }.onFailure {

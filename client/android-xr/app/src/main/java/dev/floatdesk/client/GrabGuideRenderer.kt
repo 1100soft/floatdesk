@@ -23,12 +23,17 @@ internal class GrabGuideRenderer private constructor(
     private var closed = false
     private val nodeStates=java.util.IdentityHashMap<Entity,NativeNodeState>()
     private fun state(entity:Entity)=nodeStates.getOrPut(entity){NativeNodeState(entity)}
+    private val beamStates=java.util.IdentityHashMap<Entity,NativeNodeState>()
+    private fun beamState(entity:Entity,target:String)=beamStates.getOrPut(entity){NativeNodeState(entity,NativeTag("guides"),target)}
     private var nextInkAllocation=0L
     private val aimBeams=mutableMapOf<Int,SurfaceEntity>()
-    private val grabBeams=mutableMapOf<Int,SurfaceEntity>()
-    private val grabContacts=mutableListOf<GltfModelEntity>()
-    private val grabContactReadyAt=mutableListOf<Long>()
+    private val beamReadyAt=java.util.IdentityHashMap<SurfaceEntity,Long>()
+    private val deferredBeamAllocations=mutableSetOf<String>()
+    private var lastAimRaySides:Set<String>?=null
+    private var lastAimRayTraceAt=0L
     private var nextModelAllocationAt=0L
+    private var grabTethersActive=false
+    private var grabTethersPending=false
 
     private var originCollider:SurfaceEntity?=null
     private var originSphere:SurfaceEntity?=null
@@ -98,7 +103,7 @@ internal class GrabGuideRenderer private constructor(
     }
 
     private fun newGroup(edgeCount: Int): Group {
-        NativeJournal.record(NativeTag("guides"),"create","target=guide-group parts=${edgeCount+2}")
+        NativeJournal.record(NativeTag("guides"),"create","target=guide-group parts=${edgeCount+4}")
         val root=NativeJournal.native(NativeTag("guides"),"create","target=guide-group-root") {
             Entity.create(session,name="Floatdesk grab guide")
         }
@@ -107,10 +112,10 @@ internal class GrabGuideRenderer private constructor(
 
     /** SplitEngine must settle each model material before the next model is submitted. */
     private fun growGroup(group:Group,edgeCount:Int,now:Long){
-        val total=edgeCount+2
+        val total=edgeCount+4
         if(group.parts.size>=total || now<nextModelAllocationAt)return
         val index=group.parts.size
-        val model=if(index<edgeCount)0 else 2+index-edgeCount
+        val model=if(index<edgeCount)0 else 2+(index-edgeCount)%2
         group.parts+=NativeJournal.native(NativeTag("guides"),"create","target=guide-group-part index=$index model=$model") {
             GltfModelEntity.create(session,models[model],parent=group.root)
         }
@@ -118,11 +123,12 @@ internal class GrabGuideRenderer private constructor(
         if(group.parts.size==total)group.readyAt=now+VideoSurfaceTransactions.SettleMs
     }
 
-    fun update(parent: Entity, guides: List<GrabGuide>,desktopRange:Float?=null) {
+    fun update(parent: Entity, guides: List<GrabGuide>,desktopRange:Float?=null,
+               submitSurface:(NativeTag,String,()->Unit)->Boolean) {
         if (closed) return
         val tethers=mutableListOf<Pair<FloatArray,FloatArray>>()
-        val contacts=mutableListOf<FloatArray>()
         val now=android.os.SystemClock.uptimeMillis()
+        var allGuidesReady=true
         for ((index, guide) in guides.withIndex()) {
             // Retain a single outline pool across flat/curved transitions.
             // Replacing groups would repeatedly create and dispose material instances.
@@ -137,7 +143,7 @@ internal class GrabGuideRenderer private constructor(
             val group = groups.getOrNull(index) ?: newGroup(edgeCount).also { groups.add(it) }
             group.root.parent = parent
             growGroup(group,edgeCount,now)
-            if(group.parts.size<edgeCount+2 || now<group.readyAt){group.root.setEnabled(false);continue}
+            if(group.parts.size<edgeCount+4 || now<group.readyAt){group.root.setEnabled(false);allGuidesReady=false;continue}
             group.root.setEnabled(true)
             val unit = guide.unitsPerMeter
             for (edge in 0 until edgeCount) beam(group.parts[edge], outline[edge], outline[(edge + 1) % edgeCount], 0.0025f * unit)
@@ -145,66 +151,104 @@ internal class GrabGuideRenderer private constructor(
                 val contact=foregroundGuidePoint(visibleGrabContact(guide.contacts[hand],guide.eye,unit),guide.eye,unit,desktopRange)
                 val pinch=foregroundGuidePoint(guide.pinches[hand],guide.eye,unit,desktopRange)
                 tethers+=contact to pinch
-                contacts+=contact
                 point(group.parts[edgeCount+hand],pinch,.004f*unit)
+                point(group.parts[edgeCount+2+hand],contact,.006f*unit)
             }
         }
         for (index in guides.size until groups.size) groups[index].root.setEnabled(false)
         val unit=guides.firstOrNull()?.unitsPerMeter ?: 1f
-        updateGuideBeams(parent,tethers,grabBeams,.0022f*unit,1f)
-        for(index in contacts.indices){
-            if(index>=grabContacts.size && index==grabContacts.size && now>=nextModelAllocationAt){
-                val model=2+index%2
-                grabContacts+=NativeJournal.native(NativeTag("guides"),"create","target=grab-contact index=$index model=$model"){GltfModelEntity.create(session,models[model])}
-                grabContactReadyAt+=now+VideoSurfaceTransactions.SettleMs
-                nextModelAllocationAt=now+80L
-            }
-            if(index>=grabContacts.size || now<grabContactReadyAt[index])continue
-            state(grabContacts[index]).apply{
-                this.parent(parent);pose(Pose(vector(contacts[index])));scale(.006f*unit);enabled(true)
-            }
-        }
-        for(i in contacts.size until grabContacts.size)state(grabContacts[i]).enabled(false)
-
+        val beamPairReady=(0..1).all{side->aimBeams[side]?.let{(beamReadyAt[it]?:0L)<=now}==true}
+        grabTethersActive=tethers.isNotEmpty() && allGuidesReady && beamPairReady
+        grabTethersPending=guides.isNotEmpty() && !grabTethersActive
+        if(grabTethersActive)updateGuideBeams(parent,tethers,aimBeams,"hand",.0022f*unit,1f,submitSurface,allowAllocation=false)
     }
 
-    private fun ink(geometry:VideoGeometry,color:Int,painter:((android.graphics.Canvas)->Unit)?=null):SurfaceEntity? =
-        ink({nativeVideoMesh(geometry)},color,painter)
+    private fun ink(geometry:VideoGeometry,color:Int,target:String,
+                    submitSurface:(NativeTag,String,()->Unit)->Boolean):SurfaceEntity? =
+        ink({nativeVideoMesh(geometry)},color,target,submitSurface)
 
     @OptIn(androidx.xr.scenecore.ExperimentalSurfaceEntityPixelDimensionsApi::class)
-    private fun ink(shape:()->SurfaceEntity.Shape,color:Int,painter:((android.graphics.Canvas)->Unit)?=null):SurfaceEntity?{
+    private fun ink(shape:()->SurfaceEntity.Shape,color:Int,target:String,
+                    submitSurface:(NativeTag,String,()->Unit)->Boolean):SurfaceEntity?{
         val now=android.os.SystemClock.uptimeMillis()
         if(now<nextInkAllocation)return null
         nextInkAllocation=now+90L
-        val entity=NativeJournal.native(NativeTag("guides"),"create","target=ink"){SurfaceEntity.create(session,shape=shape(),parent=null,
-            superSampling=SurfaceEntity.SuperSampling.NONE,mediaBlendingMode=SurfaceEntity.MediaBlendingMode.TRANSPARENT)}
-        entity.setEnabled(false)
-        if(!NativeJournal.native(NativeTag("guides"),"collider-disable","target=ink"){SurfaceInput.disableCollider(entity)}){
-            NativeJournal.native(NativeTag("guides"),"dispose","target=ink failed=true"){entity.dispose()}
-            return null
-        }
-        NativeJournal.native(NativeTag("guides"),"texture-size","target=ink"){entity.setSurfacePixelDimensions(if(painter==null)IntSize2d(16,8) else IntSize2d(64,64))}
-        val surface=entity.getSurface()
-        val canvas=surface.lockCanvas(null)
-        try{if(painter==null)canvas.drawColor(color,android.graphics.PorterDuff.Mode.SRC)else painter(canvas)}finally{surface.unlockCanvasAndPost(canvas)}
+        var created:SurfaceEntity?=null
+        if(!submitSurface(NativeTag("guides"),target){
+            val entity=NativeJournal.native(NativeTag("guides"),"create","target=$target"){SurfaceEntity.create(session,shape=shape(),parent=null,
+                superSampling=SurfaceEntity.SuperSampling.NONE,mediaBlendingMode=SurfaceEntity.MediaBlendingMode.TRANSPARENT)}
+            if(!NativeJournal.native(NativeTag("guides"),"collider-disable","target=$target"){SurfaceInput.disableCollider(entity)}){
+                NativeJournal.native(NativeTag("guides"),"dispose","target=$target failed=true"){entity.dispose()}
+                return@submitSurface
+            }
+            NativeJournal.native(NativeTag("guides"),"texture-size","target=$target"){entity.setSurfacePixelDimensions(IntSize2d(16,8))}
+            val surface=entity.getSurface()
+            val canvas=surface.lockCanvas(null)
+            try{canvas.drawColor(color,android.graphics.PorterDuff.Mode.SRC)}finally{surface.unlockCanvasAndPost(canvas)}
+            created=entity
+        })return null
+        val entity=created ?: return null
+        // Keep a newly-created beam unattached until its material has settled.
+        val readyAt=android.os.SystemClock.uptimeMillis()+VideoSurfaceTransactions.SettleMs
+        beamReadyAt[entity]=readyAt
+        nextModelAllocationAt=maxOf(nextModelAllocationAt,readyAt)
+        NativeJournal.record(NativeTag("guides"),"surface-settle","target=$target ready_at=$readyAt")
         return entity
     }
 
-    fun updateRays(parent:Entity,rays:Map<String,Pair<FloatArray,FloatArray>>,unitsPerMeter:Float,dimmed:Boolean){
+    private fun hideBeam(entity:SurfaceEntity,target:String){
+        if(android.os.SystemClock.uptimeMillis()<(beamReadyAt[entity]?:0L))return
+        beamState(entity,target).enabled(false)
+    }
+
+    fun updateRays(parent:Entity,rays:Map<String,Pair<FloatArray,FloatArray>>,unitsPerMeter:Float,dimmed:Boolean,
+                   submitSurface:(NativeTag,String,()->Unit)->Boolean){
         if(closed)return
+        val sides=rays.keys.toSortedSet()
+        val now=android.os.SystemClock.uptimeMillis()
+        if(sides!=lastAimRaySides || now-lastAimRayTraceAt>=1000L){
+            lastAimRaySides=sides
+            lastAimRayTraceAt=now
+            val endpoints=rays.toSortedMap().entries.joinToString(";"){(side,ray)->"$side:${ray.first.contentToString()}->${ray.second.contentToString()}"}
+            NativeJournal.record(NativeTag("guides"),"aim-ray-set","sides=$sides endpoints=$endpoints")
+        }
+        // Warm both sides while idle so a two-hand preview never allocates a new
+        // material-backed beam after hiding the ordinary aim rays.
+        for(index in 0..1){
+            if(index in aimBeams)continue
+            val target="hand-beam-${if(index==0)"left" else "right"}"
+            val created=ink(beamGeometry,if(index==0)0xCC50E8FF.toInt() else 0xCCC386FF.toInt(),target,submitSurface) ?: continue
+            aimBeams[index]=created
+            NativeJournal.record(NativeTag("guides"),"beam-prewarmed","target=$target entity=${System.identityHashCode(created)}")
+        }
+        if(grabTethersActive || grabTethersPending)return
         val slots=listOf("LEFT","RIGHT").map(rays::get)
-        updateGuideBeams(parent,slots,aimBeams,.0014f*unitsPerMeter,if(dimmed).32f else .70f)
+        updateGuideBeams(parent,slots,aimBeams,"hand",.0014f*unitsPerMeter,if(dimmed).32f else .70f,submitSurface)
     }
 
     private fun updateGuideBeams(parent:Entity,rays:List<Pair<FloatArray,FloatArray>?>,
-                                 entities:MutableMap<Int,SurfaceEntity>,width:Float,alpha:Float){
+                                 entities:MutableMap<Int,SurfaceEntity>,role:String,width:Float,alpha:Float,
+                                 submitSurface:(NativeTag,String,()->Unit)->Boolean,allowAllocation:Boolean=true){
         for((index,ray) in rays.withIndex()){
-            if(ray==null){entities[index]?.let{state(it).enabled(false)};continue}
+            val target="hand-beam-${if(index==0)"left" else "right"}"
+            if(ray==null){entities[index]?.let{hideBeam(it,target)};continue}
             val from=vector(ray.first);val to=vector(ray.second);val delta=to-from
-            if(delta.length<.00001f){entities[index]?.let{state(it).enabled(false)};continue}
-            val entity=entities[index] ?: ink(beamGeometry,if(index%2==0)0xCC50E8FF.toInt() else 0xCCC386FF.toInt())
-                ?.also{entities[index]=it} ?: continue
-            state(entity).apply{
+            if(delta.length<.00001f){entities[index]?.let{hideBeam(it,target)};continue}
+            val existing=entities[index]
+            if(existing==null && !allowAllocation)continue
+            val entity=if(existing!=null)existing else {
+                val created=ink(beamGeometry,if(index%2==0)0xCC50E8FF.toInt() else 0xCCC386FF.toInt(),target,submitSurface)
+                if(created==null){
+                    if(deferredBeamAllocations.add(target))NativeJournal.record(NativeTag("guides"),"beam-allocation-deferred","purpose=$role target=$target")
+                    continue
+                }
+                entities[index]=created
+                NativeJournal.record(NativeTag("guides"),"beam-allocated","target=$target entity=${System.identityHashCode(created)}")
+                created
+            }
+            if(android.os.SystemClock.uptimeMillis()<(beamReadyAt[entity]?:0L))continue
+            if(deferredBeamAllocations.remove(target))NativeJournal.record(NativeTag("guides"),"beam-allocation-ready","target=$target entity=${System.identityHashCode(entity)}")
+            beamState(entity,target).apply{
                 this.parent(parent)
                 pose(Pose((from+to)*.5f,Quaternion.fromRotation(Vector3.Right,delta)))
                 scale(Vector3(delta.length,width,width))
@@ -212,7 +256,7 @@ internal class GrabGuideRenderer private constructor(
                 enabled(true)
             }
         }
-        entities.forEach{(index,entity)->if(index>=rays.size)state(entity).enabled(false)}
+        entities.forEach{(index,entity)->if(index>=rays.size)beamState(entity,"hand-beam-${if(index==0)"left" else "right"}").enabled(false)}
     }
 
     private fun vector(value: FloatArray) = Vector3(value[0], value[1], value[2])
@@ -238,7 +282,7 @@ internal class GrabGuideRenderer private constructor(
     override fun close() {
         if (closed) return
         closed = true
-        NativeJournal.record(NativeTag("guides"),"dispose","target=all groups=${groups.size} beams=${aimBeams.size+grabBeams.size} contacts=${grabContacts.size}")
+        NativeJournal.record(NativeTag("guides"),"dispose","target=all groups=${groups.size} beams=${aimBeams.size}")
         worldAxes.close()
         originCollider?.let{if(!it.isDisposed){it.setEnabled(false);it.parent=null}}
         originCollider=null
@@ -248,8 +292,8 @@ internal class GrabGuideRenderer private constructor(
         groups.forEach { group ->
             if(!group.root.isDisposed)group.root.dispose()
         }
-        (aimBeams.values+grabBeams.values+grabContacts).forEach { if(!it.isDisposed){it.parent=null; it.dispose()} }
-        aimBeams.clear();grabBeams.clear();grabContacts.clear()
+        aimBeams.values.forEach { if(!it.isDisposed){it.parent=null; it.dispose()} }
+        aimBeams.clear()
         groups.clear()
         if(session.lifecycleOwner.lifecycle.currentState!=androidx.lifecycle.Lifecycle.State.DESTROYED)NativeJournal.native(NativeTag("guides"),"gltf-release","models=${models.size}"){models.forEach { it.close() }}
     }

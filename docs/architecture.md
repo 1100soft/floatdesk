@@ -1,0 +1,308 @@
+# Architecture
+
+Floatdesk shows a Linux X11 desktop in an Android XR headset. A Rust host captures the screens and single windows,
+encodes them and sends them over the local network. A Kotlin app decodes them, draws them on surfaces in space, and sends
+hand, gaze and pointer input back.
+
+This guide explains how the code is organized and why. [Behavior requirements](xr-regression-requirements.md) say what
+the wearer expects, [crash routes](xr-crash-routes.md) cover native lifetime, and [open issues](open-issues.md) list what
+is broken or unverified.
+
+- [Repository map](#repository-map)
+- [How it runs](#how-it-runs)
+- [Client packages](#client-packages)
+- [Host modules](#host-modules)
+- [Network protocol](#network-protocol)
+- [Coordinate spaces](#coordinate-spaces)
+- [State and persistence](#state-and-persistence)
+- [Design decisions](#design-decisions)
+- [Where to change things](#where-to-change-things)
+- [Testing](#testing)
+- [Debugging](#debugging)
+- [Conventions](#conventions)
+
+## Repository map
+
+```text
+crates/protocol/          Wire format shared by host and client: control packets, RTP, bitrate split
+crates/host/              The `floatdesk` binary
+  src/main.rs             Command line
+  src/session.rs, session/  Client session: control loop, desktop stream, window streams, cursor
+  src/platform/x11/       Capture, window catalogue and grouping, outputs, cursor, typing activity
+  src/platform/touchpad.rs  Virtual touchpad for scrolling (uinput)
+  src/media/              GStreamer encoder and the mask for gaps between screens
+  src/core/               Traits between the session and the platform
+client/android-xr/
+  app/src/main/java/dev/floatdesk/client/   The app, one package per responsibility
+  checks/                 JVM checks and headset smoke tests
+  tools/                  Generator for the checked-in guide models
+scripts/                  Host service, tray, display setup, verification, crash and headset tools
+docs/                     This guide, requirements, open issues, crash routes; history/ is archive only
+```
+
+## How it runs
+
+### Startup
+
+1. `floatdesk serve --existing` opens the X11 display, reads the active outputs, binds the control socket and starts the
+   stream, cursor, topology and window-capture threads (`session.rs`).
+2. `MainActivity` creates the `WorkspaceStore` and shows `FloatdeskApp` in `WorkspaceRuntime.kt`. `DeskConnection.start`
+   opens the sockets.
+3. The host broadcasts a beacon. The client answers with a hello, and the host replies with its monitors and a session ID.
+4. The client waits for stable tracking, places the saved layout in front of the wearer and presents the first frame.
+
+### Video
+
+```text
+X11 damage → capture.rs → encoder (GStreamer) → RTP packets, paced      host
+  → reorder and reassemble → MediaCodec → VideoCompositor (EGL)         client
+  → SceneCore surface with a flat or curved mesh
+```
+
+The whole arrangement of screens is one stream. Magnifiers and panels use a second path: the client opens a TCP
+connection per captured window, asks for each frame, and gets it with metadata that describes the owner's and the
+children's rectangles in that frame. `WindowCapturePool` shares one capture and one decoder between every pane that shows
+the same window. The desktop can also use a window capture as a sharper patch.
+
+The compositor draws crops, cutouts, the cursor marker, outlines and typing ink into the video. Several producers may ask
+for a redraw, and one frame is drawn per display refresh.
+
+### Input
+
+The frame loop in `WorkspaceRuntime.kt` runs about every 10 ms, and every 50 ms during a cooling pause:
+
+1. Read head, eyes and hands. Stop here while tracking is unreliable.
+2. Find what each hand and the gaze point at, using the surfaces that are really presented.
+3. Decide who owns the contact: palm menu, toolbar, layout edit, window drag, focus or Hand Mouse.
+4. Recognize the gesture and send it. `PointerDispatch` merges moves and keeps every press and release.
+
+Pinch samples are collected separately (`WorkspacePinchCapture`), so a quick pinch between two ticks is not lost. The host
+moves the real cursor through XTest and keeps its logical position in `session/cursor_map.rs`.
+
+### Sleep and wake
+
+`WorkspaceSession.kt` watches the device, the activity and the XR session separately, because they resume in any order.
+On wake it requests Full Space, keeps the attached scene, reacquires tracking, seats the origin again and asks for a
+keyframe. The scene is rebuilt only if its root was detached.
+
+## Client packages
+
+All under `dev.floatdesk.client`.
+
+| Package | Responsibility | Start reading at |
+| --- | --- | --- |
+| (root) | Activity, session and wake, and the runtime that wires everything together | `WorkspaceRuntime.kt` |
+| `workspace` | The saved model: layout records, seat, reset, depth layers, JSON | `WorkspaceModel.kt`, `WorkspacePlacement.kt` |
+| `geometry` | Pure math: poses, curved meshes, clipping, hit tests | `MonitorMesh.kt`, `PoseMath.kt` |
+| `surface` | Lifetime of native surfaces, colliders and models; the registry of presented surfaces | `NativeVideoSurface.kt`, `SubmittedSurfaces.kt` |
+| `desktop` | The main desktop: flat and curved surface, resize handles, focus framing, overlay ink | `DesktopScene.kt`, `MonitorWarp.kt` |
+| `pane` | Magnifiers, the desktop reference, companion windows, panels and popups | `WindowMagnifierPanel.kt` |
+| `media` | RTP reassembly, decoding, the compositor | `VideoCompositor.kt` |
+| `net` | Connection, protocol, window captures, outgoing input, resource samples | `DeskConnection.kt`, `Protocol.kt` |
+| `tracking` | Head, eye and hand handles, tracking quality, recovery | `WorkspaceTrackingPlacement.kt` |
+| `input` | Pinch recognition, gaze, Hand Mouse, window dragging, aiming beams | `WorkspaceGestureDispatch.kt` |
+| `manipulation` | Moving and resizing objects and the origin, guides | `GrabInteraction.kt` |
+| `layout` | Layout commands: align, snap, face, auto adjust, reset support, history | `WorkspaceLayoutCommands.kt` |
+| `cursor` | The 2D map the mouse moves in, and publishing it to the host | `CursorTopology.kt` |
+| `toolbar` | The menu above a window and the snap grid | `WorkspaceToolbarInteraction.kt` |
+| `palm` | The palm menu and its editor | `WorkspacePalmInteraction.kt` |
+| `settings` | Settings, screen arrangement and connection status panels | `WorkspaceSettingsPanel.kt` |
+| `diagnostics` | The diagnostics overlay | `DiagnosticsOverlay.kt` |
+
+`geometry` and the model in `workspace` are the bottom layer and contain no Android types. `WorkspaceRuntime` is the only
+place that knows every package. A `Workspace*` class owns one job of the runtime, and the runtime passes it state and
+callbacks.
+
+## Host modules
+
+| Module | Responsibility |
+| --- | --- |
+| `session.rs` | Accepts the client, handles control packets, restarts streams when outputs change |
+| `session/streaming.rs`, `transport.rs` | Desktop stream: capture, encode, packetize, pace, resend |
+| `session/window.rs` | Window streams over TCP, with children composed into the owner's frame |
+| `session/cursor.rs`, `cursor_map.rs` | Cursor image, and the logical map that decides where the real cursor goes |
+| `session/receiver.rs` | Test receiver behind `floatdesk recv` |
+| `platform/x11/capture.rs` | Screen capture through shared memory, driven by damage events |
+| `platform/x11/windows.rs` | Window catalogue, grouping rules, window actions |
+| `platform/x11/monitor_pool.rs` | Adds, resizes and removes virtual screens through XRandR |
+| `platform/x11/monitor_watch.rs` | Notices layout changes made elsewhere |
+| `platform/x11/typing.rs` | When and which keys were typed, for the quiet period and key labels |
+| `media/encoder.rs`, `gst.rs` | Encoder choice, and GStreamer loaded at run time |
+
+GStreamer is loaded with `libloading`, so the host builds without its development files.
+
+## Network protocol
+
+Everything is unencrypted and meant for a trusted local network.
+
+| Channel | Port | Content |
+| --- | --- | --- |
+| Control | UDP 47000 on the host | Packets with the magic `FDC1`, version 1, little-endian |
+| Desktop video | UDP 48000 and up on the client | RTP, payload type 96 |
+| Window video | TCP, control port + 2 | One request and one framed reply per frame, checked against the session ID |
+
+`crates/protocol/src/control.rs` and `net/Protocol.kt` implement the same packets. To add a field, append it after the
+existing ones. Both decoders check the fields they know and ignore what follows. `MonitorStatus` extensions carry a tag,
+and unknown tags are skipped. `Cursor` ends in pixel data and cannot be extended this way. `Workspace` packets carry JSON.
+Add a case to `compatibility_tests` in `control.rs` and to `checks/monitor_management.py`.
+
+## Coordinate spaces
+
+Most placement bugs come from mixing these up.
+
+| Space | Unit | Used for |
+| --- | --- | --- |
+| Host root pixels | px | Windows, outputs, the real cursor |
+| Desktop UV | 0 to 1 | A point in the combined desktop image, or in one captured source |
+| Presentation | 0 to 1 | The same image after visual spacing between screens is inserted (`ScreenPresentation`) |
+| Surface-local | scene units | Contacts on a panel or mesh |
+| Desk space | scene units | Everything in the scene, relative to the attached root. `unitsPerMeter` converts. |
+| Origin frame | m, relative | What is saved. The layout's own axes and seat. |
+| Cursor map | px | Axis-aligned 2D map of all surfaces, independent of the head |
+
+Conversions between SceneCore and the app's own types are in `surface/SceneConversions.kt`. A native hit is converted with
+`hitInfo.transform * (rawHit / activityRootScale)`.
+
+## State and persistence
+
+`WorkspaceFile` is one immutable value with the settings and the layout. The runtime holds it as Compose state, replaces
+it with a copy on each change, and saves it through `WorkspaceStore`.
+
+| Where | File | Content |
+| --- | --- | --- |
+| Headset, app files | `workspace.json` | Settings, layout records and seat |
+| | `layout-history.json`, `saved-layouts.json` | Undo history, and saved slots |
+| | `wake-history.log`, `connection-events.log` | Bounded event logs |
+| Host, `$XDG_STATE_HOME/floatdesk` | `x11-screen.json` | The screen size to restore after `serve --monitors` |
+| | `virtual-screens.json` | The arrangement saved by "Disable virtual screens" |
+
+Rules for saved data:
+
+- A layout record holds a pose and a size relative to the origin. Depth is a fraction of the viewing-distance range.
+- Only layout edits write records. The origin's place in the world, facing, focus framing, fitting and follow are computed
+  and never saved.
+- Read every field with a default, write to a temporary file and rename it, and never rename a key. The key
+  `gaze_to_focus` belongs to the setting shown as Gaze to magnify.
+
+## Design decisions
+
+Each of these replaced something that failed on the headset. Do not reverse one without new evidence from the device and
+the wearer's agreement.
+
+### No gravity
+
+The wearer may be lying down. Up, level and horizontal mean the origin's axes, or the head's for head-relative UI. A
+world-up vector or a yaw-only rotation in placement code is a bug.
+
+### Presented geometry is the truth
+
+A surface publishes its pose, mesh, visible part and source mapping to `SubmittedSurfaces` after its producer has
+presented. Hit tests, cutouts, cursor placement, companion windows and foreground fitting read that registry. Using the
+intended geometry instead makes input and picture disagree while a surface is changing. The exceptions are layout previews,
+the first request of a new surface, and direct decoding.
+
+### Cutouts instead of depth sorting
+
+Separate video surfaces are not sorted by depth reliably. The desktop mesh therefore gets a hole behind each pane in front
+of it. Only a pane that has presented opaque content may cut a hole, otherwise the room shows through. Transient UI is
+moved toward the viewer until it clears both the visible triangles and the whole native canvas of what is behind it, at
+the same direction and apparent size.
+
+### Fixed depth
+
+Objects keep their radial layer. The order is desktop, magnifiers, panels and menus, diagnostics (`ViewLayers`), spaced in
+diopters. Only the viewing-distance setting redistributes them.
+
+### Native surfaces are reused and serialized
+
+Creating or replacing surfaces is the main crash route. A curved pane keeps one canvas and moves a transparent opening
+inside it. Allocations wait for a shared ticket, meshes go through one gate, and retired surfaces are never disposed. The
+full rules are in [crash routes](xr-crash-routes.md#rules).
+
+### Four identities
+
+A layout slot or pane key, an X11 window ID, a captured region and a native surface have different lifetimes. Never use one
+as another. A child pane's key includes its magnifier (`menu:<childId>:<magnifierKey>`), so two magnifiers can show the
+same child.
+
+### Windows are grouped only by explicit ownership
+
+The X11 transient property decides. Each exception is one pure function in the host's window code with its own test. The
+distance at which a child counts as detached is defined on both sides, as `FAR_CHILD_GAP` in the host and `FarChildGap` in
+the client, and must be changed together.
+
+### The host owns the cursor
+
+The headset publishes a 2D map of its surfaces, and the host decides where the cursor is in it. When a surface disappears
+for a moment, a still cursor keeps its position.
+
+### Host safeguards
+
+- Never create or remove XInput master devices. It crashed the Plasma session.
+- After an isolated change, one more frame is sent, because a decoder may hold the last one back.
+- Outputs are identified by connector name. Virtual outputs run at their lowest refresh rate.
+
+### Assumptions that were wrong
+
+- "It builds and frames decode, so it works." Composition, depth, hit areas and input need the headset.
+- "The pane reports ready, so its geometry is final." Ready, presented and cut out are three separate steps.
+- "One fix covers a crash signature." The same abort came from several routes.
+- "The journal will be there later." Logcat rotates. Collect the report soon after a crash.
+- "A feature is missing." Eye Mouse, floating magnifiers, per-output streams and gaze-driven streaming quality were removed
+  on purpose.
+
+## Where to change things
+
+| Task | Place |
+| --- | --- |
+| Add a setting | Field in `WorkspaceModel.kt`, key with a default in `WorkspaceJson.kt`, control in `settings/` |
+| Add a palm menu button | `PalmAction` in `palm/`, its handling in `WorkspaceRuntime.kt` |
+| Add a layout command | `layout/WorkspaceLayoutCommands.kt` |
+| Change pinch recognition | `input/MouseGestures.kt`; distances are in `input/PinchPolicy.kt` |
+| Change what a hand or gaze targets | `input/WorkspacePointerRouting.kt` |
+| Change the curve or its input | `geometry/MonitorMesh.kt`. Run the geometry, gesture and warp checks. |
+| Change what is drawn into the video | `desktop/WorkspaceVideoOverlays.kt` and `media/VideoCompositor.kt` |
+| Change the depth order or distances | `ViewLayers` in `workspace/WorkspacePlacement.kt` |
+| Group another application's windows | A link function and a test in the host's `platform/x11/windows.rs` |
+| Add a control packet field | [Network protocol](#network-protocol) |
+| Support another encoder | `crates/host/src/media/encoder.rs` |
+| Support another platform | Implement the traits in `crates/host/src/core/` |
+
+## Testing
+
+```sh
+python3 scripts/verify.py                      # Rust, Python and JVM checks
+python3 scripts/verify.py --group android      # debug APK and lint
+python3 scripts/verify.py --group integration  # release host against private X servers
+```
+
+Each check writes a log, and the script prints where. The [checks README](../client/android-xr/checks/README.md) says what
+each one covers and how to write one. Android builds need the normal Gradle cache (`GRADLE_USER_HOME=$HOME/.gradle`).
+
+No check covers SceneCore, native hits, depth, wake or comfort. State clearly whether a change was seen on the headset.
+
+## Debugging
+
+| Question | Where to look |
+| --- | --- |
+| Host behavior | `journalctl --user -u floatdesk-live -f`. Set `RUST_LOG=debug` for more. |
+| What X11 offers | `floatdesk doctor` |
+| Client behavior | `adb logcat -s Floatdesk`. Add `FloatdeskNative` (surface journal), `FloatdeskWake`, `FloatdeskLayout`, `FloatdeskGrab`, `FloatdeskPinch`, `FloatdeskDrag` or `FloatdeskCursor`. Never clear logcat. |
+| Native crash | `python3 scripts/xr-crash-report.py`, then [crash routes](xr-crash-routes.md#when-it-crashes) |
+| Gray scene after wake | `adb shell run-as dev.floatdesk.client cat files/wake-history.log` |
+| Lost connection | `connection-events.log` in the same directory |
+| Speed and heat | The diagnostics overlay, and `python3 scripts/headset-matrix.py --soak-since "1 hour ago"` |
+| Stream without a headset | `floatdesk recv --host 127.0.0.1:47000 --output /tmp/out.h264` |
+
+If `adb devices` is empty, restart the adb server before concluding that the headset is not connected. Details are in
+`.cursor/rules/adb-headset.mdc`.
+
+## Conventions
+
+- Kotlin is formatted by `scripts/format-kotlin.py`, Rust by `cargo fmt`, Python by `ruff format`.
+- A file is named after the main thing in it and starts with a comment that says what it is for.
+- Comments explain constraints and reasons. They describe the code as it is, not its history.
+- Names carry units where they matter: `timeoutMillis`, `distanceMeters`.
+- Keep math and decisions in files without Android types, so that the checks can run them.
+- Everything that touches the scene runs on the main thread. Decoding, networking and pinch sampling do not.
+- A fixed bug gets a check for the rule that was broken. A changed behavior gets a changed requirement.

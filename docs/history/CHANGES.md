@@ -168,7 +168,7 @@ On 8 November 2026 the user confirmed flat coordinate alignment, matching live/f
 
 ## Mouse, interaction and stream checkpoint — 10 November 2026
 
-This checkpoint adds direct hand/gaze mouse routing, optional click/drag/scroll gestures, palm gaze activation and interaction/rendering recovery. Gesture reliability remains incomplete. At the user’s request, further gesture work is deferred; [the gesture issue record](../gesture-issues.md) contains observed failures, current constants, diagnostics and resume criteria.
+This checkpoint adds direct hand/gaze mouse routing, optional click/drag/scroll gestures, palm gaze activation and interaction/rendering recovery. Gesture reliability remains incomplete. At the user’s request, further gesture work is deferred; [the gesture issue record](gesture-issues-2026-12.md) contains observed failures, current constants, diagnostics and resume criteria.
 
 - Hand mouse aiming remains available independently of the desktop Eyes toggle. One ray takes precedence over gaze; two rays freeze pointer motion and show grab preview. Gesture and eye preferences persist separately.
 - Index pinch releases click, a 350 ms hold drags, middle pinch releases right-click, and middle pinch plus 8 mm palm translation scrolls immediately. Combined contact produces middle-click. Contacts and rearming are binary and independent; no desktop click minimum hold is intended. Rapid physical pinches and triple-clicks are still unreliable despite synthetic replay checks.

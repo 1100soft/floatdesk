@@ -1,62 +1,64 @@
 # Floatdesk
 
-An X11-first host that places logical monitors in an Android XR workspace. In existing-desktop mode, active outputs form one H.264 stream and one XR screen, following the X11 arrangement. The host composites the cursor into the video and schedules frames when the pointer moves, even on an otherwise static desktop. All monitors share one workspace coordinate space.
+Floatdesk shows a Linux X11 desktop in an Android XR headset (Samsung Galaxy XR). The screens keep their arrangement and
+appear as one flat or curved desktop that you place in space. Single windows can be magnified next to it, and you control
+everything with your hands, your gaze or the ordinary mouse.
 
-This tree is the LAN proof of concept: RandR 1.5 regions, MIT-SHM capture, XDamage, XFixes, GStreamer H.264, and RTP/UDP. It is not encrypted. Keep it on a trusted network. The session boundary (`DisplayBackend`, `CaptureBackend`, `CursorBackend`, `EncodeBackend`) is where Wayland, Windows, macOS, and a WebRTC transport plug in later.
+The stream is not encrypted. Use it only on a trusted local network.
+
+- Using it: [Host](#host), [Android XR client](#android-xr-client), [virtual screens](docs/virtual-display-setup.md)
+- Working on the code: [Architecture](docs/architecture.md), [behavior requirements](docs/xr-regression-requirements.md),
+  [open issues](docs/open-issues.md), [crash routes](docs/xr-crash-routes.md),
+  [client checks](client/android-xr/checks/README.md)
 
 ## Host
 
-Run `floatdesk tray` (requires PySide6), or install a desktop launcher with `python3 scripts/install-tray.py`. The tray offers service controls, output status, logs and first-time backend setup. Status polling pauses while hidden; visible Qt helpers run without IBus input contexts. The server observes screen changes through a persistent native RandR connection.
-
-Use **Settings → Workspace** in the headset to add, resize or remove independent desktop screens from a pre-provisioned VKMS pool. A pre-provisioned pool supports this without a reboot or privileged commands during use. Drag screen rectangles in Workspace to arrange them with snapping. Workspace lists actual modes and accepts custom dimensions without a product count/resolution limit; host metadata supplies an advisory resource estimate. External layout changes reload automatically. See [first-time setup](docs/virtual-display-setup.md).
-
-Requires an X11 session (`DISPLAY`) and GStreamer with an H.264 encoder (`x264enc` is the portable fallback; `vah264enc`, `vaapih264enc`, and `nvh264enc` are used automatically when present).
+The host needs an X11 session and GStreamer with an H.264 encoder. `vah264enc`, `vaapih264enc` and `nvh264enc` are used when
+they are available, and `x264enc` is the fallback.
 
 ```bash
 cargo build --release
-./target/release/floatdesk doctor
-./target/release/floatdesk trial
-./target/release/floatdesk serve --monitors 2 --width 1920 --height 1080
-```
-
-`doctor` only reads the server. `trial` creates one 1280×720 logical monitor named `Floatdesk-1`, checks that RandR lists it, and restores the framebuffer. `serve` enlarges the X screen, adds `Floatdesk-N` monitors with no physical output, and waits for a client hello on UDP `47000`.
-
-`--existing` captures the bounding rectangle of active XRandR outputs, preserving their relative placement in one XR screen. It leaves their modes unchanged until you explicitly add or resize a Floatdesk-managed screen. It also works for a loopback test:
-
-```bash
-./target/release/floatdesk recv --host 127.0.0.1:47000 --output /tmp/floatdesk.h264 --seconds 5 &
-./target/release/floatdesk serve --existing --duration 4 --encoder x264enc --fps 15
-```
-
-For long-running headset use, run the existing-desktop host under your user service manager instead of leaving a background process attached to a terminal or coding tool:
-
-```bash
-cargo build --release
-./scripts/serve-existing.sh --encoder vah264enc --fps 60
+./target/release/floatdesk doctor     # checks the X server and the encoders, changes nothing
+./scripts/serve-existing.sh --fps 60  # installs and starts the host as a user service
 journalctl --user -u floatdesk-live -f
 ```
 
-`scripts/serve-existing.sh` installs a persistent graphical-session user unit through `scripts/manage-host.py`. It imports the current `DISPLAY` and `XAUTHORITY`, starts `floatdesk-live`, and does not stop an already running host. The unit restarts the host after a crash, logs to the journal, and is tied to the graphical session so it comes back after logout and reboot. Stop it with `systemctl --user stop floatdesk-live`. To change launch arguments, stop it and rerun the script. `FLOATDESK_BIN` can select a different executable.
+`serve-existing.sh` streams the screens you already have. The service restarts after a crash and starts again with the
+graphical session. The script never stops a running host. To change the options, stop the service with
+`systemctl --user stop floatdesk-live` and run the script again with all the options you want. Without options it keeps the
+installed ones. Set `FLOATDESK_BIN` to use another executable.
 
-On a cold start, the headset centers the desktop and moves the saved arrangement with it. Under **Settings → Connection**, save the computer’s Wake-on-LAN adapter MAC address to have Floatdesk send a magic packet when it starts. This requires Wake-on-LAN to be enabled on the computer and a local network that forwards the broadcast to that adapter.
+`floatdesk tray` (needs PySide6) opens a tray icon with service controls, logs and display setup.
+`python3 scripts/install-tray.py` adds it to the application menu.
 
-Ctrl-C restores a virtual framebuffer. If the process is killed first, the saved size is in `$XDG_STATE_HOME/floatdesk/x11-screen.json` (or `~/.local/state/floatdesk/`). Put it back with:
+### Virtual screens
 
-```bash
-floatdesk restore
-```
+With a prepared pool of virtual outputs, **Settings → Workspace** in the headset can add, resize and remove screens without
+a reboot or administrator rights. Preparing the pool is a [one-time setup](docs/virtual-display-setup.md).
 
-`capture-once` writes a PPM of the top-left corner through MIT-SHM. `encode-once` writes an Annex-B file from a synthetic frame.
+### Other commands
+
+| Command | Purpose |
+| --- | --- |
+| `floatdesk serve --existing` | Run the host in the terminal. `--help` lists the options. |
+| `floatdesk serve --monitors 2 --width 1920 --height 1080` | Enlarge the X screen and stream logical monitors that exist only there. Ctrl-C restores it. |
+| `floatdesk restore` | Restore the X screen if that host was killed |
+| `floatdesk trial` | Create one logical monitor, check it and restore the screen |
+| `floatdesk recv --output /tmp/floatdesk.h264` | Receive the stream without a headset and write it to a file |
+| `floatdesk capture-once`, `encode-once` | Test the capture or the encoder alone |
 
 ## Android XR client
 
-The Jetpack XR app discovers the computer on the LAN and streams the combined desktop. Open the app and wait for the host connection. Install the APK with the Android SDK when developing locally.
+The app finds the computer on the local network by itself. Build and install it with the Android SDK:
 
 ```bash
 cd client/android-xr
 ./gradlew :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
+
+Under **Settings → Connection** you can save the MAC address of the computer's network adapter. Floatdesk then wakes the
+computer when it starts. Wake-on-LAN must be enabled on the computer.
 
 ### Workspace and layout
 
@@ -81,7 +83,7 @@ The headset's **Settings → Workspace** screen manages the host outputs. Drag s
 - A stationary index pinch on the reference focuses a window, and middle selects a screen. The selected region fits inside the authored desktop footprint and central view. Moving an index pinch drags a window. The window toolbar also provides Focus and snap-grid choices.
 - With a physical mouse, the cyan indicator identifies the current cursor owner across connected surfaces.
 
-For persistent hand rays, choose **Settings → Input → Aiming method → Use hand aiming only** in Android XR. Hand tracking depends on the headset's sensors. Known gesture limitations are recorded in [gesture issues](docs/gesture-issues.md).
+For persistent hand rays, choose **Settings → Input → Aiming method → Use hand aiming only** in Android XR. Hand tracking depends on the headset's sensors. Known gesture limitations are listed in [open issues](docs/open-issues.md#input).
 
 ### Magnifiers and streaming
 
@@ -91,17 +93,13 @@ Streaming settings provide encoder effort, bitrate, sharpening and diagnostics. 
 
 When Android reports severe thermal throttling, Floatdesk slows geometry updates. Critical or hotter status pauses video while keeping controls accessible. Video resumes after cooling.
 
-## Development and verification
+## Development
 
-```text
-crates/protocol    Control datagrams, RTP and workspace math
-crates/host        X11 capture, GStreamer encoder and session
-client/android-xr  Jetpack XR receiver
-scripts           Host setup, verification and diagnostics
+Read the [architecture guide](docs/architecture.md) first. It has the repository map, the main flows and a table of where
+to change things.
+
+```bash
+python3 scripts/verify.py                      # Rust, Python and JVM checks
+python3 scripts/verify.py --group android      # debug APK and lint
+python3 scripts/verify.py --group integration  # release host against private X servers
 ```
-
-The [XR regression requirements](docs/xr-regression-requirements.md) define current behavior. The [architect handoff](docs/architect-handoff.md) describes subsystem ownership, and [historical notes](docs/history/README.md) record past implementations and experiments.
-
-Run `python3 scripts/verify.py` for sequential Rust, Python and JVM checks. Use `--group integration` for host/private-X checks and `--group android` for the APK build and lint. See [the Android checks README](client/android-xr/checks/README.md) for headset verification and coverage limits.
-
-On the development host, `python3 scripts/headset-matrix.py --soak-since "1 hour ago"` summarizes minute resource and frame-counter samples from the persistent XR log. The same script accepts `--soak-log` with a saved capture. The headset matrix and [crash-route inventory](docs/xr-crash-routes.md) document native crash evidence and device-only checks.

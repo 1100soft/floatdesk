@@ -55,7 +55,7 @@ MANUAL = [
     ),
     (
         "host-reconnect",
-        "Restart the host service (scripts/manage-host.py restart). The headset reconnects without restarting the app.",
+        "Restart the host service (systemctl --user restart floatdesk-live). The headset reconnects without restarting the app.",
     ),
     (
         "hand-routing",

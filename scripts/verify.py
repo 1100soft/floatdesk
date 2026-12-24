@@ -76,6 +76,11 @@ def checks(groups: list[str], lib: str | None):
             if path.stem not in NOT_JVM_CHECKS:
                 yield f"jvm-{path.stem}", [sys.executable, str(path), str(library)]
     if "android" in groups:
+        # Not in the default groups, because the first run downloads the formatter.
+        yield (
+            "kotlin-format",
+            [sys.executable, str(ROOT / "scripts/format-kotlin.py"), "--check"],
+        )
         yield (
             "android-build-lint",
             [

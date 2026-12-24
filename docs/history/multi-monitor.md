@@ -26,7 +26,7 @@ Monitor commands carry request IDs and are accepted only from the connected cont
 
 Validation includes Rust parser/protocol tests and `checks/monitor_management.py`, which checks Android/Rust wire fixtures and pose preservation through source changes. A live X11 test exercised two additions, retry deduplication, resolution change, index compaction, removal and graceful cleanup, receiving RTP on three independent ports. The physical display configuration matched its starting state afterward. The user confirmed adding, resizing and removing outputs in the headset; existing-desktop mode now uses one combined decoder rather than independent per-output decoding.
 
-Gesture reliability remains deferred in [gesture-issues.md](../gesture-issues.md); this work does not tune gestures or change the confirmed monitor coordinate conversion.
+Gesture reliability remains deferred in [gesture-issues.md](gesture-issues-2026-12.md); this work does not tune gestures or change the confirmed monitor coordinate conversion.
 
 ## Native renderer lifetime fix — 11 November 2026
 

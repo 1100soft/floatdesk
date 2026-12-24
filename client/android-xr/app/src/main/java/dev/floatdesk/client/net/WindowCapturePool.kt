@@ -57,11 +57,13 @@ internal class WindowCapturePool @JvmOverloads constructor(private val connectio
         val info=source(id)
         val width=info?.width ?: 1280;val height=info?.height ?: 800
         val size=WindowCaptureFormat.size(width,height)
-        val w=size.first;val h=size.second
-        val video=VideoCompositor(w,h)
+        var w=size.first;var h=size.second
+        var video=VideoCompositor(w,h)
         @Volatile private var encodedSize=w to h
         var stream:WindowVideo?=null
         @Volatile var retired=false;private set
+        private val rebuilding=AtomicBoolean()
+        fun tryShapeUpdate(update:()->Unit)=video.tryShapeUpdate(update)
         fun retire(){
             if(retired)return
             retired=true
@@ -69,24 +71,46 @@ internal class WindowCapturePool @JvmOverloads constructor(private val connectio
             stream?.stop();video.mirrors(emptyList());video.flushOutputs()
             BackgroundRelease.close(AutoCloseable{close()})
         }
+        private fun fail(message:String){main.post{if(!retired){retire();members.values.forEach{it.output?.clear?.invoke();it.error(message)}}}}
+        private fun onFrame(pts:Long,meta:JSONObject){
+            val x=meta.optInt("sourceX",info?.x ?: 0);val y=meta.optInt("sourceY",info?.y ?: 0)
+            val sw=meta.optInt("sourceWidth",width);val sh=meta.optInt("sourceHeight",height)
+            val owner=DesktopWindow(id,meta.optInt("ownerX",x),meta.optInt("ownerY",y),meta.optInt("ownerWidth",sw),meta.optInt("ownerHeight",sh))
+            val rows=meta.optJSONArray("popups")
+            val regions=if(rows==null)emptyList()else (0 until rows.length()).map{i->
+                val p=rows.getJSONObject(i)
+                DesktopWindow(p.getLong("id"),p.getInt("x"),p.getInt("y"),p.getInt("width"),p.getInt("height"),
+                    transientFor=p.optLong("transient_for").takeIf{it>0},detached=p.optBoolean("detached"))
+            }
+            frames[pts]=CaptureLayout(meta,owner,regions)
+            while(frames.size>64)frames.pollFirstEntry()
+            val next=meta.getInt("width") to meta.getInt("height")
+            if(next!=encodedSize){encodedSize=next;members.values.forEach{it.output?.size?.invoke(next.first,next.second)}}
+            if(WindowCaptureFormat.compositorNeedsRebuild(w,h,next.first,next.second) && rebuilding.compareAndSet(false,true))
+                main.post{try{
+                    var coded=next
+                    while(!retired && WindowCaptureFormat.compositorNeedsRebuild(w,h,coded.first,coded.second)){
+                        rebuild(coded);coded=encodedSize
+                    }
+                }finally{rebuilding.set(false)}}
+        }
+        private fun openStream(){
+            stream=capture(id,video,::fail,::onFrame)
+            stream?.setActive(active)
+        }
+        private fun rebuild(coded:Pair<Int,Int>){
+            if(retired || !WindowCaptureFormat.compositorNeedsRebuild(w,h,coded.first,coded.second))return
+            stream?.stop();stream?.close();stream=null
+            video.mirrors(emptyList());video.flushOutputs();video.close()
+            w=coded.first;h=coded.second
+            video=VideoCompositor(w,h)
+            frames.clear()
+            openStream();update()
+            android.util.Log.i("Floatdesk","window compositor rebuilt capture=$id size=${w}x$h")
+        }
         init{
             if(id==0L){val c=video.input.lockCanvas(null);c.drawColor(Color.rgb(30,38,48));val paint=android.graphics.Paint().also{it.color=Color.rgb(90,110,130);it.strokeWidth=3f};c.drawLine(w*.4f,h*.5f,w*.6f,h*.5f,paint);c.drawLine(w*.5f,h*.4f,w*.5f,h*.6f,paint);video.input.unlockCanvasAndPost(c)}
-            else stream=capture(id,video,{message->main.post{if(!retired){retire();members.values.forEach{it.output?.clear?.invoke();it.error(message)}}}}){pts,meta->
-                val x=meta.optInt("sourceX",info?.x ?: 0);val y=meta.optInt("sourceY",info?.y ?: 0)
-                val sw=meta.optInt("sourceWidth",width);val sh=meta.optInt("sourceHeight",height)
-                val owner=DesktopWindow(id,meta.optInt("ownerX",x),meta.optInt("ownerY",y),meta.optInt("ownerWidth",sw),meta.optInt("ownerHeight",sh))
-                val rows=meta.optJSONArray("popups")
-                val regions=if(rows==null)emptyList()else (0 until rows.length()).map{i->
-                    val p=rows.getJSONObject(i)
-                    DesktopWindow(p.getLong("id"),p.getInt("x"),p.getInt("y"),p.getInt("width"),p.getInt("height"),
-                        transientFor=p.optLong("transient_for").takeIf{it>0},detached=p.optBoolean("detached"))
-                }
-                frames[pts]=CaptureLayout(meta,owner,regions)
-                while(frames.size>64)frames.pollFirstEntry()
-                val next=meta.getInt("width") to meta.getInt("height")
-                if(next!=encodedSize){encodedSize=next;members.values.forEach{it.output?.size?.invoke(next.first,next.second)}}
-            }
-            stream?.setActive(active)
+            else openStream()
         }
         fun outputSize()=encodedSize
         fun update(){if(retired)return;video.mirrors(members.values.map{member->member.mirror.copy(before={pts->
@@ -139,7 +163,7 @@ internal class WindowCapturePool @JvmOverloads constructor(private val connectio
         val source=sources.getOrPut(id){Source(id)};val key=Any()
         source.outputSize().let{output?.size?.invoke(it.first,it.second)}
         val member=Member(VideoMirror(surface,aspect=if(aperture==null)0f else 1f,transparentFit=transparentFit,aperture=aperture),onReady,onError,output,regionId,previewBounds,expectedRegionSize);source.members[key]=member;source.update()
-        return Lease(source.video::tryShapeUpdate,{x,y,pin,aspect,aperture->
+        return Lease(source::tryShapeUpdate,{x,y,pin,aspect,aperture->
             val prior=member.mirror
             if(kotlin.math.abs(prior.padX-x)>.0001f || kotlin.math.abs(prior.padY-y)>.0001f ||
                 prior.pinned!=pin || kotlin.math.abs(prior.aspect-aspect)>.0001f || prior.aperture!=aperture){

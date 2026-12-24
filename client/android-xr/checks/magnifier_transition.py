@@ -102,6 +102,13 @@ fun main() {
     check(abs(retainedPaneCanvasExtent(.4f, .8f, 1f, false) - .81f) < .00001f)
     check(retainedPaneCanvasExtent(.4f, .8f, 1f, true) == 1.25f)
     check(retainedPaneCanvasExtent(.4f, 2f, 1f, true) == 3f)
+    val radius=2.73f
+    val safe=UnfocusedCanvasAngularSpan*radius/kotlin.math.sqrt(2f)
+    val smallCanvas=retainedResizablePaneCanvasExtent(2.225f,1.39f,.56f,radius)
+    val largeCanvas=retainedResizablePaneCanvasExtent(9.43f,5.86f,.56f,radius)
+    check(smallCanvas<=safe+1e-4f && largeCanvas<=safe+1e-4f)
+    check(largeCanvas==smallCanvas || largeCanvas==safe)
+    check(retainedResizablePaneCanvasExtent(2.225f,1.39f,.56f)==maxOf(2.225f*2f,.56f*1.25f))
     var revisions=0
     val registry=SubmittedSurfaces { revisions++ }
     val desktopOwner=Any()

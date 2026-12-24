@@ -143,9 +143,10 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
             val resizablePane=sphericalFit && savedPaneSize!=null && companionOwnerId==null
             val baseCanvas=if(sphericalFit){
                 resources.baseGeometry ?: run {
-                    val extent=if(resizablePane)retainedResizablePaneCanvasExtent(requested.width,requested.height,requested.units)
-                        else retainedPaneCanvasExtent(requested.width,requested.height,requested.units,childAperture)
                     val eye=viewerInMonitor(projectionEye.position,requested.pose.position,requested.pose.rotation)
+                    val radius=kotlin.math.sqrt(eye.sumOf{(it*it).toDouble()}).toFloat()
+                    val extent=if(resizablePane)retainedResizablePaneCanvasExtent(requested.width,requested.height,requested.units,radius)
+                        else retainedPaneCanvasExtent(requested.width,requested.height,requested.units,childAperture)
                     requested.copy(width=extent,height=extent,mesh=MonitorMesh(extent,extent,eye,columns=32,rows=20))
                 }
             }else null
@@ -399,7 +400,7 @@ internal fun WindowMagnifierPanel(session:Session,root:Entity,window:MagnifiedWi
                 }
             }
             if(!desktopMirror)resources.attachCapture {
-                val captureAperture=paneCaptureAperture(target,baseCanvas,sphericalFit,childAperture,resizablePane)
+                val captureAperture=paneCaptureAperture(initialRetainedFrame?.canvasAperture ?: target,baseCanvas,sphericalFit,childAperture,resizablePane)
                 val output=entity.getSurface()
                 NativeJournal.native(resources.tag(),"producer-attach","source=${captureId ?: target.id} entity=${System.identityHashCode(entity)} output=${System.identityHashCode(output)} capture_epoch=$captureEpoch stream_generation=$generation"){connection.windowCaptures.attach(captureId ?: target.id,output,{
                 revealPaneFirstFrame(regionId,companionOwnerId!=null,

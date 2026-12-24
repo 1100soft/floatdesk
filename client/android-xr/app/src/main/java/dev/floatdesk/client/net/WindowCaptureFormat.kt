@@ -17,4 +17,7 @@ internal object WindowCaptureFormat {
         return maxOf(minimum,coded.first) to maxOf(minimum,coded.second)
     }
     fun valid(width:Int,height:Int)=width in MinDimension..MaxDimension && height in MinDimension..MaxDimension && width.toLong()*height<=MaxPixels
+    /** The decoder writes coded frames into the compositor buffer; a size change must replace that buffer. */
+    fun compositorNeedsRebuild(compositorWidth:Int,compositorHeight:Int,codedWidth:Int,codedHeight:Int)=
+        compositorWidth!=codedWidth || compositorHeight!=codedHeight
 }

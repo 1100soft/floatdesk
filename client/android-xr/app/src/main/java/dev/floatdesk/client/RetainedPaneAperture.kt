@@ -2,6 +2,16 @@ package dev.floatdesk.client
 
 import dev.floatdesk.client.workspace.Pose
 
+/** One retained canvas frame is shared by video aperture, input, submitted geometry and grabs. */
+internal data class RetainedPaneFrame(
+    val pane:MagnifiedWindow,
+    val canvasAperture:MagnifiedWindow,
+    val presentationScale:Float,
+    val sizeScale:Float,
+    val canvasSphere:MonitorMesh,
+    val presentedSphere:MonitorMesh,
+)
+
 /** Use canvas-local extents for both the pane's collider and the video aperture. */
 internal fun retainedPaneAperture(
     requested:MagnifiedWindow,
@@ -26,4 +36,32 @@ internal fun retainedPaneCanvasFrame(pane:MagnifiedWindow,presentationScale:Floa
     val scale=presentationScale.takeIf{it.isFinite() && it>0f} ?: 1f
     return pane.copy(width=pane.width/scale,height=pane.height/scale,
         mesh=pane.mesh?.uniformlyScaled(1f/scale))
+}
+
+/**
+ * Keep the aperture, hit patches, and submitted pane on one retained-sphere frame.
+ * Grow the canvas transform only after its spare area is exhausted; the aperture
+ * itself always remains inside the pixels and triangles the native surface owns.
+ */
+internal fun retainedPaneFrame(pane:MagnifiedWindow,canvas:MagnifiedWindow,depthScale:Float):RetainedPaneFrame {
+    val depth=depthScale.takeIf{it.isFinite() && it>0f} ?: 1f
+    val sphere=requireNotNull(canvas.mesh)
+    val availableWidth=(canvas.width-.01f*canvas.units).coerceAtLeast(.001f)
+    val availableHeight=(canvas.height-.01f*canvas.units).coerceAtLeast(.001f)
+    val sizeScale=maxOf(1f,pane.width/(availableWidth*depth),pane.height/(availableHeight*depth))
+    val scale=depth*sizeScale
+    val width=(pane.width/scale).coerceAtMost(availableWidth).coerceAtLeast(.001f)
+    val height=(pane.height/scale).coerceAtMost(availableHeight).coerceAtLeast(.001f)
+    val apertureMesh=sphere.forSphericalAperture(width,height)
+    val local=pane.copy(width=width,height=height,mesh=apertureMesh)
+    val presented=local.copy(width=width*scale,height=height*scale,
+        mesh=apertureMesh.uniformlyScaled(scale))
+    return RetainedPaneFrame(presented,local,scale,sizeScale,sphere,sphere.uniformlyScaled(scale))
+}
+
+/** Reproject a retained contact UV against the exact pane frame being acquired. */
+internal fun retainedPaneContactLocal(pane:MagnifiedWindow,uv:Pair<Float,Float>):FloatArray? {
+    if(!uv.first.isFinite() || !uv.second.isFinite() || uv.first !in 0f..1f || uv.second !in 0f..1f)return null
+    val flat=floatArrayOf((uv.first-.5f)*pane.width,(.5f-uv.second)*pane.height,0f)
+    return pane.mesh?.project(flat,onTriangles=true) ?: flat
 }

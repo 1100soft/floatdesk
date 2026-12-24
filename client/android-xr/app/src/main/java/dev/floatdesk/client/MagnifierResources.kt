@@ -77,10 +77,11 @@ internal class MagnifierResources(
     var mesh:MonitorMesh?=null;var listener:((InputEvent)->Unit)?=null
     var authoredSize:Pair<Int,Int>?=null
     var baseGeometry:MagnifiedWindow?=null
+    var retainedFrame:RetainedPaneFrame?=null
     var rendered:MagnifiedWindow?=null;var pending:MagnifiedWindow?=null
     var freeTracePresentationAt=0L
     var presentationScale=1f;var presentationSizeScale=1f;var presentedSphere:MonitorMesh?=null
-    val free=TwoHandManipulation();val freeContacts=mutableMapOf<String,FloatArray>()
+    val free=TwoHandManipulation();val freeContacts=mutableMapOf<String,Pair<Float,Float>>()
     var freeTraceReadiness:String?=null
     val corners=PaneCornerResize();var resizing=false;var resizeFactor=1f;var resizeStart:MagnifiedWindow?=null
     val drag=MagnifierRayDrag();var dragSide:String?=null;var dragHandSide:String?=null;var moving=false;var dragged=false;var freePlaced=false
@@ -136,6 +137,7 @@ internal class MagnifierResources(
         flatInput=null
         listener=null
         rendered=null
+        retainedFrame=null
         baseGeometry=null
         mesh=null
         hasFrame=false

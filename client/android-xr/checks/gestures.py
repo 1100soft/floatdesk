@@ -4,46 +4,44 @@
 Pass the Gradle lib directory containing kotlin-compiler-embeddable and kotlin-stdlib.
 Only platform input/value types are substituted; gesture functions load from complete source files.
 """
-from pathlib import Path
-import subprocess
-import sys
-import tempfile
 
-from production_sources import kotlin_body,submitted_desktop
+from kotlin_harness import production, run_check
 
-stub = '''
-private class TestState<T>(var value: T) {
+platform = """
+internal class TestState<T>(var value: T) {
     operator fun getValue(owner: Any?, property: kotlin.reflect.KProperty<*>) = value
     operator fun setValue(owner: Any?, property: kotlin.reflect.KProperty<*>, next: T) { value = next }
 }
-private fun <T> mutableStateOf(value: T) = TestState(value)
-private data class Pose(val position: FloatArray, val rotation: FloatArray = floatArrayOf(0f,0f,0f,1f))
-private data class MonitorPlacement(val pose: Pose, val physicalWidthM: Float = 0.8f, val physicalHeightM: Float = 0.45f)
-private data class WorkspaceFile(val activeLayout: String="Desk",val layouts: Map<String,List<MonitorPlacement>> = emptyMap())
-private data class Vector3(val x: Float, val y: Float, val z: Float)
-private data class VideoCutout(val planes: List<List<Float>>)
-private class MagnifiedWindow
-private class PixelDensity { fun convertPixelsToMeters(x: Float) = x / 1000f }
-private class InputEvent { enum class Action { DOWN, MOVE, UP, CANCEL }; enum class Source { HANDS, GAZE_AND_GESTURE } }
-private data class SpatialInputEvent(val pointerType: String, val action: InputEvent.Action, val hitPosition: Vector3?, val source: InputEvent.Source = InputEvent.Source.HANDS, val timestamp:Long=0L)
-private object Log { val entries=mutableListOf<String>();fun i(tag: String, message: String) {entries.add("$tag $message")} }
-'''
-stub += kotlin_body('GrabGuide.kt')
-mesh_source = (Path(__file__).parents[1] / 'app/src/main/java/dev/floatdesk/client/MonitorMesh.kt').read_text().split('\n', 1)[1]
-guard_source = (Path(__file__).parents[1] / 'app/src/main/java/dev/floatdesk/client/TrackingGuard.kt').read_text().split('\n',1)[1]
-pointer_source = (Path(__file__).parents[1] / 'app/src/main/java/dev/floatdesk/client/PointerControl.kt').read_text().split('\n',1)[1]
-stub=stub.replace("private ","internal ")
-code = 'import kotlin.math.abs\nimport kotlin.math.hypot\nimport kotlin.math.roundToInt\n' + mesh_source + guard_source + kotlin_body('PinchPolicy.kt')
-code += kotlin_body('MouseGestures.kt') + stub + pointer_source
-code += kotlin_body('PalmMenuLayout.kt')
-code += kotlin_body('PalmCustomLayout.kt')
-code += kotlin_body('PalmContact.kt')
-code += '\n'.join(line for line in (Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client/GrabInteraction.kt').read_text().splitlines() if not line.startswith(('package ', 'import ')))
-code += submitted_desktop()
-code += kotlin_body('DesktopSurfaceInteraction.kt')
-code += kotlin_body('NativeHitPosition.kt')
-code += kotlin_body('PoseMath.kt')
-code += '''
+internal fun <T> mutableStateOf(value: T) = TestState(value)
+internal data class Pose(val position: FloatArray, val rotation: FloatArray = floatArrayOf(0f,0f,0f,1f))
+internal data class MonitorPlacement(val pose: Pose, val physicalWidthM: Float = 0.8f, val physicalHeightM: Float = 0.45f)
+internal data class WorkspaceFile(val activeLayout: String="Desk",val layouts: Map<String,List<MonitorPlacement>> = emptyMap())
+internal data class Vector3(val x: Float, val y: Float, val z: Float)
+internal data class VideoCutout(val planes: List<List<Float>>)
+internal class MagnifiedWindow
+internal class PixelDensity { fun convertPixelsToMeters(x: Float) = x / 1000f }
+internal class InputEvent { enum class Action { DOWN, MOVE, UP, CANCEL }; enum class Source { HANDS, GAZE_AND_GESTURE } }
+internal data class SpatialInputEvent(val pointerType: String, val action: InputEvent.Action, val hitPosition: Vector3?, val source: InputEvent.Source = InputEvent.Source.HANDS, val timestamp:Long=0L)
+internal object Log { val entries=mutableListOf<String>();fun i(tag: String, message: String) {entries.add("$tag $message")} }
+internal class ScreenPresentation
+"""
+sources = production(
+    "MonitorMesh.kt",
+    "TrackingGuard.kt",
+    "PinchPolicy.kt",
+    "MouseGestures.kt",
+    "GrabGuide.kt",
+    "PointerControl.kt",
+    "PalmMenuLayout.kt",
+    "PalmCustomLayout.kt",
+    "PalmContact.kt",
+    "GrabInteraction.kt",
+    "SubmittedDesktop.kt",
+    "DesktopSurfaceInteraction.kt",
+    "NativeHitPosition.kt",
+    "PoseMath.kt",
+)
+checks = """
 private fun near(a: FloatArray, b: FloatArray) { check(distance(a,b) < 0.0001f) { "${a.contentToString()} != ${b.contentToString()}" } }
 private fun point(m: MonitorPlacement, local: FloatArray, scale: Float = 1f) = transformPoint(m.pose, local, scale)
 fun main() {
@@ -252,9 +250,12 @@ fun main() {
     near(point(tilted,l,scale),add(point(initial,l),rotateVector(align,dl[0]*gain,dl[1]*gain,dl[2]*gain)))
     near(point(tilted,r,scale),add(point(initial,r),rotateVector(align,dr[0]*gain,dr[1]*gain,dr[2]*gain)))
     // DEFAULT UP must release too; MOVE while raised cannot resurrect a grab.
+    // Native UP waits for the 120 ms two-hand pinch grace before the pair ends.
     tracking.pinched.clear()
     grab.onEvent(event("DEFAULT",InputEvent.Action.UP),tilted,PixelDensity(),tracking)
-    check(!grab.engaged); check(!grab.busy); check(grab.guide == null)
+    check(grab.engaged)
+    tracking.nowMs = 240
+    check(grab.advance(tracking,tilted) == null); check(!grab.engaged); check(!grab.busy); check(grab.guide == null)
     grab.onEvent(event("LEFT",InputEvent.Action.MOVE,l),initial,PixelDensity(),tracking)
     check(!grab.engaged)
     tracking.points["LEFT"] = startL; tracking.points["RIGHT"] = startR
@@ -273,7 +274,7 @@ fun main() {
     tracking.pinched.addAll(listOf("LEFT","RIGHT")); lock(grab); check(grab.engaged)
     // A physical release must end it even if UP was lost.
     tracking.nowMs = 221; tracking.pinched.remove("LEFT"); check(grab.advance(tracking,initial) == null)
-    tracking.nowMs = 261; check(grab.advance(tracking,initial) == null); check(!grab.engaged)
+    tracking.nowMs = 341; check(grab.advance(tracking,initial) == null); check(!grab.engaged)
     // Contacts too close or physical hands too close never enter the transform.
     val close = TwoHandState()
     tracking.nowMs = 300; tracking.pinched.addAll(listOf("LEFT","RIGHT"))
@@ -288,6 +289,9 @@ fun main() {
     val fresh = TwoHandState(); lock(fresh); check(fresh.engaged)
     tracking.pinched.remove("LEFT")
     fresh.onEvent(event("LEFT",InputEvent.Action.UP),initial,PixelDensity(),tracking)
+    check(fresh.engaged)
+    tracking.nowMs += 120
+    check(fresh.advance(tracking,initial) == null); check(!fresh.engaged)
     fresh.onEvent(event("LEFT",InputEvent.Action.DOWN,l),initial,PixelDensity(),tracking)
     check(!fresh.engaged)
     tracking.pinched.remove("RIGHT")
@@ -382,7 +386,9 @@ fun main() {
     near(planarGrab.guide!!.contacts[1],point(initial,curvedR))
     tracking.pinched.remove("LEFT")
     planarGrab.onEvent(event("LEFT",InputEvent.Action.UP),initial,PixelDensity(),tracking,curved,planarInput=true)
-    check(!planarGrab.engaged && planarGrab.guide == null)
+    check(planarGrab.engaged)
+    tracking.nowMs += 120
+    check(planarGrab.advance(tracking,initial) == null); check(!planarGrab.engaged && planarGrab.guide == null)
     tracking.pinched.remove("RIGHT")
     planarGrab.onEvent(event("RIGHT",InputEvent.Action.UP),initial,PixelDensity(),tracking,curved,planarInput=true)
     tracking.pinched.addAll(listOf("LEFT","RIGHT"))
@@ -508,10 +514,5 @@ fun main() {
     }
     println("Passed: mouse priority/off/tracking loss, gaze hit bounds, observational grab preview, mouse palm toggle, equal actual neighboring-ray angles and angular aspect, video/PNG orientation separation, planar-input curved grabbing and regrab, action labels, spherical radius/inverse projection, curved grab/guide geometry, spherical palm button, virtual-copy gain, 3D endpoints, depth, close-contact and close-hand rejection, DEFAULT release, physical release without UP, tracking-loss cancellation, rearm, discontinuity rejection, miniature wireframe and endpoint alignment, guide cleanup, view-ray visibility offset, rotation, palm and fist")
 }
-'''
-lib = Path(sys.argv[1])
-with tempfile.TemporaryDirectory(prefix='floatdesk-gestures-') as temp:
-    test = Path(temp) / 'GestureChecks.kt'; test.write_text(code)
-    stdlib = next(lib.glob('kotlin-stdlib-*.jar'))
-    subprocess.run(['java','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(test)],check=True)
-    subprocess.run(['java','-cp',temp+':'+str(stdlib),'GestureChecksKt'],check=True)
+"""
+run_check("GesturesCheck", platform + sources + checks)

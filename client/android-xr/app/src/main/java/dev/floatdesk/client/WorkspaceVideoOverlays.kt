@@ -5,39 +5,80 @@ import dev.floatdesk.client.media.VideoAim
 import dev.floatdesk.client.net.DesktopWindow
 import dev.floatdesk.client.workspace.Pose
 
-internal fun referenceVideoAim(enabled:Boolean,contacts:Map<String,PointerTarget>,
-                               hover:Map<String,FocusHover>,mapping:ScreenPresentation?,
-                               dragSource:DesktopWindow?=null,dragTarget:WindowMove?=null):VideoAim {
-    if(!enabled || mapping==null)return VideoAim()
-    if(dragSource!=null)return referenceDragOutlines(dragSource,dragTarget,mapping)
-    val targets=hover.filterKeys{contacts[it]?.spaceKey=="reference"}
-        .values.flatMap{listOfNotNull(it.screen,it.window)}.distinct()
-    return focusOutlines(targets,mapping)
+internal fun referenceVideoAim(
+    enabled: Boolean,
+    contacts: Map<String, PointerTarget>,
+    hover: Map<String, FocusHover>,
+    mapping: ScreenPresentation?,
+    dragSource: DesktopWindow? = null,
+    dragTarget: WindowMove? = null,
+): VideoAim {
+    if (!enabled || mapping == null) return VideoAim()
+    if (dragSource != null) return referenceDragOutlines(dragSource, dragTarget, mapping)
+    val targets =
+        hover
+            .filterKeys { contacts[it]?.spaceKey == "reference" }
+            .values
+            .flatMap { listOfNotNull(it.screen, it.window) }
+            .distinct()
+    return focusOutlines(targets, mapping)
 }
 
-internal fun desktopVideoAim(index:Int,pixelWidth:Int,desktop:SubmittedDesktop?,
-                             keyLabel:String?,typingWindow:DesktopWindow?,wires:FloatArray?,
-                             location:CursorLocation?,viewer:Pose?):VideoAim {
-    val segments=ArrayList<Float>()
-    val colors=ArrayList<Float>()
-    val keyCue=if(index==0 && keyLabel!=null && typingWindow!=null)
-        desktop?.sourceMapping?.let{desktopTypingLabel(keyLabel,typingWindow,it)} else null
-    if(index==0 && wires!=null){
+internal fun desktopVideoAim(
+    index: Int,
+    pixelWidth: Int,
+    desktop: SubmittedDesktop?,
+    keyLabel: String?,
+    typingWindow: DesktopWindow?,
+    wires: FloatArray?,
+    location: CursorLocation?,
+    viewer: Pose?,
+): VideoAim {
+    val segments = ArrayList<Float>()
+    val colors = ArrayList<Float>()
+    val keyCue =
+        if (index == 0 && keyLabel != null && typingWindow != null)
+            desktop?.sourceMapping?.let { desktopTypingLabel(keyLabel, typingWindow, it) }
+        else null
+    if (index == 0 && wires != null) {
         segments.addAll(wires.toList())
-        repeat(wires.size/4){colors.addAll(listOf(.6f,.85f,1f))}
+        repeat(wires.size / 4) { colors.addAll(listOf(.6f, .85f, 1f)) }
     }
-    val glow=location?.takeIf{index==0 && it.key=="desktop"}?.let{cursor->
-        val submitted=desktop ?: return@let null
-        val presented=submitted.sourceMapping ?: return@let null
-        val bounds=presented.sourceBounds ?: return@let null
-        val source=cursorSourceUv(cursor,bounds.left,bounds.top,bounds.right-bounds.left,bounds.bottom-bounds.top)
-            ?: return@let null
-        val uv=presented.extendedDisplayPoint(source.first,source.second) ?: return@let null
-        val head=viewer ?: return@let null
-        val hit=PointerTarget(index,uv.first,uv.second,FloatArray(3))
-        val point=submitted.pointerWorldPoint(hit)
-        videoCursorGlow(uv,FocusRect(0f,0f,1f,1f),submitted.width,submitted.height,distance(point,head.position))
-    }
-    return VideoAim(segments.toFloatArray(),floatArrayOf(),maxOf(2f,pixelWidth*.001f),.85f,
-        colors.toFloatArray(),keyCue,glow)
+    val glow =
+        location
+            ?.takeIf { index == 0 && it.key == "desktop" }
+            ?.let { cursor ->
+                val submitted = desktop ?: return@let null
+                val presented = submitted.sourceMapping ?: return@let null
+                val bounds = presented.sourceBounds ?: return@let null
+                val source =
+                    cursorSourceUv(
+                        cursor,
+                        bounds.left,
+                        bounds.top,
+                        bounds.right - bounds.left,
+                        bounds.bottom - bounds.top,
+                    ) ?: return@let null
+                val uv =
+                    presented.extendedDisplayPoint(source.first, source.second) ?: return@let null
+                val head = viewer ?: return@let null
+                val hit = PointerTarget(index, uv.first, uv.second, FloatArray(3))
+                val point = submitted.pointerWorldPoint(hit)
+                videoCursorGlow(
+                    uv,
+                    FocusRect(0f, 0f, 1f, 1f),
+                    submitted.width,
+                    submitted.height,
+                    distance(point, head.position),
+                )
+            }
+    return VideoAim(
+        segments.toFloatArray(),
+        floatArrayOf(),
+        maxOf(2f, pixelWidth * .001f),
+        .85f,
+        colors.toFloatArray(),
+        keyCue,
+        glow,
+    )
 }

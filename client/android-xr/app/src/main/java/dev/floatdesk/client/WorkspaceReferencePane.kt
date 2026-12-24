@@ -18,46 +18,97 @@ import java.util.concurrent.atomic.AtomicReference
 
 @Composable
 internal fun WorkspaceReferencePane(
-    session:Session,
-    root:Entity,
-    layoutBasis:MonitorPlacement,
-    fixedViewer:Pose,
-    viewer:AtomicReference<Pose?>,
-    connection:DeskConnection,
-    workspace:WorkspaceFile,
-    previous:MagnifiedWindow?,
-    sceneReady:()->Boolean,
-    displaysOpen:Boolean,
-    placementRevision:Int,
-    tracking:GrabTracking,
-    submissions:SubmittedSurfaces,
-    contacts:MagnifierContacts,
-    ink:()->VideoAim,
-    saveInitialPlacement:(FixedMagnifierPlacement)->Unit,
-    onPlacement:(MagnifiedWindow,Boolean,Float)->Unit,
-    onMoving:(Boolean)->Unit,
-    onPointerHover:(Boolean,Boolean)->Unit,
+    session: Session,
+    root: Entity,
+    layoutBasis: MonitorPlacement,
+    fixedViewer: Pose,
+    viewer: AtomicReference<Pose?>,
+    connection: DeskConnection,
+    workspace: WorkspaceFile,
+    previous: MagnifiedWindow?,
+    sceneReady: () -> Boolean,
+    displaysOpen: Boolean,
+    placementRevision: Int,
+    tracking: GrabTracking,
+    submissions: SubmittedSurfaces,
+    contacts: MagnifierContacts,
+    ink: () -> VideoAim,
+    saveInitialPlacement: (FixedMagnifierPlacement) -> Unit,
+    onPlacement: (MagnifiedWindow, Boolean, Float) -> Unit,
+    onMoving: (Boolean) -> Unit,
+    onPointerHover: (Boolean, Boolean) -> Unit,
 ) {
-    val enabled=magnifierSurfacesAllowed(workspace.desktopReference,sceneReady(),displaysOpen)
-    val unit=tracking.unitsPerMeter
-    val record=workspace.referencePlacement ?: run {
-        val origin=Pose(transformPoint(fixedViewer,floatArrayOf(.32f*unit,-.22f*unit,-MagnifierDistanceM*unit)),
-            fixedViewer.rotation)
-        val initial=MagnifiedWindow(-1,origin,.42f*unit,.25f*unit,layoutBasis.pixelWidth,layoutBasis.pixelHeight)
-        saveFixedMagnifier("reference",initial,layoutBasis,unit)
-    }
-    if(enabled && workspace.referencePlacement==null)SideEffect{saveInitialPlacement(record)}
-    val display=workspace.monitorAt(0) ?: layoutBasis
-    val source=DesktopWindow(-1,0,0,display.pixelWidth,display.pixelHeight)
-    val pane=fixedMagnifier(record,layoutBasis,source,fixedViewer,unit,
-        workspace.sphericalWarp && RenderPolicy.CustomMeshes,previous,updateGeometry=false)
-    WindowMagnifierPanel(session,root,pane.takeIf{enabled},connection,false,viewer,{tracking.unitsPerMeter},
-        tracking,submissions,onReady={},onError={Log.w("Floatdesk",it)},
-        onHover={side,uv,contact->
-            contacts.update("reference",side,uv,-1,now=SystemClock.uptimeMillis(),beamContact=contact)
+    val enabled = magnifierSurfacesAllowed(workspace.desktopReference, sceneReady(), displaysOpen)
+    val unit = tracking.unitsPerMeter
+    val record =
+        workspace.referencePlacement
+            ?: run {
+                val origin =
+                    Pose(
+                        transformPoint(
+                            fixedViewer,
+                            floatArrayOf(.32f * unit, -.22f * unit, -MagnifierDistanceM * unit),
+                        ),
+                        fixedViewer.rotation,
+                    )
+                val initial =
+                    MagnifiedWindow(
+                        -1,
+                        origin,
+                        .42f * unit,
+                        .25f * unit,
+                        layoutBasis.pixelWidth,
+                        layoutBasis.pixelHeight,
+                    )
+                saveFixedMagnifier("reference", initial, layoutBasis, unit)
+            }
+    if (enabled && workspace.referencePlacement == null) SideEffect { saveInitialPlacement(record) }
+    val display = workspace.monitorAt(0) ?: layoutBasis
+    val source = DesktopWindow(-1, 0, 0, display.pixelWidth, display.pixelHeight)
+    val pane =
+        fixedMagnifier(
+            record,
+            layoutBasis,
+            source,
+            fixedViewer,
+            unit,
+            workspace.sphericalWarp && RenderPolicy.CustomMeshes,
+            previous,
+            updateGeometry = false,
+        )
+    WindowMagnifierPanel(
+        session,
+        root,
+        pane.takeIf { enabled },
+        connection,
+        false,
+        viewer,
+        { tracking.unitsPerMeter },
+        tracking,
+        submissions,
+        onReady = {},
+        onError = { Log.w("Floatdesk", it) },
+        onHover = { side, uv, contact ->
+            contacts.update(
+                "reference",
+                side,
+                uv,
+                -1,
+                now = SystemClock.uptimeMillis(),
+                beamContact = contact,
+            )
         },
-        onPlacement={next,changed->onPlacement(next,changed,unit)},onMoving=onMoving,onPointerHover=onPointerHover,topologyKey="reference",showFrame=false,
-        allowManipulation=workspace.layoutModeActive,freeManipulation=workspace.layoutModeActive,
-        desktopMirror=true,projectionMode=workspace.sphericalWarp,mirrorOverlay=ink,
-        placementOrigin=workspace.workspaceSeat(unit),placementRevision=placementRevision)
+        onPlacement = { next, changed -> onPlacement(next, changed, unit) },
+        onMoving = onMoving,
+        onPointerHover = onPointerHover,
+        topologyKey = "reference",
+        showFrame = false,
+        allowManipulation = workspace.layoutModeActive,
+        freeManipulation = workspace.layoutModeActive,
+        desktopMirror = true,
+        projectionMode = workspace.sphericalWarp,
+        mirrorOverlay = ink,
+        placementOrigin = workspace.workspaceSeat(unit),
+        placementRevision = placementRevision,
+    )
 }

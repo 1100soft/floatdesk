@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
 """Run hand identity/discontinuity guards against stable, overlapping and corrupt input."""
-from pathlib import Path
-import subprocess
-import sys
-import tempfile
-folder=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client'
-imports=[];sources=[]
-for name in ['HandTrackingQuality.kt','MonitorMesh.kt','PointerControl.kt','PinchPolicy.kt','MouseGestures.kt']:
-    lines=(folder/name).read_text().splitlines()
-    imports += [line for line in lines if line.startswith('import ')]
-    sources.append('\n'.join(line for line in lines if not line.startswith(('package ','import '))))
-from production_sources import kotlin_body
-sources.append(kotlin_body('PalmInputEpoch.kt'))
-sources.append("""
+
+from kotlin_harness import production, run_check
+
+sources = production(
+    "HandTrackingQuality.kt",
+    "MonitorMesh.kt",
+    "PointerControl.kt",
+    "PinchPolicy.kt",
+    "MouseGestures.kt",
+    "PalmInputEpoch.kt",
+)
+harness = """
 private class PanelCallbackHarness {
     private var input = PalmInputEpoch()
     val actions = mutableListOf<Int>()
@@ -24,8 +23,8 @@ private class PanelCallbackHarness {
         input = input.update(allowed)
     }
 }
-""")
-checks='''
+"""
+checks = """
 fun main() {
     fun hand(x:Float)=HandTrackingSample(floatArrayOf(x,0f,0f),floatArrayOf(x,.05f,0f),floatArrayOf(x+.03f,.1f,0f),
         floatArrayOf(x,.17f,0f),floatArrayOf(x+.01f,.18f,0f),floatArrayOf(0f,0f,0f,1f))
@@ -103,9 +102,5 @@ fun main() {
     println("Passed: actual panel callback/epoch transitions reject delayed clicks through bad tracking and recovery")
     println("Passed: stable first-frame input, duplicate identities, identity switches, pose jumps/wobble/invalid joints, bounded recovery and native hover rejection")
 }
-'''
-lib=Path(sys.argv[1]);stdlib=next(lib.glob('kotlin-stdlib-*.jar'))
-with tempfile.TemporaryDirectory(prefix='floatdesk-hand-quality-') as temp:
-    file=Path(temp)/'HandQualityCheck.kt';file.write_text('\n'.join(sorted(set(imports)))+'\n'+'\n'.join(sources)+checks)
-    subprocess.run(['java','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(file)],check=True)
-    subprocess.run(['java','-cp',temp+':'+str(stdlib),'HandQualityCheckKt'],check=True)
+"""
+run_check("HandQualityCheck", sources + harness + checks)

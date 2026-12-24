@@ -23,10 +23,10 @@ internal class PointerDispatch(
     private val pointerSeq = AtomicInteger()
     private val clickSeq = AtomicInteger()
     private var pointerDragging = false
-    private val padSeq=AtomicInteger()
-    private val pendingPad=AtomicReference<ByteArray?>(null)
-    private val padFlushPosted=AtomicBoolean(false)
-    private var padFingers=0
+    private val padSeq = AtomicInteger()
+    private val pendingPad = AtomicReference<ByteArray?>(null)
+    private val padFlushPosted = AtomicBoolean(false)
+    private var padFingers = 0
     private val pendingPointer = AtomicReference<ByteArray?>(null)
     private val pointerFlushPosted = AtomicBoolean(false)
 
@@ -50,14 +50,32 @@ internal class PointerDispatch(
         pointerFlushPosted.set(false)
     }
 
-    fun movePointer(monitor: Int,x: Float,y: Float,dragging: Boolean = false,spaceKey:String?=null) {
+    fun movePointer(
+        monitor: Int,
+        x: Float,
+        y: Float,
+        dragging: Boolean = false,
+        spaceKey: String? = null,
+    ) {
         if (!connected() || !hasMonitor(monitor)) return
-        val sequence=pointerSeq.incrementAndGet()
-        val packet=if(spaceKey==null)Protocol.pointerMove(monitor,x,y,sequence,dragging) else
-            Protocol.workspace(org.json.JSONObject().put("type","handPointer").put("monitor",monitor)
-                .put("u",x).put("v",y).put("sequence",sequence).put("dragging",dragging).put("key",spaceKey).toString())
-        if(dragging != pointerDragging) {
-            pointerDragging=dragging
+        val sequence = pointerSeq.incrementAndGet()
+        val packet =
+            if (spaceKey == null) Protocol.pointerMove(monitor, x, y, sequence, dragging)
+            else
+                Protocol.workspace(
+                    org.json
+                        .JSONObject()
+                        .put("type", "handPointer")
+                        .put("monitor", monitor)
+                        .put("u", x)
+                        .put("v", y)
+                        .put("sequence", sequence)
+                        .put("dragging", dragging)
+                        .put("key", spaceKey)
+                        .toString()
+                )
+        if (dragging != pointerDragging) {
+            pointerDragging = dragging
             pendingPointer.set(null)
             // Button edges must not disappear into a newer coalesced motion frame.
             val epoch = inputEpoch.get()
@@ -68,43 +86,82 @@ internal class PointerDispatch(
         }
     }
 
-    fun clickPointer(monitor: Int,x: Float,y: Float,button: Int,targetWindowId:Long?=null,captureOwnerId:Long?=null) {
+    fun clickPointer(
+        monitor: Int,
+        x: Float,
+        y: Float,
+        button: Int,
+        targetWindowId: Long? = null,
+        captureOwnerId: Long? = null,
+    ) {
         if (!connected() || !hasMonitor(monitor)) {
-            Log.i("FloatdeskPinch","click rejected before queue button=$button monitor=$monitor connected=${connected()} hasMonitor=${hasMonitor(monitor)}")
+            Log.i(
+                "FloatdeskPinch",
+                "click rejected before queue button=$button monitor=$monitor connected=${connected()} hasMonitor=${hasMonitor(monitor)}",
+            )
             return
         }
-        val sequence=clickSeq.incrementAndGet()
+        val sequence = clickSeq.incrementAndGet()
         val epoch = inputEpoch.get()
-        val requestedAt=System.nanoTime()/1_000_000
-        val packet=if(targetWindowId!=null && captureOwnerId!=null)
-            Protocol.workspace(org.json.JSONObject().put("type","windowClick").put("windowId",targetWindowId)
-                .put("ownerId",captureOwnerId).put("monitor",monitor).put("u",x).put("v",y)
-                .put("button",button).put("sequence",sequence).toString())
-            else Protocol.pointerClick(monitor,x,y,button,sequence)
-        val handler=outgoing() ?: run { Log.i("FloatdeskPinch","click rejected before queue sequence=$sequence reason=no-handler");return }
+        val requestedAt = System.nanoTime() / 1_000_000
+        val packet =
+            if (targetWindowId != null && captureOwnerId != null)
+                Protocol.workspace(
+                    org.json
+                        .JSONObject()
+                        .put("type", "windowClick")
+                        .put("windowId", targetWindowId)
+                        .put("ownerId", captureOwnerId)
+                        .put("monitor", monitor)
+                        .put("u", x)
+                        .put("v", y)
+                        .put("button", button)
+                        .put("sequence", sequence)
+                        .toString()
+                )
+            else Protocol.pointerClick(monitor, x, y, button, sequence)
+        val handler =
+            outgoing()
+                ?: run {
+                    Log.i(
+                        "FloatdeskPinch",
+                        "click rejected before queue sequence=$sequence reason=no-handler",
+                    )
+                    return
+                }
         // Atomic click commands are deduplicated by the host. Retries cannot become extra clicks.
         handler.post {
             if (inputEpoch.get() != epoch) {
-                Log.i("FloatdeskPinch","click discarded sequence=$sequence reason=input-epoch-changed queued=$epoch current=${inputEpoch.get()}")
+                Log.i(
+                    "FloatdeskPinch",
+                    "click discarded sequence=$sequence reason=input-epoch-changed queued=$epoch current=${inputEpoch.get()}",
+                )
                 return@post
             }
             send(packet)
-            Log.i("FloatdeskPinch","click sent sequence=$sequence button=$button queueMs=${System.nanoTime()/1_000_000-requestedAt} epoch=$epoch")
+            Log.i(
+                "FloatdeskPinch",
+                "click sent sequence=$sequence button=$button queueMs=${System.nanoTime()/1_000_000-requestedAt} epoch=$epoch",
+            )
         }
-        handler.postDelayed({ if (inputEpoch.get() == epoch) send(packet) },20)
-        handler.postDelayed({ if (inputEpoch.get() == epoch) send(packet) },60)
+        handler.postDelayed({ if (inputEpoch.get() == epoch) send(packet) }, 20)
+        handler.postDelayed({ if (inputEpoch.get() == epoch) send(packet) }, 60)
     }
 
-    fun touchpad(fingers: Int,x: Float,y: Float) {
+    fun touchpad(fingers: Int, x: Float, y: Float) {
         if (!connected()) return
         val epoch = inputEpoch.get()
-        val packet=Protocol.touchpad(fingers,x,y,padSeq.incrementAndGet())
-        val handler=outgoing() ?: return
-        if(fingers!=padFingers) {
-            padFingers=fingers; pendingPad.set(null)
+        val packet = Protocol.touchpad(fingers, x, y, padSeq.incrementAndGet())
+        val handler = outgoing() ?: return
+        if (fingers != padFingers) {
+            padFingers = fingers
+            pendingPad.set(null)
             handler.post { if (inputEpoch.get() == epoch) send(packet) }
-            if(fingers==0) {
-                for (delay in listOf(20L, 60L)) handler.postDelayed({ if (inputEpoch.get() == epoch) send(packet) }, delay)
+            if (fingers == 0) {
+                for (delay in listOf(20L, 60L)) handler.postDelayed(
+                    { if (inputEpoch.get() == epoch) send(packet) },
+                    delay,
+                )
             }
         } else {
             pendingPad.set(packet)
@@ -113,21 +170,22 @@ internal class PointerDispatch(
     }
 
     private fun schedulePadFlush() {
-        val handler=outgoing() ?: return
-        if(padFlushPosted.compareAndSet(false,true)) handler.post {
-            if(running()) pendingPad.getAndSet(null)?.let { send(it) }
-            padFlushPosted.set(false)
-            if(pendingPad.get()!=null) schedulePadFlush()
-        }
+        val handler = outgoing() ?: return
+        if (padFlushPosted.compareAndSet(false, true))
+            handler.post {
+                if (running()) pendingPad.getAndSet(null)?.let { send(it) }
+                padFlushPosted.set(false)
+                if (pendingPad.get() != null) schedulePadFlush()
+            }
     }
 
     private fun schedulePointerFlush() {
         val handler = outgoing() ?: return
-        if (pointerFlushPosted.compareAndSet(false,true)) handler.post { flushPointer() }
+        if (pointerFlushPosted.compareAndSet(false, true)) handler.post { flushPointer() }
     }
 
     private fun flushPointer() {
-        if(running()) pendingPointer.getAndSet(null)?.let { send(it) }
+        if (running()) pendingPointer.getAndSet(null)?.let { send(it) }
         pointerFlushPosted.set(false)
         if (pendingPointer.get() != null) schedulePointerFlush()
     }
@@ -141,6 +199,6 @@ internal class PointerDispatch(
         val socket = control() ?: return
         val address = remote() ?: return
         runCatching { socket.send(DatagramPacket(bytes, bytes.size, address)) }
-            .onFailure { if (running()) Log.w("Floatdesk","Control datagram send failed",it) }
+            .onFailure { if (running()) Log.w("Floatdesk", "Control datagram send failed", it) }
     }
 }

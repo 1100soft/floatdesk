@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """Reproduce dual-interface discovery without weakening reply-address matching."""
-from pathlib import Path
-import subprocess,sys,tempfile
-root=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client'
-source=(root/'net/HostDiscovery.kt').read_text().split('\n',1)[1]
-code=source+'''
+
+from kotlin_harness import production, run_check
+
+
+code = (
+    production(
+        "HostDiscovery.kt",
+    )
+    + """
 fun main() {
  val wifi=InetSocketAddress("192.168.1.98",47000);val ethernet=InetSocketAddress("192.168.1.137",47000);val stranger=InetSocketAddress("192.168.1.2",47000)
  val discovery=HostDiscovery()
@@ -46,9 +50,6 @@ fun main() {
  }
  println("PASS real asymmetric UDP reply/retry; dual-interface retry, stable healthy peer, stale-candidate expiry, unrelated-host isolation and disconnect reset")
 }
-'''
-lib=Path(sys.argv[1]);stdlib=next(lib.glob('kotlin-stdlib-*.jar'))
-with tempfile.TemporaryDirectory(prefix='floatdesk-discovery-') as temp:
- p=Path(temp)/'DiscoveryCheck.kt';p.write_text(code)
- subprocess.run(['java','-Xmx512m','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(p)],check=True)
- subprocess.run(['java','-Xmx128m','-cp',temp+':'+str(stdlib),'DiscoveryCheckKt'],check=True)
+"""
+)
+run_check("HostDiscoveryCheck", code)

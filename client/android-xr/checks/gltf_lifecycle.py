@@ -1,16 +1,10 @@
 #!/usr/bin/env python3
 """Exercise production curved glTF teardown against native-lifetime substitutes."""
-from pathlib import Path
-import subprocess
-import sys
-import tempfile
-from production_sources import native_journal
-root=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client'
-sources=[native_journal()]
-for name in ['OwnedGltf.kt','CurvedMonitorInput.kt']:
-    sources.append('\n'.join(line for line in (root/name).read_text().splitlines() if not line.startswith(('package ','import ')) and '@android.annotation.SuppressLint' not in line and '@SuppressLint' not in line))
-sources=[s.replace('androidx.lifecycle.LifecycleEventObserver','LifecycleEventObserver').replace('androidx.lifecycle.Lifecycle.Event','Lifecycle.Event').replace('android.os.Handler(android.os.Looper.getMainLooper()).post','postAfterDestroy') for s in sources]
-stubs='''
+
+from kotlin_harness import production, run_check
+
+platform = """
+import kotlinx.coroutines.*
 internal class Session {val lifecycleOwner=LifecycleOwner()}
 internal class LifecycleOwner {val lifecycle=Lifecycle();val lifecycleScope=kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined+kotlinx.coroutines.SupervisorJob())}
 internal fun interface LifecycleEventObserver {fun changed(owner:Any?,event:Lifecycle.Event)}
@@ -67,8 +61,19 @@ internal class GltfModelEntity(val model:GltfModel):Entity() {
   fun create(s:Session,m:GltfModel,parent:Entity?=null)=GltfModelEntity(m).also {it.parent=parent}
  }
 }
-'''
-main='''
+"""
+sources = production(
+    "NativeJournal.kt",
+    "OwnedGltf.kt",
+    "CurvedMonitorInput.kt",
+)
+for qualified, substitute in {
+    "androidx.lifecycle.LifecycleEventObserver": "LifecycleEventObserver",
+    "androidx.lifecycle.Lifecycle.Event": "Lifecycle.Event",
+    "android.os.Handler(android.os.Looper.getMainLooper()).post": "postAfterDestroy",
+}.items():
+    sources = sources.replace(qualified, substitute)
+checks = """
 suspend fun main() {
  val session=Session();val parent=Entity()
  repeat(1000) {
@@ -116,10 +121,12 @@ suspend fun main() {
  parent.dispose()
  check(runCatching{CurvedMonitorInput.create(session,parent,MonitorMesh()) {}}.isFailure)
 }
-'''
-lib=Path(sys.argv[1]);stdlib=next(lib.glob('kotlin-stdlib-*.jar'));coroutines=next(lib.glob('kotlinx-coroutines-core-jvm-*.jar'));classpath=str(stdlib)+':'+str(coroutines)
-with tempfile.TemporaryDirectory(prefix='floatdesk-gltf-') as temp:
- path=Path(temp);code=path/'GltfLifecycle.kt';code.write_text('import kotlinx.coroutines.*\n'+stubs+'\n'.join(sources)+main)
- subprocess.run(['java','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',classpath,'-d',temp,str(code)],check=True)
- subprocess.run(['java','-cp',temp+':'+classpath,'GltfLifecycleKt'],check=True)
-print('Passed: 1000 input instances reuse session materials, repeated close, detach without dispose, session-first teardown and failed setup cleanup')
+"""
+run_check(
+    "GltfLifecycleCheck",
+    platform + sources + checks,
+    libraries=("kotlinx-coroutines-core-jvm",),
+)
+print(
+    "Passed: 1000 input instances reuse session materials, repeated close, detach without dispose, session-first teardown and failed setup cleanup"
+)

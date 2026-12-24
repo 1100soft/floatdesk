@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
 """Compile the production native lifecycle journal whole and check ordering, bounds and rate limits."""
-from pathlib import Path
-import subprocess
-import sys
-import tempfile
 
-source=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client/NativeJournal.kt'
-main='''package dev.floatdesk.client
+from kotlin_harness import production, run_check
 
+code = (
+    production("NativeJournal.kt")
+    + """
 fun main() {
     var now=1000L
     val lines=mutableListOf<String>()
@@ -65,10 +63,6 @@ fun main() {
     check(recent.size==NativeJournal.Capacity && recent.last().endsWith("i=${NativeJournal.Capacity*3-1}"))
     println("Passed: journal records before native calls, carries pane/owner/child/generation/mode, logs visibility and shape changes only, summarizes repeats once per interval and keeps a bounded ring")
 }
-'''
-lib=Path(sys.argv[1]);stdlib=next(lib.glob('kotlin-stdlib-*.jar'))
-with tempfile.TemporaryDirectory(prefix='floatdesk-journal-') as temp:
-    code=Path(temp)/'NativeJournalCheck.kt';code.write_text(main)
-    subprocess.run(['java','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(code),str(source)],check=True)
-    subprocess.run(['java','-cp',temp+':'+str(stdlib),'dev.floatdesk.client.NativeJournalCheckKt'],check=True)
-print('Passed: native journal')
+"""
+)
+run_check("NativeJournalCheck", code)

@@ -1,21 +1,19 @@
 #!/usr/bin/env python3
 """Check curved resize-frame projection, plane ordering and affordance lifecycle."""
-from pathlib import Path
-import subprocess
-import sys
-import tempfile
-from production_sources import native_journal
-folder=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client'
-desktop=(folder/'DesktopScene.kt').read_text()
-corners=(folder/'PaneCornerResize.kt').read_text()
-assert 'independentParent=true' in desktop, 'desktop handles must not inherit the hidden flat surface in curved mode'
-assert 'video.transformPoseTo(pose,parent)' in corners, 'sibling handles must retain the video coordinate frame'
-sources=[native_journal()];imports=[]
-for name in ['MonitorMesh.kt','ResizeFrameGeometry.kt','NativeNodeState.kt','MonitorSystemControls.kt']:
-    lines=(folder/name).read_text().splitlines()
-    imports += [l for l in lines if l.startswith('import kotlin.')]
-    sources.append('\n'.join(l for l in lines if not l.startswith(('package ','import ')) and not l.strip().startswith(('@OptIn(', '@android.annotation.SuppressLint'))))
-stubs='''
+
+from kotlin_harness import production, run_check, source_text
+
+desktop = source_text("DesktopScene.kt")
+corners = source_text("PaneCornerResize.kt")
+# These two wirings live inside Compose and SceneCore code that no JVM check can run.
+assert "independentParent = true" in desktop, (
+    "desktop handles must not inherit the hidden flat surface in curved mode"
+)
+assert "video.transformPoseTo(pose, parent)" in corners, (
+    "sibling handles must retain the video coordinate frame"
+)
+
+platform = """
 internal object SpatialPointerIcon { const val NONE=0 }
 internal class SpatialPointerComponent { var spatialPointerIcon=0; companion object{fun create(session:Session)=SpatialPointerComponent()} }
 
@@ -63,8 +61,8 @@ internal class ResizableComponent(val listener:java.util.function.Consumer<Resiz
         fun create(session:Session,resizeEventListener:java.util.function.Consumer<ResizeEvent>)=ResizableComponent(resizeEventListener)
     }
 }
-'''
-stubs += """
+"""
+platform += """
 internal fun journalShape(tag:NativeTag,shape:Any)=NativeJournal.shape(tag,"quad",4)
 internal annotation class SuppressLint(vararg val value:String)
 internal data class FloatSize2d(val width:Float,val height:Float)
@@ -116,7 +114,14 @@ internal class MovableComponent(val scaleInZ:Boolean) {
     }
 }
 """
-checks='''
+sources = production(
+    "NativeJournal.kt",
+    "MonitorMesh.kt",
+    "ResizeFrameGeometry.kt",
+    "NativeNodeState.kt",
+    "MonitorSystemControls.kt",
+)
+checks = """
 fun main() {
     fun dot(a:FloatArray,b:FloatArray)=(0..2).sumOf { (a[it]*b[it]).toDouble() }.toFloat()
     fun unit(v:FloatArray):FloatArray { val n=kotlin.math.sqrt(dot(v,v)); return FloatArray(3){v[it]/n} }
@@ -280,9 +285,5 @@ fun main() {
     println("Passed: native backing rectangle in both modes, no app pose/size writes during active resize/move, projected flat corners and stale callback rejection")
     println("Passed: behind-image tangent frame, projected corner alignment, independent resize ownership, source scale factors, transform synchronization and stale callback rejection")
 }
-'''
-lib=Path(sys.argv[1]);stdlib=next(lib.glob('kotlin-stdlib-*.jar'))
-with tempfile.TemporaryDirectory(prefix='floatdesk-resize-') as temp:
-    file=Path(temp)/'CurvedResizeCheck.kt';file.write_text('\n'.join(sorted(set(imports)))+'\n'+stubs+'\n'.join(sources)+checks)
-    subprocess.run(['java','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(file)],check=True)
-    subprocess.run(['java','-cp',temp+':'+str(stdlib),'CurvedResizeCheckKt'],check=True)
+"""
+run_check("CurvedResizeCheck", platform + sources + checks)

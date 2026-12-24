@@ -1,14 +1,11 @@
 #!/usr/bin/env python3
 """Exercise production outgoing methods with real UDP and a UI-thread-rejecting socket."""
-from pathlib import Path
-import subprocess
-import sys
-import tempfile
-from production_sources import kotlin_body
 
-protocol = kotlin_body('net/Protocol.kt')
-dispatch = kotlin_body('net/PointerDispatch.kt')
-stub = '''
+from kotlin_harness import production, run_check
+
+platform = """
+import java.net.*
+import java.util.concurrent.atomic.*
 private val uiThread = Thread.currentThread()
 private object Looper {
     private val main = Any()
@@ -44,7 +41,11 @@ private class Sender(port: Int) {
     fun touchpad(fingers:Int,x:Float,y:Float) = dispatch.touchpad(fingers,x,y)
     fun requestKeyframe() { dispatch.send(Protocol.keyframeRequest(0)) }
 }
-'''
+"""
+sources = production(
+    "Protocol.kt",
+    "PointerDispatch.kt",
+)
 checks = '''
 fun main() {
     java.net.DatagramSocket(0).use { receiver ->
@@ -168,14 +169,8 @@ fun main() {
     println("Passed: real UDP pointer/keyframe dispatch off UI thread, bounded coalescing, latest target delivery, uncoalesced drag edges, atomic click retries, old input discarded on reconnect")
 }
 '''
-lib = Path(sys.argv[1])
-stdlib = next(lib.glob('kotlin-stdlib-*.jar'))
-with tempfile.TemporaryDirectory(prefix='floatdesk-dispatch-') as temp:
-    source = Path(temp)/'PointerDispatchCheck.kt'
-    source.write_text('import java.net.*\nimport java.nio.ByteBuffer\nimport java.nio.ByteOrder\nimport java.util.concurrent.atomic.*\n'+protocol+stub+dispatch+checks)
-    # Android supplies JSONObject at runtime. Substitute the scalar values used by this check.
-    json_stub = Path(temp)/'JSONObject.kt'
-    json_stub.write_text(r"""
+# Android supplies JSONObject at runtime. Substitute the scalar values used by this check.
+json_object = r"""
 package org.json
 class JSONObject {
     private val fields = linkedMapOf<String,Any>()
@@ -185,7 +180,9 @@ class JSONObject {
         "\"$key\":$encoded"
     }
 }
-""")
-    subprocess.run(['java','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
-                    '-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(source),str(json_stub)],check=True)
-    subprocess.run(['java','-cp',temp+':'+str(stdlib),'PointerDispatchCheckKt'],check=True)
+"""
+run_check(
+    "PointerDispatchCheck",
+    platform + sources + checks,
+    extra_sources={"JSONObject.kt": json_object},
+)

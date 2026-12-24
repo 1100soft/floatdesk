@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """Exercise production display retries/reconciliation using a deterministic handler clock."""
-from pathlib import Path
-import subprocess
-import sys
-import tempfile
-from production_sources import kotlin_body
-code='import java.util.concurrent.atomic.AtomicInteger\nimport java.nio.ByteBuffer\nimport java.nio.ByteOrder\n'+kotlin_body('net/Protocol.kt')+kotlin_body('net/DisplayRequests.kt')+'''
+
+from kotlin_harness import production, run_check
+
+
+code = (
+    production(
+        "Protocol.kt",
+        "DisplayRequests.kt",
+    )
+    + """
 class State<T>(var value:T)
 class Handler {
  data class Task(val at:Long,val run:()->Unit)
@@ -67,10 +71,9 @@ fun main() {
  val count=c.sent.size;c.main.advance(60000)
  check(c.sent.size==count) // Completed/disconnected requests do not keep retrying.
 }
-'''
-lib=Path(sys.argv[1]);stdlib=next(lib.glob('kotlin-stdlib-*.jar'))
-with tempfile.TemporaryDirectory(prefix='floatdesk-display-requests-') as temp:
- file=Path(temp)/'DisplayRequests.kt';file.write_text(code)
- subprocess.run(['java','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(file)],check=True)
- subprocess.run(['java','-cp',temp+':'+str(stdlib),'DisplayRequestsKt'],check=True)
-print('Passed: same-ID retries, automatic read-only reconciliation, late-reply isolation and cancellation')
+"""
+)
+run_check("DisplayRequestsCheck", code)
+print(
+    "Passed: same-ID retries, automatic read-only reconciliation, late-reply isolation and cancellation"
+)

@@ -1,22 +1,23 @@
 #!/usr/bin/env python3
 """Verify opaque geometry holes and viewer-relative restart persistence math."""
-from pathlib import Path
-import subprocess,sys,tempfile
-from production_sources import kotlin_body
-root=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client'
-source=(root/'MonitorMesh.kt').read_text().split('\n',1)[1]+'\n'+(root/'VideoGeometry.kt').read_text().split('\n',1)[1]
-source+='\n'+(root/'PinchPolicy.kt').read_text().split('\n',1)[1]
-source+='\n'+kotlin_body('workspace/WorkspaceModel.kt')
-source += '\n' + kotlin_body('workspace/DeskLayout.kt').replace('max(', 'kotlin.math.max(')
-source+='\n'+'\n'.join(line for line in (root/'workspace/WorkspacePlacement.kt').read_text().splitlines() if not line.startswith(('package ','import ')))
-source+='\n'+(root/'workspace/LayoutRecords.kt').read_text().split('\n',1)[1]
-workspace_source=(root/'workspace/Workspace.kt').read_text()
-monitor_placed_start=workspace_source.index('internal fun WorkspaceFile.monitorPlaced(')
-monitor_placed_end=workspace_source.index('\ninternal fun WorkspaceFile.controlPlaced(',monitor_placed_start)
-source+='\n'+workspace_source[monitor_placed_start:monitor_placed_end]
-source+='\n'+kotlin_body('PoseMath.kt')
-source+='\n'+kotlin_body('TrackingGuard.kt')+kotlin_body('WorkspaceTrackingPlacement.kt')
-code=source+'''
+
+from kotlin_harness import production, run_check
+
+
+code = (
+    production(
+        "MonitorMesh.kt",
+        "VideoGeometry.kt",
+        "PinchPolicy.kt",
+        "WorkspaceModel.kt",
+        "DeskLayout.kt",
+        "WorkspacePlacement.kt",
+        "LayoutRecords.kt",
+        "PoseMath.kt",
+        "TrackingGuard.kt",
+        "WorkspaceTrackingPlacement.kt",
+    )
+    + """
 internal object Log { fun i(tag:String,message:String){};fun w(tag:String,message:String){} }
 internal class WorkspaceStore {
  var viewerReference:Pose?=null
@@ -413,10 +414,9 @@ fun main() {
  val back=relayered.withViewingDistances(.9f,1.5f)
  check(kotlin.math.abs(back.layouts["Desk"]!!.single().physicalWidthM-.6f)<.0001f && kotlin.math.abs(back.fixedMagnifiers.single().widthM-.3f)<.0001f)
 }
-'''
-lib=Path(sys.argv[1]);stdlib=next(lib.glob('kotlin-stdlib-*.jar'))
-with tempfile.TemporaryDirectory(prefix='floatdesk-workspace-regressions-') as temp:
- p=Path(temp)/'WorkspaceChecks.kt';p.write_text(code)
- subprocess.run(['java','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(p)],check=True)
- subprocess.run(['java','-cp',temp+':'+str(stdlib),'WorkspaceChecksKt'],check=True)
-print('PASS opaque video coverage, exact flat/curved mesh holes, full-coverage fast path, viewer-relative restart rotation/translation and retained dimensions')
+"""
+)
+run_check("WorkspaceRegressionsCheck", code)
+print(
+    "PASS opaque video coverage, exact flat/curved mesh holes, full-coverage fast path, viewer-relative restart rotation/translation and retained dimensions"
+)

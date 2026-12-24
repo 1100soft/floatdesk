@@ -2,30 +2,13 @@ package dev.floatdesk.client
 
 import android.graphics.Bitmap
 import android.util.Log
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
-import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Button
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import androidx.xr.arcore.Hand
 import androidx.xr.arcore.HandJointType
 import androidx.xr.arcore.RenderViewpoint
@@ -37,7 +20,6 @@ import androidx.xr.runtime.Config
 import androidx.xr.runtime.math.Quaternion
 import androidx.xr.runtime.math.Vector3
 import androidx.xr.scenecore.Entity
-import androidx.xr.scenecore.SurfaceEntity
 import androidx.xr.scenecore.PixelDensity
 import androidx.xr.scenecore.scene
 import dev.floatdesk.client.net.CursorView
@@ -45,12 +27,15 @@ import dev.floatdesk.client.net.MonitorHello
 import dev.floatdesk.client.workspace.MonitorPlacement
 import dev.floatdesk.client.workspace.Pose
 import dev.floatdesk.client.workspace.WorkspaceFile
-import dev.floatdesk.client.workspace.moveLayoutOrigin
 import dev.floatdesk.client.workspace.deskLayout
+import dev.floatdesk.client.workspace.moveLayoutOrigin
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-internal fun layoutFor(workspace: WorkspaceFile, monitors: List<MonitorHello>): List<MonitorPlacement> {
+internal fun layoutFor(
+    workspace: WorkspaceFile,
+    monitors: List<MonitorHello>,
+): List<MonitorPlacement> {
     val saved = workspace.layouts[workspace.activeLayout]
     if (saved != null && saved.size == monitors.size && monitors.isNotEmpty()) return saved
     if (monitors.isEmpty()) return emptyList()
@@ -81,7 +66,8 @@ internal fun SpatialResizeEvent.sizeInMeters(pixelDensity: PixelDensity): Pair<F
     return width to height
 }
 
-internal fun Pose.toQuaternion(): Quaternion = Quaternion(rotation[0], rotation[1], rotation[2], rotation[3])
+internal fun Pose.toQuaternion(): Quaternion =
+    Quaternion(rotation[0], rotation[1], rotation[2], rotation[3])
 
 internal fun Float.meters(density: Density, pixelDensity: PixelDensity): Dp {
     return with(density) { pixelDensity.convertMetersToPixels(this@meters).toDp() }
@@ -91,23 +77,29 @@ internal class PinchMemory {
     private var previous: Pose? = null
     private var previousScale = 1f
 
-    fun apply(event: SpatialMoveEvent, placement: MonitorPlacement, pixelDensity: PixelDensity): MonitorPlacement {
+    fun apply(
+        event: SpatialMoveEvent,
+        placement: MonitorPlacement,
+        pixelDensity: PixelDensity,
+    ): MonitorPlacement {
         val sample = event.workspacePose(pixelDensity)
         val before = previous
         val scale = event.scale.coerceAtLeast(.01f)
-        val factor = (scale/previousScale).coerceIn(.5f,2f)
+        val factor = (scale / previousScale).coerceIn(.5f, 2f)
         previous = sample
         previousScale = scale
         if (event.type == SpatialMoveEventType.Start || before == null) return placement
         // Consume discontinuities as a new reference, never replay the jump on a later frame.
-        val rotationDot = kotlin.math.abs(dot4(before.rotation,sample.rotation))
-        if (distance(before.position,sample.position) > .25f || rotationDot < .9f) {
-            Log.w("Floatdesk","native move discontinuity ignored")
+        val rotationDot = kotlin.math.abs(dot4(before.rotation, sample.rotation))
+        if (distance(before.position, sample.position) > .25f || rotationDot < .9f) {
+            Log.w("Floatdesk", "native move discontinuity ignored")
             return placement
         }
-        val size=resizeDimensions(placement.physicalWidthM,placement.physicalHeightM,factor) ?: return placement
+        val size =
+            resizeDimensions(placement.physicalWidthM, placement.physicalHeightM, factor)
+                ?: return placement
         return placement.copy(
-            pose = nativeRelativePose(before,sample,placement.pose),
+            pose = nativeRelativePose(before, sample, placement.pose),
             physicalWidthM = size.first,
             physicalHeightM = size.second,
         )
@@ -116,7 +108,14 @@ internal class PinchMemory {
 
 internal fun Vector3.toArray() = floatArrayOf(x, y, z)
 
-internal fun palmControls(state: Hand.State, head: androidx.xr.runtime.math.Pose?, side: String, diagnostics: Boolean = false, allowMiddlePinch: Boolean = false, joints: Map<HandJointType,androidx.xr.runtime.math.Pose> = state.handJoints): PalmPanelState? {
+internal fun palmControls(
+    state: Hand.State,
+    head: androidx.xr.runtime.math.Pose?,
+    side: String,
+    diagnostics: Boolean = false,
+    allowMiddlePinch: Boolean = false,
+    joints: Map<HandJointType, androidx.xr.runtime.math.Pose> = state.handJoints,
+): PalmPanelState? {
     if (state.trackingState != TrackingState.TRACKING || head == null) return null
     val palm = joints[HandJointType.PALM] ?: return null
     val wrist = joints[HandJointType.WRIST]?.translation ?: return null
@@ -126,19 +125,39 @@ internal fun palmControls(state: Hand.State, head: androidx.xr.runtime.math.Pose
     // Use a signed test so showing the back of a hand cannot reveal the controls.
     val indexKnuckle = joints[HandJointType.INDEX_PROXIMAL]?.translation ?: return null
     val littleKnuckle = joints[HandJointType.LITTLE_PROXIMAL]?.translation ?: return null
-    val planeNormal = palmNormal(wrist.toArray(), knuckle.toArray(), indexKnuckle.toArray(), littleKnuckle.toArray(), palm.down.toArray())
+    val planeNormal =
+        palmNormal(
+            wrist.toArray(),
+            knuckle.toArray(),
+            indexKnuckle.toArray(),
+            littleKnuckle.toArray(),
+            palm.down.toArray(),
+        )
     val normal = Vector3(planeNormal[0], planeNormal[1], planeNormal[2])
     val span = distance(wrist, knuckle)
-    val tips = listOf(HandJointType.INDEX_TIP, HandJointType.MIDDLE_TIP, HandJointType.RING_TIP, HandJointType.LITTLE_TIP)
-        .mapNotNull { joints[it]?.translation?.toArray() }
-    val otherTips=listOf(HandJointType.INDEX_TIP,HandJointType.RING_TIP,HandJointType.LITTLE_TIP)
-        .mapNotNull { joints[it]?.translation?.toArray() }
-    val panelPinch=allowMiddlePinch &&
-        otherTips.size==3 && otherTips.all { distance(it,wrist.toArray())>span*1.55f }
-    val open = openPalm(wrist.toArray(),tips,span) || panelPinch
+    val tips =
+        listOf(
+                HandJointType.INDEX_TIP,
+                HandJointType.MIDDLE_TIP,
+                HandJointType.RING_TIP,
+                HandJointType.LITTLE_TIP,
+            )
+            .mapNotNull { joints[it]?.translation?.toArray() }
+    val otherTips =
+        listOf(HandJointType.INDEX_TIP, HandJointType.RING_TIP, HandJointType.LITTLE_TIP)
+            .mapNotNull { joints[it]?.translation?.toArray() }
+    val panelPinch =
+        allowMiddlePinch &&
+            otherTips.size == 3 &&
+            otherTips.all { distance(it, wrist.toArray()) > span * 1.55f }
+    val open = openPalm(wrist.toArray(), tips, span) || panelPinch
     val facing = dot(normal, toward.toNormalized())
     val inFront = dot(palm.translation - head.translation, head.forward)
-    if (diagnostics) Log.i("Floatdesk", "palm $side open=$open facing=$facing distance=${toward.length} front=$inFront")
+    if (diagnostics)
+        Log.i(
+            "Floatdesk",
+            "palm $side open=$open facing=$facing distance=${toward.length} front=$inFront",
+        )
     if (!open || toward.length !in 0.15f..1.0f || inFront < 0.05f || facing < 0.5f) return null
     val up = knuckle - wrist
     val rotation = Quaternion.fromLookTowards(normal, up)
@@ -163,27 +182,33 @@ internal class FollowLock(
     val head: androidx.xr.runtime.math.Pose,
     val monitors: List<androidx.xr.runtime.math.Pose>,
     val origin: androidx.xr.runtime.math.Pose?,
-    val wholeLayout:Boolean,
+    val wholeLayout: Boolean,
 ) {
     fun advance(headNow: androidx.xr.runtime.math.Pose, file: WorkspaceFile): WorkspaceFile {
         val delta = headNow.compose(head.inverse)
-        if(wholeLayout && origin!=null)return file.moveLayoutOrigin(delta.compose(origin).toWorkspacePose())
+        if (wholeLayout && origin != null)
+            return file.moveLayoutOrigin(delta.compose(origin).toWorkspacePose())
         val current = file.layouts[file.activeLayout] ?: return file
-        val moved = current.mapIndexed { index, monitor ->
-            val source = monitors.getOrNull(index) ?: monitor.pose.toRuntimePose()
-            monitor.copy(pose = delta.compose(source).toWorkspacePose())
-        }.toMutableList()
+        val moved =
+            current
+                .mapIndexed { index, monitor ->
+                    val source = monitors.getOrNull(index) ?: monitor.pose.toRuntimePose()
+                    monitor.copy(pose = delta.compose(source).toWorkspacePose())
+                }
+                .toMutableList()
         val layouts = file.layouts.toMutableMap()
         layouts[file.activeLayout] = moved
-        return file.copy(
-            layouts = layouts,
-        )
+        return file.copy(layouts = layouts)
     }
 
     companion object {
-        fun capture(head: androidx.xr.runtime.math.Pose, file: WorkspaceFile, wholeLayout:Boolean=true): FollowLock {
+        fun capture(
+            head: androidx.xr.runtime.math.Pose,
+            file: WorkspaceFile,
+            wholeLayout: Boolean = true,
+        ): FollowLock {
             val monitors = file.layouts[file.activeLayout].orEmpty().map { it.pose.toRuntimePose() }
-            return FollowLock(head, monitors, file.layoutOrigin?.toRuntimePose(),wholeLayout)
+            return FollowLock(head, monitors, file.layoutOrigin?.toRuntimePose(), wholeLayout)
         }
     }
 }
@@ -193,7 +218,10 @@ internal data class HandRead(
     val open: Boolean,
 )
 
-internal fun readHand(state: Hand.State,joints: Map<HandJointType,androidx.xr.runtime.math.Pose> = state.handJoints): HandRead? {
+internal fun readHand(
+    state: Hand.State,
+    joints: Map<HandJointType, androidx.xr.runtime.math.Pose> = state.handJoints,
+): HandRead? {
     if (state.trackingState != TrackingState.TRACKING) return null
     val palmPose = joints[HandJointType.PALM] ?: return null
     val wrist = joints[HandJointType.WRIST]?.translation ?: return null
@@ -202,12 +230,14 @@ internal fun readHand(state: Hand.State,joints: Map<HandJointType,androidx.xr.ru
     val knuckle = joints[HandJointType.MIDDLE_PROXIMAL]?.translation ?: return null
     val span = distance(wrist, knuckle)
     if (span < 0.025f || span > 0.15f) return null
-    val tips = listOf(
-        HandJointType.INDEX_TIP,
-        HandJointType.MIDDLE_TIP,
-        HandJointType.RING_TIP,
-        HandJointType.LITTLE_TIP,
-    ).mapNotNull { joints[it]?.translation }
+    val tips =
+        listOf(
+                HandJointType.INDEX_TIP,
+                HandJointType.MIDDLE_TIP,
+                HandJointType.RING_TIP,
+                HandJointType.LITTLE_TIP,
+            )
+            .mapNotNull { joints[it]?.translation }
     if (tips.size < 4) return null
     val reach = tips.map { distance(it, palm) }.average().toFloat()
     if (reach < 0.01f) return null
@@ -220,7 +250,11 @@ internal fun dot(a: Vector3, b: Vector3): Float = a.x * b.x + a.y * b.y + a.z * 
 
 internal fun Pose.toRuntimePose(): androidx.xr.runtime.math.Pose {
     return androidx.xr.runtime.math.Pose(
-        Vector3(position.getOrElse(0) { 0f }, position.getOrElse(1) { 0f }, position.getOrElse(2) { 0f }),
+        Vector3(
+            position.getOrElse(0) { 0f },
+            position.getOrElse(1) { 0f },
+            position.getOrElse(2) { 0f },
+        ),
         Quaternion(
             rotation.getOrElse(0) { 0f },
             rotation.getOrElse(1) { 0f },

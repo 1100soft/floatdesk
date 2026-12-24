@@ -1,10 +1,22 @@
 #!/usr/bin/env python3
 """Diagnostics geometry and screen-spacing inversion without Android dependencies."""
-from pathlib import Path
-import subprocess,sys,tempfile
-root=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client'
-def body(name):return '\n'.join(l for l in (root/name).read_text().splitlines() if not l.startswith(('package ','import ')))
-code='import kotlin.math.*\n'+body('MonitorMesh.kt')+body('VideoGeometry.kt')+body('FocusRect.kt')+body('PointerControl.kt')+body('GazeStabilizer.kt')+body('VideoOutputSize.kt')+body('DiagnosticsGeometry.kt')+body('media/ScreenPresentation.kt')+r'''
+
+from kotlin_harness import production, run_check
+
+
+code = (
+    "import kotlin.math.*\n"
+    + production(
+        "MonitorMesh.kt",
+        "VideoGeometry.kt",
+        "FocusRect.kt",
+        "PointerControl.kt",
+        "GazeStabilizer.kt",
+        "VideoOutputSize.kt",
+        "DiagnosticsGeometry.kt",
+        "ScreenPresentation.kt",
+    )
+    + r"""
 fun main(){
  for(h in listOf(.25f,.4f,.7f))for(v in listOf(.2f,.4f,.6f))for(d in listOf(.35f,.55f)){
   val focused=focusViewHalfAngles(h,v);val innerY=tan(focused.second)*d
@@ -100,10 +112,6 @@ fun main(){
  check(presented.desktopPoint((regions[0].second.right+regions[1].second.left)*.5f,.5f)==null)
  println("PASS diagnostics geometry, output limits, and desktop spacing")
 }
-'''
-# The prefix contains only focus value types, so no gesture-controller stubs are needed.
-lib=Path(sys.argv[1]);stdlib=next(lib.glob('kotlin-stdlib-*.jar'))
-with tempfile.TemporaryDirectory(prefix='floatdesk-detail-check-') as temp:
- p=Path(temp)/'ViewedCheck.kt';p.write_text(code.replace('dev.floatdesk.client.FocusRect','FocusRect'))
- subprocess.run(['java','-Xmx512m','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(p)],check=True)
- subprocess.run(['java','-Xmx128m','-cp',temp+':'+str(stdlib),'ViewedCheckKt'],check=True)
+"""
+)
+run_check("DiagnosticsGeometryCheck", code)

@@ -1,24 +1,10 @@
 #!/usr/bin/env python3
 """Exercise production monitor display/input lifecycle with SceneCore value/entity substitutes."""
-from pathlib import Path
-import subprocess
-import sys
-import tempfile
-from production_sources import kotlin_body,native_journal,submitted_desktop
 
-folder = Path(__file__).parents[1] / 'app/src/main/java/dev/floatdesk/client'
-mesh = (folder/'MonitorMesh.kt').read_text().split('\n', 1)[1]+'\n'+(folder/'VideoGeometry.kt').read_text().split('\n',1)[1]
-mesh+='\n'+''.join('\n'.join(l for l in (folder/n).read_text().splitlines() if not l.startswith(('package ','import ','@android.annotation.SuppressLint')))+'\n' for n in ('BoundedHistory.kt','NativeSurfaceResources.kt','NativeNodeState.kt'))
-surface_input = kotlin_body('SurfaceInput.kt')
-for namespace in ('androidx.xr.runtime.math.', 'androidx.xr.runtime.', 'androidx.xr.scenecore.'):
-    surface_input = surface_input.replace(namespace, '')
-mesh += '\n' + surface_input + kotlin_body('SurfaceHit.kt').replace('dev.floatdesk.client.workspace.Pose', 'WorkspacePose')
-mesh += '\n' + native_journal() + (folder/'NativeVideoSurface.kt').read_text().split('\n',1)[1]
-mesh += submitted_desktop("WorkspacePose")
-warp = kotlin_body('MonitorWarp.kt')
-warp = warp.replace('@OptIn(androidx.xr.scenecore.ExperimentalSurfaceEntityPixelDimensionsApi::class)', '')
-warp = warp.replace('@SuppressLint("RestrictedApi")', '').replace('androidx.xr.runtime.math.IntSize2d','IntSize2d').replace('android.os.SystemClock','SystemClock')
-stubs = '''
+from kotlin_harness import production, run_check
+
+# SceneCore's Pose and the workspace Pose are both used here, so the latter is renamed.
+platform = """
 internal object RenderPolicy {var CustomMeshes=true}
 
 internal class Texture { fun close() {}; companion object { suspend fun create(session: Session,path: java.nio.file.Path)=Texture() } }
@@ -121,8 +107,9 @@ internal class SurfaceEntity(var shape: Shape): Entity() {
         fun create(session: Session, shape: Shape,pose: Pose=Pose(),parent: Entity?=null,superSampling: SuperSampling=SuperSampling.NONE,mediaBlendingMode:MediaBlendingMode=MediaBlendingMode.TRANSPARENT) = SurfaceEntity(shape).also { it.mediaBlendingMode=mediaBlendingMode;it.setPose(pose); it.parent=parent; session.scene.entities.add(it) }
     }
 }
-'''
-stubs += """
+internal class ScreenPresentation
+"""
+platform += """
 internal class CurvedMonitorInput(var mesh: MonitorMesh,val entity: Entity) {
     fun update(next:MonitorMesh) {mesh=next}
     fun close() { entity.dispose() }
@@ -138,7 +125,32 @@ internal class CurvedMonitorInput(var mesh: MonitorMesh,val entity: Entity) {
     }
 }
 """
-checks = '''
+sources = production(
+    "NativeJournal.kt",
+    "MonitorMesh.kt",
+    "VideoGeometry.kt",
+    "BoundedHistory.kt",
+    "NativeSurfaceResources.kt",
+    "NativeNodeState.kt",
+    "NativeVideoSurface.kt",
+    "SurfaceInput.kt",
+    "MonitorWarp.kt",
+)
+sources += production(
+    "SurfaceHit.kt",
+    rename={"dev.floatdesk.client.workspace.Pose": "WorkspacePose"},
+)
+sources += production(
+    "SubmittedDesktop.kt", rename={"val pose: Pose": "val pose: WorkspacePose"}
+)
+for namespace in (
+    "androidx.xr.runtime.math.",
+    "androidx.xr.runtime.",
+    "androidx.xr.scenecore.",
+    "android.os.",
+):
+    sources = sources.replace(namespace, "")
+checks = """
 suspend fun main() {
     val geometry=VideoGeometry(floatArrayOf(0f,0f,0f,1f,0f,0f,0f,1f,0f),floatArrayOf(0f,0f,1f,0f,0f,1f),intArrayOf(2,0,1))
     val triangles=(nativeVideoMesh(geometry) as SurfaceEntity.Shape.CustomMesh).leftEye
@@ -365,10 +377,5 @@ suspend fun main() {
     check(journal.indexOfLast{it.contains("op=parent") && it.contains("target=curved attached=false")}>journal.indexOfLast{it.contains("op=create") && it.contains("target=curved")})
     println("Passed: native matrix localization and independent left/right sequences, flat Compose surface/input/alpha/parent preserved, separate curved video and interaction ownership, mode-switch surface restoration, curvature freezes while held, video UVs, cleanup")
 }
-'''
-code = 'import java.nio.FloatBuffer\nimport java.nio.IntBuffer\n' + mesh + stubs + warp + checks
-lib = Path(sys.argv[1]); stdlib = next(lib.glob('kotlin-stdlib-*.jar'))
-with tempfile.TemporaryDirectory(prefix='floatdesk-warp-') as temp:
-    test = Path(temp)/'MonitorWarpChecks.kt'; test.write_text(code)
-    subprocess.run(['java','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(test)],check=True)
-    subprocess.run(['java','-cp',temp+':'+str(stdlib),'MonitorWarpChecksKt'],check=True)
+"""
+run_check("MonitorWarpCheck", platform + sources + checks)

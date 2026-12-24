@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
 """Run actual gaze filtering and mouse gesture state machines without Android."""
-from pathlib import Path
-import subprocess
-import sys
-import tempfile
 
-folder=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client'
-sources=[]
-imports=[]
-for name in ['MonitorMesh.kt','PointerControl.kt','GazeStabilizer.kt','PinchPolicy.kt','MouseGestures.kt','MouseDragBeam.kt']:
-    lines=(folder/name).read_text().splitlines()[1:]
-    imports.extend(line for line in lines if line.startswith('import '))
-    sources.append('\n'.join(line for line in lines if not line.startswith('import ')))
-checks='''
+from kotlin_harness import production, run_check
+
+
+code = (
+    production(
+        "MonitorMesh.kt",
+        "PointerControl.kt",
+        "GazeStabilizer.kt",
+        "PinchPolicy.kt",
+        "MouseGestures.kt",
+        "MouseDragBeam.kt",
+    )
+    + """
 fun main() {
     val beam=MouseDragBeam()
     val aim=PointerTarget(0,.5f,.5f,FloatArray(3))
@@ -287,10 +288,6 @@ fun main() {
     check(filter.update(target.copy(monitor=1,u=.1f),2220)!!.u==.1f)
     println("Passed: gaze jitter reduction/outlier rejection/fast shifts/reset, click/double pinch/right-click/drag, cross-hand target, disabled/preview/tracking-loss cancellation")
 }
-'''
-lib=Path(sys.argv[1]); stdlib=next(lib.glob('kotlin-stdlib-*.jar'))
-with tempfile.TemporaryDirectory(prefix='floatdesk-mouse-') as temp:
-    file=Path(temp)/'MouseGestureChecks.kt'
-    file.write_text('\n'.join(sorted(set(imports)))+'\n'+'\n'.join(sources)+checks)
-    subprocess.run(['java','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(file)],check=True)
-    subprocess.run(['java','-cp',temp+':'+str(stdlib),'MouseGestureChecksKt'],check=True)
+"""
+)
+run_check("MouseGesturesCheck", code)

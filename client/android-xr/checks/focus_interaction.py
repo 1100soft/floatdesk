@@ -1,15 +1,68 @@
 #!/usr/bin/env python3
 """Focus pinch arbitration, window stacking, spacing and view-fit geometry without XR dependencies."""
-from pathlib import Path
-import subprocess,sys,tempfile
-from production_sources import kotlin_body
-root=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client'
-def body(path):return '\n'.join(l for l in (root/path).read_text().splitlines() if not l.startswith(('import ','package ')))
-topology=body('CursorTopology.kt')+'\n'
-surface_hit=body('SurfaceHit.kt').replace('dev.floatdesk.client.workspace.Pose','Pose')+'\n'
-workspace=body('workspace/WorkspaceModel.kt')
-metadata=body('net/WorkspaceInfo.kt')+'\n'
-code='import kotlin.math.*\n'+body('MonitorMesh.kt')+surface_hit+body('PointerControl.kt')+body('PinchPolicy.kt')+body('MouseGestures.kt')+body('FocusRect.kt')+body('FocusInteraction.kt')+body('WorkspaceInputGate.kt')+workspace+body('workspace/DeskLayout.kt')+body('workspace/WorkspacePlacement.kt')+body('workspace/LayoutRecords.kt')+metadata+body('WindowMagnification.kt')+body('LayoutOrigin.kt')+body('LayoutAdjustment.kt')+body('LayoutGuideInk.kt')+body('WindowInteraction.kt').replace('dev.floatdesk.client.workspace.MonitorPlacement','MonitorPlacement')+body('WindowToolbarState.kt')+body('WindowMenuLayout.kt')+topology+body('VideoGeometry.kt')+body('MagnifierContacts.kt')+body('BoundedHistory.kt')+body('RenderPolicy.kt')+body('net/WindowCaptureRetry.kt')+body('net/WindowCaptureFormat.kt').replace('dev.floatdesk.client.RenderPolicy','RenderPolicy')+body('PoseMath.kt')+'\n'+kotlin_body('SubmittedDesktop.kt')+kotlin_body('DesktopSurfaceInteraction.kt')+kotlin_body('WorkspaceFocusFraming.kt')+kotlin_body('SubmittedSurfaces.kt')+kotlin_body('media/ScreenPresentation.kt').replace('dev.floatdesk.client.FocusRect','FocusRect')+kotlin_body('NativePaneReuse.kt')+kotlin_body('RetainedPaneAperture.kt')+kotlin_body('CompanionPanePlacement.kt')+kotlin_body('HandMouseAim.kt')+kotlin_body('MagnifierPointerRouting.kt')+kotlin_body('ShellPanelPlacement.kt')+kotlin_body('SupportResetInputs.kt')+kotlin_body('ToolbarAnchor.kt')+kotlin_body('FocusOverlay.kt')+kotlin_body('DesktopTypingOverlay.kt')+kotlin_body('media/VideoAim.kt')+kotlin_body('WorkspaceVideoOverlays.kt')+kotlin_body('GrabGuide.kt')+kotlin_body('WorkspaceAimRays.kt')+kotlin_body('MouseDragBeam.kt')+kotlin_body('WorkspaceGestureDispatch.kt')+kotlin_body('WorkspaceWindowSelection.kt')+kotlin_body('ToolbarHover.kt')+kotlin_body('ToolbarCommands.kt')+kotlin_body('GazeStabilizer.kt')+kotlin_body('WorkspacePointerRouting.kt')+r'''
+
+from kotlin_harness import production, run_check
+
+
+code = (
+    "import kotlin.math.*\n"
+    + production(
+        "MonitorMesh.kt",
+        "SurfaceHit.kt",
+        "PointerControl.kt",
+        "PinchPolicy.kt",
+        "MouseGestures.kt",
+        "FocusRect.kt",
+        "FocusInteraction.kt",
+        "WorkspaceInputGate.kt",
+        "WorkspaceModel.kt",
+        "DeskLayout.kt",
+        "WorkspacePlacement.kt",
+        "LayoutRecords.kt",
+        "WorkspaceInfo.kt",
+        "WindowMagnification.kt",
+        "LayoutOrigin.kt",
+        "LayoutAdjustment.kt",
+        "LayoutGuideInk.kt",
+        "WindowInteraction.kt",
+        "WindowToolbarState.kt",
+        "WindowMenuLayout.kt",
+        "CursorTopology.kt",
+        "VideoGeometry.kt",
+        "MagnifierContacts.kt",
+        "BoundedHistory.kt",
+        "RenderPolicy.kt",
+        "WindowCaptureRetry.kt",
+        "WindowCaptureFormat.kt",
+        "PoseMath.kt",
+        "SubmittedDesktop.kt",
+        "DesktopSurfaceInteraction.kt",
+        "WorkspaceFocusFraming.kt",
+        "SubmittedSurfaces.kt",
+        "ScreenPresentation.kt",
+        "NativePaneReuse.kt",
+        "RetainedPaneAperture.kt",
+        "CompanionPanePlacement.kt",
+        "HandMouseAim.kt",
+        "MagnifierPointerRouting.kt",
+        "ShellPanelPlacement.kt",
+        "SupportResetInputs.kt",
+        "ToolbarAnchor.kt",
+        "FocusOverlay.kt",
+        "DesktopTypingOverlay.kt",
+        "VideoAim.kt",
+        "WorkspaceVideoOverlays.kt",
+        "GrabGuide.kt",
+        "WorkspaceAimRays.kt",
+        "MouseDragBeam.kt",
+        "WorkspaceGestureDispatch.kt",
+        "WorkspaceWindowSelection.kt",
+        "ToolbarHover.kt",
+        "ToolbarCommands.kt",
+        "GazeStabilizer.kt",
+        "WorkspacePointerRouting.kt",
+    )
+    + r"""
 internal object Log { fun i(tag:String,message:String) {} }
 internal class GrabTracking { var nowMs=0L;var unitsPerMeter=1f;var pointerHeld=false }
 internal fun WorkspaceFile.monitorAt(index:Int)=layouts[activeLayout]?.getOrNull(index)
@@ -205,7 +258,23 @@ internal fun checkReferenceDropBounds() {
  val bounded=constrainWindowMove(WindowMove(5,-4000,-50),large,listOf(left,right))
  check(bounded.x == -2936 && bounded.y == 0)
 }
+fun checkWindowCaptureAndCanvasScale() {
+  check(RenderPolicy.WindowFps==30 && RenderPolicy.WindowDimension==WindowCaptureFormat.MaxDimension && RenderPolicy.WindowPixels==WindowCaptureFormat.MaxPixels)
+  check(WindowCaptureFormat.size(1280,800)==(1280 to 800) && WindowCaptureFormat.size(1280,828)==(1280 to 828))
+  check(WindowCaptureFormat.size(854,534)==(854 to 534) && WindowCaptureFormat.size(838,520)==(838 to 520))
+  check(WindowCaptureFormat.compositorNeedsRebuild(854,534,1280,828) && !WindowCaptureFormat.compositorNeedsRebuild(1280,828,1280,828))
+  val radius=2.73f
+  val eye=floatArrayOf(0f,0f,radius)
+  val smallCanvas=retainedResizablePaneCanvasExtent(2.225f,1.39f,.56f,radius)
+  val largeCanvas=retainedResizablePaneCanvasExtent(9.43f,5.86f,.56f,radius)
+  val smallMesh=MonitorMesh(smallCanvas,smallCanvas,eye,columns=8,rows=6)
+  val largeMesh=MonitorMesh(largeCanvas,largeCanvas,eye,columns=8,rows=6)
+  check(abs(smallMesh.radiansPerMeter-1f/radius)<.0001f && abs(largeMesh.radiansPerMeter-1f/radius)<.0001f)
+  check(MonitorMesh(18.86f,18.86f,eye,columns=8,rows=6).radiansPerMeter<1f/radius)
+  check(9.43f*largeMesh.radiansPerMeter>2.225f*smallMesh.radiansPerMeter*2f)
+}
 fun main() {
+ checkWindowCaptureAndCanvasScale()
  checkReferenceDropBounds()
  checkCoincidentChildren()
  checkPartialCompanionStackDepth()
@@ -921,22 +990,6 @@ fun main() {
  }
 
  run {
-   check(RenderPolicy.WindowFps==30 && RenderPolicy.WindowDimension==WindowCaptureFormat.MaxDimension && RenderPolicy.WindowPixels==WindowCaptureFormat.MaxPixels)
-   check(WindowCaptureFormat.size(1280,800)==(1280 to 800) && WindowCaptureFormat.size(1280,828)==(1280 to 828))
-   check(WindowCaptureFormat.size(854,534)==(854 to 534) && WindowCaptureFormat.size(838,520)==(838 to 520))
-   check(WindowCaptureFormat.compositorNeedsRebuild(854,534,1280,828) && !WindowCaptureFormat.compositorNeedsRebuild(1280,828,1280,828))
-   val radius=2.73f
-   val eye=floatArrayOf(0f,0f,radius)
-   val smallCanvas=retainedResizablePaneCanvasExtent(2.225f,1.39f,.56f,radius)
-   val largeCanvas=retainedResizablePaneCanvasExtent(9.43f,5.86f,.56f,radius)
-   val smallMesh=MonitorMesh(smallCanvas,smallCanvas,eye,columns=8,rows=6)
-   val largeMesh=MonitorMesh(largeCanvas,largeCanvas,eye,columns=8,rows=6)
-   check(abs(smallMesh.radiansPerMeter-1f/radius)<.0001f && abs(largeMesh.radiansPerMeter-1f/radius)<.0001f)
-   check(MonitorMesh(18.86f,18.86f,eye,columns=8,rows=6).radiansPerMeter<1f/radius)
-   check(9.43f*largeMesh.radiansPerMeter>2.225f*smallMesh.radiansPerMeter*2f)
- }
-
- run {
    val local=FixedMagnifierPlacement("pane",Pose(floatArrayOf(.3f,-.1f,.2f)),.45f,.3f,freePose=true)
    val old=Pose(floatArrayOf(0f,0f,-1.2f))
    val moved=Pose(floatArrayOf(.6f,.4f,-1.8f),floatArrayOf(0f,.70710677f,0f,.70710677f))
@@ -946,9 +999,15 @@ fun main() {
    check((0..2).all{abs(expected[it]-result[it])<.0001f} && updated.freePose)
    val free=MagnifiedWindow(1,Pose(floatArrayOf(0f,0f,-2f)),.45f,.3f,450,300,freePose=true)
    val displaced=floatArrayOf(1.2f,0f,-1.6f)
-   val angularResult=angularMagnifierPlacement(free,Pose(),1f,displaced)
-   check(angularResult.freePose && abs(distance(angularResult.pose.position,Pose().position)-free.layerDistanceM)<.0001f)
+   val origin=Pose()
+   val radial=distance(free.pose.position,origin.position)
+   val angularResult=angularMagnifierPlacement(free,origin,1f,displaced,origin=origin)
+   check(angularResult.freePose && abs(distance(angularResult.pose.position,origin.position)-radial)<.0001f)
    check(distance(normalize3(angularResult.pose.position),normalize3(displaced))<.0001f)
+   val seat=Pose(floatArrayOf(.15f,-.05f,.2f))
+   val seatRadial=distance(free.pose.position,seat.position)
+   val fromSeat=angularMagnifierPlacement(free,Pose(floatArrayOf(.4f,.1f,.3f)),1f,displaced,origin=seat)
+   check(abs(distance(fromSeat.pose.position,seat.position)-seatRadial)<.0001f)
    val offEye=Pose(floatArrayOf(.2f,.1f,.3f))
    check(abs(distance(oneHandLayerPosition(displaced,offEye,1.4f,2f),offEye.position)-2.8f)<.0001f)
    val curved=placePaneInsideDesktop(projectPaneAtPlacement(free.copy(spherical=true),free,Pose(),true),Pose(),1.2f)
@@ -985,9 +1044,6 @@ fun main() {
    check(List(7){retry.nextDelayMs()}==listOf(500L,1000L,2000L,4000L,5000L,5000L,5000L))
    retry.reset();check(retry.nextDelayMs()==500L)
    check(RenderPolicy.WindowFps==30 && RenderPolicy.WindowDimension==WindowCaptureFormat.MaxDimension && RenderPolicy.WindowPixels==WindowCaptureFormat.MaxPixels)
-   check(WindowCaptureFormat.size(1280,800)==(1280 to 800) && WindowCaptureFormat.size(1280,828)==(1280 to 828))
-   check(WindowCaptureFormat.size(854,534)==(854 to 534) && WindowCaptureFormat.size(838,520)==(838 to 520))
-   check(WindowCaptureFormat.compositorNeedsRebuild(854,534,1280,828) && !WindowCaptureFormat.compositorNeedsRebuild(1280,828,1280,828))
  }
 
  run {
@@ -1732,9 +1788,6 @@ fun main() {
  check(distance(point,home.position)<.0001f && atHome.freePose)
  println("PASS shared pinch edges, window/screen selection, disabled/blocked behavior, topmost window, fallback, spacing and selected-region fitting in flat/spherical modes")
 }
-'''
-lib=Path(sys.argv[1]);stdlib=next(lib.glob('kotlin-stdlib-*.jar'))
-with tempfile.TemporaryDirectory(prefix='floatdesk-focus-') as temp:
- p=Path(temp)/'FocusCheck.kt';p.write_text(code)
- subprocess.run(['java','-Xmx512m','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(p)],check=True)
- subprocess.run(['java','-Xmx128m','-cp',temp+':'+str(stdlib),'FocusCheckKt'],check=True)
+"""
+)
+run_check("FocusInteractionCheck", code)

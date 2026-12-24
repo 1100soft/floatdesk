@@ -16,8 +16,8 @@ internal class WorkspaceInputGate(
     private val nativeManipulation: Boolean,
     private val ambiguousHands: Boolean,
 ) {
-    private val hardBlock = thermalPaused || layoutMode || movingMagnifier ||
-        workspacePanel || palmPanel || editingPalm
+    private val hardBlock =
+        thermalPaused || layoutMode || movingMagnifier || workspacePanel || palmPanel || editingPalm
     val gestureBlocked = hardBlock || paneGrabPreview || toolbarEngaged || desktopReserved
     val windowGrabBlocked = gestureBlocked || ambiguousHands || nativeManipulation
 
@@ -30,10 +30,16 @@ internal class WorkspaceInputGate(
         if (nativeManipulation) add("native handle")
         if (hostBusy) add("host request pending")
         if (ambiguousHands) add("ambiguous hand identities")
-    }.joinToString(",")
+    }
+        .joinToString(",")
 
-    fun mouseBlocked(engaged: Boolean, supportAim: Boolean, referenceWithoutMouseAim: Boolean): Boolean {
-        val blocked = if (supportAim) paneGrabPreview || toolbarHovered || snapGridDragging
+    fun mouseBlocked(
+        engaged: Boolean,
+        supportAim: Boolean,
+        referenceWithoutMouseAim: Boolean,
+    ): Boolean {
+        val blocked =
+            if (supportAim) paneGrabPreview || toolbarHovered || snapGridDragging
             else gestureBlocked
         return hardBlock || !engaged && (blocked || ambiguousHands || referenceWithoutMouseAim)
     }

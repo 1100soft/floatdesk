@@ -1,6 +1,6 @@
 package dev.floatdesk.client.net
 
-import dev.floatdesk.client.CursorTopology
+import dev.floatdesk.client.cursor.CursorTopology
 
 internal fun CursorTopology.toCursorMapJson(): String {
     fun number(v: Float) = kotlin.math.round(v * 10000f) / 10000f

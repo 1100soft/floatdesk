@@ -138,7 +138,7 @@ sources = production(
 )
 sources += production(
     "SurfaceHit.kt",
-    rename={"dev.floatdesk.client.workspace.Pose": "WorkspacePose"},
+    rename={"pose: Pose,": "pose: WorkspacePose,"},
 )
 sources += production(
     "SubmittedDesktop.kt", rename={"val pose: Pose": "val pose: WorkspacePose"}

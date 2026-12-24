@@ -171,7 +171,7 @@ fun main() {
     }
     for(side in listOf("LEFT","RIGHT")) {
         val repeats=MouseGestures()
-        val threshold=mouseMiddleContactMetres(side)
+        val threshold=PinchThresholds.Default.middleMetres(side)
         val apart=FingerPinch(.033f,threshold+.0001f)
         val touching=apart.copy(middleMetres=threshold)
         repeats.update(0,true,false,mapOf(side to apart),target)
@@ -183,7 +183,7 @@ fun main() {
     // Repeated combined pinches need only release ONE participating finger.
     for(side in listOf("LEFT","RIGHT")) for(releaseIndex in listOf(false,true)) {
         val independent=MouseGestures()
-        val i=mouseIndexContactMetres(side);val m=mouseMiddleContactMetres(side)
+        val i=PinchThresholds.Default.indexMetres(side);val m=PinchThresholds.Default.middleMetres(side)
         val both=FingerPinch(i-.0001f,m-.0001f)
         val partial=if(releaseIndex) both.copy(indexMetres=i+.0001f) else both.copy(middleMetres=m+.0001f)
         independent.update(0,true,false,mapOf(side to open),target)
@@ -194,8 +194,8 @@ fun main() {
     }
     for(side in listOf("LEFT","RIGHT")) {
         val instant=MouseGestures()
-        val up=FingerPinch(.05f,mouseMiddleContactMetres(side)+.0001f,position=floatArrayOf(0f,0f,0f))
-        val down=up.copy(middleMetres=mouseMiddleContactMetres(side)-.0001f)
+        val up=FingerPinch(.05f,PinchThresholds.Default.middleMetres(side)+.0001f,position=floatArrayOf(0f,0f,0f))
+        val down=up.copy(middleMetres=PinchThresholds.Default.middleMetres(side)-.0001f)
         instant.update(0,true,false,mapOf(side to up),target)
         instant.update(1,true,false,mapOf(side to down),target)
         check(instant.update(2,true,false,mapOf(side to up),target).click!!.button==3)
@@ -207,8 +207,8 @@ fun main() {
     for(side in listOf("LEFT","RIGHT")) for(button in listOf(1,3)) {
         val events=PinchFrameBuffer()
         val repeated=MouseGestures()
-        val touching=if(button==1) FingerPinch(mouseIndexContactMetres(side),.07f)
-            else FingerPinch(.07f,mouseMiddleContactMetres(side))
+        val touching=if(button==1) FingerPinch(PinchThresholds.Default.indexMetres(side),.07f)
+            else FingerPinch(.07f,PinchThresholds.Default.middleMetres(side))
         events.offerHand(side,open,0)
         for(n in 0L..2L) {
             events.offerHand(side,touching,n*10+1)

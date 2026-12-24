@@ -23,7 +23,6 @@ internal object Protocol {
     const val KIND_HOST_HELLO = 2
     const val KIND_CURSOR = 3
     const val KIND_KEYFRAME = 4
-    const val KIND_GOODBYE = 6
     const val KIND_BEACON = 7
     const val KIND_POINTER_MOVE = 8
     const val KIND_POINTER_CLICK = 9
@@ -107,8 +106,6 @@ internal object Protocol {
                 .array(),
         )
     }
-
-    fun goodbye(): ByteArray = frame(KIND_GOODBYE, ByteArray(0))
 
     fun decode(bytes: ByteArray): Packet? {
         if (bytes.size < HEADER) return null

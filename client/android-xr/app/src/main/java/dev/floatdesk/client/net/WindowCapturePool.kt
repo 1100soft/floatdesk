@@ -4,8 +4,13 @@ import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
 import android.view.Surface
-import dev.floatdesk.client.FocusRect
+import dev.floatdesk.client.geometry.FocusRect
 import dev.floatdesk.client.media.*
+import dev.floatdesk.client.media.VideoAim
+import dev.floatdesk.client.media.VideoCompositor
+import dev.floatdesk.client.media.VideoCrop
+import dev.floatdesk.client.media.VideoMirror
+import dev.floatdesk.client.media.sameInk
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject

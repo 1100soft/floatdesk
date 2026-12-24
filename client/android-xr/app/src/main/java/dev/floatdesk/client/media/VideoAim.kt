@@ -1,7 +1,7 @@
 package dev.floatdesk.client.media
 
-import dev.floatdesk.client.FocusRect
-import dev.floatdesk.client.VideoCursorGlow
+import dev.floatdesk.client.cursor.VideoCursorGlow
+import dev.floatdesk.client.geometry.FocusRect
 
 /** Normalized top-left video coordinates. At most 256 colored border segments and two contacts. */
 internal data class VideoAim

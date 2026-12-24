@@ -29,12 +29,104 @@ import androidx.xr.compose.spatial.Subspace
 import androidx.xr.runtime.math.Vector3
 import androidx.xr.scenecore.Entity
 import androidx.xr.scenecore.scene
+import dev.floatdesk.client.cursor.CursorLocation
+import dev.floatdesk.client.cursor.PublishWorkspaceCursorTopology
+import dev.floatdesk.client.desktop.ControlPanel
+import dev.floatdesk.client.desktop.DeskContent
+import dev.floatdesk.client.desktop.desktopVideoAim
+import dev.floatdesk.client.desktop.focusReplyBounds
+import dev.floatdesk.client.desktop.pointerWorldPoint
+import dev.floatdesk.client.desktop.referenceVideoAim
+import dev.floatdesk.client.desktop.settingsPanelScale
+import dev.floatdesk.client.diagnostics.HudGazeRegions
+import dev.floatdesk.client.geometry.add
+import dev.floatdesk.client.geometry.distance
+import dev.floatdesk.client.geometry.subtract
+import dev.floatdesk.client.geometry.transformPoint
+import dev.floatdesk.client.geometry.viewerInMonitor
+import dev.floatdesk.client.input.FocusGestures
+import dev.floatdesk.client.input.FocusTarget
+import dev.floatdesk.client.input.GazeStabilizer
+import dev.floatdesk.client.input.HandAimPose
+import dev.floatdesk.client.input.HandMouseAim
+import dev.floatdesk.client.input.MouseGestures
+import dev.floatdesk.client.input.PinchFrameBuffer
+import dev.floatdesk.client.input.PointerControl
+import dev.floatdesk.client.input.PointerMode
+import dev.floatdesk.client.input.PointerTarget
+import dev.floatdesk.client.input.WindowDragRay
+import dev.floatdesk.client.input.WindowGrabController
+import dev.floatdesk.client.input.WorkspaceGestureDispatch
+import dev.floatdesk.client.input.WorkspaceInputGate
+import dev.floatdesk.client.input.captureWorkspacePinches
+import dev.floatdesk.client.input.focusAimContacts
+import dev.floatdesk.client.input.handPreviewMonitor
+import dev.floatdesk.client.input.hostPoint
+import dev.floatdesk.client.input.resolveWorkspaceMouseAim
+import dev.floatdesk.client.input.workspaceAimRays
+import dev.floatdesk.client.input.workspaceGazeFrame
+import dev.floatdesk.client.layout.executeLayoutCommand
+import dev.floatdesk.client.manipulation.FollowLock
+import dev.floatdesk.client.manipulation.GrabGuideRenderer
+import dev.floatdesk.client.manipulation.GrabTracking
+import dev.floatdesk.client.manipulation.TwoHandManipulation
+import dev.floatdesk.client.manipulation.TwoHandTargetFrame
+import dev.floatdesk.client.manipulation.WorkspaceOriginInteraction
+import dev.floatdesk.client.manipulation.acquireDesktopGrab
+import dev.floatdesk.client.manipulation.advanceDesktopGrabs
+import dev.floatdesk.client.manipulation.desktopGrabPreviews
+import dev.floatdesk.client.media.VideoAim
 import dev.floatdesk.client.net.DeskConnection
+import dev.floatdesk.client.net.sendWakeOnLan
+import dev.floatdesk.client.palm.PalmAction
+import dev.floatdesk.client.palm.PalmCustomLayout
+import dev.floatdesk.client.palm.PalmEditSession
+import dev.floatdesk.client.palm.PalmInputEpoch
+import dev.floatdesk.client.palm.PalmPage
+import dev.floatdesk.client.palm.WorkspacePalmInteraction
+import dev.floatdesk.client.palm.encode
+import dev.floatdesk.client.palm.nextMagnifier
+import dev.floatdesk.client.palm.palmActionEnabled
+import dev.floatdesk.client.palm.read
+import dev.floatdesk.client.pane.InPlaceWindowDetail
+import dev.floatdesk.client.pane.MagnifiedWindow
+import dev.floatdesk.client.pane.MagnifierContacts
+import dev.floatdesk.client.pane.WindowMagnifierPanel
+import dev.floatdesk.client.pane.WorkspaceCompanionPanes
+import dev.floatdesk.client.pane.WorkspaceFixedMagnifiers
+import dev.floatdesk.client.pane.WorkspaceReferencePane
+import dev.floatdesk.client.pane.WorkspaceShellPanels
+import dev.floatdesk.client.pane.WorkspaceWindowSelection
+import dev.floatdesk.client.pane.magnifiedWindow
+import dev.floatdesk.client.pane.magnifierHandTargets
+import dev.floatdesk.client.pane.magnifierPointerTarget
+import dev.floatdesk.client.pane.saveFixedMagnifier
+import dev.floatdesk.client.pane.workspacePaneIncluded
+import dev.floatdesk.client.surface.RenderPolicy
+import dev.floatdesk.client.surface.SubmittedSurfaces
+import dev.floatdesk.client.surface.deskPose
+import dev.floatdesk.client.surface.distance
+import dev.floatdesk.client.surface.liveOrNull
+import dev.floatdesk.client.surface.toArray
+import dev.floatdesk.client.surface.toWorkspacePose
+import dev.floatdesk.client.toolbar.ToolbarTarget
+import dev.floatdesk.client.toolbar.WorkspaceToolbarUi
+import dev.floatdesk.client.toolbar.WorkspaceWindowToolbar
+import dev.floatdesk.client.toolbar.gazeOver
+import dev.floatdesk.client.toolbar.updateHover
+import dev.floatdesk.client.toolbar.updatePresence
+import dev.floatdesk.client.toolbar.workspaceToolbarStrip
+import dev.floatdesk.client.tracking.WorkspaceEyeTracking
+import dev.floatdesk.client.tracking.WorkspaceHandTracking
+import dev.floatdesk.client.tracking.WorkspaceHeadTracking
+import dev.floatdesk.client.tracking.WorkspaceTrackingPlacement
+import dev.floatdesk.client.workspace.FixedMagnifierPlacement
 import dev.floatdesk.client.workspace.Pose
 import dev.floatdesk.client.workspace.ViewLayers
 import dev.floatdesk.client.workspace.WorkspaceFile
 import dev.floatdesk.client.workspace.WorkspaceStore
 import dev.floatdesk.client.workspace.focusDesktopRegion
+import dev.floatdesk.client.workspace.monitorAt
 import dev.floatdesk.client.workspace.monitorPlaced
 import dev.floatdesk.client.workspace.rebaseLayoutOrigin
 import dev.floatdesk.client.workspace.rebaseSupportingPlacement
@@ -127,7 +219,7 @@ internal fun FloatdeskApp(
         androidx.compose.runtime.mutableStateMapOf<Long, MagnifiedWindow>()
     }
     val systemPlacements = remember {
-        mutableMapOf<String, dev.floatdesk.client.workspace.FixedMagnifierPlacement>()
+        mutableMapOf<String, FixedMagnifierPlacement>()
     }
     val appliedDistances = remember { floatArrayOf(Float.NaN, Float.NaN) }
     if (
@@ -146,7 +238,7 @@ internal fun FloatdeskApp(
     val fixedRuntime = remember {
         androidx.compose.runtime.mutableStateMapOf<String, MagnifiedWindow>()
     }
-    val referenceInk = remember { AtomicReference(dev.floatdesk.client.media.VideoAim()) }
+    val referenceInk = remember { AtomicReference(VideoAim()) }
     var referencePane by remember { mutableStateOf<MagnifiedWindow?>(null) }
     val fixedPins = remember { androidx.compose.runtime.mutableStateMapOf<String, Long>() }
     val fixedEditing = remember { mutableSetOf<String>() }
@@ -758,7 +850,7 @@ internal fun FloatdeskApp(
                 mouseGestures,
                 handMouseAim,
             )
-        val hudGaze = HudGazeRegions(dev.floatdesk.client.workspace.ViewLayers.DiagnosticsDistanceM)
+        val hudGaze = HudGazeRegions(ViewLayers.DiagnosticsDistanceM)
         var inputWasResumed = true
         var fistHeld = 0
         palmInteraction.beginSession()

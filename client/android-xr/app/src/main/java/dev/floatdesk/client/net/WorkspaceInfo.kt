@@ -1,8 +1,8 @@
 package dev.floatdesk.client.net
 
-import dev.floatdesk.client.FocusHover
-import dev.floatdesk.client.FocusRect
-import dev.floatdesk.client.FocusTarget
+import dev.floatdesk.client.geometry.FocusRect
+import dev.floatdesk.client.input.FocusHover
+import dev.floatdesk.client.input.FocusTarget
 
 internal data class DesktopWindow(
     val id: Long,
@@ -132,27 +132,5 @@ internal data class WorkspaceInfo(
                 FocusTarget(rect(it.x, it.y, it.width, it.height), screen.name, it.id, u, v)
             },
         )
-    }
-
-    /** Source rectangles may cross screens; map each visible piece through its visual inset. */
-    fun visibleRects(rect: FocusRect, spacing: Float): List<FocusRect> {
-        val b = bounds() ?: return emptyList()
-        return screens.mapNotNull { screen ->
-            val r =
-                FocusRect(
-                    (screen.x - b[0]).toFloat() / b[2],
-                    (screen.y - b[1]).toFloat() / b[3],
-                    (screen.x + screen.width - b[0]).toFloat() / b[2],
-                    (screen.y + screen.height - b[1]).toFloat() / b[3],
-                )
-            val piece = rect.intersect(r) ?: return@mapNotNull null
-            val scale = 1f - spacing.coerceIn(0f, .15f)
-            FocusRect(
-                r.centerU + (piece.left - r.centerU) * scale,
-                r.centerV + (piece.top - r.centerV) * scale,
-                r.centerU + (piece.right - r.centerU) * scale,
-                r.centerV + (piece.bottom - r.centerV) * scale,
-            )
-        }
     }
 }

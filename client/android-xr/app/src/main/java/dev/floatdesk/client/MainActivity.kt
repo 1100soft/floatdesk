@@ -7,6 +7,7 @@ import androidx.activity.addCallback
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.mutableStateOf
 import androidx.xr.scenecore.scene
+import dev.floatdesk.client.surface.NativeJournal
 import dev.floatdesk.client.workspace.WorkspaceStore
 import java.io.File
 

@@ -21,6 +21,7 @@ import androidx.xr.scenecore.Space
 import androidx.xr.scenecore.SpatialCapability
 import androidx.xr.scenecore.scene
 import dev.floatdesk.client.net.DeskConnection
+import dev.floatdesk.client.surface.liveOrNull
 import java.util.function.Consumer
 import kotlinx.coroutines.delay
 

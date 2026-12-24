@@ -8,7 +8,7 @@ import dev.floatdesk.client.media.VideoAim;
 import dev.floatdesk.client.net.WorkspaceInfo;
 import dev.floatdesk.client.media.ScreenPresentation;
 import dev.floatdesk.client.media.VideoCompositor;
-import dev.floatdesk.client.ViewProjection;
+import dev.floatdesk.client.geometry.ViewProjection;
 import java.nio.ByteBuffer;
 import dev.floatdesk.client.workspace.WorkspaceStore;
 import dev.floatdesk.client.workspace.Pose;

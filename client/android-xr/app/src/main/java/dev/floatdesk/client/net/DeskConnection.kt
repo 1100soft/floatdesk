@@ -8,16 +8,25 @@ import android.os.Looper
 import android.util.Log
 import android.view.Surface
 import androidx.compose.runtime.mutableStateOf
-import dev.floatdesk.client.FocusRect
-import dev.floatdesk.client.FocusResult
-import dev.floatdesk.client.FocusTarget
-import dev.floatdesk.client.ViewProjection
-import dev.floatdesk.client.coarsened
-import dev.floatdesk.client.debugSegments
+import dev.floatdesk.client.cursor.CursorLocation
+import dev.floatdesk.client.cursor.CursorTopology
+import dev.floatdesk.client.cursor.coarsened
+import dev.floatdesk.client.cursor.debugSegments
+import dev.floatdesk.client.cursor.wires
+import dev.floatdesk.client.geometry.FocusRect
+import dev.floatdesk.client.geometry.ViewProjection
+import dev.floatdesk.client.input.FocusResult
+import dev.floatdesk.client.input.FocusTarget
+import dev.floatdesk.client.input.WindowMove
 import dev.floatdesk.client.media.MonitorDecoder
 import dev.floatdesk.client.media.ScreenPresentation
 import dev.floatdesk.client.media.VideoAim
-import dev.floatdesk.client.wires
+import dev.floatdesk.client.media.VideoCompositor
+import dev.floatdesk.client.surface.NativeJournal
+import dev.floatdesk.client.surface.NativeMeshBudget
+import dev.floatdesk.client.surface.NativeSurfaceSubmission
+import dev.floatdesk.client.surface.NativeTag
+import dev.floatdesk.client.surface.VideoSurfaceTransactions
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetSocketAddress
@@ -243,7 +252,7 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
     }
 
     private fun logSoakSample(sample: LocalSoakSample, rates: SoakFrameRates) {
-        val native = dev.floatdesk.client.NativeJournal.videoCounts()
+        val native = NativeJournal.videoCounts()
         val frames = rates.sample(sample.at, decoders[0]?.windowRenderer()?.frameCounters())
         val host = hostSoak?.takeIf { sample.at - it.at in 0..5_000L }
         val missing = org.json.JSONObject.NULL
@@ -269,7 +278,7 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
     }
 
     fun disconnect() {
-        publishCursorMap(dev.floatdesk.client.CursorTopology())
+        publishCursorMap(CursorTopology())
         invalidateHostState()
         localResources?.close()
         localResources = null
@@ -343,7 +352,7 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
         renderingActive = active
         if (!active) {
             cancelGazeFocus()
-            publishCursorMap(dev.floatdesk.client.CursorTopology())
+            publishCursorMap(CursorTopology())
         }
         applyVideoActivity()
     }
@@ -466,7 +475,7 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
 
     fun captureWindow(
         id: Long,
-        video: dev.floatdesk.client.media.VideoCompositor,
+        video: VideoCompositor,
         failed: (String) -> Unit,
         frame: (Long, org.json.JSONObject) -> Unit,
     ): WindowVideo? {
@@ -487,46 +496,6 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
     fun windowRenderer() = decoders[0]?.windowRenderer()
 
     fun hasWindowDetail() = decoders[0]?.windowRenderer()?.hasWindowDetail() == true
-
-    fun openWindowVideo(
-        id: Long,
-        video: dev.floatdesk.client.media.VideoCompositor,
-        failed: (String) -> Unit,
-        output: WindowDestination? = null,
-    ): WindowVideo? {
-        val remote = pendingRemote ?: return null
-        return WindowVideo(
-            java.net.InetSocketAddress(remote.address, remote.port + 2),
-            detailSession,
-            id,
-            detailTargetFps,
-            video,
-            failed,
-            output?.surface ?: video.input,
-            if (output == null) null
-            else
-                { pts, meta ->
-                    val bounds = workspaceInfo.value?.bounds()
-                    val win = workspaceInfo.value?.windows?.firstOrNull { it.id == id }
-                    if (bounds != null && win != null) {
-                        val x = meta.optInt("sourceX", win.x)
-                        val y = meta.optInt("sourceY", win.y)
-                        val w = meta.optInt("sourceWidth", win.width)
-                        val h = meta.optInt("sourceHeight", win.height)
-                        output.frame(
-                            pts,
-                            FocusRect(
-                                (x - bounds[0]).toFloat() / bounds[2],
-                                (y - bounds[1]).toFloat() / bounds[3],
-                                (x + w - bounds[0]).toFloat() / bounds[2],
-                                (y + h - bounds[1]).toFloat() / bounds[3],
-                            ),
-                        )
-                    }
-                },
-            output != null,
-        )
-    }
 
     @Volatile private var lastTypingAt = 0L
     private var lastTypingPoll = 0L
@@ -581,19 +550,19 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
         )
     }
 
-    @Volatile var cursorLocation: dev.floatdesk.client.CursorLocation? = null
+    @Volatile var cursorLocation: CursorLocation? = null
     @Volatile var layoutMapDebug = floatArrayOf()
-    @Volatile var cursorTopology = dev.floatdesk.client.CursorTopology()
+    @Volatile var cursorTopology = CursorTopology()
     private val cursorMapSequence = java.util.concurrent.atomic.AtomicLong()
     @Volatile var cursorMapDebug = floatArrayOf()
     @Volatile var cursorWires = emptyMap<String, FloatArray>()
-    private var lastCursorMap: dev.floatdesk.client.CursorTopology? = null
+    private var lastCursorMap: CursorTopology? = null
     private var lastCursorMapJson = ""
     private var lastCursorMapSummary = ""
     private var cursorMapSentAt = 0L
     private var cursorMapSentEpoch = -1
 
-    fun publishCursorMap(map: dev.floatdesk.client.CursorTopology) {
+    fun publishCursorMap(map: CursorTopology) {
         val now = android.os.SystemClock.uptimeMillis()
         if (lastCursorMap == map) {
             if (cursorMapSentEpoch != inputEpoch.get() || now - cursorMapSentAt >= 400) {
@@ -608,9 +577,7 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
         var coarsened = false
         while (json.toByteArray(Charsets.UTF_8).size > 60000) {
             val next = actual.coarsened()
-            actual =
-                if (next.patches.size < actual.patches.size) next
-                else dev.floatdesk.client.CursorTopology()
+            actual = if (next.patches.size < actual.patches.size) next else CursorTopology()
             coarsened = true
             json = actual.toCursorMapJson()
         }
@@ -675,7 +642,7 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
 
     private val windowRequests = java.util.concurrent.ConcurrentHashMap<Int, ByteArray>()
 
-    fun windowAction(window: Long, action: String, move: dev.floatdesk.client.WindowMove? = null) {
+    fun windowAction(window: Long, action: String, move: WindowMove? = null) {
         if (lastAcceptedHello == 0L) return
         val json =
             org.json
@@ -760,8 +727,8 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
 
     @Synchronized
     fun attachSurface(index: Int, surface: Surface) {
-        dev.floatdesk.client.NativeJournal.record(
-            dev.floatdesk.client.NativeTag("desktop:$index"),
+        NativeJournal.record(
+            NativeTag("desktop:$index"),
             "producer-attach",
             "surface=${System.identityHashCode(surface)}",
         )
@@ -810,7 +777,7 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
         decoders[index]?.projection(value)
     }
 
-    internal val videoSurfaceTransactions = dev.floatdesk.client.VideoSurfaceTransactions()
+    internal val videoSurfaceTransactions = VideoSurfaceTransactions()
     private val retireVideoSurfaces =
         object : Runnable {
             override fun run() {
@@ -819,10 +786,10 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
             }
         }
 
-    internal fun queueVideoRetirement(tag: dev.floatdesk.client.NativeTag, retire: () -> Unit) {
-        dev.floatdesk.client.NativeJournal.record(tag, "queued", "operation=retire")
+    internal fun queueVideoRetirement(tag: NativeTag, retire: () -> Unit) {
+        NativeJournal.record(tag, "queued", "operation=retire")
         videoSurfaceTransactions.enqueueRetirement { ticket ->
-            dev.floatdesk.client.NativeJournal.record(
+            NativeJournal.record(
                 tag,
                 "started",
                 "ticket=$ticket operation=retire",
@@ -832,19 +799,19 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
             } catch (failure: Exception) {
                 Log.w("Floatdesk", "Video surface retirement failed", failure)
             } finally {
-                dev.floatdesk.client.NativeJournal.record(
+                NativeJournal.record(
                     tag,
                     "settled",
-                    "ticket=$ticket reason=retired settle_ms=${dev.floatdesk.client.VideoSurfaceTransactions.SettleMs}",
+                    "ticket=$ticket reason=retired settle_ms=${VideoSurfaceTransactions.SettleMs}",
                 )
             }
         }
         if (!main.hasCallbacks(retireVideoSurfaces)) main.post(retireVideoSurfaces)
     }
 
-    private val nativeMeshBudget = dev.floatdesk.client.NativeMeshBudget()
+    private val nativeMeshBudget = NativeMeshBudget()
     private val nativeSurfaceSubmission =
-        dev.floatdesk.client.NativeSurfaceSubmission(
+        NativeSurfaceSubmission(
             videoSurfaceTransactions,
             { submit -> tryNativeMeshUpdate(submit) },
             { android.os.SystemClock.uptimeMillis() },
@@ -854,8 +821,7 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
     /** Let an arriving child become visible before replacing a desktop cutout mesh. */
     fun deferNativeMeshUpdates() {
         nativeMeshBudget.deferUntil(
-            android.os.SystemClock.uptimeMillis() +
-                dev.floatdesk.client.VideoSurfaceTransactions.SettleMs
+            android.os.SystemClock.uptimeMillis() + VideoSurfaceTransactions.SettleMs
         )
     }
 
@@ -867,14 +833,11 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
     fun tryNativeMeshUpdate(uploadBytes: Long, submit: () -> Boolean): Boolean {
         val now = android.os.SystemClock.uptimeMillis()
         if (thermalPaused.value) return false
-        if (
-            !dev.floatdesk.client.NativeMeshBudget.accepts(uploadBytes) &&
-                now >= nextOversizedMeshLog
-        ) {
+        if (!NativeMeshBudget.accepts(uploadBytes) && now >= nextOversizedMeshLog) {
             nextOversizedMeshLog = now + 1000L
             Log.w(
                 "Floatdesk",
-                "Native mesh upload deferred bytes=$uploadBytes limit=${dev.floatdesk.client.NativeMeshBudget.MaxUploadBytes}",
+                "Native mesh upload deferred bytes=$uploadBytes limit=${NativeMeshBudget.MaxUploadBytes}",
             )
         }
         return nativeMeshBudget.trySubmit(
@@ -889,7 +852,7 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
      * Serialize non-video surfaces with the shared native mesh gate and surface settle interval.
      */
     fun tryAuxiliarySurfaceUpdate(
-        tag: dev.floatdesk.client.NativeTag,
+        tag: NativeTag,
         target: String,
         submit: () -> Unit,
     ): Boolean = !thermalPaused.value && nativeSurfaceSubmission.trySubmit(tag, target, submit)
@@ -899,7 +862,7 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
      * current 80 ms cadence.
      */
     fun tryAuxiliaryModelUpdate(
-        tag: dev.floatdesk.client.NativeTag,
+        tag: NativeTag,
         target: String,
         submit: () -> Unit,
     ): Boolean =
@@ -908,7 +871,7 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
                 tag,
                 target,
                 submit,
-                dev.floatdesk.client.VideoSurfaceTransactions.ModelAllocationIntervalMs,
+                VideoSurfaceTransactions.ModelAllocationIntervalMs,
             )
 
     fun desktopPresentation(index: Int, surface: Surface): ScreenPresentation? =
@@ -941,8 +904,8 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
     fun detachSurface(index: Int, expected: Surface? = null) {
         if (expected == null) activeSurfaces.remove(index)
         else if (!activeSurfaces.remove(index, expected)) return
-        dev.floatdesk.client.NativeJournal.record(
-            dev.floatdesk.client.NativeTag("desktop:$index"),
+        NativeJournal.record(
+            NativeTag("desktop:$index"),
             "producer-detach",
             "surface=${System.identityHashCode(expected)}",
         )
@@ -1126,7 +1089,7 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
                                             .optString("key")
                                             .takeIf { it.isNotEmpty() }
                                             ?.let {
-                                                dev.floatdesk.client.CursorLocation(
+                                                CursorLocation(
                                                     it,
                                                     reply.optDouble("u").toFloat(),
                                                     reply.optDouble("v").toFloat(),

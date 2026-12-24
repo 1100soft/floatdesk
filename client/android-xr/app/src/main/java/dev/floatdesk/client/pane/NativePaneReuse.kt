@@ -1,0 +1,118 @@
+package dev.floatdesk.client.pane
+
+import kotlin.math.abs
+
+/** A live native canvas retains its triangle mesh across visibility and pose changes. */
+internal fun sameNativePaneExtent(current: MagnifiedWindow?, requested: MagnifiedWindow): Boolean =
+    current != null &&
+        current.spherical == requested.spherical &&
+        abs(current.width - requested.width) < .003f &&
+        abs(current.height - requested.height) < .003f
+
+/** Decide whether a live pane can retain its current native geometry. */
+internal fun canReuseNativePane(
+    hasSurface: Boolean,
+    current: MagnifiedWindow?,
+    requested: MagnifiedWindow,
+    authored: Boolean,
+    currentAuthoredSize: Pair<Int, Int>?,
+    requestedAuthoredSize: Pair<Int, Int>?,
+    childApertureFits: (() -> Boolean)?,
+): Boolean =
+    hasSurface &&
+        when {
+            childApertureFits != null -> childApertureFits()
+            authored -> currentAuthoredSize == requestedAuthoredSize
+            else -> sameNativePaneExtent(current, requested)
+        }
+
+/** Keep existing children on their native slots when X11 changes stacking order. */
+internal fun retainedChildSlots(previous: List<Long?>, children: List<Long>): List<Long?> {
+    val remaining = children.toMutableSet()
+    val slots = previous.map { it?.takeIf(remaining::remove) }.toMutableList()
+    for (id in remaining) {
+        val empty = slots.indexOf(null)
+        if (empty < 0) slots.add(id) else slots[empty] = id
+    }
+    return slots
+}
+
+/** Retained canvases are sized before SceneCore applies the presentation scale. */
+internal fun companionApertureSize(
+    requestedWidth: Float,
+    requestedHeight: Float,
+    presentationScale: Float,
+): Pair<Float, Float> = requestedWidth / presentationScale to requestedHeight / presentationScale
+
+/** Give transient captures time to settle before committing a new canvas. */
+internal fun transientPaneDelayMs(
+    transient: Boolean,
+    regionId: Long?,
+    current: MagnifiedWindow?,
+    requested: MagnifiedWindow,
+): Long =
+    when {
+        !transient -> 0
+        regionId == null -> 80
+        current == null ||
+            current.sourceWidth != requested.sourceWidth ||
+            current.sourceHeight != requested.sourceHeight -> 320
+        else -> 0
+    }
+
+/** Retained apertures require both custom video meshes and curved submitted geometry. */
+internal fun usesRetainedPaneAperture(
+    eligible: Boolean,
+    spherical: Boolean,
+    hasMesh: Boolean,
+    customMeshes: Boolean,
+): Boolean = eligible && spherical && hasMesh && customMeshes
+
+internal fun retainedPaneCanvasExtent(
+    width: Float,
+    height: Float,
+    units: Float,
+    child: Boolean,
+): Float {
+    val extent = maxOf(width, height)
+    return if (child) maxOf(extent * 1.5f, units * 1.25f) else extent + .01f * units
+}
+
+/** Unfocused spherical meshes compress angular scale once the canvas diagonal exceeds this span. */
+internal const val UnfocusedCanvasAngularSpan = 2.2f
+
+/**
+ * Fixed support panes keep spare transparent canvas so two-hand size changes do not replace a live
+ * surface. Cap that canvas so the spare extent cannot shrink the aperture's apparent size.
+ */
+internal fun retainedResizablePaneCanvasExtent(
+    width: Float,
+    height: Float,
+    units: Float,
+    radius: Float = Float.POSITIVE_INFINITY,
+): Float {
+    val spare = maxOf(maxOf(width, height) * 2f, units * 1.25f)
+    if (!radius.isFinite() || radius <= 0f) return spare
+    val safe = UnfocusedCanvasAngularSpan * radius / kotlin.math.sqrt(2f)
+    return minOf(spare, safe)
+}
+
+internal data class PaneCaptureAperture(
+    val transparentFit: Boolean,
+    val aperture: Pair<Float, Float>?,
+)
+
+/** Give the producer the same canvas-local aperture used by the retained native pane. */
+internal fun paneCaptureAperture(
+    pane: MagnifiedWindow,
+    canvas: MagnifiedWindow?,
+    retainedAperture: Boolean,
+    child: Boolean,
+    resizable: Boolean = false,
+): PaneCaptureAperture {
+    val aperture =
+        if ((child || resizable) && canvas != null)
+            pane.width / canvas.width to pane.height / canvas.height
+        else null
+    return PaneCaptureAperture(retainedAperture, aperture)
+}

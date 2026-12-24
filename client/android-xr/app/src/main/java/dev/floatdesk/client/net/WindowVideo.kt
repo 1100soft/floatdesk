@@ -3,7 +3,13 @@ package dev.floatdesk.client.net
 import android.media.MediaCodec
 import android.media.MediaFormat
 import android.os.SystemClock
+import dev.floatdesk.client.geometry.FocusRect
 import dev.floatdesk.client.media.*
+import dev.floatdesk.client.media.VideoCompositor
+import dev.floatdesk.client.media.isKeyframe
+import dev.floatdesk.client.media.nalType
+import dev.floatdesk.client.media.splitAnnexB
+import dev.floatdesk.client.surface.RenderPolicy
 import java.io.*
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -13,7 +19,7 @@ import org.json.JSONObject
 /** One bounded window decoder; its opaque quad uses the same compositor as normal video. */
 internal data class WindowDestination(
     val surface: android.view.Surface,
-    val frame: (Long, dev.floatdesk.client.FocusRect) -> Unit,
+    val frame: (Long, FocusRect) -> Unit,
     val clear: () -> Unit,
     val size: (Int, Int) -> Unit = { _, _ -> },
     val mask: (Long, FloatArray) -> Unit = { _, _ -> },
@@ -69,15 +75,15 @@ constructor(
                                         .put("windowId", id)
                                         .put(
                                             "fps",
-                                            minOf(fps, dev.floatdesk.client.RenderPolicy.WindowFps),
+                                            minOf(fps, RenderPolicy.WindowFps),
                                         )
                                         .put(
                                             "maxDimension",
-                                            dev.floatdesk.client.RenderPolicy.WindowDimension,
+                                            RenderPolicy.WindowDimension,
                                         )
                                         .put(
                                             "maxPixels",
-                                            dev.floatdesk.client.RenderPolicy.WindowPixels,
+                                            RenderPolicy.WindowPixels,
                                         )
                                         .put("rootCapture", rootCapture)
                                         .put("skipIdentical", true)

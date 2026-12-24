@@ -4,7 +4,8 @@ import android.media.MediaCodec
 import android.media.MediaFormat
 import android.util.Log
 import android.view.Surface
-import dev.floatdesk.client.ViewProjection
+import dev.floatdesk.client.geometry.ViewProjection
+import dev.floatdesk.client.net.DetailDiagnostics
 import java.io.File
 import java.io.FileOutputStream
 import java.net.DatagramPacket
@@ -69,9 +70,9 @@ internal class MonitorDecoder(
         if (active) recover("visible stream resumed") else awaitingKey.set(true)
     }
 
-    private val detailDiagnostics = AtomicReference(dev.floatdesk.client.net.DetailDiagnostics())
+    private val detailDiagnostics = AtomicReference(DetailDiagnostics())
 
-    fun detailDebug(value: dev.floatdesk.client.net.DetailDiagnostics) {
+    fun detailDebug(value: DetailDiagnostics) {
         detailDiagnostics.set(value)
         compositor?.detailDebug(value)
     }

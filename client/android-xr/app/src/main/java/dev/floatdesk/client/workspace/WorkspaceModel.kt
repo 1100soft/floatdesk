@@ -1,6 +1,6 @@
 package dev.floatdesk.client.workspace
 
-import dev.floatdesk.client.PinchThresholds
+import dev.floatdesk.client.input.PinchThresholds
 
 internal data class Pose(
     val position: FloatArray = floatArrayOf(0f, 0f, 0f),
@@ -104,4 +104,8 @@ internal data class WorkspaceFile(
 
     fun followRequested(latched: Boolean, holdingFist: Boolean, suppressed: Boolean) =
         latched || (holdingFist && fistFollowAllowed(suppressed))
+}
+
+internal fun WorkspaceFile.monitorAt(index: Int): MonitorPlacement? {
+    return layouts[activeLayout]?.getOrNull(index)
 }

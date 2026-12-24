@@ -1,6 +1,6 @@
 package dev.floatdesk.client.media
 
-import dev.floatdesk.client.FocusRect
+import dev.floatdesk.client.geometry.FocusRect
 import kotlin.math.round
 
 /** Normalized top-left source rectangles; spacing scales content, never desktop geometry. */
@@ -83,15 +83,15 @@ constructor(
     }
 
     /** Invert visible spacing for a region, clipping against actual screens (including holes). */
-    fun desktopBounds(view: dev.floatdesk.client.FocusRect): dev.floatdesk.client.FocusRect? {
-        val pieces = mutableListOf<dev.floatdesk.client.FocusRect>()
+    fun desktopBounds(view: FocusRect): FocusRect? {
+        val pieces = mutableListOf<FocusRect>()
         val scale = 1f - spacing.coerceIn(0f, .15f)
         for (i in 0 until rects.size / 4) {
             val n = i * 4
             val cx = (rects[n] + rects[n + 2]) * .5f
             val cy = (rects[n + 1] + rects[n + 3]) * .5f
             val displayed =
-                dev.floatdesk.client.FocusRect(
+                FocusRect(
                     cx + (rects[n] - cx) * scale,
                     cy + (rects[n + 1] - cy) * scale,
                     cx + (rects[n + 2] - cx) * scale,
@@ -99,7 +99,7 @@ constructor(
                 )
             val hit = displayed.intersect(view) ?: continue
             pieces.add(
-                dev.floatdesk.client.FocusRect(
+                FocusRect(
                     cx + (hit.left - cx) / scale,
                     cy + (hit.top - cy) / scale,
                     cx + (hit.right - cx) / scale,
@@ -109,7 +109,7 @@ constructor(
         }
         return if (pieces.isEmpty()) null
         else
-            dev.floatdesk.client.FocusRect(
+            FocusRect(
                 pieces.minOf { it.left }.coerceIn(0f, 1f),
                 pieces.minOf { it.top }.coerceIn(0f, 1f),
                 pieces.maxOf { it.right }.coerceIn(0f, 1f),
@@ -138,15 +138,14 @@ constructor(
     }
 
     fun displayPieces(source: FocusRect): List<FocusRect> {
-        val pieces = mutableListOf<dev.floatdesk.client.FocusRect>()
+        val pieces = mutableListOf<FocusRect>()
         val scale = 1f - spacing.coerceIn(0f, .15f)
         for (i in 0 until rects.size / 4) {
             val n = i * 4
-            val r =
-                dev.floatdesk.client.FocusRect(rects[n], rects[n + 1], rects[n + 2], rects[n + 3])
+            val r = FocusRect(rects[n], rects[n + 1], rects[n + 2], rects[n + 3])
             val hit = r.intersect(source) ?: continue
             pieces.add(
-                dev.floatdesk.client.FocusRect(
+                FocusRect(
                     r.centerU + (hit.left - r.centerU) * scale,
                     r.centerV + (hit.top - r.centerV) * scale,
                     r.centerU + (hit.right - r.centerU) * scale,
@@ -177,7 +176,7 @@ constructor(
         val pieces = displayPieces(source)
         return if (pieces.isEmpty()) null
         else
-            dev.floatdesk.client.FocusRect(
+            FocusRect(
                 pieces.minOf { it.left },
                 pieces.minOf { it.top },
                 pieces.maxOf { it.right },

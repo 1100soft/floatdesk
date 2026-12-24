@@ -2,7 +2,7 @@ import android.graphics.*;
 import android.media.*;
 import android.os.SystemClock;
 import dev.floatdesk.client.media.VideoCompositor;
-import dev.floatdesk.client.FocusRect;
+import dev.floatdesk.client.geometry.FocusRect;
 import dev.floatdesk.client.net.DetailDiagnostics;
 
 /** Retained-frame sharpening, bounded edges, and diagnostics isolated from desktop pixels. */
@@ -13,17 +13,17 @@ public final class SharpenSmoke {
   var fonts=Typeface.class.getDeclaredMethod("loadPreinstalledSystemFontMap");fonts.setAccessible(true);fonts.invoke(null);
   var overlay=Bitmap.createBitmap(1280,480,Bitmap.Config.ARGB_8888);
   var overlayState=new DetailDiagnostics(false,true,"Host CPU(core) 120%","XR CPU(core) 130%");
-  dev.floatdesk.client.DiagnosticsCanvas.INSTANCE.draw(new Canvas(overlay),new dev.floatdesk.client.net.DiagnosticSnapshot(overlayState,"60fps"),new float[]{0,0,1,1},SystemClock.uptimeMillis());
+  dev.floatdesk.client.diagnostics.DiagnosticsCanvas.INSTANCE.draw(new Canvas(overlay),new dev.floatdesk.client.net.DiagnosticSnapshot(overlayState,"60fps"),new float[]{0,0,1,1},SystemClock.uptimeMillis());
   if(Color.alpha(overlay.getPixel(0,0))!=165 || Color.alpha(overlay.getPixel(1279,479))!=0)throw new AssertionError("Diagnostics translucent background missing");
   int lit=0;for(int y=0;y<480;y++)for(int x=0;x<1280;x++)if(Color.alpha(overlay.getPixel(x,y))>0)lit++;
   for(int y=120;y<360;y++)for(int x=384;x<896;x++)if(Color.alpha(overlay.getPixel(x,y))!=0)throw new AssertionError("HUD obstructed the central focus area");
   if(lit<100 || lit>1280*480/2)throw new AssertionError("Diagnostics escaped peripheral blocks");overlay.recycle();
-  var hudLayout=dev.floatdesk.client.DiagnosticsGeometryKt.hudSurfaceLayout(.6f,.5f,.35f);
+  var hudLayout=dev.floatdesk.client.diagnostics.DiagnosticsGeometryKt.hudSurfaceLayout(.6f,.5f,.35f);
   var hud=Bitmap.createBitmap(hudLayout.getPixelWidth(),hudLayout.getPixelHeight(),Bitmap.Config.ARGB_8888);
   var hudState=new DetailDiagnostics(true,true,
     "Host CPU(core) 123% RSS 200MiB free 12000MiB GPU(proc) 30%\nHost video 60.0fps 20.0Mbps · cap 2.0ms enc 3.0ms",
     "XR CPU(core) 111% PSS 120MiB free 9000MiB gfx 20MiB GPU 25%");
-  dev.floatdesk.client.DiagnosticsCanvas.INSTANCE.drawSurface(new Canvas(hud),new dev.floatdesk.client.net.DiagnosticSnapshot(hudState,"Image 60.0fps redraw 60.0fps · GL submit 0.20ms","Output 5120x3200 · base 3456x2160"),new float[]{0,0,1,1},SystemClock.uptimeMillis(),hudLayout);
+  dev.floatdesk.client.diagnostics.DiagnosticsCanvas.INSTANCE.drawSurface(new Canvas(hud),new dev.floatdesk.client.net.DiagnosticSnapshot(hudState,"Image 60.0fps redraw 60.0fps · GL submit 0.20ms","Output 5120x3200 · base 3456x2160"),new float[]{0,0,1,1},SystemClock.uptimeMillis(),hudLayout);
   int hudLit=0;
   for(int y=0;y<hud.getHeight();y++)for(int x=0;x<hud.getWidth();x++)if(Color.alpha(hud.getPixel(x,y))>0){
     hudLit++;boolean inside=false;
@@ -49,7 +49,7 @@ public final class SharpenSmoke {
   if(!headerSeen || gap<8)throw new AssertionError("HUD header overlaps content; gap="+gap);
   System.out.println("HUD header/body gap="+gap+"px");
   // Draws queued during spatial-panel removal must remain safe after texture disposal.
-  var glyph=new dev.floatdesk.client.HudGlyphTexture();
+  var glyph=new dev.floatdesk.client.diagnostics.HudGlyphTexture();
   var targetBitmap=Bitmap.createBitmap(800,400,Bitmap.Config.ARGB_8888);
   var targetCanvas=new Canvas(targetBitmap);
   float[] glyphMesh={0,0,800,0,0,400,800,400};

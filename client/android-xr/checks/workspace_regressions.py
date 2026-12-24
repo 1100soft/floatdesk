@@ -16,6 +16,7 @@ code = (
         "PoseMath.kt",
         "TrackingGuard.kt",
         "WorkspaceTrackingPlacement.kt",
+        "WorkspaceEdits.kt",
     )
     + """
 internal object Log { fun i(tag:String,message:String){};fun w(tag:String,message:String){} }

@@ -10,7 +10,12 @@ import android.os.HandlerThread
 import android.util.Log
 import android.view.Choreographer
 import android.view.Surface
-import dev.floatdesk.client.ViewProjection
+import dev.floatdesk.client.geometry.FocusRect
+import dev.floatdesk.client.geometry.ViewProjection
+import dev.floatdesk.client.net.DetailDiagnostics
+import dev.floatdesk.client.net.DiagnosticSnapshot
+import dev.floatdesk.client.net.FrameCounters
+import dev.floatdesk.client.net.WindowDestination
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CountDownLatch
@@ -108,7 +113,7 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
     lateinit var input: Surface
         private set
 
-    @Volatile private var diagnostics = dev.floatdesk.client.net.DetailDiagnostics()
+    @Volatile private var diagnostics = DetailDiagnostics()
     private val debugTick =
         object : Runnable {
             override fun run() {
@@ -125,17 +130,17 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
     private val windowFrames =
         java.util.concurrent.ConcurrentSkipListMap<
             Long,
-            Pair<Long, dev.floatdesk.client.FocusRect>,
+            Pair<Long, FocusRect>,
         >()
     private val windowMasks = java.util.concurrent.ConcurrentSkipListMap<Long, FloatArray>()
     private var windowMask = floatArrayOf()
-    @Volatile private var windowRect: dev.floatdesk.client.FocusRect? = null
+    @Volatile private var windowRect: FocusRect? = null
     @Volatile private var windowRequested = false
 
     fun hasWindowDetail() = windowRequested
 
     @Synchronized
-    fun windowDestination(onReady: () -> Unit): dev.floatdesk.client.net.WindowDestination {
+    fun windowDestination(onReady: () -> Unit): WindowDestination {
         check(!closed)
         windowRequested = true
         val epoch = windowEpoch.incrementAndGet()
@@ -218,7 +223,7 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
             windowRequested = false
             throw IllegalStateException("Window compositor unavailable", it)
         }
-        return dev.floatdesk.client.net.WindowDestination(
+        return WindowDestination(
             windowInputSurface,
             { pts, rect ->
                 if (windowEpoch.get() == epoch) {
@@ -340,12 +345,6 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
         if (!closed) handler.post { if (!closed) guard { requestDraw() } }
     }
 
-    @Volatile private var outputPresented: (() -> Unit)? = null
-
-    fun onOutputPresented(callback: () -> Unit) {
-        outputPresented = callback
-    }
-
     private var basePresented: (() -> Unit)? = null
 
     fun onBasePresented(callback: () -> Unit) {
@@ -356,8 +355,7 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
     @Volatile private var baseFrames = 0L
     @Volatile private var swaps = 0L
 
-    fun frameCounters() =
-        dev.floatdesk.client.net.FrameCounters(frameCounterGeneration, baseFrames, swaps)
+    fun frameCounters() = FrameCounters(frameCounterGeneration, baseFrames, swaps)
 
     private var submitNs = 0L
     private var statsAt = 0L
@@ -539,7 +537,7 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
         if (surface == null) flushOutputs()
     }
 
-    fun detailDebug(value: dev.floatdesk.client.net.DetailDiagnostics) {
+    fun detailDebug(value: DetailDiagnostics) {
         val before = diagnostics
         diagnostics = value
         if (
@@ -551,8 +549,8 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
         if (!(value.showOverlay || value.showResources)) handler.removeCallbacks(debugTick)
     }
 
-    fun diagnosticSnapshot(): dev.floatdesk.client.net.DiagnosticSnapshot =
-        dev.floatdesk.client.net.DiagnosticSnapshot(
+    fun diagnosticSnapshot(): DiagnosticSnapshot =
+        DiagnosticSnapshot(
             diagnostics,
             presentationStats,
             "Output ${outputPixels.first}x${outputPixels.second} · base ${baseWidth}x${baseHeight}",
@@ -878,7 +876,6 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
         lastDraw = System.nanoTime()
         submitNs += lastDraw - drawStarted
         swaps++
-        outputPresented?.invoke()
         return true
     }
 

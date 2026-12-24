@@ -1,9 +1,11 @@
 package dev.floatdesk.client.workspace
 
-import dev.floatdesk.client.focusViewHalfAngles
-import dev.floatdesk.client.quaternionBetween
-import dev.floatdesk.client.viewHalfAngles
-import dev.floatdesk.client.viewerInMonitor
+import dev.floatdesk.client.geometry.distance
+import dev.floatdesk.client.geometry.focusViewHalfAngles
+import dev.floatdesk.client.geometry.quaternionBetween
+import dev.floatdesk.client.geometry.viewHalfAngles
+import dev.floatdesk.client.geometry.viewerInMonitor
+import dev.floatdesk.client.surface.distance
 
 /** UI panel compositing plus ordered physical planes; all values are in meters. */
 internal object ViewLayers {

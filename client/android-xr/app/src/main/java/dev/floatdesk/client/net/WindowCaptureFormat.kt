@@ -1,5 +1,7 @@
 package dev.floatdesk.client.net
 
+import dev.floatdesk.client.surface.RenderPolicy
+
 /** Shared bounded window-stream contract, used by allocation and decoder validation. */
 internal object WindowCaptureFormat {
     const val MaxDimension = 2048
@@ -11,11 +13,10 @@ internal object WindowCaptureFormat {
         val scale =
             minOf(
                 1.0,
-                dev.floatdesk.client.RenderPolicy.WindowDimension.toDouble() / width,
-                dev.floatdesk.client.RenderPolicy.WindowDimension.toDouble() / height,
+                RenderPolicy.WindowDimension.toDouble() / width,
+                RenderPolicy.WindowDimension.toDouble() / height,
                 kotlin.math.sqrt(
-                    dev.floatdesk.client.RenderPolicy.WindowPixels.toDouble() /
-                        (width.toDouble() * height)
+                    RenderPolicy.WindowPixels.toDouble() / (width.toDouble() * height)
                 ),
             )
         return ((width * scale).toInt() / 2 * 2).coerceAtLeast(MinDimension) to
@@ -27,7 +28,7 @@ internal object WindowCaptureFormat {
      */
     fun canvasSize(width: Int, height: Int): Pair<Int, Int> {
         val coded = size(width, height)
-        val minimum = kotlin.math.sqrt(dev.floatdesk.client.RenderPolicy.WindowPixels / 2.0).toInt()
+        val minimum = kotlin.math.sqrt(RenderPolicy.WindowPixels / 2.0).toInt()
         return maxOf(minimum, coded.first) to maxOf(minimum, coded.second)
     }
 

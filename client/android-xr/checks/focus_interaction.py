@@ -65,7 +65,6 @@ code = (
     + r"""
 internal object Log { fun i(tag:String,message:String) {} }
 internal class GrabTracking { var nowMs=0L;var unitsPerMeter=1f;var pointerHeld=false }
-internal fun WorkspaceFile.monitorAt(index:Int)=layouts[activeLayout]?.getOrNull(index)
 internal class DeskConnection {
  val events=mutableListOf<String>()
  val focusBusy=TestValue(false)
@@ -1012,8 +1011,7 @@ fun main() {
    check(abs(distance(oneHandLayerPosition(displaced,offEye,1.4f,2f),offEye.position)-2.8f)<.0001f)
    val curved=placePaneInsideDesktop(projectPaneAtPlacement(free.copy(spherical=true),free,Pose(),true),Pose(),1.2f)
    val copied=projectPaneAtPlacement(curved.copy(id=99),curved,Pose(),true)
-   check(curved.mesh!=null && curved.mesh!!.radius<1.2f && samePaneGeometry(curved,copied))
-   check(!samePaneGeometry(curved,curved.copy(spherical=false)))
+   check(curved.mesh!=null && curved.mesh!!.radius<1.2f && copied.width==curved.width && copied.mesh!!.positions.contentEquals(curved.mesh!!.positions))
    val canvas=MonitorMesh(.9f,.9f,floatArrayOf(0f,0f,1.2f))
    check(retainedDesktopClearanceScale(curved,canvas,null)==1f)
    check(retainedDesktopClearanceScale(curved,canvas,2f)==1f)
@@ -1060,9 +1058,8 @@ fun main() {
    }
    val back=cursorPatches("desktop",pose,4f,4f,null,rect,Pose())
    val front=cursorPatches("window",Pose(floatArrayOf(0f,0f,-1f)),1f,1f,null,FocusRect(200f,200f,600f,600f),Pose(),front=true)
-   val map=CursorTopology(back+front,cursorMapScale(back))
+   val map=CursorTopology(back+front,.002f to .002f)
    check(map.wires().isNotEmpty() && map.wires().all{it.back=="desktop"})
-   check(abs(map.scale.first-.002f)<.00001f)
    check(map.patches.all{it.points[0].second==it.points[1].second && it.points[0].first==it.points[3].first && it.points[2].first==it.points[1].first})
    val logical=map.logicalPixels();check(logical.scale==1f to 1f)
    check(logical.patches.first().points.first()==0f to 0f)
@@ -1293,16 +1290,6 @@ fun main() {
    check(WindowCaptureFormat.valid(canvas.first,canvas.second) && canvas.first>=size.first && canvas.second>=size.second)
    check(canvas.first.toLong()*canvas.second<=RenderPolicy.WindowPixels && maxOf(size.first,size.second)<=RenderPolicy.WindowDimension)
  }
- val tap=NativeSurfaceTap()
- check(tap.update("LEFT","DOWN",.5f to .4f)==null)
- check(tap.update("LEFT","UP",null)==(.5f to .4f))
- check(tap.update("LEFT","UP",null)==null)
- tap.update("LEFT","DOWN",.5f to .4f);tap.update("LEFT","HOVER_EXIT",null)
- check(tap.update("LEFT","UP",null)==null)
- tap.update("RIGHT","DOWN",.2f to .2f);tap.update("RIGHT","HOVER_MOVE",.6f to .5f)
- check(tap.update("RIGHT","UP",null)==null)
- tap.update("LEFT","DOWN",.5f to .4f);tap.clear();check(tap.update("LEFT","UP",null)==null)
-
  val zoom=magnifiedWindow(42,1600,900,Pose(),.6f,.5f,1f,true)
  val sphere=zoom.mesh!!
  for(i in sphere.positions.indices step 3){val radius=sqrt((0..2).sumOf{val d=sphere.positions[i+it]-sphere.eye[it];(d*d).toDouble()}).toFloat();check(abs(radius-sphere.radius)<.00001f)}
@@ -1400,7 +1387,6 @@ fun main() {
  val enlarged=magnifierGeometry(resizedMagnifier(zoom,1.5f),Pose(),1f)
  check(abs(enlarged.width/zoom.width-1.5f)<.00001f && enlarged.sizeScale==1.5f)
  check(magnifiedWindow(42,1600,900,Pose(),.6f,.5f,1f,true).sizeScale==1f)
- for(point in magnifierPinOutline(zoom))check(zoom.mesh!!.unproject(point)==null)
  // Flat and curved rendering both submit mesh geometry, including the exterior padding.
  val flatPane=magnifiedWindow(42,1600,900,Pose(),.6f,.5f,1f,false)
  val flatGeometry=framedMagnifierGeometry(flatPane)
@@ -1496,25 +1482,6 @@ fun main() {
  check(held.update(601,true,false,42,false,false,retain=true)==42L)
  check(held.update(1000,true,false,null,false,true,retain=true)==42L)
  check(held.update(5000,true,false,null,false,true,retain=true)==42L)
- val whole=WorkspaceInfo(listOf(DesktopOutput("screen",1000,1000,0,0,false,true,3,emptyList())),0,emptyList(),0,8,8000000,60,"",false,windowFocus=true,windows=listOf(DesktopWindow(42,0,0,1000,1000)))
- val surface=MonitorPlacement("desk","desktop",Pose(floatArrayOf(0f,0f,-1.2f)),1.2f,1.2f,0f,1000,1000,60)
- for(curved in listOf(false,true)){
-   val m=if(curved)MonitorMesh(1.2f,1.2f,floatArrayOf(0f,0f,1.2f),focus=floatArrayOf(0f,0f)) else null
-   check(inPlaceWindowRect(whole,42,surface,m,Pose(),.65f,.65f,1f,0f)!=null)
-   check(inPlaceWindowRect(whole,42,surface.copy(physicalWidthM=.3f,physicalHeightM=.3f),null,Pose(),.65f,.65f,1f,0f)==null)
-   check(inPlaceWindowRect(whole,42,surface.copy(pose=Pose(floatArrayOf(1f,0f,-1.2f))),m,Pose(),.65f,.65f,1f,0f)==null)
-   val occluded=whole.copy(windows=listOf(DesktopWindow(43,100,100,100,100))+whole.windows)
-   check(inPlaceWindowRect(occluded,42,surface,m,Pose(),.65f,.65f,1f,0f)==null)
- }
- for(curved in listOf(false,true)){
-   val w=magnifiedWindow(42,1600,900,Pose(),.6f,.5f,1f,curved)
-   val edge=floatArrayOf(w.width*.5f,0f,0f)
-   val ray=transformPoint(w.pose,w.mesh?.project(edge) ?: edge)
-   fun outside(degrees:Double):FloatArray{val half=Math.toRadians(-degrees).toFloat()/2;return rotateVector(floatArrayOf(0f,sin(half),0f,cos(half)),ray[0],ray[1],ray[2])}
-   check(magnifierContainsGaze(w,floatArrayOf(0f,0f,0f),outside(1.0)))
-   check(!magnifierContainsGaze(w,floatArrayOf(0f,0f,0f),outside(3.5)))
- }
-
  val magnify=WindowMagnification()
  check(magnify.update(1,true,false,42,false,false)==null)
  check(magnify.update(601,true,false,42,false,false)==42L)
@@ -1526,11 +1493,7 @@ fun main() {
  check(magnify.update(3000,true,false,43,false,true)==42L)
  check(magnify.update(3600,true,false,43,false,true)==43L) // Direct switch, no intermediate close.
  check(magnify.update(3700,true,false,42,true,true)==43L)
- check(magnify.update(5500,true,false,42,false,true,hold=true)==43L && !magnify.pinned) // A grab holds presentation, never pins it.
- magnify.togglePin();check(magnify.pinned)
- check(magnify.update(6000,true,false,42,false,true)==43L)
- check(magnify.update(9000,true,false,42,false,true)==43L)
- magnify.togglePin();check(!magnify.pinned)
+ check(magnify.update(5500,true,false,42,false,true,hold=true)==43L) // A grab holds presentation.
  check(magnify.update(9100,true,false,null,false,true)==43L)
  check(magnify.update(9600,true,false,null,false,true,validGaze=false)==43L)
  check(magnify.update(10000,true,false,null,false,true)==43L)
@@ -1733,8 +1696,6 @@ fun main() {
  selectAt(900,layout=true)
  check(windowSelection.inPlaceWindow==42L && windowSelection.gazeDetailWindow==null)
 
- val visible=info.visibleRects(FocusRect(.4f,.1f,.6f,.9f),.1f)
- check(visible.size==2 && visible[0].right<visible[1].left)
  val viewer=Pose(floatArrayOf(2f,1f,3f),floatArrayOf(0f,.70710677f,0f,.70710677f))
  val original=MonitorPlacement("desk","desktop",Pose(),4f,2.5f,0f,3840,2400,60)
  for(spherical in listOf(false,true))for(rect in listOf(floatArrayOf(0f,0f,.5f,1f),floatArrayOf(.8f,.7f,.95f,.9f),floatArrayOf(0f,0f,1f,1f))) {

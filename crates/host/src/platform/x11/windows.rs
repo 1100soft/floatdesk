@@ -103,6 +103,30 @@ pub fn window_frame_bounds(link: &X11Link, window: u32) -> Result<WindowCaptureB
     })
 }
 
+/// Convert a presented frame rectangle back to the client geometry required by
+/// `_NET_MOVERESIZE_WINDOW` with StaticGravity.
+fn client_geometry_from_presented(
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    extents: &[u32],
+) -> (i32, i32, u32, u32) {
+    let Some(extents) = extents.get(..4) else {
+        return (x, y, width, height);
+    };
+    let [left, right, top, bottom] = [extents[0], extents[1], extents[2], extents[3]];
+    if left + right + top + bottom == 0 {
+        return (x, y, width, height);
+    }
+    (
+        x.saturating_add(left as i32),
+        y.saturating_add(top as i32),
+        width.saturating_sub(left + right).max(1),
+        height.saturating_sub(top + bottom).max(1),
+    )
+}
+
 /// Resolve a managed client to its matching frame hierarchy for pixels only.
 pub fn window_capture_target(link: &X11Link, window: u32) -> Result<WindowCaptureBounds> {
     let frame = window_frame_bounds(link, window)?;
@@ -456,7 +480,7 @@ pub fn catalogue() -> Result<(bool, Vec<FocusWindow>)> {
                 .map_err(Error::x11)?
                 .reply()
                 .map_err(Error::x11)?;
-            Ok((g.width > 0 && g.height > 0).then_some(FocusWindow {
+            let mut window = FocusWindow {
                 id,
                 x: i32::from(p.dst_x),
                 y: i32::from(p.dst_y),
@@ -469,7 +493,16 @@ pub fn catalogue() -> Result<(bool, Vec<FocusWindow>)> {
                     .first()
                     .copied()
                     .filter(|parent| *parent != id && *parent != link.root),
-            }))
+            };
+            // Capture and presented bounds use the visible frame. Catalogue size
+            // must match that frame or the magnifier restarts on every first frame.
+            if let Ok(bounds) = window_frame_bounds(&link, id) {
+                window.x = bounds.x;
+                window.y = bounds.y;
+                window.width = bounds.width;
+                window.height = bounds.height;
+            }
+            Ok((window.width > 0 && window.height > 0).then_some(window))
         })();
         // Windows can disappear between catalogue queries.
         if let Ok(Some(window)) = row {
@@ -1654,6 +1687,13 @@ pub fn window_action(value: &serde_json::Value) -> Result<()> {
                 .ok()
                 .filter(|v| *v > 0 && *v <= u16::MAX.into())
                 .ok_or_else(|| Error::Msg("Invalid window height".into()))?;
+            let extents = values(
+                &link,
+                id,
+                atom(&link, b"_NET_FRAME_EXTENTS")?,
+                AtomEnum::CARDINAL,
+            )?;
+            let (x, y, w, h) = client_geometry_from_presented(x, y, w, h, &extents);
             let state = atom(&link, b"_NET_WM_STATE")?;
             let fullscreen = atom(&link, b"_NET_WM_STATE_FULLSCREEN")?;
             if values(&link, id, state, AtomEnum::ATOM)?.contains(&fullscreen) {
@@ -1727,6 +1767,26 @@ pub fn window_action(value: &serde_json::Value) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn presented_frame_geometry_round_trips_to_client_moveresize() {
+        assert_eq!(
+            client_geometry_from_presented(100, 172, 1280, 828, &[0, 0, 28, 0]),
+            (100, 200, 1280, 800)
+        );
+        assert_eq!(
+            client_geometry_from_presented(40, 50, 200, 160, &[]),
+            (40, 50, 200, 160)
+        );
+        assert_eq!(
+            client_geometry_from_presented(40, 50, 200, 160, &[0, 0, 0, 0]),
+            (40, 50, 200, 160)
+        );
+        assert_eq!(
+            client_geometry_from_presented(10, 20, 4, 4, &[8, 8, 8, 8]),
+            (18, 28, 1, 1)
+        );
+    }
 
     #[test]
     fn vroid_dropdown_requires_unique_containing_dialog() {
@@ -2452,6 +2512,22 @@ mod tests {
             }
         };
         wait(&|| catalogue().unwrap().1.iter().any(|w| w.id == id));
+        let presented = |x: i32, y: i32, width: u32, height: u32| {
+            let bounds = window_frame_bounds(&link, id).unwrap();
+            let client = link
+                .conn
+                .translate_coordinates(id, link.root, 0, 0)
+                .unwrap()
+                .reply()
+                .unwrap();
+            let geometry = link.conn.get_geometry(id).unwrap().reply().unwrap();
+            (
+                x + bounds.x - i32::from(client.dst_x),
+                y + bounds.y - i32::from(client.dst_y),
+                width + bounds.width.saturating_sub(u32::from(geometry.width)),
+                height + bounds.height.saturating_sub(u32::from(geometry.height)),
+            )
+        };
         let fullscreen = atom(&link, b"_NET_WM_STATE_FULLSCREEN").unwrap();
         let state = atom(&link, b"_NET_WM_STATE").unwrap();
         link.conn
@@ -2470,7 +2546,8 @@ mod tests {
                 .unwrap()
                 .contains(&fullscreen)
         });
-        window_action(&serde_json::json!({"windowId":id,"action":"geometry","x":190,"y":140,"width":300,"height":220})).unwrap();
+        let (x, y, width, height) = presented(190, 140, 300, 220);
+        window_action(&serde_json::json!({"windowId":id,"action":"geometry","x":x,"y":y,"width":width,"height":height})).unwrap();
         wait(&|| {
             let g = link.conn.get_geometry(id).unwrap().reply().unwrap();
             g.width == 300 && g.height == 220
@@ -2487,14 +2564,16 @@ mod tests {
         );
         run_kwin_script(&format!("workspace.activeWindow = workspace.getClient({id}); workspace.slotWindowQuickTileLeft();")).unwrap();
         wait(&|| link.conn.get_geometry(id).unwrap().reply().unwrap().width > 500);
-        window_action(&serde_json::json!({"windowId":id,"action":"geometry","x":270,"y":170,"width":330,"height":240})).unwrap();
+        let (x, y, width, height) = presented(270, 170, 330, 240);
+        window_action(&serde_json::json!({"windowId":id,"action":"geometry","x":x,"y":y,"width":width,"height":height})).unwrap();
         wait(&|| {
             let g = link.conn.get_geometry(id).unwrap().reply().unwrap();
             g.width == 330 && g.height == 240
         });
         run_kwin_script("workspace.slotWindowQuickTileRight();").unwrap();
         wait(&|| link.conn.get_geometry(id).unwrap().reply().unwrap().width > 500);
-        window_action(&serde_json::json!({"windowId":id,"action":"move","x":160,"y":120})).unwrap();
+        let (x, y, _, _) = presented(160, 120, 1, 1);
+        window_action(&serde_json::json!({"windowId":id,"action":"move","x":x,"y":y})).unwrap();
         wait(&|| {
             let p = link
                 .conn

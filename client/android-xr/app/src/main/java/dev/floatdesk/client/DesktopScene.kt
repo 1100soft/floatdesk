@@ -90,7 +90,7 @@ internal fun DeskContent(
     displayControlsPose:Pose,
     onCloseDisplays:()->Unit,
     onAddFixed:()->Unit,
-    grabs: MutableMap<Int, TwoHandState>,
+    grabs: MutableMap<Int, TwoHandManipulation>,
     handTracking: GrabTracking,
     submittedSurfaces: SubmittedSurfaces,
     pointerControl: PointerControl,
@@ -180,14 +180,17 @@ internal fun DeskContent(
     if(session!=null){
         var probe by remember(session){mutableStateOf<Surface?>(null)}
         val rootCallback=rememberUpdatedState(onDeskRoot)
-        LaunchedEffect(session,probe){
+        LaunchedEffect(session,probe,sceneActive){
             val surface=probe ?: return@LaunchedEffect
+            if(!sceneActive)return@LaunchedEffect
             // On a remount the surface callback can precede SceneCore parenting.
+            // Re-resolve the actual parent after wake even if the probe Surface was retained.
             while(surface.isValid){
-                val parent=session.scene.getEntitiesOfType(androidx.xr.scenecore.SurfaceEntity::class.java)
-                    .firstOrNull{it.getSurface()===surface}?.parent.liveOrNull()
+                val parent=runCatching{session.scene.getEntitiesOfType(androidx.xr.scenecore.SurfaceEntity::class.java)
+                    .firstOrNull{it.getSurface()===surface}?.parent.liveOrNull()}.getOrNull()
                 if(parent!=null && runCatching{parent.getScale(androidx.xr.scenecore.Space.ACTIVITY)}.isSuccess){
                     rootCallback.value(parent)
+                    WakeTrace.record("workspace probe parent=${System.identityHashCode(parent)}")
                     break
                 }
                 delay(50)
@@ -205,7 +208,7 @@ internal fun DeskContent(
     layout.forEachIndexed { index, placement ->
         if(!placement.hasUsableGeometry(workspace.workspaceSeat(workspace.referenceUnitsPerMeter ?: handTracking.unitsPerMeter) ?: Pose(),workspace.referenceUnitsPerMeter ?: handTracking.unitsPerMeter))return@forEachIndexed
         androidx.compose.runtime.key(placement.hostSourceId,placement.pixelWidth,placement.pixelHeight) {
-        val hands = remember(index) { grabs.getOrPut(index) { TwoHandState() } }
+        val hands = remember(index) { grabs.getOrPut(index) { TwoHandManipulation() } }
         var nativeResize by remember(index) { mutableStateOf(false) }
         var nativeMove by remember(index) { mutableStateOf(false) }
         var nativeGestureAt by remember(index) {mutableStateOf(0L)}
@@ -365,15 +368,17 @@ internal fun DeskContent(
                         } else if(head!=null) {
                             angularDrag.moveHand(head,hand)?.let { position ->
                                 val existing=latest.value.monitorAt(index) ?: return@let
-                                val atLayer=oneHandLayerPosition(position,head,ViewLayers.DesktopDistanceM,handTracking.unitsPerMeter)
-                                val next=existing.copy(pose=Pose(atLayer,facingMagnifierRotation(atLayer,head,file.layoutOrigin?.rotation ?: head.rotation)),viewCenterU=.5f,viewCenterV=.5f)
+                                val origin=file.workspaceSeat(handTracking.unitsPerMeter) ?: head
+                                val depth=distance(existing.pose.position,origin.position)/handTracking.unitsPerMeter.coerceAtLeast(.0001f)
+                                val atLayer=oneHandLayerPosition(position,origin,depth,handTracking.unitsPerMeter)
+                                val next=existing.copy(pose=Pose(atLayer,facingMagnifierRotation(atLayer,origin,file.layoutOrigin?.rotation ?: origin.rotation)),viewCenterU=.5f,viewCenterV=.5f)
                                 onWorkspace(latest.value.monitorPlaced(index,next,store,false))
                             }
                         }
                     }
                     val handleEntity=warp.displayEntity
                     if(handleEntity!=null && file.layoutModeActive && !hands.engaged && handInputNow.value) {
-                        cornerHandles.update(current,handleEntity,screen.physicalWidthM,screen.physicalHeightM,handTracking.unitsPerMeter,ViewLayers.DesktopDistanceM,handTracking,pointerControl.aimedAt(index),warp.mesh,connection::tryCornerMeshUpdate) { active,factor ->
+                        cornerHandles.update(current,handleEntity,screen.physicalWidthM,screen.physicalHeightM,handTracking.unitsPerMeter,ViewLayers.DesktopDistanceM,handTracking,pointerControl.aimedAt(index),warp.mesh,connection::tryCornerMeshUpdate,connection::tryAuxiliarySurfaceUpdate,independentParent=true) { active,factor ->
                             if(!handInputNow.value || hands.engaged) { nativeResize=false; return@update }
                             val existing=latest.value.monitorAt(index) ?: return@update
                             if(active && !nativeResize) {
@@ -473,7 +478,9 @@ internal fun DeskContent(
                         // Every event reaches the two-hand state so a second hand can take over a one-hand drag.
                         // The native listener supplies a surface-validated local contact from the
                         // raw perception-space hit; do not localize it again through ActivitySpace.
-                        val next = hands.onEvent(event, existing, pixelDensity, handTracking, warp.mesh)
+                        val next = hands.onEvent(
+                            TwoHandTargetFrame("desktop:$index",existing,warp.mesh,file.workspaceSeat(handTracking.unitsPerMeter)),event,pixelDensity,handTracking,
+                        ).placement
                         if (hands.blocksNative) nativeResize = false
                         if(hands.engaged){
                             angularHand=null;angularPending=null;angularDrag.clear();nativeMove=false

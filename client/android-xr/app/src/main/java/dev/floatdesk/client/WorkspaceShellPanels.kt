@@ -13,6 +13,7 @@ import dev.floatdesk.client.workspace.MonitorPlacement
 import dev.floatdesk.client.workspace.Pose
 import dev.floatdesk.client.workspace.ViewLayers
 import dev.floatdesk.client.workspace.WorkspaceFile
+import dev.floatdesk.client.workspace.workspaceSeat
 import java.util.concurrent.atomic.AtomicReference
 
 @Composable
@@ -90,10 +91,15 @@ internal fun WorkspaceShellPanels(
         if(enabled)renderedSystem.add(pane)
         DisposableEffect(live.id){onDispose{systemRuntime.remove(live.id)}}
         WindowMagnifierPanel(session,magnifierRoot,pane.takeIf{enabled},connection,false,magnifierViewer,{handTracking.unitsPerMeter},handTracking,submittedSurfaces,
-            {},{message->Log.w("Floatdesk",message)},
+            {
+                if(live.panel){
+                    val actual=submittedSurfaces.pane("shell:${live.id}")?.geometry
+                    Log.i("FloatdeskLayout","op=presented_panel pane=$placementKey revision=$layoutPlacementRevision requested=${pane.width}x${pane.height} presented=${actual?.width}x${actual?.height} source=${source.width}x${source.height}")
+                }
+            },{message->Log.w("Floatdesk",message)},
             {side,uv,contact->magnifierHands.update("system:${live.id}",side,uv,pane.id,now=SystemClock.uptimeMillis(),beamContact=contact)},
             {next,manipulated->systemRuntime[live.id]=next
-                if(manipulated && editing(live.id)){
+                if(manipulated && live.panel){
                     val saved=saveFixedMagnifier(placementKey,next,layoutBasis,handTracking.unitsPerMeter)
                     systemPlacements[placementKey]=saved
                     if(live.panel)savePlacement(saved,false)
@@ -103,7 +109,7 @@ internal fun WorkspaceShellPanels(
             freeManipulation=workspace().layoutModeActive && live.panel,
             topologyKey="shell:${live.id}",projectionMode=workspace().sphericalWarp,transientSurface=!live.panel,
             previewBounds=row?.takeUnless{it.panel},placementViewer=workspace().cursorMapReference.takeIf{live.panel},
-            placementRevision=layoutPlacementRevision,showFrame=false,
+            placementOrigin=workspace().workspaceSeat(handTracking.unitsPerMeter),placementRevision=layoutPlacementRevision,showFrame=false,
             foregroundBelowKeys=if(live.panel)emptySet() else
                 workspace().fixedMagnifiers.map{it.id}.toSet()+"reference"+
                     shellRows.filter{it.panel}.map{"shell:${it.id}"})

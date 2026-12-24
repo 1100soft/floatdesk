@@ -5,6 +5,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.addCallback
+import androidx.compose.runtime.mutableStateOf
 import dev.floatdesk.client.workspace.WorkspaceStore
 import java.io.File
 import androidx.xr.scenecore.scene
@@ -12,9 +13,12 @@ import androidx.xr.scenecore.scene
 class MainActivity : ComponentActivity() {
     private lateinit var store: WorkspaceStore
     private var activeSession:androidx.xr.runtime.Session?=null
+    private val activityResumed=mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WakeTrace.install(filesDir)
+        WakeTrace.record("activity create")
         NativeJournal.install(android.os.Process.myPid(),android.os.SystemClock::uptimeMillis){android.util.Log.i(NativeJournal.Tag,it)}
         // A root XR task should pause on Back, just as on Home. Keeping its
         // session avoids the reproducible native SDK final-teardown fault;
@@ -37,18 +41,28 @@ class MainActivity : ComponentActivity() {
             null
         }
         setContent {
-            FloatdeskApp(store = store, dumpFile = dump,onSession={activeSession=it})
+            FloatdeskApp(store = store, dumpFile = dump,activityResumed=activityResumed.value,onSession={activeSession=it})
         }
     }
 
     override fun onResume(){
         super.onResume()
+        activityResumed.value=true
+        WakeTrace.record("activity resume session=${activeSession!=null}")
         // The Activity can resume before the XR lifecycle. Do not wait for XR
         // frame callbacks to request the full-space state that restarts them.
-        activeSession?.let{session->runCatching{session.scene.requestFullSpace()}}
+        activeSession?.let{session->runCatching{session.scene.requestFullSpace()}
+            .onFailure{WakeTrace.record("activity Full Space request failed: ${it.javaClass.simpleName}")}}
+    }
+
+    override fun onPause(){
+        activityResumed.value=false
+        WakeTrace.record("activity pause")
+        super.onPause()
     }
 
     override fun onStop() {
+        WakeTrace.record("activity stop finishing=$isFinishing")
         // SceneCore tears down native resources before Activity.onDestroy. Dispose
         // our Compose scene while the XR session is still alive, stopping producers
         // and releasing child entities before that native teardown starts.

@@ -41,6 +41,210 @@ fn values(link: &X11Link, window: u32, property: u32, kind: AtomEnum) -> Result<
         .map_err(Error::x11)?;
     Ok(reply.value32().map(|v| v.collect()).unwrap_or_default())
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowCaptureBounds {
+    pub capture_id: u32,
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Resolve the rendered bounds from WM-published frame extents without changing the client XID.
+pub fn window_frame_bounds(link: &X11Link, window: u32) -> Result<WindowCaptureBounds> {
+    let geometry = link
+        .conn
+        .get_geometry(window)
+        .map_err(Error::x11)?
+        .reply()
+        .map_err(Error::x11)?;
+    let position = link
+        .conn
+        .translate_coordinates(window, link.root, 0, 0)
+        .map_err(Error::x11)?
+        .reply()
+        .map_err(Error::x11)?;
+    let client = WindowCaptureBounds {
+        capture_id: window,
+        x: position.dst_x.into(),
+        y: position.dst_y.into(),
+        width: geometry.width.into(),
+        height: geometry.height.into(),
+    };
+    let frame_extents = values(
+        link,
+        window,
+        atom(link, b"_NET_FRAME_EXTENTS")?,
+        AtomEnum::CARDINAL,
+    )?;
+    let Some(extents) = frame_extents.get(..4) else {
+        return Ok(client);
+    };
+    let [left, right, top, bottom] = [
+        i64::from(extents[0]),
+        i64::from(extents[1]),
+        i64::from(extents[2]),
+        i64::from(extents[3]),
+    ];
+    if left + right + top + bottom == 0 {
+        return Ok(client);
+    }
+    let expected_x = i64::from(client.x) - left;
+    let expected_y = i64::from(client.y) - top;
+    let expected_width = i64::from(client.width) + left + right;
+    let expected_height = i64::from(client.height) + top + bottom;
+    Ok(WindowCaptureBounds {
+        capture_id: window,
+        x: i32::try_from(expected_x).unwrap_or(client.x),
+        y: i32::try_from(expected_y).unwrap_or(client.y),
+        width: u32::try_from(expected_width).unwrap_or(client.width),
+        height: u32::try_from(expected_height).unwrap_or(client.height),
+    })
+}
+
+/// Resolve a managed client to its matching frame hierarchy for pixels only.
+pub fn window_capture_target(link: &X11Link, window: u32) -> Result<WindowCaptureBounds> {
+    let frame = window_frame_bounds(link, window)?;
+    let geometry = link
+        .conn
+        .get_geometry(window)
+        .map_err(Error::x11)?
+        .reply()
+        .map_err(Error::x11)?;
+    let position = link
+        .conn
+        .translate_coordinates(window, link.root, 0, 0)
+        .map_err(Error::x11)?
+        .reply()
+        .map_err(Error::x11)?;
+    let client = WindowCaptureBounds {
+        capture_id: window,
+        x: position.dst_x.into(),
+        y: position.dst_y.into(),
+        width: geometry.width.into(),
+        height: geometry.height.into(),
+    };
+    if frame.x == client.x
+        && frame.y == client.y
+        && frame.width == client.width
+        && frame.height == client.height
+    {
+        return Ok(client);
+    }
+    let mut current = window;
+    loop {
+        let parent = link
+            .conn
+            .query_tree(current)
+            .map_err(Error::x11)?
+            .reply()
+            .map_err(Error::x11)?
+            .parent;
+        if parent == 0 || parent == link.root || parent == current {
+            return Ok(client);
+        }
+        let frame_geometry = link
+            .conn
+            .get_geometry(parent)
+            .map_err(Error::x11)?
+            .reply()
+            .map_err(Error::x11)?;
+        let frame_position = link
+            .conn
+            .translate_coordinates(parent, link.root, 0, 0)
+            .map_err(Error::x11)?
+            .reply()
+            .map_err(Error::x11)?;
+        if i32::from(frame_position.dst_x) == frame.x
+            && i32::from(frame_position.dst_y) == frame.y
+            && u32::from(frame_geometry.width) == frame.width
+            && u32::from(frame_geometry.height) == frame.height
+        {
+            return Ok(WindowCaptureBounds {
+                capture_id: parent,
+                x: frame_position.dst_x.into(),
+                y: frame_position.dst_y.into(),
+                width: frame_geometry.width.into(),
+                height: frame_geometry.height.into(),
+            });
+        }
+        current = parent;
+    }
+}
+fn order_by_stack(
+    link: &X11Link,
+    windows: impl IntoIterator<Item = u32>,
+    root_children: &[u32],
+    clients: &[u32],
+) -> Vec<u32> {
+    let root_rank: std::collections::HashMap<_, _> = root_children
+        .iter()
+        .enumerate()
+        .map(|(i, id)| (*id, i))
+        .collect();
+    let client_rank: std::collections::HashMap<_, _> =
+        clients.iter().enumerate().map(|(i, id)| (*id, i)).collect();
+    let mut ancestry = std::collections::HashMap::<u32, u32>::new();
+    let mut rows = Vec::new();
+    for id in windows {
+        let mut current = id;
+        let mut path = Vec::new();
+        let mut root = None;
+        loop {
+            if root_rank.contains_key(&current) {
+                root = Some(current);
+                ancestry.insert(current, current);
+                break;
+            }
+            if let Some(found) = ancestry.get(&current) {
+                root = Some(*found);
+                break;
+            }
+            path.push(current);
+            let reply = match link.conn.query_tree(current) {
+                Ok(cookie) => match cookie.reply() {
+                    Ok(reply) => reply,
+                    Err(_) => break,
+                },
+                Err(_) => break,
+            };
+            if reply.parent == current || reply.parent == 0 || reply.parent == link.root {
+                break;
+            }
+            current = reply.parent;
+        }
+        let Some(root) = root else { continue };
+        for descendant in path {
+            ancestry.insert(descendant, root);
+        }
+        let rank = client_rank.get(&id).copied().unwrap_or(root_rank[&root]);
+        rows.push((root_rank[&root], rank, id));
+    }
+    rows.sort_by_key(|row| (row.0, row.1));
+    rows.into_iter().map(|row| row.2).collect()
+}
+fn vroid_class(value: &[u8]) -> bool {
+    value
+        .split(|b| *b == 0)
+        .any(|part| part == b"steam_app_1486350")
+}
+
+/// Wine's VRoid location dropdown has no transient property or menu type.
+fn vroid_dropdown_parent(popup: &FocusWindow, candidates: &[FocusWindow]) -> Option<u32> {
+    let mut containing = candidates.iter().filter(|parent| {
+        parent.width > popup.width
+            && parent.height > popup.height
+            && parent.x <= popup.x
+            && parent.y <= popup.y
+            && i64::from(parent.x) + i64::from(parent.width)
+                >= i64::from(popup.x) + i64::from(popup.width)
+            && i64::from(parent.y) + i64::from(parent.height)
+                >= i64::from(popup.y) + i64::from(popup.height)
+    });
+    let parent = containing.next()?.id;
+    containing.next().is_none().then_some(parent)
+}
 /// Thunderbird identifies Compose by role, but does not set WM_TRANSIENT_FOR.
 fn thunderbird_compose_links(roles: &[(u32, u32, Vec<u8>)]) -> Vec<(u32, u32)> {
     roles
@@ -435,6 +639,18 @@ pub fn window_popups(link: &X11Link, client: u32) -> Result<Vec<FocusWindow>> {
     .copied();
     let transient = atom(link, b"WM_TRANSIENT_FOR")?;
     let types = atom(link, b"_NET_WM_WINDOW_TYPE")?;
+    let window_class = |id| -> Result<Vec<u8>> {
+        Ok(link
+            .conn
+            .get_property(false, id, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 128)
+            .map_err(Error::x11)?
+            .reply()
+            .map_err(Error::x11)?
+            .value)
+    };
+    let owner_is_vroid = vroid_class(&window_class(client)?);
+    let dialog_type = atom(link, b"_NET_WM_WINDOW_TYPE_DIALOG")?;
+    let normal_type = atom(link, b"_NET_WM_WINDOW_TYPE_NORMAL")?;
     let owner_is_dock = values(link, client, types, AtomEnum::ATOM)?
         .contains(&atom(link, b"_NET_WM_WINDOW_TYPE_DOCK")?);
     let menu_types = [
@@ -475,8 +691,15 @@ pub fn window_popups(link: &X11Link, client: u32) -> Result<Vec<FocusWindow>> {
             .find(|row| row.id == id)
             .and_then(|row| row.transient_for)
     };
+    let mut candidates: std::collections::HashSet<u32> = tree
+        .children
+        .iter()
+        .copied()
+        .chain(clients.iter().copied())
+        .collect();
+    candidates.remove(&link.root);
     let mut result = Vec::new();
-    for id in tree.children.into_iter().chain(clients) {
+    for id in order_by_stack(link, candidates, &tree.children, &clients) {
         if id == client || result.iter().any(|w: &FocusWindow| w.id == id) {
             continue;
         }
@@ -524,8 +747,50 @@ pub fn window_popups(link: &X11Link, client: u32) -> Result<Vec<FocusWindow>> {
             let companion = !a.override_redirect
                 && (kinds.is_empty() || kinds.iter().any(|t| companion_types.contains(t)))
                 && !values(link, id, state, AtomEnum::ATOM)?.contains(&hidden);
+            let vroid_parent = if owner_is_vroid
+                && a.override_redirect
+                && direct_parent.is_none()
+                && kinds == [normal_type]
+                && vroid_class(&window_class(id)?)
+                && values(link, id, pid_atom, AtomEnum::CARDINAL)?
+                    .first()
+                    .copied()
+                    == owner_pid
+                && owner_pid.is_some()
+            {
+                let bounds = window_frame_bounds(link, id)?;
+                let popup = FocusWindow {
+                    id,
+                    x: bounds.x,
+                    y: bounds.y,
+                    width: bounds.width,
+                    height: bounds.height,
+                    panel: false,
+                    transient_for: None,
+                    modal: false,
+                    detached: false,
+                };
+                let mut dialogs = Vec::new();
+                for row in &catalogue {
+                    if belongs_to_client(Some(row.id))?
+                        && values(link, row.id, types, AtomEnum::ATOM)?.contains(&dialog_type)
+                        && values(link, row.id, pid_atom, AtomEnum::CARDINAL)?
+                            .first()
+                            .copied()
+                            == owner_pid
+                        && vroid_class(&window_class(row.id)?)
+                    {
+                        dialogs.push(row.clone());
+                    }
+                }
+                vroid_dropdown_parent(&popup, &dialogs)
+            } else {
+                None
+            };
             let capture_parent = if owned && (menu || a.override_redirect || companion) {
                 direct_parent
+            } else if vroid_parent.is_some() {
+                vroid_parent
             } else if menu && direct_parent.is_none() && belongs_to_client(active)? {
                 // Some toolkits leave the context menu's parent unset. Resolve it
                 // to the active window within this already-validated capture tree.
@@ -549,35 +814,112 @@ pub fn window_popups(link: &X11Link, client: u32) -> Result<Vec<FocusWindow>> {
             if capture_parent.is_none() {
                 return Ok(None);
             }
-            let g = link
-                .conn
-                .get_geometry(id)
-                .map_err(Error::x11)?
-                .reply()
-                .map_err(Error::x11)?;
-            let p = link
-                .conn
-                .translate_coordinates(id, link.root, 0, 0)
-                .map_err(Error::x11)?
-                .reply()
-                .map_err(Error::x11)?;
-            Ok((g.width > 0 && g.height > 0).then_some(FocusWindow {
-                id,
-                x: p.dst_x.into(),
-                y: p.dst_y.into(),
-                width: g.width.into(),
-                height: g.height.into(),
-                panel: false,
-                transient_for: capture_parent,
-                modal: false,
-                detached: false,
-            }))
+            let bounds = window_frame_bounds(link, id)?;
+            Ok(
+                (bounds.width > 0 && bounds.height > 0).then_some(FocusWindow {
+                    id,
+                    x: bounds.x,
+                    y: bounds.y,
+                    width: bounds.width,
+                    height: bounds.height,
+                    panel: false,
+                    transient_for: capture_parent,
+                    modal: false,
+                    detached: false,
+                }),
+            )
         })();
         if let Ok(Some(window)) = item {
             result.push(window);
         }
     }
     Ok(result)
+}
+
+/// Resolve an uncatalogued popup only through a currently visible catalogue owner.
+pub fn owned_popup(
+    link: &X11Link,
+    id: u32,
+    owners: &[FocusWindow],
+    preferred: Option<u32>,
+) -> Option<(u32, FocusWindow)> {
+    owners.iter().find_map(|owner| {
+        if preferred.is_some_and(|id| id != owner.id) {
+            return None;
+        }
+        window_popups(link, owner.id)
+            .ok()?
+            .into_iter()
+            .find(|popup| popup.id == id)
+            .map(|popup| (owner.id, popup))
+    })
+}
+
+/// Raise a visible companion only when it is a descendant of the requested capture owner.
+pub fn raise_owned_popup(owner: u32, target: u32, x: i32, y: i32) -> Result<()> {
+    use x11rb::protocol::xproto::{ConfigureWindowAux, StackMode};
+    let link = X11Link::open()?;
+    let (_, windows) = catalogue()?;
+    let system = observed_system_catalogue();
+    let roots: Vec<_> = windows.iter().chain(&system).collect();
+    let owner_known = roots.iter().any(|row| row.id == owner)
+        || roots.iter().any(|row| {
+            window_popups(&link, row.id)
+                .is_ok_and(|children| children.iter().any(|child| child.id == owner))
+        });
+    if !owner_known {
+        return Err(Error::Msg("Companion owner is no longer visible".into()));
+    }
+    let children = window_popups(&link, owner)?;
+    if !children.iter().any(|child| child.id == target) {
+        return Err(Error::Msg(
+            "Click target is not owned by the magnified window".into(),
+        ));
+    }
+    let attrs = link
+        .conn
+        .get_window_attributes(target)
+        .map_err(Error::x11)?
+        .reply()
+        .map_err(Error::x11)?;
+    if attrs.override_redirect {
+        link.conn
+            .configure_window(
+                target,
+                &ConfigureWindowAux::new().stack_mode(StackMode::ABOVE),
+            )
+            .map_err(Error::x11)?
+            .check()
+            .map_err(Error::x11)?;
+        link.conn
+            .get_input_focus()
+            .map_err(Error::x11)?
+            .reply()
+            .map_err(Error::x11)?;
+    } else {
+        window_action(&serde_json::json!({"windowId":target,"action":"raise"}))?;
+        link.conn
+            .get_input_focus()
+            .map_err(Error::x11)?
+            .reply()
+            .map_err(Error::x11)?;
+    }
+    for _ in 0..20 {
+        let children = window_popups(&link, owner)?;
+        let top = children.iter().rfind(|child| {
+            x >= child.x
+                && y >= child.y
+                && i64::from(x) < i64::from(child.x) + i64::from(child.width)
+                && i64::from(y) < i64::from(child.y) + i64::from(child.height)
+        });
+        if top.is_some_and(|child| child.id == target) {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    Err(Error::Msg(
+        "Window manager did not raise the magnified click target".into(),
+    ))
 }
 
 /// Trim a dock's transparent/shadow canvas to its declared reserved strip.
@@ -1385,6 +1727,398 @@ pub fn window_action(value: &serde_json::Value) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vroid_dropdown_requires_unique_containing_dialog() {
+        assert!(vroid_class(b"steam_app_1486350\0steam_app_1486350\0"));
+        assert!(!vroid_class(b"steam_app_14863500\0other\0"));
+        let row = |id, x, y, width, height| FocusWindow {
+            id,
+            x,
+            y,
+            width,
+            height,
+            panel: false,
+            transient_for: None,
+            modal: false,
+            detached: false,
+        };
+        let dropdown = row(3, 3864, 2423, 198, 162);
+        let dialog = row(2, 3790, 2396, 420, 239);
+        assert_eq!(
+            vroid_dropdown_parent(&dropdown, std::slice::from_ref(&dialog)),
+            Some(2)
+        );
+        assert_eq!(
+            vroid_dropdown_parent(&dropdown, &[dialog.clone(), dialog.clone()]),
+            None
+        );
+        assert_eq!(
+            vroid_dropdown_parent(&dropdown, &[dialog.clone(), row(4, 0, 0, 100, 100)]),
+            Some(2)
+        );
+        assert_eq!(
+            vroid_dropdown_parent(&dropdown, &[dialog.clone(), row(4, 3800, 2400, 400, 220)]),
+            None
+        );
+        assert_eq!(
+            vroid_dropdown_parent(&dropdown, &[row(4, 0, 0, 100, 100)]),
+            None
+        );
+    }
+
+    #[test]
+    #[ignore = "requires a private synthetic X display"]
+    fn vroid_dropdown_is_discovered_under_its_dialog() {
+        use x11rb::protocol::xproto::{CreateWindowAux, PropMode, WindowClass};
+        use x11rb::wrapper::ConnectionExt as _;
+        assert_eq!(
+            std::env::var("FLOATDESK_SYNTHETIC_DISPLAY").as_deref(),
+            Ok("1")
+        );
+        let link = X11Link::open().unwrap();
+        let screen = &link.conn.setup().roots[link.screen];
+        let owner = link.conn.generate_id().unwrap();
+        let dialog = link.conn.generate_id().unwrap();
+        let popup = link.conn.generate_id().unwrap();
+        for (id, x, y, w, h, redirect) in [
+            (owner, 0, 0, 800, 600, 0),
+            (dialog, 100, 100, 420, 239, 0),
+            (popup, 174, 127, 198, 162, 1),
+        ] {
+            link.conn
+                .create_window(
+                    screen.root_depth,
+                    id,
+                    screen.root,
+                    x,
+                    y,
+                    w,
+                    h,
+                    0,
+                    WindowClass::INPUT_OUTPUT,
+                    screen.root_visual,
+                    &CreateWindowAux::new().override_redirect(redirect),
+                )
+                .unwrap()
+                .check()
+                .unwrap();
+            link.conn
+                .change_property8(
+                    PropMode::REPLACE,
+                    id,
+                    AtomEnum::WM_CLASS,
+                    AtomEnum::STRING,
+                    b"steam_app_1486350\0steam_app_1486350\0",
+                )
+                .unwrap()
+                .check()
+                .unwrap();
+            link.conn
+                .change_property32(
+                    PropMode::REPLACE,
+                    id,
+                    atom(&link, b"_NET_WM_PID").unwrap(),
+                    AtomEnum::CARDINAL,
+                    &[42],
+                )
+                .unwrap()
+                .check()
+                .unwrap();
+            link.conn.map_window(id).unwrap().check().unwrap();
+        }
+        let stacking = atom(&link, b"_NET_CLIENT_LIST_STACKING").unwrap();
+        let active = atom(&link, b"_NET_ACTIVE_WINDOW").unwrap();
+        link.conn
+            .change_property32(
+                PropMode::REPLACE,
+                link.root,
+                atom(&link, b"_NET_SUPPORTED").unwrap(),
+                AtomEnum::ATOM,
+                &[stacking, active],
+            )
+            .unwrap()
+            .check()
+            .unwrap();
+        link.conn
+            .change_property32(
+                PropMode::REPLACE,
+                link.root,
+                stacking,
+                AtomEnum::WINDOW,
+                &[owner, dialog],
+            )
+            .unwrap()
+            .check()
+            .unwrap();
+        link.conn
+            .change_property32(
+                PropMode::REPLACE,
+                dialog,
+                AtomEnum::WM_TRANSIENT_FOR,
+                AtomEnum::WINDOW,
+                &[owner],
+            )
+            .unwrap()
+            .check()
+            .unwrap();
+        for (id, kind) in [
+            (dialog, b"_NET_WM_WINDOW_TYPE_DIALOG".as_slice()),
+            (popup, b"_NET_WM_WINDOW_TYPE_NORMAL".as_slice()),
+        ] {
+            link.conn
+                .change_property32(
+                    PropMode::REPLACE,
+                    id,
+                    atom(&link, b"_NET_WM_WINDOW_TYPE").unwrap(),
+                    AtomEnum::ATOM,
+                    &[atom(&link, kind).unwrap()],
+                )
+                .unwrap()
+                .check()
+                .unwrap();
+        }
+        link.conn.flush().unwrap();
+        for _ in 0..30 {
+            if observed_catalogue().1.iter().any(|w| w.id == dialog) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let rows = window_popups(&link, owner).unwrap();
+        assert_eq!(
+            rows.iter()
+                .find(|w| w.id == popup)
+                .and_then(|w| w.transient_for),
+            Some(dialog)
+        );
+        link.conn
+            .change_property32(
+                PropMode::REPLACE,
+                popup,
+                atom(&link, b"_NET_WM_PID").unwrap(),
+                AtomEnum::CARDINAL,
+                &[43],
+            )
+            .unwrap()
+            .check()
+            .unwrap();
+        assert!(window_popups(&link, owner)
+            .unwrap()
+            .iter()
+            .all(|w| w.id != popup));
+    }
+
+    #[test]
+    #[ignore = "requires a private synthetic X display"]
+    fn companion_windows_follow_x11_bottom_to_top_order() {
+        use x11rb::protocol::xproto::{CreateWindowAux, PropMode, WindowClass};
+        use x11rb::wrapper::ConnectionExt as _;
+        assert_eq!(
+            std::env::var("FLOATDESK_SYNTHETIC_DISPLAY").as_deref(),
+            Ok("1")
+        );
+        let link = X11Link::open().unwrap();
+        let screen = &link.conn.setup().roots[link.screen];
+        let owner = link.conn.generate_id().unwrap();
+        let lower = link.conn.generate_id().unwrap();
+        let upper = link.conn.generate_id().unwrap();
+        let menu = atom(&link, b"_NET_WM_WINDOW_TYPE_POPUP_MENU").unwrap();
+        for (id, x, y) in [(owner, 100, 100), (lower, 100, 100), (upper, 140, 120)] {
+            link.conn
+                .create_window(
+                    screen.root_depth,
+                    id,
+                    screen.root,
+                    x,
+                    y,
+                    200,
+                    120,
+                    0,
+                    WindowClass::INPUT_OUTPUT,
+                    screen.root_visual,
+                    &CreateWindowAux::new().override_redirect(u32::from(id != owner)),
+                )
+                .unwrap()
+                .check()
+                .unwrap();
+            link.conn.map_window(id).unwrap().check().unwrap();
+        }
+        let stacking = atom(&link, b"_NET_CLIENT_LIST_STACKING").unwrap();
+        let active = atom(&link, b"_NET_ACTIVE_WINDOW").unwrap();
+        link.conn
+            .change_property32(
+                PropMode::REPLACE,
+                link.root,
+                atom(&link, b"_NET_SUPPORTED").unwrap(),
+                AtomEnum::ATOM,
+                &[stacking, active],
+            )
+            .unwrap()
+            .check()
+            .unwrap();
+        link.conn
+            .change_property32(
+                PropMode::REPLACE,
+                link.root,
+                stacking,
+                AtomEnum::WINDOW,
+                &[owner],
+            )
+            .unwrap()
+            .check()
+            .unwrap();
+        link.conn
+            .change_property32(
+                PropMode::REPLACE,
+                link.root,
+                active,
+                AtomEnum::WINDOW,
+                &[owner],
+            )
+            .unwrap()
+            .check()
+            .unwrap();
+        for id in [lower, upper] {
+            link.conn
+                .change_property32(
+                    PropMode::REPLACE,
+                    id,
+                    AtomEnum::WM_TRANSIENT_FOR,
+                    AtomEnum::WINDOW,
+                    &[owner],
+                )
+                .unwrap()
+                .check()
+                .unwrap();
+            link.conn
+                .change_property32(
+                    PropMode::REPLACE,
+                    id,
+                    atom(&link, b"_NET_WM_WINDOW_TYPE").unwrap(),
+                    AtomEnum::ATOM,
+                    &[menu],
+                )
+                .unwrap()
+                .check()
+                .unwrap();
+        }
+        link.conn.flush().unwrap();
+        let rows = window_popups(&link, owner).unwrap();
+        assert_eq!(
+            rows.iter().map(|row| row.id).collect::<Vec<_>>(),
+            vec![lower, upper]
+        );
+        let roots = link
+            .conn
+            .query_tree(link.root)
+            .unwrap()
+            .reply()
+            .unwrap()
+            .children;
+        assert_eq!(
+            order_by_stack(&link, [upper, lower], &roots, &[]),
+            vec![lower, upper]
+        );
+        raise_owned_popup(owner, lower, 150, 150).unwrap();
+        assert_eq!(
+            window_popups(&link, owner)
+                .unwrap()
+                .iter()
+                .map(|row| row.id)
+                .collect::<Vec<_>>(),
+            vec![upper, lower]
+        );
+    }
+
+    #[test]
+    #[ignore = "requires a private synthetic X display"]
+    fn uncatalogued_popup_requires_live_explicit_owner() {
+        use x11rb::protocol::xproto::{CreateWindowAux, PropMode, WindowClass};
+        use x11rb::wrapper::ConnectionExt as _;
+        assert_eq!(
+            std::env::var("FLOATDESK_SYNTHETIC_DISPLAY").as_deref(),
+            Ok("1")
+        );
+        let link = X11Link::open().unwrap();
+        let screen = &link.conn.setup().roots[link.screen];
+        let owner = link.conn.generate_id().unwrap();
+        let child = link.conn.generate_id().unwrap();
+        let nested = link.conn.generate_id().unwrap();
+        let unrelated = link.conn.generate_id().unwrap();
+        for id in [owner, child, nested, unrelated] {
+            link.conn
+                .create_window(
+                    screen.root_depth,
+                    id,
+                    screen.root,
+                    0,
+                    0,
+                    80,
+                    60,
+                    0,
+                    WindowClass::INPUT_OUTPUT,
+                    screen.root_visual,
+                    &CreateWindowAux::new().override_redirect(1),
+                )
+                .unwrap()
+                .check()
+                .unwrap();
+            link.conn.map_window(id).unwrap().check().unwrap();
+        }
+        link.conn
+            .change_property32(
+                PropMode::REPLACE,
+                child,
+                AtomEnum::WM_TRANSIENT_FOR,
+                AtomEnum::WINDOW,
+                &[owner],
+            )
+            .unwrap()
+            .check()
+            .unwrap();
+        link.conn
+            .change_property32(
+                PropMode::REPLACE,
+                nested,
+                AtomEnum::WM_TRANSIENT_FOR,
+                AtomEnum::WINDOW,
+                &[child],
+            )
+            .unwrap()
+            .check()
+            .unwrap();
+        link.conn.flush().unwrap();
+        let roots = vec![FocusWindow {
+            id: owner,
+            x: 0,
+            y: 0,
+            width: 80,
+            height: 60,
+            panel: false,
+            transient_for: None,
+            modal: false,
+            detached: false,
+        }];
+        assert_eq!(
+            owned_popup(&link, child, &roots, None)
+                .unwrap()
+                .1
+                .transient_for,
+            Some(owner)
+        );
+        assert_eq!(
+            owned_popup(&link, nested, &roots, Some(owner))
+                .unwrap()
+                .1
+                .transient_for,
+            Some(child)
+        );
+        assert!(owned_popup(&link, unrelated, &roots, None).is_none());
+        assert!(owned_popup(&link, child, &[], None).is_none());
+        link.conn.unmap_window(child).unwrap().check().unwrap();
+        assert!(owned_popup(&link, child, &roots, Some(owner)).is_none());
+    }
 
     #[test]
     fn blender_secondary_windows_join_the_only_main_window() {

@@ -20,10 +20,15 @@ import java.util.concurrent.atomic.AtomicInteger
 internal class PaneCornerResize : AutoCloseable {
     private class Corner(val x:Int,val y:Int,val surface:SurfaceEntity,val input:InteractableComponent,var submittedEdge:Float){
         @Volatile var hovered=false
+        var readyAt=Long.MAX_VALUE
+        var shown=false
         var position:FloatArray?=null
         var rotation:FloatArray?=null
+        var scale=Float.NaN
     }
+    private data class PendingCorner(val x:Int,val y:Int,val surface:SurfaceEntity,val edge:Float,var readyAt:Long)
     private val corners=mutableListOf<Corner>()
+    private var pendingCorner:PendingCorner?=null
     var journalKey="corners"
     private var hostGeneration=0
     private fun tag()=NativeTag(journalKey,generation=hostGeneration)
@@ -44,12 +49,20 @@ internal class PaneCornerResize : AutoCloseable {
     private var grabScale=1f
     private var objectAimed=false
     private var host:SurfaceEntity?=null
+    private var handleParent:Entity?=null
     private var callback:(Boolean,Float)->Unit={_,_->}
-    fun update(session:Session,video:SurfaceEntity,width:Float,height:Float,units:Float,distanceM:Float,tracking:GrabTracking,objectAimed:Boolean,mesh:MonitorMesh?,submitShape:(()->Boolean)->Boolean,onResize:(Boolean,Float)->Unit){
+    fun update(session:Session,video:SurfaceEntity,width:Float,height:Float,units:Float,distanceM:Float,tracking:GrabTracking,objectAimed:Boolean,mesh:MonitorMesh?,submitShape:(()->Boolean)->Boolean,submitSurface:(NativeTag,String,()->Unit)->Boolean,independentParent:Boolean=false,onResize:(Boolean,Float)->Unit){
         if(video.isDisposed){cancel();return}
         this.width=width;this.height=height;this.objectAimed=objectAimed;callback=onResize
-        if(host!==video){
-            corners.forEach{release(it)};corners.clear();active=null;handResize=null;host=video;hostGeneration++
+        val parent=if(independentParent)video.parent ?: return else video
+        if(host!==video || handleParent!==parent){
+            corners.forEach{retire(it,submitSurface)};corners.clear()
+            pendingCorner?.surface?.let{surface->if(!surface.isDisposed)submitSurface(tag(),"corner-retire-pending"){
+                NativeJournal.enabled(tag(),"corner-pending",false){surface.setEnabled(false)}
+                NativeJournal.native(tag(),"parent","target=corner-pending attached=false"){surface.parent=null}
+            }}
+            pendingCorner=null
+            active=null;handResize=null;host=video;handleParent=parent;hostGeneration++
             drawnShow=false;drawnThick=false;drawnHeld=false;live=false
         }
         val wantCorners=objectAimed || active!=null
@@ -66,56 +79,37 @@ internal class PaneCornerResize : AutoCloseable {
             val range=localEye?.let{distance(it,point)/localPerMeter} ?: distanceM
             return resizeHandleEdge(range,localPerMeter)
         }
-        if(corners.size<4 && wantCorners)submitShape {
-            if(!tracking.tryCornerAllocation(SystemClock.uptimeMillis()))return@submitShape false
+        val now=SystemClock.uptimeMillis()
+        val pending=pendingCorner
+        if(pending!=null && wantCorners && now>=pending.readyAt){
+            var attached:Corner?=null
+            if(submitSurface(tag(),"corner-attach:${pending.x},${pending.y}"){
+                attached=attachCorner(session,video,parent,pending)
+            }){
+                pendingCorner=null
+                attached?.let(corners::add)
+                live=false
+            }
+        }
+        if(corners.size<4 && wantCorners && pendingCorner==null && tracking.tryCornerAllocation(now)){
             val x=if(corners.size%2==0)-1 else 1
             val y=if(corners.size<2)-1 else 1
             val center=resizeHandlePosition(x,y,width,height,mesh,localEye,.01f*localPerMeter)
             val edge=edgeAt(center)
             val shape=SurfaceEntity.Shape.Quad(FloatSize2d(edge,edge))
-            journalShape(tag(),shape)
-            val surface=NativeJournal.native(tag(),"create","target=corner:$x,$y"){SurfaceEntity.create(session,shape=shape,parent=video,superSampling=SurfaceEntity.SuperSampling.NONE)}
-            NativeJournal.native(tag(),"texture-size","target=corner:$x,$y size=${HandlePixels}x$HandlePixels"){surface.setSurfacePixelDimensions(IntSize2d(HandlePixels,HandlePixels))}
-            surface.mediaBlendingMode=SurfaceEntity.MediaBlendingMode.TRANSPARENT
-            lateinit var corner:Corner
-            val input=NativeMonitorInput.create(session) listener@{event->
-                if(closed || video.isDisposed || surface.isDisposed)return@listener
-                val hovering=event.action==InputEvent.Action.HOVER_ENTER || event.action==InputEvent.Action.HOVER_MOVE
-                val leaving=event.action==InputEvent.Action.HOVER_EXIT || event.action==InputEvent.Action.CANCEL
-                val wasHeld=active!=null
-                if(hovering && !corner.hovered){corner.hovered=true;aimedHandles.incrementAndGet()}
-                if(leaving && corner.hovered){corner.hovered=false;aimedHandles.decrementAndGet()}
-                if(event.action==InputEvent.Action.DOWN && active==null){
-                    active=corner;handResize=null;startWidth=this.width;startHeight=this.height;lastFactor=1f
-                    grabScale=video.getScale()
-                    grabPlane=corner.position?.get(2) ?: 0f;grabProjection=cornerProjection(session,video,event,grabPlane,x,y) ?: Float.NaN
-                    callback(true,1f)
-                }
-                if(active===corner){
-                    val end=event.action==InputEvent.Action.UP || event.action==InputEvent.Action.CANCEL
-                    if(event.action==InputEvent.Action.MOVE || end){
-                        val radius=(startWidth*startWidth+startHeight*startHeight)*.25f
-                        val hit=cornerProjection(session,video,event,grabPlane,x,y)
-                        if(hit!=null && radius>0f && handResize==null){
-                            if(grabProjection.isNaN())grabProjection=hit
-                            else {
-                                val factor=anchoredCornerFactor(hit,grabProjection,radius)
-                                if(factor.isFinite() && factor>.01f)lastFactor=factor
-                            }
-                        }
-                        callback(!end,if(event.action==InputEvent.Action.CANCEL)1f else lastFactor)
-                        if(end){active=null;handResize=null;grabProjection=Float.NaN}
-                    }
-                }
-                if(corner.hovered || active!=null || wasHeld)present()
+            submitSurface(tag(),"corner-create:$x,$y"){
+                journalShape(tag(),shape)
+                val surface=NativeJournal.native(tag(),"create","target=corner:$x,$y"){SurfaceEntity.create(session,shape=shape,parent=null,superSampling=SurfaceEntity.SuperSampling.NONE)}
+                NativeJournal.enabled(tag(),"corner:$x,$y",false){surface.setEnabled(false)}
+                NativeJournal.native(tag(),"texture-size","target=corner:$x,$y size=${HandlePixels}x$HandlePixels"){surface.setSurfacePixelDimensions(IntSize2d(HandlePixels,HandlePixels))}
+                NativeJournal.record(tag(),"blending-mode","target=corner:$x,$y transparent=true")
+                surface.mediaBlendingMode=SurfaceEntity.MediaBlendingMode.TRANSPARENT
+                val canvas=surface.getSurface().lockCanvas(null)
+                try{canvas.drawColor(Color.TRANSPARENT,PorterDuff.Mode.CLEAR)}finally{surface.getSurface().unlockCanvasAndPost(canvas)}
+                val readyAt=SystemClock.uptimeMillis()+VideoSurfaceTransactions.SettleMs
+                pendingCorner=PendingCorner(x,y,surface,edge,readyAt)
+                NativeJournal.record(tag(),"texture-settle","target=corner:$x,$y ready_at=$readyAt")
             }
-            NativeJournal.native(tag(),"collider-attach","target=corner:$x,$y"){check(surface.addComponent(input))};corner=Corner(x,y,surface,input,edge);corners.add(corner)
-            val pointer=SpatialPointerComponent.create(session)
-            NativeJournal.native(tag(),"pointer-attach","target=corner:$x,$y"){surface.addComponent(pointer)}
-            pointer.spatialPointerIcon=SpatialPointerIcon.NONE
-            paint(corner,drawnShow,drawnThick,drawnHeld)
-            live=false
-            true
         }
         active?.let{corner->
             if(handResize==null){
@@ -138,10 +132,17 @@ internal class PaneCornerResize : AutoCloseable {
                 if(factor.isFinite() && factor>.01f){lastFactor=factor;callback(true,factor)}
             }}
         }
-        if(!live){NativeJournal.noteEnabled(tag(),"corners",true);corners.forEach{if(!it.surface.isDisposed)it.surface.setEnabled(true)};live=true}
+        for(corner in corners){
+            if(!corner.shown && now>=corner.readyAt && !corner.surface.isDisposed){
+                NativeJournal.enabled(tag(),"corner:${corner.x},${corner.y}",true){corner.surface.setEnabled(true)}
+                corner.shown=true
+                paint(corner,drawnShow,drawnThick,drawnHeld)
+            }
+        }
+        live=corners.isNotEmpty() && corners.all{it.shown}
         present()
         for(corner in corners){
-            if(corner.surface.isDisposed)continue
+            if(corner.surface.isDisposed || !corner.shown)continue
             val center=resizeHandlePosition(corner.x,corner.y,width,height,mesh,localEye,.01f*localPerMeter)
             val edge=edgeAt(center)
             if(kotlin.math.abs(edge-corner.submittedEdge)>maxOf(.00001f,edge*.02f))submitShape {
@@ -154,14 +155,65 @@ internal class PaneCornerResize : AutoCloseable {
             val rotation=localEye?.takeIf{mesh!=null}?.let{
                 facingMagnifierRotation(center,dev.floatdesk.client.workspace.Pose(it),floatArrayOf(0f,0f,0f,1f))
             } ?: floatArrayOf(0f,0f,0f,1f)
-            if(corner.position?.let{distance(it,center)<.0001f}!=true ||
+            if(independentParent || corner.position?.let{distance(it,center)<.0001f}!=true ||
                 corner.rotation?.let{q->q.indices.all{kotlin.math.abs(q[it]-rotation[it])<.0001f}}!=true){
-                corner.surface.setPose(Pose(Vector3(center[0],center[1],center[2]),
-                    androidx.xr.runtime.math.Quaternion(rotation[0],rotation[1],rotation[2],rotation[3])))
+                val pose=Pose(Vector3(center[0],center[1],center[2]),
+                    androidx.xr.runtime.math.Quaternion(rotation[0],rotation[1],rotation[2],rotation[3]))
+                corner.surface.setPose(if(independentParent)video.transformPoseTo(pose,parent) else pose)
+                if(independentParent && corner.scale!=scale){
+                    NativeJournal.native(tag(),"scale","target=corner:${corner.x},${corner.y} scale=$scale"){corner.surface.setScale(scale)}
+                    corner.scale=scale
+                }
                 corner.position=center
                 corner.rotation=rotation
             }
         }
+    }
+    private fun attachCorner(session:Session,video:SurfaceEntity,parent:Entity,pending:PendingCorner):Corner {
+        val x=pending.x;val y=pending.y;val surface=pending.surface
+        lateinit var corner:Corner
+        val input=NativeJournal.native(tag(),"collider-create","target=corner:$x,$y") {
+            NativeMonitorInput.create(session) listener@{event->
+            if(closed || video.isDisposed || surface.isDisposed)return@listener
+            val hovering=event.action==InputEvent.Action.HOVER_ENTER || event.action==InputEvent.Action.HOVER_MOVE
+            val leaving=event.action==InputEvent.Action.HOVER_EXIT || event.action==InputEvent.Action.CANCEL
+            val wasHeld=active!=null
+            if(hovering && !corner.hovered){corner.hovered=true;aimedHandles.incrementAndGet()}
+            if(leaving && corner.hovered){corner.hovered=false;aimedHandles.decrementAndGet()}
+            if(event.action==InputEvent.Action.DOWN && active==null){
+                active=corner;handResize=null;startWidth=width;startHeight=height;lastFactor=1f
+                grabScale=video.getScale()
+                grabPlane=corner.position?.get(2) ?: 0f;grabProjection=cornerProjection(session,video,event,grabPlane,x,y) ?: Float.NaN
+                callback(true,1f)
+            }
+            if(active===corner){
+                val end=event.action==InputEvent.Action.UP || event.action==InputEvent.Action.CANCEL
+                if(event.action==InputEvent.Action.MOVE || end){
+                    val radius=(startWidth*startWidth+startHeight*startHeight)*.25f
+                    val hit=cornerProjection(session,video,event,grabPlane,x,y)
+                    if(hit!=null && radius>0f && handResize==null){
+                        if(grabProjection.isNaN())grabProjection=hit
+                        else {
+                            val factor=anchoredCornerFactor(hit,grabProjection,radius)
+                            if(factor.isFinite() && factor>.01f)lastFactor=factor
+                        }
+                    }
+                    callback(!end,if(event.action==InputEvent.Action.CANCEL)1f else lastFactor)
+                    if(end){active=null;handResize=null;grabProjection=Float.NaN}
+                }
+            }
+            if(corner.hovered || active!=null || wasHeld)present()
+            }
+        }
+        NativeJournal.native(tag(),"parent","target=corner:$x,$y attached=true"){surface.parent=parent}
+        NativeJournal.native(tag(),"collider-attach","target=corner:$x,$y"){check(surface.addComponent(input))}
+        val cornerReadyAt=SystemClock.uptimeMillis()+VideoSurfaceTransactions.SettleMs
+        corner=Corner(x,y,surface,input,pending.edge).apply{readyAt=cornerReadyAt}
+        val pointer=NativeJournal.native(tag(),"pointer-create","target=corner:$x,$y"){SpatialPointerComponent.create(session)}
+        NativeJournal.native(tag(),"pointer-attach","target=corner:$x,$y"){surface.addComponent(pointer)}
+        pointer.spatialPointerIcon=SpatialPointerIcon.NONE
+        NativeJournal.record(tag(),"texture-settle","target=corner:$x,$y ready_at=$cornerReadyAt reason=input_attached")
+        return corner
     }
     private fun present(){
         val now=SystemClock.uptimeMillis()
@@ -176,7 +228,7 @@ internal class PaneCornerResize : AutoCloseable {
         }
     }
     private fun paint(corner:Corner,show:Boolean,thick:Boolean,held:Boolean){
-        if(corner.surface.isDisposed)return
+        if(corner.surface.isDisposed || !corner.shown)return
         runCatching{
             val canvas=corner.surface.getSurface().lockCanvas(null)
             canvas.drawColor(Color.TRANSPARENT,PorterDuff.Mode.CLEAR)
@@ -188,15 +240,36 @@ internal class PaneCornerResize : AutoCloseable {
         active=null;handResize=null;lastFactor=1f;grabProjection=Float.NaN;shownUntil=0L
         corners.forEach{if(it.hovered){it.hovered=false;aimedHandles.decrementAndGet()}}
         if(drawnShow || drawnThick || drawnHeld){corners.forEach{paint(it,false,false,false)};drawnShow=false;drawnThick=false;drawnHeld=false}
-        if(live){NativeJournal.noteEnabled(tag(),"corners",false);corners.forEach{if(!it.surface.isDisposed)it.surface.setEnabled(false)};live=false}
+        corners.forEach{corner->if(corner.shown && !corner.surface.isDisposed){
+            NativeJournal.enabled(tag(),"corner:${corner.x},${corner.y}",false){corner.surface.setEnabled(false)}
+            corner.shown=false
+        }}
+        live=false
     }
-    private fun release(corner:Corner){
+    private fun retire(corner:Corner,submitSurface:(NativeTag,String,()->Unit)->Boolean){
         if(corner.hovered){corner.hovered=false;aimedHandles.decrementAndGet()}
-        if(!corner.surface.isDisposed)NativeJournal.native(tag(),"dispose","target=corner:${corner.x},${corner.y}"){corner.surface.removeComponent(corner.input);corner.surface.dispose()}
+        if(!corner.surface.isDisposed)submitSurface(tag(),"corner-retire:${corner.x},${corner.y}"){
+            NativeJournal.enabled(tag(),"corner:${corner.x},${corner.y}",false){corner.surface.setEnabled(false)}
+            NativeJournal.native(tag(),"collider-detach","target=corner:${corner.x},${corner.y}"){corner.surface.removeComponent(corner.input)}
+            NativeJournal.native(tag(),"parent","target=corner:${corner.x},${corner.y} attached=false"){corner.surface.parent=null}
+        }
     }
     override fun close(){
         closed=true;active=null;host=null
-        corners.forEach{release(it)};corners.clear()
+        corners.forEach{corner->
+            if(corner.hovered){corner.hovered=false;aimedHandles.decrementAndGet()}
+            if(!corner.surface.isDisposed){
+                NativeJournal.enabled(tag(),"corner:${corner.x},${corner.y}",false){corner.surface.setEnabled(false)}
+                NativeJournal.native(tag(),"collider-detach","target=corner:${corner.x},${corner.y}"){corner.surface.removeComponent(corner.input)}
+                NativeJournal.native(tag(),"parent","target=corner:${corner.x},${corner.y} attached=false"){corner.surface.parent=null}
+            }
+        }
+        corners.clear()
+        pendingCorner?.surface?.let{surface->if(!surface.isDisposed){
+            NativeJournal.enabled(tag(),"corner-pending",false){surface.setEnabled(false)}
+            NativeJournal.native(tag(),"parent","target=corner-pending attached=false"){surface.parent=null}
+        }}
+        pendingCorner=null
     }
 
     private fun cornerProjection(session:Session,video:SurfaceEntity,event:InputEvent,plane:Float,x:Int,y:Int):Float?{

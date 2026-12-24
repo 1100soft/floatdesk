@@ -96,10 +96,11 @@ internal fun oneHandLayerPosition(position:FloatArray,viewer:Pose,depthM:Float,u
     return FloatArray(3){viewer.position[it]+ray[it]*(depthM*units/range)}
 }
 
-internal fun angularMagnifierPlacement(window:MagnifiedWindow,viewer:Pose,units:Float,position:FloatArray,updateMesh:Boolean=true):MagnifiedWindow {
-    val depth=window.nominalLayerDistanceM ?: window.layerDistanceM
-    val atLayer=oneHandLayerPosition(position,viewer,depth,units)
-    val rotation=facingMagnifierRotation(atLayer,viewer,window.desktopRotation ?: window.pose.rotation)
+internal fun angularMagnifierPlacement(window:MagnifiedWindow,viewer:Pose,units:Float,position:FloatArray,
+                                       updateMesh:Boolean=true,origin:Pose=viewer):MagnifiedWindow {
+    val depth=distance(window.pose.position,origin.position)/units.coerceAtLeast(.0001f)
+    val atLayer=oneHandLayerPosition(position,origin,depth,units)
+    val rotation=facingMagnifierRotation(atLayer,origin,window.desktopRotation ?: origin.rotation)
     val next=window.copy(pose=Pose(atLayer,rotation),requestedPosition=atLayer,layerDistanceM=depth)
     return if(window.fixed || window.freePose)magnifierFrame(next,window,viewer,units,updateMesh)
         else magnifierGeometry(next,viewer,units,atLayer,updateMesh)
@@ -118,7 +119,16 @@ internal fun samePaneGeometry(previous:MagnifiedWindow,next:MagnifiedWindow):Boo
 
 /** Parent-first traversal of one capture atlas, retaining sibling stacking order. */
 internal fun childPaneOrder(owner:Long,windows:List<DesktopWindow>):List<DesktopWindow> {
-    val children=windows.groupBy{it.transientFor ?: owner}
+    // Fully coincident siblings have the same image footprint. Keep the last
+    // (topmost) one, so native video depth cannot expose the obscured sibling.
+    val visible=windows.filterIndexed{index,window->
+        windows.drop(index+1).none{front->
+            (front.transientFor ?: owner)==(window.transientFor ?: owner) &&
+                front.x==window.x && front.y==window.y &&
+                front.width==window.width && front.height==window.height
+        }
+    }
+    val children=visible.groupBy{it.transientFor ?: owner}
     val visited=mutableSetOf(owner)
     val parents=ArrayDeque<Long>()
     parents.add(owner)

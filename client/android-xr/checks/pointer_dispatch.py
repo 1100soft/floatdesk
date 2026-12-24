@@ -40,7 +40,7 @@ private class Sender(port: Int) {
     )
     fun movePointer(monitor:Int,u:Float,v:Float,dragging:Boolean=false,spaceKey:String?=null) =
         dispatch.movePointer(monitor,u,v,dragging,spaceKey)
-    fun clickPointer(monitor:Int,u:Float,v:Float,button:Int) = dispatch.clickPointer(monitor,u,v,button)
+    fun clickPointer(monitor:Int,u:Float,v:Float,button:Int,target:Long?=null,owner:Long?=null) = dispatch.clickPointer(monitor,u,v,button,target,owner)
     fun touchpad(fingers:Int,x:Float,y:Float) = dispatch.touchpad(fingers,x,y)
     fun requestKeyframe() { dispatch.send(Protocol.keyframeRequest(0)) }
 }
@@ -100,6 +100,19 @@ fun main() {
         } finally {
             sender.running=false; sender.control.close(); sender.outgoing.pool.shutdownNow()
         }
+    }
+    java.net.DatagramSocket(0).use { receiver ->
+        receiver.soTimeout=3000
+        val sender=Sender(receiver.localPort)
+        try {
+            sender.clickPointer(0,.25f,.75f,1,44L,42L)
+            sender.outgoing.gate.countDown()
+            repeat(3) {
+                val packet=java.net.DatagramPacket(ByteArray(256),256);receiver.receive(packet)
+                check(packet.data[5].toInt()==15)
+                check(packet.data.decodeToString(16,packet.length)=="""{"type":"windowClick","windowId":44,"ownerId":42,"monitor":0,"u":0.25,"v":0.75,"button":1,"sequence":1}""")
+            }
+        } finally {sender.running=false;sender.control.close();sender.outgoing.pool.shutdownNow()}
     }
     java.net.DatagramSocket(0).use { receiver ->
         receiver.soTimeout=3000

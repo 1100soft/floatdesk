@@ -15,6 +15,10 @@ internal data class CursorPatch(val key:String,val points:List<Pair<Float,Float>
 }
 internal data class CursorTopology(val patches:List<CursorPatch> = emptyList(),val scale:Pair<Float,Float> = .001f to .001f)
 
+/** Keep the last published owner while the wake frame has no usable geometry. */
+internal fun holdCursorMap(enabled:Boolean,remap:Boolean,geometryReady:Boolean)=
+    enabled && remap && !geometryReady
+
 /** Logical content rectangles. Orientation/curvature never skew a cursor space. */
 internal fun cursorPatches(key:String,pose:Pose,width:Float,height:Float,mesh:MonitorMesh?,source:FocusRect,viewer:Pose,
     region:FocusRect=FocusRect(0f,0f,1f,1f),front:Boolean=false,divisions:Int=4,projectBounds:Boolean=false,

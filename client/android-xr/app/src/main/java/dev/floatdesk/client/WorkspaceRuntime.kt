@@ -51,6 +51,7 @@ import dev.floatdesk.client.workspace.resetDesktopForViewer
 import dev.floatdesk.client.workspace.restoreDesktopFraming
 import dev.floatdesk.client.workspace.withoutDesktopFocus
 import dev.floatdesk.client.workspace.rebaseSupportingPlacement
+import dev.floatdesk.client.workspace.workspaceSeat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.awaitCancellation
@@ -61,13 +62,12 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicReference
 
 @Composable
-internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(androidx.xr.runtime.Session?)->Unit) {
+internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,activityResumed:Boolean,onSession:(androidx.xr.runtime.Session?)->Unit) {
     val connection = remember { DeskConnection(dumpFile) }
     val deskSpace = remember { AtomicReference<Entity?>(null) }
     var deskRootVersion by remember{mutableIntStateOf(0)}
     val context = LocalContext.current
     val deviceInteractive by rememberDeviceInteractive(context)
-    val activityResumed by rememberActivityResumed(context)
     LaunchedEffect(connection) { connection.start(context) }
     DisposableEffect(connection) { onDispose { connection.disconnect() } }
     val session = LocalSession.current
@@ -79,7 +79,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
         if(startupWakeMac.isNotEmpty())kotlinx.coroutines.withContext(Dispatchers.IO){sendWakeOnLan(startupWakeMac)}
     }
     var pendingOriginSeat by remember {mutableStateOf<String?>("launch")}
-    val (xrResumed,spatialUiAvailable)=observeWorkspaceSession(session,onSession){store.save(workspace)}
+    val (xrResumed,spatialUiAvailable)=observeWorkspaceSession(session,activityResumed,deviceInteractive,onSession){store.save(workspace)}
     CoordinateWorkspaceWake(
         session,deviceInteractive,activityResumed,xrResumed,spatialUiAvailable,connection,
         sceneActive={sceneActive},
@@ -162,7 +162,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
     val focusGestures=remember {FocusGestures {pinchSettings.value}}
     val following = workspace.followRequested(latchedFollow,holdingFist,suppressFist)
 
-    val grabs = remember { mutableMapOf<Int, TwoHandState>() }
+    val grabs = remember { mutableMapOf<Int, TwoHandManipulation>() }
     val originInteraction=remember{WorkspaceOriginInteraction()}
     DisposableEffect(session) {
         session?.scene?.panelClippingConfig=androidx.xr.scenecore.PanelClippingConfig(isDepthTestEnabled=false)
@@ -477,9 +477,11 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                     grabs.values.forEach { it.cancel() }
                     pointerControl.clear(resetAiming=true);palmInteraction.panel=null;holdingFist=false;followLock=null
                     deskSpace.get()?.let { parent ->
-                        guideRenderer?.update(parent,emptyList())
-                        guideRenderer?.updateRays(parent,emptyMap(),1f,true)
-                        guideRenderer?.updateLayoutOrigin(parent,null,handTracking.unitsPerMeter){}
+                        guideRenderer?.update(parent,emptyList(),submitSurface=connection::tryAuxiliarySurfaceUpdate,
+                            submitModel=connection::tryAuxiliaryModelUpdate)
+                        guideRenderer?.updateRays(parent,emptyMap(),1f,true,connection::tryAuxiliarySurfaceUpdate)
+                        guideRenderer?.updateLayoutOrigin(parent,null,handTracking.unitsPerMeter,
+                            submitSurface=connection::tryAuxiliarySurfaceUpdate){}
                     }
                     toolbarUi.highlight.value=null
                 }
@@ -631,6 +633,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 eyePermission.launch("android.permission.EYE_TRACKING_FINE")
             }
             originInteraction.update(root,guideRenderer,handTracking,reliable,desktopGuideRange,
+                submitSurface=connection::tryAuxiliarySurfaceUpdate,
                 workspace={workspace},viewer=magnifierViewer::get,displaysOpen={displayControlsOpen},
                 manipulating={manipulating},inputAllowed={palmInputEpoch.allowed},
                 onMoved=::rebaseOrigin,
@@ -641,7 +644,9 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             val hoverHands = pointerControl.hands(grips.keys,handTracking.nowMs,aimPoses).filterValues {connection.desktopPoint(it.monitor,it.u,it.v)!=null}
             acquireDesktopGrab(workspace.layoutModeActive && !originInteraction.active &&
                 !(toolbarUi.target!=null && (toolbarUi.hovered || toolbarUi.gridHovered || toolbarUi.gridDragging)),
-                workspace,grabs,handTracking,pointerControl.meshes,hoverHands,magnifierHands){updateManipulation(it)}
+                workspace,grabs,handTracking,pointerControl.meshes,hoverHands,magnifierHands,
+                contactTimes=mapOf("LEFT" to pointerControl.contactTime("LEFT"),"RIGHT" to pointerControl.contactTime("RIGHT")),
+                onManipulate={updateManipulation(it)})
             palmInteraction.updateGaze(handTracking.nowMs,workspace,latchedFollow,palmEditing,contentEyeRays,
                 mouseSamples,onAction={palmActionNow.value(it)},onDiagnostics={hits->
                     if(tick%50==0)Log.i("Floatdesk","panel gaze resources=${eyeTracking.count} tracked=${eyeTracking.tracked} open=${eyeTracking.open} device=${deviceState?.trackingState} rays=${eyeRays.size} hits=$hits")
@@ -708,7 +713,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             val referenceGaze=paneGaze?.takeIf{referenceFocusEnabled && it.third=="reference"}?.second?.let{uv->PointerTarget(0,uv.first,uv.second,floatArrayOf(0f,0f,0f),"reference")}
             val liveFocusContacts=focusAimContacts(referenceFocus,if(nativeFocusGazeEnabled && !hudReading)referenceGaze else null)
             val dragPoses=grips.filterKeys{it=="LEFT" || it=="RIGHT"}.mapValues{(_,point)->HandAimPose(point,floatArrayOf(0f,0f,0f,1f))}
-            val heldDragContact=if(windowGrab.engaged)windowDragRay.point(dragPoses) else null
+            val heldDragContact=if(windowGrab.engaged)windowDragRay.point(dragPoses,handTracking.nowMs) else null
             val focusContacts=heldDragContact?.let{mapOf(it)} ?: liveFocusContacts
             val referenceMapping=submittedSurfaces.pane("reference")?.sourceMapping
             val dragPoint=heldDragContact?.second?.let{hit->
@@ -758,8 +763,11 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             }
             guideRenderer?.let { renderer ->
                 runCatching {
-                    val guides=grabs.mapNotNull { (index,grab) -> workspace.monitorAt(index)?.let {grab.displayGuide(it,pointerControl.meshes[index])} ?: previews[index] } + handTracking.paneGuides.values
-                    renderer.update(root,guides,handTracking.desktopSphereRadius)
+                    val guides=grabs.mapNotNull { (index,grab) -> workspace.monitorAt(index)?.let {
+                        grab.displayGuide(TwoHandTargetFrame("desktop:$index",it,pointerControl.meshes[index],workspace.workspaceSeat(handTracking.unitsPerMeter)))
+                    } ?: previews[index] } + handTracking.paneGuides.values
+                    renderer.update(root,guides,handTracking.desktopSphereRadius,connection::tryAuxiliarySurfaceUpdate,
+                        connection::tryAuxiliaryModelUpdate)
                     val location=connection.cursorLocation
                     if(location!=null && location!=lastCursorTrace){
                         val now=handTracking.nowMs
@@ -778,13 +786,14 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                         val show=(!workspace.layoutModeActive || handPreviewMonitor(contactsNow)==null && handTracking.paneGuides.isEmpty()) &&
                             (palmInteraction.panel==null || workspace.layoutModeActive) && !monitorGrab && !nativeManipulation
                         val inToolbar=toolbarUi.hovered || toolbarUi.gridHovered
-                        val heldAimSide=handMouseAim.side.takeIf{workspace.handMouseActive && (mouseGestures.engaged || mouseReleasedThisTick)}
-                        val dragHand=windowGrab.handSide
+                        val heldAimSide=handMouseAim.side.takeIf{workspace.handMouseActive && (mouseGestures.engaged || mouseReleasedThisTick || aim.path=="release")}
+                        val releasedReference=windowDragRay.releasePoint(liveFocusContacts,handTracking.nowMs)
+                        val dragHand=windowGrab.handSide ?: releasedReference?.first
                         val rays=workspaceAimRays(show,inToolbar,contactsNow,grips,magnifierHands,
-                            visibleMagnifiers,desktopSubmissions,submittedReference,heldDragContact?.second,
+                            visibleMagnifiers,desktopSubmissions,submittedReference,if(windowGrab.engaged)windowDragRay.beamContact() ?: heldDragContact?.second else releasedReference?.second,
                             heldAimSide,heldBeamContact,dragHand,handTracking.unitsPerMeter,
                             handTracking.desktopSphereRadius,pointerControl::departed)
-                        renderer.updateRays(root,rays,handTracking.unitsPerMeter,true)
+                        renderer.updateRays(root,rays,handTracking.unitsPerMeter,true,connection::tryAuxiliarySurfaceUpdate)
                     }
                     redrawAim.set(draw)
                      }.onFailure {
@@ -909,14 +918,14 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 saveInitialPlacement={record->workspace=workspace.copy(referencePlacement=record);store.save(workspace)},
                 onPlacement={next,changed,unit->
                     referencePane=next
-                    if(changed && "reference" in fixedEditing)
+                    if(changed)
                         workspace=workspace.copy(referencePlacement=saveFixedMagnifier("reference",next,layoutBasis,unit))
                 },
                 onMoving={moving->
                     if(moving)fixedEditing.add("reference")
                     else if(fixedEditing.remove("reference"))recordPlacement("reference gesture")
                     magnifierMoving=fixedEditing.isNotEmpty()
-                })
+                },onPointerHover={hands,gaze->magnifierPointerHover["reference"]=hands to gaze})
         }
         val renderedFixed=if(session!=null && magnifierRoot!=null && layoutBasis!=null && fixedViewer!=null){
             WorkspaceFixedMagnifiers(session,magnifierRoot,layoutBasis,fixedViewer,magnifierViewer,
@@ -926,7 +935,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
                 onReady={windowSelection.magnifierReady=true},
                 onPlacement={id,next,manipulated->
                     fixedRuntime[id]=next
-                    if(manipulated && id in fixedEditing){
+                    if(manipulated){
                         val saved=saveFixedMagnifier(id,next,layoutBasis,handTracking.unitsPerMeter)
                         workspace=workspace.copy(fixedMagnifiers=workspace.fixedMagnifiers.map{if(it.id==id)saved else it})
                     }
@@ -981,6 +990,15 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,onSession:(andr
             units={handTracking.unitsPerMeter},viewerPose=magnifierViewer::get,
             desktopRadius={handTracking.desktopSphereRadius},submissions=submittedSurfaces,occluders=::toolbarOccluders,
             connection=connection,fixedPins=fixedPins,requestFocus=::requestFocus,onAdd=::addFixedMagnifier,
+            onReferenceReset={
+                workspace=workspace.withoutDesktopFocus()
+                pendingFocusMonitor=null;pendingFocusWindow=null;focusedDetailWindow=null
+                store.save(workspace)
+            },
+            onReferenceGrid={columns,rows->
+                workspace=workspace.copy(dragGridColumns=columns,dragGridRows=rows)
+                store.save(workspace)
+            },
             onRemove={selected->
                 if(selected!=null && workspace.fixedMagnifiers.size<=1){
                     workspace=workspace.copy(magnifyWindow=false)

@@ -15,6 +15,8 @@ pub(super) fn cursor_loop(shared: Arc<Shared>, socket: UdpSocket) {
     let mut pending_mirror = None;
     let mut client_generation = None;
     let mut owner_sent = Instant::now() - Duration::from_secs(1);
+    let mut map_available = None;
+    let mut last_owner: Option<String> = None;
     while !shared.stop.load(Ordering::Relaxed) {
         match cursor.poll() {
             Ok(sample) => {
@@ -32,7 +34,22 @@ pub(super) fn cursor_loop(shared: Arc<Shared>, socket: UdpSocket) {
                     client_generation = generation;
                 }
                 if let Ok(map) = shared.cursor_map.lock() {
-                    if map.2.elapsed() < Duration::from_secs(2) && !map.0.is_empty() {
+                    let map_age = map.2.elapsed();
+                    let available = map_age < Duration::from_secs(2) && !map.0.is_empty();
+                    if map_available != Some(available) {
+                        tracing::info!(
+                            available,
+                            map_age_ms = map_age.as_millis(),
+                            surfaces = map.0.len(),
+                            keys = ?map.0.iter().map(|surface| surface.key.as_str()).collect::<Vec<_>>(),
+                            "Physical cursor topology lease changed"
+                        );
+                        map_available = Some(available);
+                        if !available {
+                            last_owner = None;
+                        }
+                    }
+                    if available {
                         let root = [f64::from(sample.root_x), f64::from(sample.root_y)];
                         let driving = shared
                             .cursor_hand_at
@@ -83,7 +100,19 @@ pub(super) fn cursor_loop(shared: Arc<Shared>, socket: UdpSocket) {
                         }
                         drop(driving);
                         if owner_sent.elapsed() >= Duration::from_millis(33) {
-                            let value = if let Some((key, uv, root)) = router.location(&map.0) {
+                            let location = router.location(&map.0);
+                            let owner = location.as_ref().map(|(key, _, _)| key.clone());
+                            if owner != last_owner {
+                                tracing::info!(
+                                    owner = owner.as_deref().unwrap_or(""),
+                                    root_x = sample.root_x,
+                                    root_y = sample.root_y,
+                                    hand_driven,
+                                    "Physical cursor owner changed"
+                                );
+                                last_owner = owner;
+                            }
+                            let value = if let Some((key, uv, root)) = location {
                                 {
                                     let point = router.virtual_position().unwrap_or(root);
                                     serde_json::json!({"type":"cursorOwner","key":key,"u":uv[0],"v":uv[1],"x":point[0],"y":point[1],"sourceX":root[0],"sourceY":root[1]})

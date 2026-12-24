@@ -6,6 +6,10 @@ import sys
 import tempfile
 from production_sources import native_journal
 folder=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client'
+desktop=(folder/'DesktopScene.kt').read_text()
+corners=(folder/'PaneCornerResize.kt').read_text()
+assert 'independentParent=true' in desktop, 'desktop handles must not inherit the hidden flat surface in curved mode'
+assert 'video.transformPoseTo(pose,parent)' in corners, 'sibling handles must retain the video coordinate frame'
 sources=[native_journal()];imports=[]
 for name in ['MonitorMesh.kt','ResizeFrameGeometry.kt','NativeNodeState.kt','MonitorSystemControls.kt']:
     lines=(folder/name).read_text().splitlines()

@@ -68,18 +68,28 @@ internal class PointerDispatch(
         }
     }
 
-    fun clickPointer(monitor: Int,x: Float,y: Float,button: Int) {
-        if (!connected() || !hasMonitor(monitor)) return
+    fun clickPointer(monitor: Int,x: Float,y: Float,button: Int,targetWindowId:Long?=null,captureOwnerId:Long?=null) {
+        if (!connected() || !hasMonitor(monitor)) {
+            Log.i("FloatdeskPinch","click rejected before queue button=$button monitor=$monitor connected=${connected()} hasMonitor=${hasMonitor(monitor)}")
+            return
+        }
         val sequence=clickSeq.incrementAndGet()
         val epoch = inputEpoch.get()
         val requestedAt=System.nanoTime()/1_000_000
-        val packet=Protocol.pointerClick(monitor,x,y,button,sequence)
-        val handler=outgoing() ?: return
+        val packet=if(targetWindowId!=null && captureOwnerId!=null)
+            Protocol.workspace(org.json.JSONObject().put("type","windowClick").put("windowId",targetWindowId)
+                .put("ownerId",captureOwnerId).put("monitor",monitor).put("u",x).put("v",y)
+                .put("button",button).put("sequence",sequence).toString())
+            else Protocol.pointerClick(monitor,x,y,button,sequence)
+        val handler=outgoing() ?: run { Log.i("FloatdeskPinch","click rejected before queue sequence=$sequence reason=no-handler");return }
         // Atomic click commands are deduplicated by the host. Retries cannot become extra clicks.
         handler.post {
-            if (inputEpoch.get() != epoch) return@post
-            if(button==3) Log.i("Floatdesk","right click sent sequence=$sequence queueMs=${System.nanoTime()/1_000_000-requestedAt}")
+            if (inputEpoch.get() != epoch) {
+                Log.i("FloatdeskPinch","click discarded sequence=$sequence reason=input-epoch-changed queued=$epoch current=${inputEpoch.get()}")
+                return@post
+            }
             send(packet)
+            Log.i("FloatdeskPinch","click sent sequence=$sequence button=$button queueMs=${System.nanoTime()/1_000_000-requestedAt} epoch=$epoch")
         }
         handler.postDelayed({ if (inputEpoch.get() == epoch) send(packet) },20)
         handler.postDelayed({ if (inputEpoch.get() == epoch) send(packet) },60)

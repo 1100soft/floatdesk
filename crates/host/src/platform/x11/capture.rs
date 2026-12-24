@@ -247,18 +247,22 @@ impl X11Capture {
     }
 
     /// Capture the client's unobscured Composite backing pixmap without raising it.
+    /// When its WM publishes matching frame extents, capture the frame hierarchy so
+    /// decorations and the client remain in their original screen coordinates.
     pub fn window(window: u32, width: u16, height: u16) -> Result<Self> {
         use x11rb::protocol::composite::{ConnectionExt as _, Redirect};
         let link = X11Link::open()?;
+        let bounds = crate::platform::x11::windows::window_capture_target(&link, window)?;
+        let capture_window = bounds.capture_id;
         let geometry = link
             .conn
-            .get_geometry(window)
+            .get_geometry(capture_window)
             .map_err(Error::x11)?
             .reply()
             .map_err(Error::x11)?;
         let attrs = link
             .conn
-            .get_window_attributes(window)
+            .get_window_attributes(capture_window)
             .map_err(Error::x11)?
             .reply()
             .map_err(Error::x11)?;
@@ -275,7 +279,7 @@ impl X11Capture {
         if capture
             .link
             .conn
-            .composite_name_window_pixmap(window, pixmap)
+            .composite_name_window_pixmap(capture_window, pixmap)
             .map_err(Error::x11)?
             .check()
             .is_err()
@@ -283,7 +287,7 @@ impl X11Capture {
             capture
                 .link
                 .conn
-                .composite_redirect_window(window, Redirect::AUTOMATIC)
+                .composite_redirect_window(capture_window, Redirect::AUTOMATIC)
                 .map_err(Error::x11)?
                 .check()
                 .map_err(Error::x11)?;
@@ -291,12 +295,12 @@ impl X11Capture {
             capture
                 .link
                 .conn
-                .composite_name_window_pixmap(window, pixmap)
+                .composite_name_window_pixmap(capture_window, pixmap)
                 .map_err(Error::x11)?
                 .check()
                 .map_err(Error::x11)?;
         }
-        capture.window_pixmap = Some((window, pixmap, owned));
+        capture.window_pixmap = Some((capture_window, pixmap, owned));
         let formats = capture
             .link
             .conn

@@ -27,10 +27,31 @@ internal class WorkspaceStore(private val file: File) {
             val focused=loaded.layouts[loaded.activeLayout]?.firstOrNull()?.let{it.viewCenterU!=.5f || it.viewCenterV!=.5f}==true
             val prior=if(focused)history.getJSONArray("entries").optJSONObject(history.optInt("index",-1))
                 ?.optJSONObject("layout")?.let{decodeLayoutSnapshot(it,loaded)} else null
-            val authored=if(prior!=null)loaded.withDesktopFrom(prior) else loaded
-            if(saved==null || legacy || prior!=null){
+            var authored=if(prior!=null)loaded.withDesktopFrom(prior) else loaded
+            // The first reference-size action incorrectly replaced the authored
+            // footprint with a fresh view fit. Recover only that exact history
+            // entry, preserving subsequent explicit layout edits.
+            val entries=history.getJSONArray("entries")
+            val index=history.optInt("index",-1)
+            val latest=entries.optJSONObject(index)
+            val snapshot=latest?.optJSONObject("layout")
+            val previous=entries.optJSONObject(index-1)?.optJSONObject("layout")
+            val badReset=latest?.optString("action")=="reset desktop size" &&
+                snapshot!=null && sameLayoutSnapshot(snapshot,encodeLayoutSnapshot(authored))
+            if(badReset && previous!=null){
+                val old=decodeLayoutSnapshot(previous,authored)
+                val before=old?.layouts?.get(authored.activeLayout).orEmpty().associateBy{it.logicalMonitorUuid}
+                val rows=authored.layouts[authored.activeLayout].orEmpty().map{screen->
+                    before[screen.logicalMonitorUuid]?.let{screen.copy(physicalWidthM=it.physicalWidthM,physicalHeightM=it.physicalHeightM)} ?: screen
+                }.toMutableList()
+                if(rows.isNotEmpty() && before.isNotEmpty()){
+                    authored=authored.copy(layouts=authored.layouts.toMutableMap().also{it[authored.activeLayout]=rows})
+                    recordLayout(authored,"repair desktop size reset")
+                }
+            }
+            if(saved==null || legacy || prior!=null || badReset){
                 runCatching{
-                    val normalized=encodeWorkspace(authored).also{if(prior==null)it.put("layout_records",records.toJson())}
+                    val normalized=encodeWorkspace(authored).also{if(prior==null && !badReset)it.put("layout_records",records.toJson())}
                     for(key in normalized.keys())json.put(key,normalized.get(key))
                     legacyKeys.forEach(json::remove)
                     write(file,json)
@@ -206,7 +227,7 @@ private fun encode(workspace: WorkspaceFile): JSONObject {
         .put("control", encodePanel(workspace.control))
         .put("spherical_warp", workspace.sphericalWarp)
         .put("reverse_hand_scroll",workspace.reverseHandScroll).put("wake_mac",workspace.wakeMac).put("hand_mouse", workspace.handMouse).put("desktop_reference",workspace.desktopReference)
-        .put("tap_to_focus",workspace.tapToFocus).put("drag_to_move",workspace.dragToMove).put("hands_off",workspace.handsOff).put("cursor_remap",workspace.cursorRemap).put("window_grab_mode",workspace.windowGrabMode).put("focus_mode",workspace.focusMode).put("gaze_to_focus",workspace.gazeToFocus).put("aim_to_magnify",workspace.aimToMagnify).put("magnify_window",workspace.magnifyWindow).put("typing_quiet_ms",workspace.typingQuietMs)
+        .put("tap_to_focus",workspace.tapToFocus).put("drag_to_move",workspace.dragToMove).put("drag_grid_columns",workspace.dragGridColumns).put("drag_grid_rows",workspace.dragGridRows).put("hands_off",workspace.handsOff).put("cursor_remap",workspace.cursorRemap).put("window_grab_mode",workspace.windowGrabMode).put("focus_mode",workspace.focusMode).put("gaze_to_focus",workspace.gazeToFocus).put("aim_to_magnify",workspace.aimToMagnify).put("magnify_window",workspace.magnifyWindow).put("typing_quiet_ms",workspace.typingQuietMs)
         .put("magnify_system_panels",workspace.magnifySystemPanels)
         .put("fixed_magnifiers",encodePlacements(workspace.fixedMagnifiers))
         .put("system_panels",encodePlacements(workspace.systemPanels))
@@ -260,6 +281,8 @@ private fun decode(json: JSONObject): WorkspaceFile {
         tapToFocus=json.optBoolean("tap_to_focus",true),
         dragToMove=json.optBoolean("drag_to_move",true),
         handsOff=json.optBoolean("hands_off",false),
+        dragGridColumns=json.optInt("drag_grid_columns",0).coerceIn(0,3),
+        dragGridRows=json.optInt("drag_grid_rows",0).coerceIn(0,3),
         cursorRemap=json.optBoolean("cursor_remap",true),
         gazeToFocus=json.optBoolean("gaze_to_focus",json.optBoolean("magnify_window",false)),
         aimToMagnify=json.optBoolean("aim_to_magnify",false),

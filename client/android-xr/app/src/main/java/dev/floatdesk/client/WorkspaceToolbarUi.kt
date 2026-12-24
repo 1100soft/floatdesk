@@ -48,17 +48,23 @@ internal fun WorkspaceWindowToolbar(toolbarUi:WorkspaceToolbarUi,workspace:Works
                                     viewerPose:()->Pose?,desktopRadius:()->Float?,submissions:SubmittedSurfaces,
                                     occluders:()->List<MagnifiedWindow>,connection:DeskConnection,
                                     fixedPins:MutableMap<String,Long>,requestFocus:(FocusTarget)->Unit,
-                                    onAdd:()->Unit,onRemove:(String?)->Unit) {
+                                    onAdd:()->Unit,onRemove:(String?)->Unit,onReferenceReset:()->Unit,onReferenceGrid:(Int,Int)->Unit) {
     val toolbarWindow=toolbarUi.window
     val toolbarSource=info?.windows?.firstOrNull{it.id==toolbarWindow}
     val toolbarMagnifier=(toolbarUi.target as? ToolbarTarget.Magnifier)?.key
+    val reference=toolbarMagnifier=="reference"
     WorkspaceToolbarPanels(toolbarUi,workspace.layoutModeActive,density,pixelDensity,units,viewerPose,desktopRadius,
         owner={(toolbarMagnifier ?: (toolbarUi.target as? ToolbarTarget.Window)?.paneKey)
             ?.let(submissions::pane)?.geometry},occluders=occluders,
-        snap={toolbarSource?.let{source->info?.let{currentSnapCell(source,it)}}},
+        snap={if(reference && workspace.dragGridColumns>0 && workspace.dragGridRows>0)
+            SnapCell(workspace.dragGridColumns,workspace.dragGridRows,0,0)
+            else toolbarSource?.let{source->info?.let{currentSnapCell(source,it)}}},
+        reference=reference,
         pinned=toolbarMagnifier in fixedPins,lastMagnifier=workspace.fixedMagnifiers.size<=1,
         onAction={action->
-            if(action=="focus")toolbarFocusTarget(toolbarSource,info)?.let(requestFocus)
+            if(action=="reset-size")onReferenceReset()
+            else if(action=="reset-grid")onReferenceGrid(0,0)
+            else if(action=="focus")toolbarFocusTarget(toolbarSource,info)?.let(requestFocus)
             else toolbarWindow?.let{connection.windowAction(it,action)}
             toolbarUi.close()
         },onAdd=onAdd,
@@ -72,7 +78,8 @@ internal fun WorkspaceWindowToolbar(toolbarUi:WorkspaceToolbarUi,workspace:Works
             onRemove((toolbarUi.target as? ToolbarTarget.Magnifier)?.key)
             toolbarUi.close()
         },onSnap={range->
-            toolbarSnapMove(toolbarWindow,toolbarSource,info,range)?.let{connection.windowAction(it.id,"geometry",it)}
+            if(reference)onReferenceGrid(range.columns,range.rows)
+            else toolbarSnapMove(toolbarWindow,toolbarSource,info,range)?.let{connection.windowAction(it.id,"geometry",it)}
         })
 }
 
@@ -90,6 +97,7 @@ internal fun WorkspaceToolbarPanels(
     snap:()->SnapCell?,
     pinned:Boolean,
     lastMagnifier:Boolean,
+    reference:Boolean,
     onAction:(String)->Unit,
     onAdd:()->Unit,
     onPin:()->Unit,
@@ -117,7 +125,7 @@ internal fun WorkspaceToolbarPanels(
     if(toolbarStrip!=null){
         val unit=units()
         val cellW=toolbarStrip.cell;val gapW=toolbarStrip.gap
-        val magnifierBar=toolbarStrip.magnifier
+        val magnifierBar=toolbarStrip.magnifier && !reference
         val gapRatio=gapW/cellW
         val barW=WindowMenuLayout.toolbarWidth(magnifierBar,gapRatio)*cellW;val barH=toolbarStrip.height
         val barPose=toolbarStrip.pose
@@ -129,7 +137,7 @@ internal fun WorkspaceToolbarPanels(
             WindowToolbar(toolbarWindow,magnifierBar,currentSnap,toolbarUi.expanded,cell,gap,onHover={toolbarUi.hovered=it},onTooltip={hoveredToolbarTooltip=it},
                 onSnapHover={snapButtonHovered=it},onSnapToggle={toolbarUi.expanded=!toolbarUi.expanded},
                 onAction=onAction,onAdd=onAdd,pinned=pinned,onPin=onPin,
-                lastMagnifier=lastMagnifier,onRemove=onRemove)
+                lastMagnifier=lastMagnifier,onRemove=onRemove,reference=reference)
         }}
         if(toolbarUi.expanded){
             val gridW=WindowMenuLayout.gridWidth(gapRatio)*cellW;val gridH=WindowMenuLayout.gridHeight(gapRatio)*cellW
@@ -144,8 +152,8 @@ internal fun WorkspaceToolbarPanels(
             shownPanels+=grid
             val ratio=grid.width/gridW
             Subspace{SpatialPanel(modifier=placedPanel(grid.pose,grid.width,grid.height,density,pixelDensity),shape=square){
-                SnapGridMenu(toolbarWindow,currentSnap,cell*ratio,gap*ratio,
-                    onHover={toolbarUi.gridHovered=it},onDrag={toolbarUi.gridDragging=it}){range->
+                SnapGridMenu(if(reference)-1L else toolbarWindow,currentSnap,cell*ratio,gap*ratio,
+                    onHover={toolbarUi.gridHovered=it},onDrag={toolbarUi.gridDragging=it},wholeGrid=reference){range->
                     onSnap(range)
                     toolbarUi.expanded=false;toolbarUi.gridHovered=false
                 }

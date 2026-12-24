@@ -252,9 +252,12 @@ fun main() {
     near(point(tilted,l,scale),add(point(initial,l),rotateVector(align,dl[0]*gain,dl[1]*gain,dl[2]*gain)))
     near(point(tilted,r,scale),add(point(initial,r),rotateVector(align,dr[0]*gain,dr[1]*gain,dr[2]*gain)))
     // DEFAULT UP must release too; MOVE while raised cannot resurrect a grab.
+    // Native UP waits for the 120 ms two-hand pinch grace before the pair ends.
     tracking.pinched.clear()
     grab.onEvent(event("DEFAULT",InputEvent.Action.UP),tilted,PixelDensity(),tracking)
-    check(!grab.engaged); check(!grab.busy); check(grab.guide == null)
+    check(grab.engaged)
+    tracking.nowMs = 240
+    check(grab.advance(tracking,tilted) == null); check(!grab.engaged); check(!grab.busy); check(grab.guide == null)
     grab.onEvent(event("LEFT",InputEvent.Action.MOVE,l),initial,PixelDensity(),tracking)
     check(!grab.engaged)
     tracking.points["LEFT"] = startL; tracking.points["RIGHT"] = startR
@@ -273,7 +276,7 @@ fun main() {
     tracking.pinched.addAll(listOf("LEFT","RIGHT")); lock(grab); check(grab.engaged)
     // A physical release must end it even if UP was lost.
     tracking.nowMs = 221; tracking.pinched.remove("LEFT"); check(grab.advance(tracking,initial) == null)
-    tracking.nowMs = 261; check(grab.advance(tracking,initial) == null); check(!grab.engaged)
+    tracking.nowMs = 341; check(grab.advance(tracking,initial) == null); check(!grab.engaged)
     // Contacts too close or physical hands too close never enter the transform.
     val close = TwoHandState()
     tracking.nowMs = 300; tracking.pinched.addAll(listOf("LEFT","RIGHT"))
@@ -288,6 +291,9 @@ fun main() {
     val fresh = TwoHandState(); lock(fresh); check(fresh.engaged)
     tracking.pinched.remove("LEFT")
     fresh.onEvent(event("LEFT",InputEvent.Action.UP),initial,PixelDensity(),tracking)
+    check(fresh.engaged)
+    tracking.nowMs += 120
+    check(fresh.advance(tracking,initial) == null); check(!fresh.engaged)
     fresh.onEvent(event("LEFT",InputEvent.Action.DOWN,l),initial,PixelDensity(),tracking)
     check(!fresh.engaged)
     tracking.pinched.remove("RIGHT")
@@ -382,7 +388,9 @@ fun main() {
     near(planarGrab.guide!!.contacts[1],point(initial,curvedR))
     tracking.pinched.remove("LEFT")
     planarGrab.onEvent(event("LEFT",InputEvent.Action.UP),initial,PixelDensity(),tracking,curved,planarInput=true)
-    check(!planarGrab.engaged && planarGrab.guide == null)
+    check(planarGrab.engaged)
+    tracking.nowMs += 120
+    check(planarGrab.advance(tracking,initial) == null); check(!planarGrab.engaged && planarGrab.guide == null)
     tracking.pinched.remove("RIGHT")
     planarGrab.onEvent(event("RIGHT",InputEvent.Action.UP),initial,PixelDensity(),tracking,curved,planarInput=true)
     tracking.pinched.addAll(listOf("LEFT","RIGHT"))

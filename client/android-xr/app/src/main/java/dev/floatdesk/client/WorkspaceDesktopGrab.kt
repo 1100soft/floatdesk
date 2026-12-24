@@ -3,6 +3,7 @@ package dev.floatdesk.client
 import dev.floatdesk.client.workspace.WorkspaceFile
 import dev.floatdesk.client.workspace.WorkspaceStore
 import dev.floatdesk.client.workspace.monitorPlaced
+import dev.floatdesk.client.workspace.workspaceSeat
 
 internal fun advanceDesktopGrabs(enabled:Boolean,grabs:Map<Int,TwoHandManipulation>,tracking:GrabTracking,
                                  store:WorkspaceStore,workspace:()->WorkspaceFile,onWorkspace:(WorkspaceFile)->Unit,
@@ -11,7 +12,7 @@ internal fun advanceDesktopGrabs(enabled:Boolean,grabs:Map<Int,TwoHandManipulati
     for((index,grab) in grabs){
         val file=workspace()
         val placement=file.monitorAt(index) ?: continue
-        val frame=TwoHandTargetFrame("desktop:$index",placement,null)
+        val frame=TwoHandTargetFrame("desktop:$index",placement,null,file.workspaceSeat(tracking.unitsPerMeter))
         val update=grab.advance(frame,tracking)
         update.placement?.let{
             onWorkspace(file.monitorPlaced(index,committedTwoHandPlacement(it),store,false))
@@ -55,7 +56,7 @@ internal fun acquireDesktopGrab(enabled:Boolean,workspace:WorkspaceFile,grabs:Ma
     val grab=grabs[pairLeft.monitor] ?: return
     if(grab.engaged)return
     val mesh=meshes[pairLeft.monitor]
-    val frame=TwoHandTargetFrame("desktop:${pairLeft.monitor}",placement,mesh)
+    val frame=TwoHandTargetFrame("desktop:${pairLeft.monitor}",placement,mesh,workspace.workspaceSeat(tracking.unitsPerMeter))
     val contacts=listOf("LEFT" to pairLeft,"RIGHT" to pairRight).map{(side,hit)->
         TwoHandContact(frame.key,side,pointerSurfacePoint(hit,placement.physicalWidthM,placement.physicalHeightM,mesh))
     }

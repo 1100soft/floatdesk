@@ -51,6 +51,7 @@ import dev.floatdesk.client.workspace.resetDesktopForViewer
 import dev.floatdesk.client.workspace.restoreDesktopFraming
 import dev.floatdesk.client.workspace.withoutDesktopFocus
 import dev.floatdesk.client.workspace.rebaseSupportingPlacement
+import dev.floatdesk.client.workspace.workspaceSeat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.awaitCancellation
@@ -763,7 +764,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,activityResumed
             guideRenderer?.let { renderer ->
                 runCatching {
                     val guides=grabs.mapNotNull { (index,grab) -> workspace.monitorAt(index)?.let {
-                        grab.displayGuide(TwoHandTargetFrame("desktop:$index",it,pointerControl.meshes[index]))
+                        grab.displayGuide(TwoHandTargetFrame("desktop:$index",it,pointerControl.meshes[index],workspace.workspaceSeat(handTracking.unitsPerMeter)))
                     } ?: previews[index] } + handTracking.paneGuides.values
                     renderer.update(root,guides,handTracking.desktopSphereRadius,connection::tryAuxiliarySurfaceUpdate,
                         connection::tryAuxiliaryModelUpdate)
@@ -917,7 +918,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,activityResumed
                 saveInitialPlacement={record->workspace=workspace.copy(referencePlacement=record);store.save(workspace)},
                 onPlacement={next,changed,unit->
                     referencePane=next
-                    if(changed && "reference" in fixedEditing)
+                    if(changed)
                         workspace=workspace.copy(referencePlacement=saveFixedMagnifier("reference",next,layoutBasis,unit))
                 },
                 onMoving={moving->
@@ -934,7 +935,7 @@ internal fun FloatdeskApp(store: WorkspaceStore, dumpFile: File?,activityResumed
                 onReady={windowSelection.magnifierReady=true},
                 onPlacement={id,next,manipulated->
                     fixedRuntime[id]=next
-                    if(manipulated && id in fixedEditing){
+                    if(manipulated){
                         val saved=saveFixedMagnifier(id,next,layoutBasis,handTracking.unitsPerMeter)
                         workspace=workspace.copy(fixedMagnifiers=workspace.fixedMagnifiers.map{if(it.id==id)saved else it})
                     }

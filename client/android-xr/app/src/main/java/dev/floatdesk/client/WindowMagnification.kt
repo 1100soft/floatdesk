@@ -96,10 +96,11 @@ internal fun oneHandLayerPosition(position:FloatArray,viewer:Pose,depthM:Float,u
     return FloatArray(3){viewer.position[it]+ray[it]*(depthM*units/range)}
 }
 
-internal fun angularMagnifierPlacement(window:MagnifiedWindow,viewer:Pose,units:Float,position:FloatArray,updateMesh:Boolean=true):MagnifiedWindow {
-    val depth=window.nominalLayerDistanceM ?: window.layerDistanceM
-    val atLayer=oneHandLayerPosition(position,viewer,depth,units)
-    val rotation=facingMagnifierRotation(atLayer,viewer,window.desktopRotation ?: window.pose.rotation)
+internal fun angularMagnifierPlacement(window:MagnifiedWindow,viewer:Pose,units:Float,position:FloatArray,
+                                       updateMesh:Boolean=true,origin:Pose=viewer):MagnifiedWindow {
+    val depth=distance(window.pose.position,origin.position)/units.coerceAtLeast(.0001f)
+    val atLayer=oneHandLayerPosition(position,origin,depth,units)
+    val rotation=facingMagnifierRotation(atLayer,origin,window.desktopRotation ?: origin.rotation)
     val next=window.copy(pose=Pose(atLayer,rotation),requestedPosition=atLayer,layerDistanceM=depth)
     return if(window.fixed || window.freePose)magnifierFrame(next,window,viewer,units,updateMesh)
         else magnifierGeometry(next,viewer,units,atLayer,updateMesh)

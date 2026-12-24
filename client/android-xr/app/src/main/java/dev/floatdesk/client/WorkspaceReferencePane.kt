@@ -13,6 +13,7 @@ import dev.floatdesk.client.workspace.FixedMagnifierPlacement
 import dev.floatdesk.client.workspace.MonitorPlacement
 import dev.floatdesk.client.workspace.Pose
 import dev.floatdesk.client.workspace.WorkspaceFile
+import dev.floatdesk.client.workspace.workspaceSeat
 import java.util.concurrent.atomic.AtomicReference
 
 @Composable
@@ -58,5 +59,5 @@ internal fun WorkspaceReferencePane(
         onPlacement={next,changed->onPlacement(next,changed,unit)},onMoving=onMoving,onPointerHover=onPointerHover,topologyKey="reference",showFrame=false,
         allowManipulation=workspace.layoutModeActive,freeManipulation=workspace.layoutModeActive,
         desktopMirror=true,projectionMode=workspace.sphericalWarp,mirrorOverlay=ink,
-        placementRevision=placementRevision)
+        placementOrigin=workspace.workspaceSeat(unit),placementRevision=placementRevision)
 }

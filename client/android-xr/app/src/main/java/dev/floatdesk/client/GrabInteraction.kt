@@ -58,6 +58,8 @@ internal class TwoHandState {
     private var previousRight: FloatArray? = null
     private var lastAcquisitionState: String? = null
     private var lastAdvanceTraceAt=0L
+    private var lastPairReject:String?=null
+    private var lastPairRejectAt=0L
 
     fun traceAcquisition(monitor:Int,now:Long,state:String,details:String) {
         if(lastAcquisitionState==state)return
@@ -172,10 +174,19 @@ internal class TwoHandState {
             val handSpan=distance(tracking.points.getValue("LEFT"),tracking.points.getValue("RIGHT"))
             val separated=grabContactsSeparated(current,leftLocal,rightLocal,tracking,mesh)
             val reason=if(!separated)"visual-contact-separation" else "hand-span-too-small"
-            Log.i("FloatdeskGrab","pair rejected reason=$reason sampleAt=${tracking.nowMs} handSpanMm=${handSpan/tracking.unitsPerMeter*1000} " +
-                "localSpanMm=${distance(leftLocal,rightLocal)*1000} separated=$separated")
-            cancel("pair-ineligible-$reason");return null
+            if(lastPairReject!=reason || tracking.nowMs-lastPairRejectAt>=500L){
+                lastPairReject=reason;lastPairRejectAt=tracking.nowMs
+                Log.i("FloatdeskGrab","pair rejected reason=$reason sampleAt=${tracking.nowMs} handSpanMm=${handSpan/tracking.unitsPerMeter*1000} " +
+                    "localSpanMm=${distance(leftLocal,rightLocal)*1000} separated=$separated retry=held-pinch")
+            }
+            // A poor first pair sample is retryable while the same pinches remain
+            // held. Requiring a full open/reclose cycle made the preview appear stalled.
+            hands.clear();engaged=false;base=null;guide=null;frozenMesh=null;last=null
+            needsRelease=false;released.clear();openSince=null
+            return null
         }
+        val acquisitionWaitMs=(tracking.nowMs-began).coerceAtLeast(0L)
+        lastPairReject=null
         startLeft = left.copyOf(); startRight = right.copyOf()
         filteredLeft=startLeft;filteredRight=startRight;filteredAt=tracking.nowMs
         worldLeft = mapping.left;worldRight = mapping.right
@@ -184,7 +195,7 @@ internal class TwoHandState {
         base = current; last = current; engaged = true
         began = tracking.nowMs; lastSeen = tracking.nowMs; openSince = null
         publishGuide(current, tracking)
-        Log.i("FloatdeskGrab", "pair locked sampleAt=${tracking.nowMs} sides=${hands.keys.sorted()} gain=$gain " +
+        Log.i("FloatdeskGrab", "pair locked sampleAt=${tracking.nowMs} waitMs=$acquisitionWaitMs sides=${hands.keys.sorted()} gain=$gain " +
             "handSpanMm=${distance(left,right)/tracking.unitsPerMeter*1000} localSpanMm=${distance(leftLocal,rightLocal)*1000}")
         return null
     }

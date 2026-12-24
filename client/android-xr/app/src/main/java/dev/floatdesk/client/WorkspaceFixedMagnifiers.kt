@@ -11,6 +11,7 @@ import dev.floatdesk.client.net.DesktopWindow
 import dev.floatdesk.client.workspace.MonitorPlacement
 import dev.floatdesk.client.workspace.Pose
 import dev.floatdesk.client.workspace.WorkspaceFile
+import dev.floatdesk.client.workspace.workspaceSeat
 import java.util.concurrent.atomic.AtomicReference
 
 @Composable
@@ -63,7 +64,7 @@ internal fun WorkspaceFixedMagnifiers(
             onMoving={onMoving(id,it)},onPointerHover={hands,gaze->onPointerHover(id,hands,gaze)},
             allowManipulation=workspace().layoutModeActive,freeManipulation=workspace().layoutModeActive,
             topologyKey=id,projectionMode=workspace().sphericalWarp,retainLastFrame=true,
-            savedPaneSize=record.widthM to record.heightM,placementRevision=placementRevision)
+            savedPaneSize=record.widthM to record.heightM,placementOrigin=workspace().workspaceSeat(tracking.unitsPerMeter),placementRevision=placementRevision)
     }
     return rendered
 }

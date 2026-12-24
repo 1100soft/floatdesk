@@ -368,8 +368,10 @@ internal fun DeskContent(
                         } else if(head!=null) {
                             angularDrag.moveHand(head,hand)?.let { position ->
                                 val existing=latest.value.monitorAt(index) ?: return@let
-                                val atLayer=oneHandLayerPosition(position,head,ViewLayers.DesktopDistanceM,handTracking.unitsPerMeter)
-                                val next=existing.copy(pose=Pose(atLayer,facingMagnifierRotation(atLayer,head,file.layoutOrigin?.rotation ?: head.rotation)),viewCenterU=.5f,viewCenterV=.5f)
+                                val origin=file.workspaceSeat(handTracking.unitsPerMeter) ?: head
+                                val depth=distance(existing.pose.position,origin.position)/handTracking.unitsPerMeter.coerceAtLeast(.0001f)
+                                val atLayer=oneHandLayerPosition(position,origin,depth,handTracking.unitsPerMeter)
+                                val next=existing.copy(pose=Pose(atLayer,facingMagnifierRotation(atLayer,origin,file.layoutOrigin?.rotation ?: origin.rotation)),viewCenterU=.5f,viewCenterV=.5f)
                                 onWorkspace(latest.value.monitorPlaced(index,next,store,false))
                             }
                         }
@@ -477,7 +479,7 @@ internal fun DeskContent(
                         // The native listener supplies a surface-validated local contact from the
                         // raw perception-space hit; do not localize it again through ActivitySpace.
                         val next = hands.onEvent(
-                            TwoHandTargetFrame("desktop:$index",existing,warp.mesh),event,pixelDensity,handTracking,
+                            TwoHandTargetFrame("desktop:$index",existing,warp.mesh,file.workspaceSeat(handTracking.unitsPerMeter)),event,pixelDensity,handTracking,
                         ).placement
                         if (hands.blocksNative) nativeResize = false
                         if(hands.engaged){

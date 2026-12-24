@@ -50,6 +50,8 @@ internal class CurvedMonitorInput(private val onDetach:()->Unit) {
     fun detach()=onDetach()
 }
 internal class TwoHandState { val busy=false;fun cancel() {} }
+internal class TwoHandManipulation { val busy=false;fun cancel() {} }
+internal class RetainedPaneFrame
 internal class PaneCornerResize { fun cancel() {};fun close() {} }
 internal class MagnifierRayDrag { fun clear() {} }
 internal class RetainedSurfaceShapes(maxEntries:Int,maxBytes:Long) { fun retain(shape:SurfaceEntity.Shape) {} }
@@ -198,15 +200,15 @@ fun main(){
         submissionBudget.trySubmit(submissionNow,32L,0L,operation)
     },{submissionNow})
     val created=mutableListOf<String>()
-    check(submission.trySubmit(NativeTag("axes"),"near"){created+="near"})
-    check(!submission.trySubmit(NativeTag("guides"),"origin"){created+="origin"})
+    check(submission.trySubmit(NativeTag("axes"),"near",{created+="near"}))
+    check(!submission.trySubmit(NativeTag("guides"),"origin",{created+="origin"}))
     check(created==listOf("near"))
     submissionNow+=VideoSurfaceTransactions.SettleMs
-    check(submission.trySubmit(NativeTag("guides"),"origin"){created+="origin"})
+    check(submission.trySubmit(NativeTag("guides"),"origin",{created+="origin"}))
     check(created==listOf("near","origin"))
     val retryQueue=VideoSurfaceTransactions()
     val retry=NativeSurfaceSubmission(retryQueue,{false},{2000L})
-    check(!retry.trySubmit(NativeTag("guides"),"collider"){error("Rejected native update ran")})
+    check(!retry.trySubmit(NativeTag("guides"),"collider",{error("Rejected native update ran")}))
     check(retryQueue.isIdle(2000L))
     println("Passed: native surface lifecycle refuses out-of-order allocation, attachment, presentation and retirement, and retires producer and input before geometry")
     println("Passed: auxiliary layout surfaces share the native mesh gate and 300 ms transaction settle interval")

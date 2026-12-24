@@ -67,17 +67,24 @@ internal class MagnifierResources(
     val inputEntity:Entity? get()=curvedInput?.entity ?: entity
 
     fun updateRetainedCollider(retainedAperture:Boolean,mesh:MonitorMesh,width:Float,height:Float) {
-        if(retainedAperture)curvedInput?.updateGeometry(mesh,width,height)
+        if(retainedAperture){
+            val input=curvedInput ?: return
+            NativeJournal.record(tag(),"collider-geometry","target=collider width=$width height=$height mesh=${System.identityHashCode(mesh)}")
+            input.updateGeometry(mesh,width,height)
+        }
     }
 
     var mesh:MonitorMesh?=null;var listener:((InputEvent)->Unit)?=null
     var authoredSize:Pair<Int,Int>?=null
     var baseGeometry:MagnifiedWindow?=null
+    var retainedFrame:RetainedPaneFrame?=null
     var rendered:MagnifiedWindow?=null;var pending:MagnifiedWindow?=null
-    var presentationScale=1f;var presentedSphere:MonitorMesh?=null
-    val free=TwoHandState();val freeContacts=mutableMapOf<String,FloatArray>()
+    var freeTracePresentationAt=0L
+    var presentationScale=1f;var presentationSizeScale=1f;var presentedSphere:MonitorMesh?=null
+    val free=TwoHandManipulation();val freeContacts=mutableMapOf<String,Pair<Float,Float>>()
+    var freeTraceReadiness:String?=null
     val corners=PaneCornerResize();var resizing=false;var resizeFactor=1f;var resizeStart:MagnifiedWindow?=null
-    val drag=MagnifierRayDrag();var dragSide:String?=null;var dragHandSide:String?=null;var moving=false;var dragged=false;var oneHandPlaced=false
+    val drag=MagnifierRayDrag();var dragSide:String?=null;var dragHandSide:String?=null;var moving=false;var dragged=false;var freePlaced=false
     var moveContact:Pair<Float,Float>?=null
     var moveStarted=0L
     val hovering=mutableSetOf<String>()
@@ -89,7 +96,7 @@ internal class MagnifierResources(
     fun applyPlacementRevision(revision:Int){
         if(revision==appliedPlacementRevision)return
         appliedPlacementRevision=revision
-        oneHandPlaced=false
+        freePlaced=false
         pending=null
     }
     fun clearInteraction(){
@@ -130,6 +137,7 @@ internal class MagnifierResources(
         flatInput=null
         listener=null
         rendered=null
+        retainedFrame=null
         baseGeometry=null
         mesh=null
         hasFrame=false

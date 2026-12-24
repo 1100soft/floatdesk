@@ -42,7 +42,7 @@ fun main() {
     for (regionId in listOf(null, 42L)) {
         for (accepted in listOf(false, true)) {
             val events = mutableListOf<String>()
-            revealPaneFirstFrame(regionId, { events += "present"; accepted }, { events += "defer" }) {
+            revealPaneFirstFrame(regionId, false, { events += "present"; accepted }, { events += "defer" }) {
                 events += "reveal"
             }
             val expected = when {
@@ -53,6 +53,11 @@ fun main() {
             check(events == expected)
         }
     }
+    val detachedEvents=mutableListOf<String>()
+    revealPaneFirstFrame(null,true,{detachedEvents+="present";true},{detachedEvents+="defer"}) {
+        detachedEvents+="reveal"
+    }
+    check(detachedEvents==listOf("present","defer","reveal"))
     val (width,height)=companionApertureSize(.4f,.8f,.5f)
     check(width==.8f && height==1.6f)
     check(width*.5f==.4f && height*.5f==.8f)

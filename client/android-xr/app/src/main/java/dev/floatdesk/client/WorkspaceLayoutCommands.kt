@@ -59,6 +59,11 @@ internal fun executeLayoutCommand(action:PalmAction,workspace:WorkspaceFile,busy
                     val old=before[next.id]
                     Log.i("FloatdeskLayout","op=reset_magnifier pane=${next.id} before=${old?.widthM}x${old?.heightM} after=${next.widthM}x${next.heightM} revision=${revision+1}")
                 }
+                val beforePanels=workspace.systemPanels.associateBy{it.id}
+                reset.systemPanels.forEach{next->
+                    val old=beforePanels[next.id]
+                    Log.i("FloatdeskLayout","op=reset_panel pane=${next.id} before=${old?.widthM}x${old?.heightM} after=${next.widthM}x${next.heightM} revision=${revision+1}")
+                }
                 onAdjusted(reset,"reset support",true)
             }
         }

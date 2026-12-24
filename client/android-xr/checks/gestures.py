@@ -25,8 +25,8 @@ private data class VideoCutout(val planes: List<List<Float>>)
 private class MagnifiedWindow
 private class PixelDensity { fun convertPixelsToMeters(x: Float) = x / 1000f }
 private class InputEvent { enum class Action { DOWN, MOVE, UP, CANCEL }; enum class Source { HANDS, GAZE_AND_GESTURE } }
-private data class SpatialInputEvent(val pointerType: String, val action: InputEvent.Action, val hitPosition: Vector3?, val source: InputEvent.Source = InputEvent.Source.HANDS)
-private object Log { fun i(tag: String, message: String) {} }
+private data class SpatialInputEvent(val pointerType: String, val action: InputEvent.Action, val hitPosition: Vector3?, val source: InputEvent.Source = InputEvent.Source.HANDS, val timestamp:Long=0L)
+private object Log { val entries=mutableListOf<String>();fun i(tag: String, message: String) {entries.add("$tag $message")} }
 '''
 stub += kotlin_body('GrabGuide.kt')
 mesh_source = (Path(__file__).parents[1] / 'app/src/main/java/dev/floatdesk/client/MonitorMesh.kt').read_text().split('\n', 1)[1]
@@ -73,13 +73,38 @@ fun main() {
     check(customized.itemAt(PalmPage.MAIN,label.point.x/edited.widthM,(label.point.y+.8f*PalmMenuLayout.cellM)/edited.heightM)!=PalmDragItem.Label(label.point))
     val l = floatArrayOf(-0.21f,0.06f,0f); val r = floatArrayOf(0.19f,-0.04f,0f)
     val initial = MonitorPlacement(Pose(floatArrayOf(0.4f,0.2f,-1.3f), normalize4(floatArrayOf(0.2f,0.3f,0.1f,0.9f))))
-    fun event(side: String, action: InputEvent.Action, hit: FloatArray? = null) = SpatialInputEvent(side,action,hit?.let{Vector3(it[0]*1000,it[1]*1000,0f)})
+    fun event(side: String, action: InputEvent.Action, hit: FloatArray? = null,timestamp:Long=0L) = SpatialInputEvent(side,action,hit?.let{Vector3(it[0]*1000,it[1]*1000,0f)},timestamp=timestamp)
     val tracking = GrabTracking().apply {
         points["HEAD"] = floatArrayOf(0f,0f,0f)
         points["LEFT"] = floatArrayOf(-0.1f,0f,-0.4f)
         points["RIGHT"] = floatArrayOf(0.1f,0f,-0.4f)
         pinched.addAll(listOf("LEFT","RIGHT"))
     }
+    Log.entries.clear()
+    val missedDown=TwoHandState()
+    val unconfirmed=GrabTracking().apply {
+        points["LEFT"]=floatArrayOf(-.1f,0f,-.4f);points["RIGHT"]=floatArrayOf(.1f,0f,-.4f)
+        pinched.add("RIGHT");nowMs=9
+    }
+    missedDown.onEvent(event("LEFT",InputEvent.Action.DOWN,l,timestamp=1234L),initial,PixelDensity(),unconfirmed)
+    check(Log.entries.any{it.contains("native down rejected reason=pinch-not-confirmed") && it.contains("eventTime=1234") && it.contains("sampleAt=9")})
+    Log.entries.clear()
+    val tracedGrab=TwoHandState()
+    tracedGrab.traceAcquisition(0,10L,"ready=true","leftHoverAgeMs=3")
+    tracedGrab.traceAcquisition(0,11L,"ready=true","leftHoverAgeMs=4")
+    check(Log.entries.size==1 && Log.entries.single().contains("leftHoverAgeMs=3"))
+    val timeoutTracking=GrabTracking().apply {
+        points["HEAD"]=floatArrayOf(0f,0f,0f)
+        points["LEFT"]=floatArrayOf(-.1f,0f,-.4f);points["RIGHT"]=floatArrayOf(.1f,0f,-.4f)
+        pinched.addAll(listOf("LEFT","RIGHT"));nowMs=10
+    }
+    val timeoutGrab=TwoHandState()
+    timeoutGrab.acquire("LEFT",l,initial,timeoutTracking,null)
+    timeoutGrab.acquire("RIGHT",r,initial,timeoutTracking,null)
+    check(timeoutGrab.engaged)
+    timeoutTracking.points.remove("RIGHT");timeoutTracking.nowMs=130
+    timeoutGrab.advance(timeoutTracking,initial)
+    check(Log.entries.any{it.contains("pair cancelled reason=tracking-sample-timeout") && it.contains("heldSides=LEFT,RIGHT")})
     val startL = tracking.points.getValue("LEFT").copyOf(); val startR = tracking.points.getValue("RIGHT").copyOf()
     fun guides(grab: TwoHandState, monitor: MonitorPlacement) {
         val guide = grab.guide ?: error("Missing active guide")
@@ -227,9 +252,12 @@ fun main() {
     near(point(tilted,l,scale),add(point(initial,l),rotateVector(align,dl[0]*gain,dl[1]*gain,dl[2]*gain)))
     near(point(tilted,r,scale),add(point(initial,r),rotateVector(align,dr[0]*gain,dr[1]*gain,dr[2]*gain)))
     // DEFAULT UP must release too; MOVE while raised cannot resurrect a grab.
+    // Native UP waits for the 120 ms two-hand pinch grace before the pair ends.
     tracking.pinched.clear()
     grab.onEvent(event("DEFAULT",InputEvent.Action.UP),tilted,PixelDensity(),tracking)
-    check(!grab.engaged); check(!grab.busy); check(grab.guide == null)
+    check(grab.engaged)
+    tracking.nowMs = 240
+    check(grab.advance(tracking,tilted) == null); check(!grab.engaged); check(!grab.busy); check(grab.guide == null)
     grab.onEvent(event("LEFT",InputEvent.Action.MOVE,l),initial,PixelDensity(),tracking)
     check(!grab.engaged)
     tracking.points["LEFT"] = startL; tracking.points["RIGHT"] = startR
@@ -248,7 +276,7 @@ fun main() {
     tracking.pinched.addAll(listOf("LEFT","RIGHT")); lock(grab); check(grab.engaged)
     // A physical release must end it even if UP was lost.
     tracking.nowMs = 221; tracking.pinched.remove("LEFT"); check(grab.advance(tracking,initial) == null)
-    tracking.nowMs = 261; check(grab.advance(tracking,initial) == null); check(!grab.engaged)
+    tracking.nowMs = 341; check(grab.advance(tracking,initial) == null); check(!grab.engaged)
     // Contacts too close or physical hands too close never enter the transform.
     val close = TwoHandState()
     tracking.nowMs = 300; tracking.pinched.addAll(listOf("LEFT","RIGHT"))
@@ -263,6 +291,9 @@ fun main() {
     val fresh = TwoHandState(); lock(fresh); check(fresh.engaged)
     tracking.pinched.remove("LEFT")
     fresh.onEvent(event("LEFT",InputEvent.Action.UP),initial,PixelDensity(),tracking)
+    check(fresh.engaged)
+    tracking.nowMs += 120
+    check(fresh.advance(tracking,initial) == null); check(!fresh.engaged)
     fresh.onEvent(event("LEFT",InputEvent.Action.DOWN,l),initial,PixelDensity(),tracking)
     check(!fresh.engaged)
     tracking.pinched.remove("RIGHT")
@@ -357,7 +388,9 @@ fun main() {
     near(planarGrab.guide!!.contacts[1],point(initial,curvedR))
     tracking.pinched.remove("LEFT")
     planarGrab.onEvent(event("LEFT",InputEvent.Action.UP),initial,PixelDensity(),tracking,curved,planarInput=true)
-    check(!planarGrab.engaged && planarGrab.guide == null)
+    check(planarGrab.engaged)
+    tracking.nowMs += 120
+    check(planarGrab.advance(tracking,initial) == null); check(!planarGrab.engaged && planarGrab.guide == null)
     tracking.pinched.remove("RIGHT")
     planarGrab.onEvent(event("RIGHT",InputEvent.Action.UP),initial,PixelDensity(),tracking,curved,planarInput=true)
     tracking.pinched.addAll(listOf("LEFT","RIGHT"))

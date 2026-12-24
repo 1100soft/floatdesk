@@ -46,14 +46,16 @@ internal class WorldLayoutAxes(private val session:Session):AutoCloseable{
         return Surface(entity,NativeNodeState(entity),inputTransparent)
     }
 
-    fun update(parent:Entity,guide:LayoutOriginGuide?){
+    fun update(parent:Entity,guide:LayoutOriginGuide?,submitSurface:(NativeTag,String,()->Unit)->Boolean){
         planes.forEach{(mode,items)->if(mode!=guide?.spherical)items.forEach{it.state.enabled(false)}}
         if(guide==null){connector?.state?.enabled(false);return}
         val now=android.os.SystemClock.uptimeMillis()
         val axes=planes.getOrPut(guide.spherical){mutableListOf()}
         if(axes.size<2 && now>=nextAllocation){
-            axes.add(surface(worldAxisGeometry(guide.spherical),if(axes.isEmpty())cyan else violet))
-            nextAllocation=now+90L
+            val layer=axes.size
+            if(submitSurface(NativeTag("axes",curved=guide.spherical),"axis:$layer"){
+                axes.add(surface(worldAxisGeometry(guide.spherical),if(layer==0)cyan else violet))
+            })nextAllocation=now+90L
         }
         val q=guide.rotation
         val rotation=Quaternion(q[0],q[1],q[2],q[3])
@@ -74,10 +76,14 @@ internal class WorldLayoutAxes(private val session:Session):AutoCloseable{
         val length=delta.length
         if(length<=guide.gripRadius*2f){connector?.state?.enabled(false);return}
         if(connector==null && (axes.size<2 || now<nextAllocation))return
-        val beam=connector ?: surface(VideoGeometry(
-            floatArrayOf(0f,-.5f,0f,0f,.5f,0f,1f,-.5f,0f,1f,.5f,0f),
-            floatArrayOf(0f,0f,0f,1f,1f,0f,1f,1f),
-            intArrayOf(0,1,2,1,3,2,0,2,1,1,2,3))).also{connector=it}
+        if(connector==null){
+            val geometry=VideoGeometry(
+                floatArrayOf(0f,-.5f,0f,0f,.5f,0f,1f,-.5f,0f,1f,.5f,0f),
+                floatArrayOf(0f,0f,0f,1f,1f,0f,1f,1f),
+                intArrayOf(0,1,2,1,3,2,0,2,1,1,2,3))
+            submitSurface(NativeTag("axes",curved=guide.spherical),"connector") {connector=surface(geometry)}
+        }
+        val beam=connector ?: return
         if(!beam.inputTransparent)return
         val direction=delta.toNormalized()
         beam.state.apply{

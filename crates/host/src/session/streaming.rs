@@ -356,6 +356,10 @@ pub(super) fn monitor_thread(
                     thread::sleep(Duration::from_millis(2));
                     continue;
                 };
+                shared.last_capture_ns[rect.index as usize]
+                    .store(frame.monotonic_ns, Ordering::Relaxed);
+                shared.last_capture_generation[rect.index as usize]
+                    .store(frame.damage_generation, Ordering::Relaxed);
                 last_capture = Some(Instant::now());
                 pending_tail = !tail;
                 if let Ok(cursor) = shared.cursor.lock() {

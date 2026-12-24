@@ -54,7 +54,7 @@ internal fun resolveWorkspaceMouseAim(aim:HandMouseAim,enabled:Boolean,held:Bool
     fun mouseWorldContact(side:String,target:PointerTarget):FloatArray? {
         val surface=mouseSurface(target) ?: return null
         surface.window?.let{window->
-            val uv=magnifierHands[side] ?: return null
+            val uv=target.paneUv ?: return null
             return magnifierCursorPoint(window,uv.first,uv.second)
         }
         val local=pointerSurfacePoint(target,surface.width,surface.height,surface.mesh)

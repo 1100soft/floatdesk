@@ -10,6 +10,8 @@ import androidx.xr.compose.subspace.layout.SpatialInputEvent
 import dev.floatdesk.client.workspace.MonitorPlacement
 import dev.floatdesk.client.workspace.Pose
 
+private const val TWO_HAND_PINCH_RELEASE_GRACE_MS = 120L
+
 internal class GrabTracking {
     val points = mutableMapOf<String, FloatArray>()
     val pinched = mutableSetOf<String>()
@@ -54,11 +56,27 @@ internal class TwoHandState {
     private var openSince: Long? = null
     private var previousLeft: FloatArray? = null
     private var previousRight: FloatArray? = null
+    private var lastAcquisitionState: String? = null
+    private var lastAdvanceTraceAt=0L
+    private var lastPairReject:String?=null
+    private var lastPairRejectAt=0L
 
-    fun cancel() {
+    fun traceAcquisition(monitor:Int,now:Long,state:String,details:String) {
+        if(lastAcquisitionState==state)return
+        lastAcquisitionState=state
+        Log.i("FloatdeskGrab","pair readiness monitor=$monitor sampleAt=$now $state $details")
+    }
+
+    fun cancel(reason:String="external") {
+        if(busy)Log.i("FloatdeskGrab","pair cancelled reason=$reason engaged=$engaged hands=${hands.keys.sorted()} " +
+            "sampleAt=$lastSeen heldSides=${heldSideSummary()} rearm=$needsRelease")
         hands.clear(); engaged = false; base = null; guide = null; frozenMesh = null
         needsRelease = true; released.clear(); openSince = null
     }
+
+    fun lastPlacement():MonitorPlacement?=last
+
+    private fun heldSideSummary()=listOf("LEFT","RIGHT").filter{it in hands}.joinToString(",")
 
     private fun rearm(tracking: GrabTracking) {
         if(!needsRelease)return
@@ -73,25 +91,61 @@ internal class TwoHandState {
         // Some runtimes end a two-hand sequence with DEFAULT, not LEFT/RIGHT.
         if (event.action == InputEvent.Action.UP || event.action == InputEvent.Action.CANCEL) {
             // Native surface rebuilds and SDK pinch thresholds are not physical releases.
-            if(!busy || listOf("LEFT","RIGHT").all {it in tracking.pinched}) return null
+            if(!busy)return null
+            if(listOf("LEFT","RIGHT").all {it in tracking.pinched}) {
+                Log.i("FloatdeskGrab","native release ignored reason=pinches-still-closed action=${event.action} " +
+                    "side=$side eventTime=${event.timestamp} sampleAt=${tracking.nowMs} engaged=$engaged")
+                return null
+            }
+            if(event.action==InputEvent.Action.UP && engaged) {
+                if(openSince==null)openSince=tracking.nowMs
+                Log.i("FloatdeskGrab","native release deferred reason=two-hand-pinch-grace side=$side " +
+                    "eventTime=${event.timestamp} sampleAt=${tracking.nowMs} graceMs=$TWO_HAND_PINCH_RELEASE_GRACE_MS")
+                return null
+            }
             val result = if (engaged) last else null
-            if (!needsRelease) cancel()
+            if (!needsRelease) cancel("native-${event.action.toString().lowercase()}")
             else { hands.clear(); engaged = false; base = null; guide = null; frozenMesh = null }
             if (side == "LEFT" || side == "RIGHT") released.add(side)
             else released.addAll(listOf("LEFT", "RIGHT"))
             if (released.size == 2) needsRelease = false
+            Log.i("FloatdeskGrab","native release action=${event.action} side=$side eventTime=${event.timestamp} " +
+                "sampleAt=${tracking.nowMs} engagedBefore=${result!=null} result=${result!=null} rearm=$needsRelease")
             return result
         }
         if (event.action != InputEvent.Action.DOWN || side !in listOf("LEFT", "RIGHT")) return null
         rearm(tracking)
-        if (needsRelease || engaged || tracking.points[side] == null || side !in tracking.pinched) return null
+        val reject=when {
+            needsRelease -> "awaiting-open-rearm"
+            engaged -> "already-engaged"
+            tracking.points[side] == null -> "missing-tracked-point"
+            side !in tracking.pinched -> "pinch-not-confirmed"
+            else -> null
+        }
+        if(reject!=null) {
+            Log.i("FloatdeskGrab","native down rejected reason=$reject side=$side eventTime=${event.timestamp} " +
+                "sampleAt=${tracking.nowMs} pinch=${side in tracking.pinched} tracked=${side in tracking.points}")
+            return null
+        }
         // Only fresh DOWN hits select pixels. MOVE can never turn a rejected/pending pair into a grab.
-        val hit = selectedHit ?: event.hitPosition?.let { eventMeters(it, density) } ?: return null
-        val flat = if (mesh != null && !planarInput) mesh.unproject(hit) ?: return null else hit
+        val hit = selectedHit ?: event.hitPosition?.let { eventMeters(it, density) } ?: run {
+            Log.i("FloatdeskGrab","native down rejected reason=missing-hit side=$side eventTime=${event.timestamp} sampleAt=${tracking.nowMs}")
+            return null
+        }
+        val flat = if (mesh != null && !planarInput) mesh.unproject(hit) ?: run {
+            Log.i("FloatdeskGrab","native down rejected reason=mesh-unproject side=$side eventTime=${event.timestamp} sampleAt=${tracking.nowMs}")
+            return null
+        } else hit
         val local = if (mesh != null && planarInput) mesh.project(flat) else hit
         if (kotlin.math.abs(flat[0]) > current.physicalWidthM * 0.5f + 0.001f ||
-            kotlin.math.abs(flat[1]) > current.physicalHeightM * 0.5f + 0.001f) return null
+            kotlin.math.abs(flat[1]) > current.physicalHeightM * 0.5f + 0.001f) {
+            Log.i("FloatdeskGrab","native down rejected reason=outside-monitor side=$side eventTime=${event.timestamp} " +
+                "sampleAt=${tracking.nowMs} local=${flat.contentToString()} size=${current.physicalWidthM}x${current.physicalHeightM}")
+            return null
+        }
         if (mesh == null) local[2] = 0f
+        Log.i("FloatdeskGrab","native down accepted side=$side eventTime=${event.timestamp} sampleAt=${tracking.nowMs} " +
+            "selectedHit=${selectedHit!=null} local=${local.contentToString()} pinch=${side in tracking.pinched}")
         return acquire(side,local,current,tracking,mesh)
     }
 
@@ -99,17 +153,40 @@ internal class TwoHandState {
     // when the runtime misses a native DOWN for one hand.
     fun acquire(side:String,local:FloatArray,current:MonitorPlacement,tracking:GrabTracking,mesh:MonitorMesh?):MonitorPlacement? {
         rearm(tracking)
-        if(needsRelease || engaged || tracking.points[side]==null || side !in tracking.pinched)return null
-        if (hands.isEmpty()) { began = tracking.nowMs; lastSeen = tracking.nowMs; frozenMesh = mesh }
+        if(needsRelease || engaged || tracking.points[side]==null || side !in tracking.pinched) {
+            Log.i("FloatdeskGrab","contact rejected side=$side sampleAt=${tracking.nowMs} rearm=$needsRelease " +
+                "engaged=$engaged tracked=${side in tracking.points} pinch=${side in tracking.pinched}")
+            return null
+        }
+        if (hands.isEmpty()) {
+            began = tracking.nowMs; lastSeen = tracking.nowMs; frozenMesh = mesh
+            Log.i("FloatdeskGrab","contact accepted side=$side sampleAt=${tracking.nowMs} local=${local.contentToString()} mesh=${mesh!=null}")
+        }
         hands[side] = Grip(local)
         if (hands.size != 2) return null
         val left = tracking.points["LEFT"]
         val right = tracking.points["RIGHT"]
-        if (left == null || right == null) { cancel(); return null }
+        if (left == null || right == null) { cancel("second-hand-tracking-missing"); return null }
         val leftLocal = hands.getValue("LEFT").local
         val rightLocal = hands.getValue("RIGHT").local
         val mapping=grabMapping(current,leftLocal,rightLocal,tracking,mesh)
-        if(mapping==null) {cancel();return null}
+        if(mapping==null) {
+            val handSpan=distance(tracking.points.getValue("LEFT"),tracking.points.getValue("RIGHT"))
+            val separated=grabContactsSeparated(current,leftLocal,rightLocal,tracking,mesh)
+            val reason=if(!separated)"visual-contact-separation" else "hand-span-too-small"
+            if(lastPairReject!=reason || tracking.nowMs-lastPairRejectAt>=500L){
+                lastPairReject=reason;lastPairRejectAt=tracking.nowMs
+                Log.i("FloatdeskGrab","pair rejected reason=$reason sampleAt=${tracking.nowMs} handSpanMm=${handSpan/tracking.unitsPerMeter*1000} " +
+                    "localSpanMm=${distance(leftLocal,rightLocal)*1000} separated=$separated retry=held-pinch")
+            }
+            // A poor first pair sample is retryable while the same pinches remain
+            // held. Requiring a full open/reclose cycle made the preview appear stalled.
+            hands.clear();engaged=false;base=null;guide=null;frozenMesh=null;last=null
+            needsRelease=false;released.clear();openSince=null
+            return null
+        }
+        val acquisitionWaitMs=(tracking.nowMs-began).coerceAtLeast(0L)
+        lastPairReject=null
         startLeft = left.copyOf(); startRight = right.copyOf()
         filteredLeft=startLeft;filteredRight=startRight;filteredAt=tracking.nowMs
         worldLeft = mapping.left;worldRight = mapping.right
@@ -118,7 +195,8 @@ internal class TwoHandState {
         base = current; last = current; engaged = true
         began = tracking.nowMs; lastSeen = tracking.nowMs; openSince = null
         publishGuide(current, tracking)
-        Log.i("Floatdesk", "virtual monitor locked gain=$gain")
+        Log.i("FloatdeskGrab", "pair locked sampleAt=${tracking.nowMs} waitMs=$acquisitionWaitMs sides=${hands.keys.sorted()} gain=$gain " +
+            "handSpanMm=${distance(left,right)/tracking.unitsPerMeter*1000} localSpanMm=${distance(leftLocal,rightLocal)*1000}")
         return null
     }
 
@@ -135,14 +213,15 @@ internal class TwoHandState {
         val right = tracking.points["RIGHT"]
         val required = if (engaged) listOf("LEFT", "RIGHT") else hands.keys.toList()
         if (required.any { tracking.points[it] == null }) {
-            if (tracking.nowMs - lastSeen >= 120) cancel()
+            if (tracking.nowMs - lastSeen >= 120) cancel("tracking-sample-timeout-required=${required.sorted()}")
             return null // Never move using a mixture of fresh and stale hands.
         }
         lastSeen = tracking.nowMs
         if (tracking.nowMs - began >= 100 && required.any { it !in tracking.pinched }) {
             val opened = openSince
             if (opened == null) openSince = tracking.nowMs
-            else if (tracking.nowMs - opened >= 40) cancel()
+            else if (tracking.nowMs - opened >= TWO_HAND_PINCH_RELEASE_GRACE_MS)
+                cancel("pinch-opened-sides=${required.filter{it !in tracking.pinched}.sorted()} graceMs=$TWO_HAND_PINCH_RELEASE_GRACE_MS")
             return null
         }
         openSince = null
@@ -150,7 +229,11 @@ internal class TwoHandState {
         if (distance(left, right) < 0.06f * tracking.unitsPerMeter ||
             previousLeft?.let { distance(it, left) > 0.25f * tracking.unitsPerMeter } == true ||
             previousRight?.let { distance(it, right) > 0.25f * tracking.unitsPerMeter } == true) {
-            cancel(); return null
+            val tooClose=distance(left,right)<0.06f*tracking.unitsPerMeter
+            val discontinuous=previousLeft?.let{distance(it,left)>0.25f*tracking.unitsPerMeter}==true ||
+                previousRight?.let{distance(it,right)>0.25f*tracking.unitsPerMeter}==true
+            cancel(if(tooClose)"hands-too-close" else if(discontinuous)"hand-pose-discontinuity" else "invalid-pair")
+            return null
         }
         previousLeft = left.copyOf(); previousRight = right.copyOf()
         fun target(start: FloatArray, now: FloatArray, world: FloatArray): FloatArray {
@@ -167,7 +250,16 @@ internal class TwoHandState {
         val original = base ?: return null
         val result = placeGrabbed(hands.getValue("LEFT").local, hands.getValue("RIGHT").local,
             target(startLeft, stableLeft, worldLeft), target(startRight, stableRight, worldRight),
-            current.pose.rotation, original.physicalWidthM, original.physicalHeightM, current)
+            original.pose.rotation, original.physicalWidthM, original.physicalHeightM, current)
+        if(tracking.nowMs-lastAdvanceTraceAt>=250L){
+            lastAdvanceTraceAt=tracking.nowMs
+            val scale=1000f/tracking.unitsPerMeter.coerceAtLeast(.0001f)
+            Log.i("FloatdeskGrab","pair advance sampleAt=${tracking.nowMs} " +
+                "leftDeltaMm=${distance(startLeft,stableLeft)*scale} rightDeltaMm=${distance(startRight,stableRight)*scale} " +
+                "handSpanMm=${distance(stableLeft,stableRight)*scale} " +
+                "output=${result!=null} pose=${result?.pose?.position?.contentToString()} " +
+                "rotation=${result?.pose?.rotation?.contentToString()} size=${result?.physicalWidthM}x${result?.physicalHeightM}")
+        }
         if (result != null) {
             last = result
             publishGuide(result, tracking)

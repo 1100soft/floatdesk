@@ -23,7 +23,7 @@ internal class DeskConnection {
  fun cancelGazeFocus(){events.add("focus:cancel")}
  fun desktopPoint(monitor:Int,u:Float,v:Float)=u to v
  fun movePointer(monitor:Int,u:Float,v:Float,dragging:Boolean,spaceKey:String){events.add("move:$dragging:$spaceKey")}
- fun clickPointer(monitor:Int,u:Float,v:Float,button:Int){events.add("click:$button")}
+ fun clickPointer(monitor:Int,u:Float,v:Float,button:Int,targetWindowId:Long?=null,captureOwnerId:Long?=null){events.add(if(targetWindowId==null)"click:$button" else "click:$button:$targetWindowId:$captureOwnerId")}
  fun touchpad(fingers:Int,x:Float,y:Float){events.add("scroll:$fingers")}
  fun windowAction(id:Long,action:String,move:WindowMove?=null){events.add("window:$action")}
 }
@@ -33,7 +33,126 @@ internal data class TestValue<T>(var value:T) {
  operator fun setValue(owner:Any?,property:kotlin.reflect.KProperty<*>,next:T){value=next}
 }
 internal fun <T> mutableStateOf(value:T)=TestValue(value)
+internal fun checkDragContinuity() {
+ val aim=HandMouseAim()
+ val surface=MouseAimSurface(Pose(floatArrayOf(0f,0f,-1f)),1f,1f,null)
+ val start=PointerTarget(0,.5f,.5f,FloatArray(3))
+ var wrist:FloatArray?=floatArrayOf(0f,0f,-.5f)
+ var native=start
+ fun sample(now:Long,held:PointerTarget?)=aim.resolve(true,held!=null,PointerMode.HAND,held,
+    mapOf("LEFT" to native),now,1f,FloatArray(3),{wrist},{surface},
+    {_,target->transformPoint(surface.pose,pointerSurfacePoint(target,1f,1f,null))},{_,_->now},{_,_,_->null})
+ check(sample(0,null).target===start)
+ check(sample(10,start).target?.u==.5f)
+ wrist=floatArrayOf(.1f,0f,-.5f)
+ val moved=sample(20,start).target!!
+ check(moved.u>.5f && moved.u<=.52501f)
+ wrist=null
+ check(sample(30,start).target==null)
+ wrist=floatArrayOf(-.15f,0f,-.5f)
+ check(sample(100,start).target?.u==moved.u)
+ aim.releaseDrag(110,moved)
+ native=start.copy(u=.1f)
+ check(sample(120,null).target===moved)
+ val first=sample(130,null)
+ check(first.path=="release" && first.target!!.u<moved.u && moved.u-first.target.u<=.02501f)
+ for(t in 140L..400L step 10L)sample(t,null)
+ check(sample(410,null).target===native)
+
+ val reference=WindowDragRay()
+ val desktop=MonitorPlacement("d","desktop",Pose(floatArrayOf(0f,0f,-2f)),4f,4f,0f,1000,1000,30)
+ val hand=HandAimPose(floatArrayOf(0f,0f,-.5f),floatArrayOf(0f,0f,0f,1f))
+ val initial=PointerTarget(0,.5f,.5f,FloatArray(3),"reference")
+ reference.begin("LEFT",hand,initial,desktop,null,Pose(),DesktopWindow(42,250,250,500,500),
+    intArrayOf(0,0,1000,1000),1f)
+ reference.point(mapOf("LEFT" to hand),0)
+ val displaced=mapOf("LEFT" to hand.copy(position=floatArrayOf(.3f,0f,-.5f)))
+ val held=reference.point(displaced,10)!!.second
+ check(abs(held.u-.5f)<=.026f)
+ reference.acceptContact(held)
+ reference.point(mapOf("LEFT" to hand.copy(position=floatArrayOf(-.3f,0f,-.5f))),20)
+ reference.finish(20)
+ check(reference.releasePoint(mapOf("LEFT" to initial.copy(u=.1f)),20)?.second?.u==held.u)
+ val restored=reference.releasePoint(mapOf("LEFT" to initial.copy(u=.1f)),30)!!.second
+ check(restored.u<held.u && held.u-restored.u<=.02501f)
+ reference.clear()
+ check(reference.releasePoint(mapOf("LEFT" to initial),40)==null)
+
+ for(curved in listOf(false,true)) {
+    val pane=MagnifiedWindow(7L,Pose(floatArrayOf(0f,0f,-1f)),1f,1f,100,100,
+        curved,if(curved)MonitorMesh(1f,1f,floatArrayOf(0f,0f,1f),8,8) else null)
+    val paneSurface=MouseAimSurface(pane.pose,pane.width,pane.height,pane.mesh,pane)
+    fun target(uv:Pair<Float,Float>)=PointerTarget(0,.2f+uv.first*.4f,.3f+uv.second*.2f,
+        FloatArray(3),"magnifier",sourcePoint=(.2f+uv.first*.4f to .3f+uv.second*.2f),paneUv=uv)
+    val paneAim=HandMouseAim()
+    val initialTarget=target(.5f to .5f)
+    var hover=initialTarget
+    fun paneSample(now:Long,held:PointerTarget?)=paneAim.resolve(true,held!=null,PointerMode.HAND,held,
+        mapOf("LEFT" to hover),now,1f,FloatArray(3),{floatArrayOf(0f,0f,-.5f)},
+        {paneSurface},{_,pt->pt.paneUv!!.let{magnifierCursorPoint(pane,it.first,it.second)}},
+        {_,_->now},{uv,_,_->target(uv)})
+    paneSample(0,null);paneSample(10,initialTarget)
+    paneAim.releaseDrag(20,initialTarget)
+    hover=target(.9f to .2f)
+    check(paneSample(30,null).target===initialTarget)
+    val handoff=paneSample(40,null)
+    val uv=handoff.target!!.paneUv!!
+    check(hypot(uv.first-.5f,uv.second-.5f)<=.02501f)
+    check(handoff.target.sourcePoint==target(uv).sourcePoint)
+    check(distance(handoff.contact!!,magnifierCursorPoint(pane,uv.first,uv.second))<.00001f)
+ }
+}
+internal fun checkCoincidentChildren() {
+ val older=DesktopWindow(10,100,120,640,480,transientFor=1,detached=true)
+ val newer=older.copy(id=11)
+ check(childPaneOrder(1,listOf(older,newer)).map{it.id}==listOf(11L))
+ check(childPaneOrder(1,listOf(newer,older)).map{it.id}==listOf(10L))
+ check(childPaneOrder(1,listOf(older,newer.copy(x=101))).size==2)
+}
+internal fun checkPartialCompanionStackDepth() {
+ val viewer=Pose(floatArrayOf(0f,0f,0f))
+ val lower=MagnifiedWindow(10,Pose(floatArrayOf(.25f,0f,-1f)),.6f,.4f,640,480)
+ val upper=MagnifiedWindow(11,Pose(floatArrayOf(.30f,0f,-1.1f)),.6f,.4f,640,480,
+     spherical=true,mesh=MonitorMesh(.6f,.4f,floatArrayOf(.30f,0f,1.1f),8,8))
+ val upperOriginalRange=sqrt(.30f*.30f+1.1f*1.1f)
+ val (placedLower,lowerRange)=companionStackPane(lower,viewer,null)
+ val (placedUpper,upperRange)=companionStackPane(upper,viewer,lowerRange)
+ check(upperRange<lowerRange-.0029f)
+ check(abs(placedUpper.width/upperRange-upper.width/upperOriginalRange)<.00001f)
+ check(abs(placedUpper.height/upperRange-upper.height/upperOriginalRange)<.00001f)
+ check(placedUpper.mesh!=null &&
+     abs(placedUpper.mesh!!.geometryRadius/upper.mesh!!.geometryRadius-upperRange/upperOriginalRange)<.00001f)
+ check(abs(placedLower.width-lower.width)<.00001f)
+}
+internal fun checkNestedCompanionFitUsesRootDepth() {
+ val viewer=Pose()
+ val root=magnifiedWindow(70,1200,800,viewer,.7f,.5f,1f,false,layerDistanceM=ViewLayers.MagnifierDistanceM)
+ val rootSubmission=SubmittedPane("root",70,null,1,1,root,
+     FocusRect(0f,0f,1200f,800f))
+ val firstPopup=DesktopWindow(71,1100,250,300,300,transientFor=70)
+ val first=companionPanePlacement("root",rootSubmission,rootSubmission,firstPopup,0,viewer,
+     floatArrayOf(.45f,.35f),null)!!.pane
+ val firstSource=DesktopWindow(71,firstPopup.x,firstPopup.y,firstPopup.width,firstPopup.height)
+ val firstSubmission=SubmittedPane("menu:71:root",70,71,1,1,first,
+     FocusRect(firstPopup.x.toFloat(),firstPopup.y.toFloat(),(firstPopup.x+firstPopup.width).toFloat(),
+         (firstPopup.y+firstPopup.height).toFloat()))
+ val secondPopup=DesktopWindow(72,1380,260,260,180,transientFor=71)
+ val seed=stickyMagnifier(first,firstSource,secondPopup,viewer)
+ val parentFit=foregroundMagnifierPopup(first,seed,viewer,null)
+ val rootFit=companionPanePlacement("root",rootSubmission,firstSubmission,secondPopup,0,viewer,
+     floatArrayOf(.45f,.35f),null)!!.pane
+ val parentRange=distance(parentFit.pose.position,viewer.position)
+ val rootRange=distance(rootFit.pose.position,viewer.position)
+ val seedRange=distance(seed.pose.position,viewer.position)
+ check(rootRange>parentRange+.005f)
+ check(abs(rootFit.width/rootRange-seed.width/seedRange)<.00001f)
+ check(abs(rootFit.height/rootRange-seed.height/seedRange)<.00001f)
+}
 internal fun checkReferenceDragFeedback() {
+ check(holdCursorMap(true,true,false))
+ check(!holdCursorMap(true,true,true))
+ check(!holdCursorMap(false,true,false))
+ check(!holdCursorMap(true,false,false))
  val spaced=ScreenPresentation.from(listOf(100 to 100,100 to 100),listOf(0 to 0,100 to 0),.1f)
  val referenceContacts=mapOf("LEFT" to PointerTarget(0,.5f,.5f,FloatArray(3),"reference"))
  val referenceHover=mapOf("LEFT" to FocusHover(FocusTarget(FocusRect(.25f,.25f,.75f,.75f),"desktop",42L)))
@@ -56,6 +175,8 @@ internal fun checkReferenceDragFeedback() {
  check(gapPieces.size==2 && gapPieces[0].right<gapPieces[1].left)
  val source=DesktopWindow(77,100,100,200,200)
  val info=WorkspaceInfo(listOf(DesktopOutput("screen",1000,1000,0,0,false,true,3,emptyList())),0,emptyList(),0,8,1000000,60,"",false,windowFocus=true,windows=listOf(source))
+ check(snapWindowDrop(source,10,10,.7f,.7f,info,3 to 2)==WindowMove(77,666,500,334,500))
+ check(snapWindowDrop(source,10,10,.5f,.5f,info,0 to 0)==snapWindowMove(source,10,10,info))
  val drag=WindowGrabController{PinchThresholds.Default}
  fun step(at:Long,closed:Boolean,u:Float=.2f,v:Float=.2f)=drag.update(at,true,false,
      mapOf("LEFT" to FingerPinch(if(closed).001f else .1f,.1f)),
@@ -70,7 +191,26 @@ internal fun checkReferenceDragFeedback() {
    check(snapInk.segments.takeLast(16)==listOf(0f,0f,.5f,0f,.5f,0f,.5f,.5f,.5f,.5f,0f,.5f,0f,.5f,0f,0f))
    check(step(1330,false).move==snapped && drag.preview==null && drag.source==null)
 }
+internal fun checkReferenceDropBounds() {
+ val left=DesktopOutput("left",1000,800,0,0,false,true,3,emptyList())
+ val right=left.copy(name="right",x=1000)
+ val window=DesktopWindow(5,100,100,400,300)
+ fun move(x:Int,y:Int,screens:List<DesktopOutput>)=constrainWindowMove(WindowMove(5,x,y),window,screens)
+ check(move(-40,700,listOf(left))==WindowMove(5,0,500))
+ check(move(850,200,listOf(left,right))==WindowMove(5,850,200))
+ val gap=right.copy(x=1200)
+ check(move(900,200,listOf(left,gap))==WindowMove(5,600,200))
+ check(move(1120,200,listOf(left,gap))==WindowMove(5,1200,200))
+ val large=window.copy(width=3000,height=1000)
+ val bounded=constrainWindowMove(WindowMove(5,-4000,-50),large,listOf(left,right))
+ check(bounded.x == -2936 && bounded.y == 0)
+}
 fun main() {
+ checkReferenceDropBounds()
+ checkCoincidentChildren()
+ checkPartialCompanionStackDepth()
+ checkNestedCompanionFitUsesRootDepth()
+ checkDragContinuity()
  checkReferenceDragFeedback()
  val spaced=ScreenPresentation(floatArrayOf(0f,0f,.5f,1f,.5f,0f,1f,1f),.1f,FocusRect(0f,0f,200f,100f))
  val frame=SubmittedDesktop(Pose(),2f,1f,null,spaced)
@@ -95,10 +235,11 @@ fun main() {
  check(resolveHandAim(true,false,null,100L).target===handTarget)
  val wristAim=resolveHandAim(true,true,handTarget,105L)
  check(wristAim.path=="wrist" && wristAim.target?.u==.5f && wristAim.contact?.get(2)==-1f)
- check(resolveHandAim(true,true,handTarget.copy(),110L).path=="native")
- check(resolveHandAim(true,true,handTarget.copy(),200L).target==null)
+ val bufferedTarget=handTarget.copy()
+ check(resolveHandAim(true,true,bufferedTarget,110L).path=="wrist")
+ check(resolveHandAim(true,true,bufferedTarget,200L).target?.u==.5f)
  check(resolveHandAim(false,false,null,210L).target==null)
- check(resolveHandAim(true,true,handTarget,220L).path=="native")
+ check(resolveHandAim(true,true,handTarget,220L).path=="wrist")
  check(resolveHandAim(true,false,null,230L).target===handTarget)
  handAim.releaseDrag(231L)
  check(resolveHandAim(true,false,null,235L).target==null)
@@ -789,9 +930,15 @@ fun main() {
    check((0..2).all{abs(expected[it]-result[it])<.0001f} && updated.freePose)
    val free=MagnifiedWindow(1,Pose(floatArrayOf(0f,0f,-2f)),.45f,.3f,450,300,freePose=true)
    val displaced=floatArrayOf(1.2f,0f,-1.6f)
-   val angularResult=angularMagnifierPlacement(free,Pose(),1f,displaced)
-   check(angularResult.freePose && abs(distance(angularResult.pose.position,Pose().position)-free.layerDistanceM)<.0001f)
+   val origin=Pose()
+   val radial=distance(free.pose.position,origin.position)
+   val angularResult=angularMagnifierPlacement(free,origin,1f,displaced,origin=origin)
+   check(angularResult.freePose && abs(distance(angularResult.pose.position,origin.position)-radial)<.0001f)
    check(distance(normalize3(angularResult.pose.position),normalize3(displaced))<.0001f)
+   val seat=Pose(floatArrayOf(.15f,-.05f,.2f))
+   val seatRadial=distance(free.pose.position,seat.position)
+   val fromSeat=angularMagnifierPlacement(free,Pose(floatArrayOf(.4f,.1f,.3f)),1f,displaced,origin=seat)
+   check(abs(distance(fromSeat.pose.position,seat.position)-seatRadial)<.0001f)
    val offEye=Pose(floatArrayOf(.2f,.1f,.3f))
    check(abs(distance(oneHandLayerPosition(displaced,offEye,1.4f,2f),offEye.position)-2.8f)<.0001f)
    val curved=placePaneInsideDesktop(projectPaneAtPlacement(free.copy(spherical=true),free,Pose(),true),Pose(),1.2f)
@@ -1052,6 +1199,10 @@ fun main() {
  check(routed.getValue("RIGHT").spaceKey=="reference")
  check(magnifierHandTargets(contacts,false,::route).keys==setOf("LEFT"))
  check(route(.5f to .5f,42L,"shell:43")==null)
+ val childSubmission=SubmittedPane("menu:44:shell:43",42L,44L,1,1,routePane,FocusRect(75f,30f,125f,70f))
+ routeRegistry.update(routeOwner,childSubmission,opaqueContentPresented=true)
+ val childPointerTarget=route(.5f to .5f,43L,childSubmission.key)!!
+ check(childPointerTarget.targetWindowId==44L && childPointerTarget.captureOwnerId==42L) { "child click route got ${childPointerTarget.targetWindowId}/${childPointerTarget.captureOwnerId}" }
  routeRegistry.withdraw(routeOwner)
  check(magnifierHandTargets(contacts,false,::route).isEmpty())
  contacts.clear()

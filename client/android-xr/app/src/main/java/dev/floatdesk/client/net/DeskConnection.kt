@@ -366,6 +366,7 @@ internal class DeskConnection(
     @Volatile var cursorWires=emptyMap<String,FloatArray>()
     private var lastCursorMap:dev.floatdesk.client.CursorTopology?=null
     private var lastCursorMapJson=""
+    private var lastCursorMapSummary=""
     private var cursorMapSentAt=0L
     private var cursorMapSentEpoch=-1
     fun publishCursorMap(map:dev.floatdesk.client.CursorTopology){
@@ -380,10 +381,19 @@ internal class DeskConnection(
         }
         var actual=map
         var json=actual.toCursorMapJson()
+        var coarsened=false
         while(json.toByteArray(Charsets.UTF_8).size>60000){
             val next=actual.coarsened()
             actual=if(next.patches.size<actual.patches.size)next else dev.floatdesk.client.CursorTopology()
+            coarsened=true
             json=actual.toCursorMapJson()
+        }
+        val summary=actual.patches.joinToString(";"){patch->
+            "${patch.key}:${if(patch.front)1 else 0}:${patch.source.left.toInt()},${patch.source.top.toInt()},${patch.source.right.toInt()},${patch.source.bottom.toInt()}"
+        }+"|scale=${actual.scale.first},${actual.scale.second}|coarsened=$coarsened"
+        if(summary!=lastCursorMapSummary){
+            Log.i("FloatdeskCursor","map topology epoch=${inputEpoch.get()} active=$renderingActive visible=$desktopVisible patches=${actual.patches.size} rows=$summary")
+            lastCursorMapSummary=summary
         }
         if(actual.patches.isEmpty())cursorLocation=null
         cursorTopology=actual
@@ -498,11 +508,13 @@ internal class DeskConnection(
         if(!main.hasCallbacks(retireVideoSurfaces))main.post(retireVideoSurfaces)
     }
     private val nativeMeshBudget=dev.floatdesk.client.NativeMeshBudget()
+    private val nativeSurfaceSubmission=dev.floatdesk.client.NativeSurfaceSubmission(videoSurfaceTransactions,
+        {submit->tryNativeMeshUpdate(submit)},{android.os.SystemClock.uptimeMillis()})
     private var nextOversizedMeshLog=0L
 
     /** Let an arriving child become visible before replacing a desktop cutout mesh. */
     fun deferNativeMeshUpdates(){
-        nativeMeshBudget.deferUntil(android.os.SystemClock.uptimeMillis()+64L)
+        nativeMeshBudget.deferUntil(android.os.SystemClock.uptimeMillis()+dev.floatdesk.client.VideoSurfaceTransactions.SettleMs)
     }
 
     fun tryNativeMeshUpdate(submit:()->Boolean):Boolean=tryNativeMeshUpdate(0L,submit)
@@ -517,6 +529,15 @@ internal class DeskConnection(
         }
         return nativeMeshBudget.trySubmit(now,if(limitOptionalRendering)64L else 32L,uploadBytes,submit)
     }
+
+    /** Serialize non-video surfaces with the shared native mesh gate and surface settle interval. */
+    fun tryAuxiliarySurfaceUpdate(tag:dev.floatdesk.client.NativeTag,target:String,submit:()->Unit):Boolean =
+        !thermalPaused.value && nativeSurfaceSubmission.trySubmit(tag,target,submit)
+
+    /** Pace guide-model allocations through the same gate as surfaces without extending their current 80 ms cadence. */
+    fun tryAuxiliaryModelUpdate(tag:dev.floatdesk.client.NativeTag,target:String,submit:()->Unit):Boolean =
+        !thermalPaused.value && nativeSurfaceSubmission.trySubmit(tag,target,submit,
+            dev.floatdesk.client.VideoSurfaceTransactions.ModelAllocationIntervalMs)
 
     fun desktopPresentation(index:Int,surface:Surface):ScreenPresentation? =
         decoders[index]?.windowRenderer()?.presentedMapping(surface)
@@ -821,8 +842,8 @@ internal class DeskConnection(
     fun movePointer(monitor: Int,x: Float,y: Float,dragging: Boolean = false,spaceKey:String?=null) =
         pointerDispatch.movePointer(monitor,x,y,dragging,spaceKey)
 
-    fun clickPointer(monitor: Int,x: Float,y: Float,button: Int) =
-        pointerDispatch.clickPointer(monitor,x,y,button)
+    fun clickPointer(monitor: Int,x: Float,y: Float,button: Int,targetWindowId:Long?=null,captureOwnerId:Long?=null) =
+        pointerDispatch.clickPointer(monitor,x,y,button,targetWindowId,captureOwnerId)
 
     fun touchpad(fingers: Int,x: Float,y: Float) =
         pointerDispatch.touchpad(fingers,x,y)

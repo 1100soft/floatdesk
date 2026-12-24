@@ -921,6 +921,22 @@ fun main() {
  }
 
  run {
+   check(RenderPolicy.WindowFps==30 && RenderPolicy.WindowDimension==WindowCaptureFormat.MaxDimension && RenderPolicy.WindowPixels==WindowCaptureFormat.MaxPixels)
+   check(WindowCaptureFormat.size(1280,800)==(1280 to 800) && WindowCaptureFormat.size(1280,828)==(1280 to 828))
+   check(WindowCaptureFormat.size(854,534)==(854 to 534) && WindowCaptureFormat.size(838,520)==(838 to 520))
+   check(WindowCaptureFormat.compositorNeedsRebuild(854,534,1280,828) && !WindowCaptureFormat.compositorNeedsRebuild(1280,828,1280,828))
+   val radius=2.73f
+   val eye=floatArrayOf(0f,0f,radius)
+   val smallCanvas=retainedResizablePaneCanvasExtent(2.225f,1.39f,.56f,radius)
+   val largeCanvas=retainedResizablePaneCanvasExtent(9.43f,5.86f,.56f,radius)
+   val smallMesh=MonitorMesh(smallCanvas,smallCanvas,eye,columns=8,rows=6)
+   val largeMesh=MonitorMesh(largeCanvas,largeCanvas,eye,columns=8,rows=6)
+   check(abs(smallMesh.radiansPerMeter-1f/radius)<.0001f && abs(largeMesh.radiansPerMeter-1f/radius)<.0001f)
+   check(MonitorMesh(18.86f,18.86f,eye,columns=8,rows=6).radiansPerMeter<1f/radius)
+   check(9.43f*largeMesh.radiansPerMeter>2.225f*smallMesh.radiansPerMeter*2f)
+ }
+
+ run {
    val local=FixedMagnifierPlacement("pane",Pose(floatArrayOf(.3f,-.1f,.2f)),.45f,.3f,freePose=true)
    val old=Pose(floatArrayOf(0f,0f,-1.2f))
    val moved=Pose(floatArrayOf(.6f,.4f,-1.8f),floatArrayOf(0f,.70710677f,0f,.70710677f))
@@ -969,6 +985,9 @@ fun main() {
    check(List(7){retry.nextDelayMs()}==listOf(500L,1000L,2000L,4000L,5000L,5000L,5000L))
    retry.reset();check(retry.nextDelayMs()==500L)
    check(RenderPolicy.WindowFps==30 && RenderPolicy.WindowDimension==WindowCaptureFormat.MaxDimension && RenderPolicy.WindowPixels==WindowCaptureFormat.MaxPixels)
+   check(WindowCaptureFormat.size(1280,800)==(1280 to 800) && WindowCaptureFormat.size(1280,828)==(1280 to 828))
+   check(WindowCaptureFormat.size(854,534)==(854 to 534) && WindowCaptureFormat.size(838,520)==(838 to 520))
+   check(WindowCaptureFormat.compositorNeedsRebuild(854,534,1280,828) && !WindowCaptureFormat.compositorNeedsRebuild(1280,828,1280,828))
  }
 
  run {

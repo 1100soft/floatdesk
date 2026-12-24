@@ -5,12 +5,24 @@ use std::net::TcpListener;
 use x11rb::connection::Connection as _;
 use x11rb::protocol::xproto::{ChangeWindowAttributesAux, ConnectionExt as _, EventMask};
 use x11rb::protocol::Event;
+
+/// Keep window-stream bits per pixel from collapsing when a snapped window grows.
+/// A 9-tile ~854×534 frame is the reference; larger coded frames scale up from the
+/// live session bitrate and never drop below that base.
+pub(super) fn window_stream_bitrate(session_bps: u32, width: u32, height: u32) -> u32 {
+    const REF_PIXELS: u64 = 854 * 534;
+    let base = session_bps.clamp(4_000_000, 20_000_000);
+    let pixels = u64::from(width).saturating_mul(u64::from(height)).max(1);
+    let scaled = u64::from(base).saturating_mul(pixels) / REF_PIXELS;
+    scaled.clamp(u64::from(base), 40_000_000) as u32
+}
+
 pub(super) fn start(
     shared: Arc<Shared>,
     address: SocketAddr,
     encoder_name: String,
     fps: u32,
-    bitrate: u32,
+    _bitrate: u32,
 ) -> Option<thread::JoinHandle<()>> {
     let listener = match TcpListener::bind(address) {
         Ok(v) => v,
@@ -66,6 +78,8 @@ pub(super) fn start(
                     let mut coded = (0, 0);
                     let mut current_id = 0;
                     let mut client_size = (0, 0);
+                    let mut encoder_generation = u64::MAX;
+                    let mut encoder_bitrate = 0u32;
                     let mut frame = 0u64;
                     let mut last_sent = None;
                     let mut decoder_priming = 0u8;
@@ -283,7 +297,8 @@ pub(super) fn start(
                             .min(dimension / source_width as f64)
                             .min(dimension / source_height as f64)
                             .min((pixels / (source_width as f64 * source_height as f64)).sqrt());
-                        let restart = capture.is_none()
+                        let live_generation = shared.encoder_generation.load(Ordering::Relaxed);
+                        let size_changed = capture.is_none()
                             || preview_remapped
                             || (root_capture && native != (source_width, source_height))
                             || root_mode != root_capture
@@ -291,13 +306,21 @@ pub(super) fn start(
                             || client_size != (owner_width as u16, owner_height as u16);
                         // The client crops from per-frame source coordinates. Changes
                         // to atlas bounds do not require replacing its codec or EGL input.
-                        if restart {
+                        if size_changed {
                             coded = (
                                 ((source_width as f64 * scale) as u32 / 2 * 2).max(128) as u16,
                                 ((source_height as f64 * scale) as u32 / 2 * 2).max(128) as u16,
                             );
                         }
                         let (w, h) = coded;
+                        let live_bitrate = window_stream_bitrate(
+                            shared.encoder_bitrate.load(Ordering::Relaxed),
+                            u32::from(w),
+                            u32::from(h),
+                        );
+                        let restart = size_changed
+                            || encoder_generation != live_generation
+                            || encoder_bitrate != live_bitrate;
                         if restart {
                             last_sent = None;
                             decoder_priming = 3;
@@ -324,7 +347,7 @@ pub(super) fn start(
                                 width: w.into(),
                                 height: h.into(),
                                 fps: target,
-                                bitrate_bps: bitrate.clamp(4_000_000, 20_000_000),
+                                bitrate_bps: live_bitrate,
                             };
                             encoder = Some(GstEncoder::open_quality(
                                 if encoder_name.contains("265") {
@@ -338,6 +361,15 @@ pub(super) fn start(
                             native = (source_width, source_height);
                             current_id = id;
                             client_size = (owner_width as u16, owner_height as u16);
+                            encoder_generation = live_generation;
+                            encoder_bitrate = live_bitrate;
+                            tracing::info!(
+                                id,
+                                w,
+                                h,
+                                live_bitrate,
+                                "Window stream encoder restarted"
+                            );
                         }
                         let pixel_rect = |x: i32, y: i32, width: u32, height: u32| {
                             let x0 = (((x - source_x) as f64 * w as f64 / source_width as f64)
@@ -588,4 +620,23 @@ pub(super) fn start(
             });
         }
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::window_stream_bitrate;
+
+    #[test]
+    fn larger_snapped_windows_keep_the_nine_tile_bit_budget() {
+        let nine = window_stream_bitrate(12_000_000, 854, 534);
+        let four = window_stream_bitrate(12_000_000, 1280, 828);
+        assert_eq!(nine, 12_000_000);
+        assert!(four > nine);
+        let nine_bpp = f64::from(nine) / (854.0 * 534.0);
+        let four_bpp = f64::from(four) / (1280.0 * 828.0);
+        assert!((four_bpp - nine_bpp).abs() / nine_bpp < 0.02);
+        assert_eq!(window_stream_bitrate(12_000_000, 640, 400), 12_000_000);
+        assert_eq!(window_stream_bitrate(2_000_000, 854, 534), 4_000_000);
+        assert_eq!(window_stream_bitrate(80_000_000, 854, 534), 20_000_000);
+    }
 }

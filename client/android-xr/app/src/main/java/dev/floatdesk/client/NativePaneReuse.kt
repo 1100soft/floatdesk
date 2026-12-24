@@ -58,9 +58,17 @@ internal fun retainedPaneCanvasExtent(width: Float, height: Float, units: Float,
     return if (child) maxOf(extent * 1.5f, units * 1.25f) else extent + .01f * units
 }
 
-/** Fixed support panes keep spare transparent canvas so two-hand size changes do not replace a live surface. */
-internal fun retainedResizablePaneCanvasExtent(width:Float,height:Float,units:Float):Float =
-    maxOf(maxOf(width,height)*2f,units*1.25f)
+/** Unfocused spherical meshes compress angular scale once the canvas diagonal exceeds this span. */
+internal const val UnfocusedCanvasAngularSpan=2.2f
+
+/** Fixed support panes keep spare transparent canvas so two-hand size changes do not replace a live surface.
+ * Cap that canvas so the spare extent cannot shrink the aperture's apparent size. */
+internal fun retainedResizablePaneCanvasExtent(width:Float,height:Float,units:Float,radius:Float=Float.POSITIVE_INFINITY):Float {
+    val spare=maxOf(maxOf(width,height)*2f,units*1.25f)
+    if(!radius.isFinite() || radius<=0f)return spare
+    val safe=UnfocusedCanvasAngularSpan*radius/kotlin.math.sqrt(2f)
+    return minOf(spare,safe)
+}
 
 internal data class PaneCaptureAperture(val transparentFit:Boolean,val aperture:Pair<Float,Float>?)
 

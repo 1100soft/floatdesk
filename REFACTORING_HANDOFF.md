@@ -4,10 +4,27 @@ This file records an unfinished repository-wide review and refactor of Floatdesk
 24 December 2026 at about 23:30 CET, at the owner's request. Nothing in this file claims that the
 refactor is complete.
 
+On 25 December 2026 the six area agents wrote longer transfer reports under
+[`.handoff/subagents/`](.handoff/subagents/). This file incorporates those reports. Where a report
+and this file disagree, the report is the detailed source for that area, and this file is the
+integrator view. The reports themselves say they are context transfer, not the brief's 700-word
+finish reports.
+
 Read this together with [docs/architecture.md](docs/architecture.md),
 [docs/xr-regression-requirements.md](docs/xr-regression-requirements.md),
 [docs/open-issues.md](docs/open-issues.md) and [docs/xr-crash-routes.md](docs/xr-crash-routes.md).
 Those four documents describe the intended product. This file describes the state of the refactor.
+
+Area reports:
+
+| Area | Report |
+| --- | --- |
+| Session and protocol | [`.handoff/subagents/session-protocol-host-2026-12-25-opus.md`](.handoff/subagents/session-protocol-host-2026-12-25-opus.md) |
+| Host platform | [`.handoff/subagents/platform-x11-refactor-2026-12-25.md`](.handoff/subagents/platform-x11-refactor-2026-12-25.md) |
+| Client net and media | [`.handoff/subagents/netmedia-ad410e25-95ff-4872-a46e-a92e97483ce1.md`](.handoff/subagents/netmedia-ad410e25-95ff-4872-a46e-a92e97483ce1.md) |
+| Client panes | [`.handoff/subagents/pane-2026-12-25-opus-interrupted.md`](.handoff/subagents/pane-2026-12-25-opus-interrupted.md) |
+| Client runtime | [`.handoff/subagents/runtime-2026-12-25-opus-interrupted.md`](.handoff/subagents/runtime-2026-12-25-opus-interrupted.md) |
+| Desktop and geometry | [`.handoff/subagents/desktop-2026-12-25-opus-interrupted.md`](.handoff/subagents/desktop-2026-12-25-opus-interrupted.md) |
 
 Status words used below:
 
@@ -100,7 +117,7 @@ These decisions were made during the refactor and should be kept unless the owne
 | Keep phase 3 out of the main tree until each area is reviewed | Six agents edited throwaway copies so the live checkout stayed usable. |
 | Fix confirmed bugs separately from splits | A behavior change hidden inside a move is hard to review, and the headset cannot be used during this work. |
 | Leave `desktop`, `geometry`, `surface` and `manipulation` unrestructured in the main tree | The agent for that area was stopped. Those packages are the native crash route. |
-| Do not merge any phase 3 copy yet | Every copy is incomplete. Two of them do not currently pass their own checks, and one copy's new files are not wired into the module tree. |
+| Do not merge any phase 3 copy yet | Every copy is incomplete. The desktop copy is uncompilable. The runtime store check does not compile. The platform copy's new files are not wired into the module tree. The pane copy is unchanged. |
 | Merge copies by area, never by copying a whole tree | The copies were snapshotted from the phase 2 tree. They still have the old `AGENTS.md` and old docs, and they do not have the later launcher and documentation fixes. |
 
 Intentional behavior changes already in the main tree:
@@ -133,9 +150,9 @@ Decisions given to the resumed agents, which still apply if that work is continu
 ## 4. Completed work in the main tree
 
 The main tree is on branch `correction/wip-merge-reviewed-72ace75` at `f61b71a`, with uncommitted
-changes. At handoff, `git status --short` showed 232 paths before this file was written, and 233
-after. `git diff --stat` against HEAD showed 202 files changed, 8488 insertions and 18334 deletions.
-That count does not include every untracked file. Nothing has been committed.
+changes. On 25 December, `git status --short` showed 234 paths, including this file and
+`.handoff/`. `git diff --stat` against HEAD still showed 202 files changed, 8488 insertions and
+18334 deletions. That count does not include every untracked file. Nothing has been committed.
 
 Patches, written against successive snapshots and not applied as commits:
 
@@ -239,19 +256,24 @@ These are still present in the main tree unless a later merge brings in a review
 | `disconnect()` can race with a handshake and reopen video ports. A partial port reopen can leak the ports already opened. | Read from the code. `onHello` in the main tree still does not refuse a hello after disconnect. | `net/DeskConnection.kt` |
 | A compositor initialization timeout throws without closing the compositor thread. A failed initialization does call `close()`. | Read from the code. `check(ready.await(5, TimeUnit.SECONDS))` throws before the `failure` path. | `media/VideoCompositor.kt` around line 485 |
 | Since `1937f87`, rebuilding a window compositor can join the old video thread on the main thread for up to 1500 ms. | Read from the code. | `net/WindowCapturePool.kt`, `net/WindowVideo.kt` |
-| `ControlRecoverySmoke` looks up `onHello` with two parameters, but the method now takes three. `javac` does not catch this because the lookup uses reflection. | Read from the smoke. The smokes have not been compiled in this refactor. | `client/android-xr/checks/ControlRecoverySmoke.java` |
-| Dropped cookies on void X requests hide errors. `roundtrip()` only checks `get_input_focus()`, so a failed `shm_attach`, `damage_create` or restore resize can be reported as success. | The platform agent confirmed this on the copy, including `display.restore()` in serve without `--existing`. | `platform/x11` |
-| A missing DAMAGE extension aborts capture open instead of falling back. | Confirmed by the platform agent. | `platform/x11/capture.rs` |
-| A vanished catalogue row can hide the window dropdown, because an ownership lookup error is returned with `?`. | Confirmed by the platform agent. | `platform/x11/windows.rs` `window_popups` |
-| A reconnecting client on the same port can receive no keyframe. | The session agent reported this on a private comparison: baseline showed no IDR within 3 s; the rewritten host sent one after 41 ms. The comparison was not finished, and the claim was not independently rerun for this handoff. | host session |
+| `ControlRecoverySmoke` looks up `onHello` with two parameters, but the method now takes three. `javac` does not catch this because the lookup uses reflection. The smoke still compiles. | Confirmed by the netmedia report. Baseline `javac` of all smokes found four other compile errors already present before any edit. | `client/android-xr/checks/ControlRecoverySmoke.java` |
+| Dropped cookies on void X requests hide errors. `roundtrip()` only checks `get_input_focus()`, so a failed `shm_attach`, `damage_create` or restore resize can be reported as success. | Confirmed on original code in a scratch clone: `roundtrip()` returned `Ok` while `.check()` returned the RandR error. | `platform/x11` |
+| A missing DAMAGE extension aborts capture open and `doctor_report()` instead of falling back. | Confirmed on a private Xvfb started with `--no-ext DAMAGE`. | `platform/x11/capture.rs`, `doctor.rs` |
+| A vanished catalogue row can hide the window dropdown, because an ownership lookup error is returned with `?`. | Confirmed by altering the VRoid test in the scratch clone. The working-copy test was not changed. | `platform/x11/windows.rs` `window_popups` |
+| A reconnecting client on the same port can receive no keyframe. After goodbye the next hello restarted at generation 1, so the capture worker did not see a new client. | Session report: baseline comparison showed no IDR within 3 s; the rewritten host sent one in 41 ms, then 32/30 ms, then 13 ms. Production clients also send their own keyframe request, which hid this. No unit test was added. | host session |
+| A new hello became visible before the old cursor map and claim were cleared. | Session report, from reading original `transport.rs`. Fixed in the session copy. No dedicated test. | host session |
+| A `recv_from` error returned from `run` before worker shutdown. | Session report. Fixed in the session copy by always calling `shutdown()` after `run()`. No injected-error test. | `session.rs` |
+| A panicking window connection leaked one of 8 slots. | Session report. Fixed in the session copy with `ConnectionSlot`. Unit test present. | `session/window.rs` |
+| A GStreamer pipeline that failed mid-stream returned no samples and no error. | Session report. Fixed in the session copy. Unit test present. The mutation check that the test fails without the fix was not re-run for the later report. | `media/gst.rs` |
+| Weighted bitrate share could overflow `u32` at huge budgets. | Session report. Fixed in the session copy. Unit test present. | `protocol/src/bitrate.rs` |
 
 ### Partially implemented only in copies
 
 | Item | Copy | State |
 | --- | --- | --- |
-| Workspace load repair and archive-before-overwrite | `runtime` | Source comments and `archiveBeforeWrite` are present. The new check does not compile. The 30 existing JVM checks were not rerun after the store edits. |
-| Desktop decoder replacement, codec release on failed start, `stopAndRelease` | `netmedia` | Present in `DesktopCodec.kt`, `AvcCodec.kt` and `WindowVideo.kt`. Client compiled. JVM checks were not rerun after the edits. |
-| Reconnect keyframe | `session` | Streaming now forces a keyframe when `target.generation != seen_client`. Unverified beyond the agent's own comparison. |
+| Workspace load repair and archive-before-overwrite | `runtime` | Source is written and formatted. The client was not rebuilt. The new check still fails to compile because `DeskLayout.kt` is missing from `workspace_store.py`. A later `sed` used the wrong indent and did not add that file. Several store behavior changes listed in the runtime report are unverified. |
+| Desktop decoder replacement, codec release on failed start, `stopAndRelease` | `netmedia` | Present in `DesktopCodec.kt`, `AvcCodec.kt` and `WindowVideo.kt`. Client compiled. `rtp` and `annex_b` passed after the rewrite. The full 30-check suite was not rerun. No `decoder_recovery.py` exists. |
+| Reconnect keyframe, hello order, shutdown, capture-socket reuse, window slots, GStreamer error, bitrate overflow | `session` | Present in the copy. Comparison transcripts matched. Several of these fixes still lack unit tests. Brief documentation, size, and JVM checks were not finished. |
 
 ### Suspected, not confirmed
 
@@ -285,10 +307,43 @@ These are still present in the main tree unless a later merge brings in a review
   removed. This is a known crash risk and was left unchanged on purpose.
 - `WindowCapturePool` accepts zero-sized popups, and `MonitorMesh` throws on zero width.
 - `captureMs` and `encodeMs` in host JSON were always null. The session copy removed those fields.
-  That is an unverified protocol-adjacent change.
-- Java smokes in the netmedia copy were reported to have four baseline compile errors, including
-  `WorkspaceInfo.Companion.parse` in `VideoCompositorSmoke` and `WindowFanoutSmoke`. That compile
-  was not independently rerun for this handoff.
+  `DeskConnection.kt` already treats missing values as `"view timing n/a"`.
+- Java smokes at the netmedia baseline failed `javac` with four errors: `InPlaceWindowSmoke` still
+  imports `FocusRect` from the old package; `VideoCompositorSmoke` and `WindowFanoutSmoke` call
+  `WorkspaceInfo.Companion.parse`; `WindowFanoutSmoke` calls `Lease.update` with four arguments
+  instead of five. Script: `/tmp/nm/smokes.sh`. Smokes were not run on a device.
+- A suspected XDamage freeze of a sub-rect capture was **not** cleanly proved. The temporary test
+  failed on `"outside is ignored"`. Re-prove it before changing capture. The earlier reading that
+  NON_EMPTY reports the whole root is still a hypothesis until `DamageNotify.area` is recorded.
+- `MonitorDecoder.stop()` joins each thread for 500 ms, so a new decoder may bind the same EGL
+  surface while the old one is still attached.
+- Pause and the root-null branch in `WorkspaceRuntime.kt` set the palm panel to null during an
+  edit, which conflicts with preserving the edit session.
+- History files in the unfinished runtime store rewrite are copied on write, while the original
+  store moved unreadable history files immediately.
+- Desktop copy rewrite dropped `normalize4`, `applyProjection`, and every top-level geometry
+  symbol that used to live in `MonitorMesh.kt`. The NaN minimum-radius guard also changed.
+- Session copy suspicions, listed with file and line in the session report: `window_actions` can
+  grow if a client names a new window id forever; the window accept thread is not joined; `Shared::stream`
+  indexes without a clamp; `cursorMap` scale rounding can truncate non-finite values.
+- Platform copy suspicions: `typing.rs` negotiates XI 2.0 while `cursor.rs` uses 2.2; the typing
+  thread can exit while `start()` still returns true; `observed_catalogue` publishes an empty list
+  on one transient failure; `window_action` can block on `gdbus`; `desktop_limits` caches a fallback
+  forever if the first query fails. The earlier note that resize inserts an unowned output into
+  `owned` needs a re-read of `MonitorPool::apply` before it is treated as a bug.
+- Netmedia suspicions: `DesktopCodec.queue` can loop while a codec accepts no input; `windowDestination`
+  can wait 5 s on main; a null `captureWindow` reports no error; `CursorAssembler` shares one shape
+  across monitors; the final empty cursor map in `disconnect()` may be dropped by the epoch bump.
+  `DeskConnection.cursorTopology` is assigned and never read.
+- Pane suspicions: the mirror path never sets `resources.hasFrame`; `retryPolicy`, `failureToken`
+  and `resources.freePlaced` can survive a window change in a slot.
+- Runtime suspicions: `DeskLayout.reconcileMonitors` places new screens at tracking-space
+  `(x, 0, -1.2)`; a pause during a layout gesture can skip `recordPlacement`; an exception in the
+  `captureWorkspacePinches` child coroutine would cancel the gesture loop.
+- Desktop journal gaps, unread in production: `CurvedMonitorInput.create` pointer attach;
+  several `GrabGuideRenderer.close` native calls; `FrozenMonitor.update` parent and pose;
+  `MonitorWarp` blend mode and scale after curved create. `qualityReferences` is written and never
+  read in the searched client paths.
 
 ### Pre-existing product issues
 
@@ -379,12 +434,12 @@ On the clean tree at `f61b71a`:
 
 | Copy | Last recorded checks |
 | --- | --- |
-| `netmedia` | Baseline after resume: 30 of 30 JVM checks, logs 22:58–23:05. Later client build succeeded at 23:05. JVM checks were not rerun after the media edits. |
-| `pane` | Baseline after resume: 30 of 30 JVM checks. No source edits. |
-| `runtime` | Baseline before edits: 30 of 30, logs from 17:19–17:24. After store edits, only `workspace_store.py` was run, and it failed to compile. |
-| `session` | Agent reported cargo baseline, a 30-million-packet decoder comparison, and a private binary comparison. `cargo test` and clippy after the split were not recorded as finished. |
-| `platform` | Agent reported that every private-display baseline test passed. No cargo result was recorded after the new files were written. |
-| `desktop` | Baseline 30 of 30 before the rewrite. Nothing was compiled after `MonitorMesh.kt` and `PoseMath.kt` were rewritten. |
+| `netmedia` | Baseline: format clean, build ok, 30 of 30. Baseline smoke `javac`: 4 errors. After decoder rewrite: build succeeded; `rtp` and `annex_b` passed. Full 30 checks, smoke `javac`, and a decoder recovery check were not run after the edits. |
+| `pane` | Baseline: format left 0 changes, rebuild succeeded, 30 of 30, native wiring passed. Nothing run since, because nothing changed. |
+| `runtime` | Baseline: format, build, 30 of 30. After store write: format check exits 0; `workspace_store` failed twice on unresolved `deskLayout`. Client not rebuilt. Other checks not rerun. |
+| `session` | Report: `cargo fmt` clean; clippy `-D warnings` clean; `cargo test --offline` 69 host passed and 19 ignored, 20 protocol passed. Decoder fuzz: 30 million packets identical. New binary passed `check-render-pause`, `check-static-stream`, `check-display-worker`. Comparison: new vs baseline 0 of 71 differ; same-binary reruns each differed once on occluders, which the report treats as timing. JVM checks and `check-gaze-focus` were not run after the change. These results were recorded by the later report from logs, not re-run for this integrator file. |
+| `platform` | Baseline on the original copy: `cargo test`, clippy `-D warnings`, and `cargo fmt --check` passed. Private Xvfb/KWin ignored tests listed in the platform report passed. After the three new files were written, cargo was not re-run. Those files are not in the module tree, so a compile would still use the original `mod.rs`. |
+| `desktop` | Baseline on the original tree: rebuild succeeded, 30 of 30, native wiring passed. After the rewrite: compile, checks, format, and bytecode compare were not run. The later report states the copy is uncompilable because live geometry symbols were deleted. A 25 December search of the copy confirmed `viewerInMonitor`, `normalize4`, `meshRayHit`, `monitorRayHit` and `ViewProjection` are gone. `/tmp/fdesk/old` and `/tmp/fdesk/bc-old` still exist. |
 
 ### Checks that must not be treated as proof
 
@@ -397,232 +452,375 @@ On the clean tree at `f61b71a`:
 
 Six agents were given throwaway copies under `~/.cache/fdwork/`. Each copy is its own git repository
 whose first commit is the phase 2 tree, `1a8adcd` (`base`). The shared brief is
-`~/.cache/fdwork/BRIEF.md`. It was missing when the agents first started, which is why four of them
-stopped without editing. It was written at 22:48.
+`~/.cache/fdwork/BRIEF.md`. It was missing when the agents first started. It was written at 22:48.
 
-None of the six delivered the final report the brief required. At 23:05 to 23:06, five transcripts
+None of the six delivered the brief's 700-word finish report. At 23:05 to 23:06, five transcripts
 ended with:
 
 `Other Models usage limit reached Switched to Auto after reaching Other Models usage limit.`
 
-The sixth had already been stopped earlier. At handoff, no agent transcript had been updated since
-23:06, and no `floatdesk-new`, `floatdesk-baseline` or Xvfb process from the session comparison was
-still running.
+The sixth had already been stopped earlier. On 25 December 2026, later turns wrote the six transfer
+reports in `.handoff/subagents/`. Those later turns inspected the copies. They did not continue the
+implementation, except that writing the reports themselves created `.handoff/` in the live tree and
+also left a stray `.handoff/` inside the `platform` copy.
 
-Cancellation: there is no live subagent left to cancel. The Task tool can interrupt a running
-subagent, but these six had already ended. They were not restarted, and no further implementation
-was commissioned. Idle `cursorsandbox` wrappers from the first agent launch, around 17:17, were
-still present about six hours later. They had no child compiler or test process. They were left
-alone, because they were not started by this handoff pass and must not be stopped by name.
+Copy state was rechecked on 25 December after those reports: session 30 dirty paths, platform 4 plus
+the stray `.handoff/`, netmedia 9, pane 0, runtime 5, desktop 2. HEAD of every copy is still
+`1a8adcd`. Nothing from phase 3 is in the main tree.
 
-Transcripts, which omit full tool output:
+Cancellation: there is no live subagent left to cancel. They were not restarted for this
+incorporation. Transcripts omit full tool output:
 
 `/home/eh930/.cursor/projects/home-eh930-project-apps-floatdesk/agent-transcripts/c09b86a7-1fa8-4f89-a874-7d15e501f8d7/subagents/`
 
-Limitation: some findings exist only in assistant notes inside those transcripts. Where this handoff
-says a bug was confirmed, that confirmation is the agent's, unless a later inspection of the copy
-is described.
+The rest of this section is the integrator summary. File-level detail, line numbers, abandoned
+approaches, and per-area remaining plans are in the reports named at the top of this file.
 
 ### 8.1 Session and protocol
 
 - Agent: `7d89862e-01f5-478c-835d-2b8a4af16c6b`
 - Copy: `~/.cache/fdwork/session`
-- Area: `crates/protocol`, host `main`, `error`, `session`, `core`, `media`
-- Status: **failed**, usage limit, while comparing a baseline binary with the rewritten host.
-- This agent was never given a resume prompt. It continued after finding the brief missing, and
-  disclosed that. It is the only one of the six that edited before the brief existed.
+- Report: `.handoff/subagents/session-protocol-host-2026-12-25-opus.md`
+- Status: **failed** at the usage limit, after the split and a private comparison. The later report
+  concluded the comparison, which the interrupted turn had not written down.
 
-Partial work, **unverified** as a finished refactor. `git status` shows 30 dirty paths. Tracked diff:
-20 files, 1308 insertions, 4421 deletions, plus untracked files.
+This agent continued after finding the brief missing. Because of that, it created private Xvfb
+displays and ran host binaries. The brief, once present, forbids creating or removing displays.
+The next agent should not rerun `compare.py` unless the integrator overrides the brief.
 
-Modified:
+**Completed in the copy, unverified as a merge candidate:**
 
-- `Cargo.lock`, `crates/host/src/core/mod.rs`, `main.rs`
-- `media/desktop_mask.rs`, `encoder.rs`, `gst.rs`
-- `session.rs`, `session/cursor.rs`, `cursor_map.rs`, `receiver.rs`, `resources.rs`,
-  `streaming.rs`, `transport.rs`, `window.rs`
-- `crates/protocol/Cargo.toml`, `bitrate.rs`, `control.rs`, `lib.rs`, `rtp.rs`
-- Deleted: `crates/protocol/src/workspace.rs`
+- `session.rs` is 109 lines: `ServeOpts`, `serve`, `trial`, and `stream()` as start / run / shutdown.
+- New modules: `control.rs`, `shared.rs`, `messages.rs`, `datagrams.rs`, `display.rs`, `pointer.rs`,
+  `topology.rs`, `window/stream.rs`, `cursor_map/tests.rs`.
+- Protocol `control.rs` kept encode/decode together; tests moved to `control/tests.rs`.
+- `cursor_map.rs` stayed one routing module; only tests moved.
+- Named replacements for the old shared tuples, and poison-recovery helpers in `session/shared.rs`.
+- `window/stream.rs` is 706 lines and `encode_payload` is 151 lines, both over the brief's size aim.
+- Most public items still lack the brief's rustdoc.
 
-New:
+**Interface changes that must be reviewed before any merge:**
 
-- `session/control.rs` (278), `datagrams.rs` (172), `display.rs` (330), `messages.rs` (555),
-  `pointer.rs` (177), `shared.rs` (374), `topology.rs` (101), `window/stream.rs` (706),
-  `cursor_map/tests.rs`
-- `crates/protocol/src/control/tests.rs` (445)
-- `session.rs` is now 109 lines: module list, `ServeOpts`, `serve`, `stream`, `trial`.
+- Deleted `crates/protocol/src/workspace.rs`, `FrameMeta`, Rust cursor-fragment helpers, and unused
+  protocol re-exports. `allocate_bitrate` and `Cursor` packets were kept.
+- Protocol crate now depends only on `thiserror`. `serde` and `serde_json` were removed.
+- Host JSON no longer sends always-null `captureMs` / `encodeMs`.
 
-Interface changes that must be reviewed before any merge:
+**Fixes present in the copy:** generation never restarts at 1 after goodbye; cursor map and claim
+are cleared before the new client is published; `stream()` always shuts down after `run()`;
+`CaptureSocket` holds its mutex across shutdown; `ConnectionSlot` frees on drop; GStreamer pull
+reports a bus error; bitrate share uses `u64`; `video_port + index` uses `wrapping_add`. Tests exist
+for the socket, slot, GStreamer, and bitrate fixes. Generation, hello order, and shutdown still lack
+unit tests.
 
-- `crates/protocol/src/lib.rs` no longer exports `workspace` types or `FrameMeta`.
-- `crates/protocol/Cargo.toml` dropped `serde` and `serde_json`.
-- Host JSON fields `captureMs` and `encodeMs` were removed from the copy.
+**Comparison, as recorded by the later report:** new vs baseline, 71 steps, 0 differ. Same-binary
+reruns each differed once on an occluder list. The report treats that as the 100 ms occluder refresh,
+not a code regression. Reconnect IDR: baseline none within 3 s; new host 13 to 41 ms.
 
-The agent reported that the old and new packet decoders agreed on 30 million random packets. It
-reported a reconnect bug: a new client on the same port received no keyframe within 3 seconds on
-the baseline, and a keyframe after 41 ms on the new build. The comparison was not finished. One of
-71 steps differed on an `occluders` list, and the agent was rerunning that when it stopped.
+Left unchanged on purpose: keyframe requests from any peer; reply history across reconnect; cursor
+map lease up to 2 s after goodbye.
 
-Comparison artifacts: `~/.cache/fdwork/session-checks/`, including `compare.py`,
-`floatdesk-baseline`, `floatdesk-new`, their logs, and `fuzz/`. The new log shows
-`session::control` and `session::window::stream`, so that binary was built from the split.
+A split hazard was caught and put back: companion-capture retry must not swallow background-capture
+or panel-offset failures. Re-read `window/stream.rs` `next_frame` before merging.
 
-Unfinished: finish the comparison, run `cargo fmt`, `cargo test` and clippy on the copy, review the
-diff for behavior changes, decide whether deleting `protocol/src/workspace.rs` is acceptable, and
-write the report.
+Authorization kept in the copy: JSON workspace messages, display commands, goodbye and NACK require
+`is_client`; pointer and click filter `client.control == from`; hello may come from any peer;
+keyframe request may come from any peer. Lock order: do not hold `client` and then take
+`cursor_map`; `CaptureSocket` holds its mutex across shutdown; encoder generation is stored with
+Release after quality and bitrate.
+
+Also changed in the copy, and easy to miss in a merge review: `media/encoder.rs` dropped unreachable
+H.265 branches and duplicate constructors; `media/desktop_mask.rs` folded `apply_at` into `apply`
+and removed the atlas-offset test that only covered the removed helper. `resources.rs` no longer
+emits the never-written timing fields. `core::data_dir()` is shared by `serve` and tray launch.
+
+The first comparison run finished the baseline scenario, then cleanup failed on a portal FUSE path
+`runtime/doc`. `compare.py` now unmounts that path. No `/tmp/fd-compare-*` directory, Xvfb or
+xclock from the harness remained. `/usr/bin/kwin_x11 --replace` pid 5879 is the user's session.
+
+The session report's cargo test counts were recorded from the earlier run. It asks the next agent
+to recount: the tree then had 88 host `#[test]` items including ignored ones, and 20 protocol tests.
+
+Unfinished: missing regression tests; rustdoc and size pass; JVM checks `monitor_management`,
+`pointer_protocol`, `rtp`; search `scripts/` for changed log lines; 700-word report. Do not stop
+`kwin_x11` pid 5879. Keep `~/.cache/fdwork/session-checks/`; it holds the comparison binaries.
+Doc corrections listed in the session report include copy `AGENTS.md` still describing the old
+session layout, and `README.md` still saying "workspace math".
 
 ### 8.2 Host platform
 
 - Agent: `05a93426-0689-4c79-a8be-708a17453898`
 - Copy: `~/.cache/fdwork/platform`
-- Area: `crates/host/src/platform/**`
-- Status: **failed**, usage limit, just after starting the rewrite.
+- Report: `.handoff/subagents/platform-x11-refactor-2026-12-25.md`
+- Status: **failed** at the usage limit after writing three unwired files. A later turn wrote the
+  report. No bug fix landed in the working copy.
 
-Partial work:
+**Partial work:**
 
-- `platform/mod.rs` gained a four-line module comment.
-- New untracked files: `platform/x11/link.rs` (210), `mouse.rs` (77), `layout_notice.rs` (63).
-- Those three files are **not wired in**. `platform/x11/mod.rs` still declares the old modules and
-  still contains `X11Link` itself. `mouse.rs` refers to `super::X11Link`. Until `mod.rs` is updated,
-  the new files are unused and the copy still builds from the old sources.
-- `windows.rs` is identical to the main tree. `capture.rs` and `monitor_pool.rs` were not split.
+- `platform/mod.rs` gained a module comment.
+- New `x11/link.rs` (210), `mouse.rs` (77), `layout_notice.rs` (63). Not declared in `x11/mod.rs`.
+- `x11/mod.rs` still defines `X11Link`, `X11Mouse`, `notify_layout_clients` and the tests inline.
+  Wiring the new files without deleting those definitions would duplicate symbols.
+- `windows.rs` is still 3047 lines. No `windows/` directory exists. A shell write of that split was
+  interrupted and left nothing.
+- The copy also contains stray `.handoff/subagents/platform-x11-refactor-2026-12-25.md`.
 
-Findings recorded before the stop, not fixed in the copy:
+**Hazards in the unwired files:**
 
-- Confirmed: dropped void-request cookies; missing DAMAGE extension aborts open; vanished catalogue
-  row hides the dropdown.
-- Later withdrawn: a suspected freeze when damage landed outside a capture rectangle. The agent
-  concluded that NON_EMPTY damage reports the whole root, so the rectangle filter does not miss.
-- Suspected: unknown datagram display actions; `focus_without_raise` helper leak on an error path;
-  `u32` frame-extent wrap; SHM mapping leak on a failed open; power snapshot overwrite; touchpad
-  contact left down after a failed write.
-- Keep exactly: grouping exceptions and tests for Thunderbird Compose, Brave popups, Bitwarden
-  popout, Blender and VRoid dropdown; `FAR_CHILD_GAP`.
+- `link.rs` `move_pointer` and `mouse_button` no longer call `conn.flush()`. Restore the flush when
+  wiring, unless a test shows it is unnecessary.
+- `layout_notice.rs` no longer flushes after `send_event`.
+- `layout_notice.rs` test calls `crate::platform::x11::test_windows::private_display()`, which does
+  not exist.
+- Shared `property_values` uses length 4096. Original readers used 128, 64, and other lengths. Keep
+  the length as a parameter if those reads are load-bearing.
+- Keep test paths `platform::x11::pointer_device_tests::buttons_drag_timeout_and_drop_release` and
+  `platform::x11::notification_checks::unchanged_framebuffer_still_notifies_layout_consumers`.
+  `scripts/check-mouse-x11.py` uses the pointer path with `--exact`.
 
-Scratch baseline work lived under `/tmp/fdplatform/`. Unfinished: wire or discard the new files,
-split the large platform files, add regression tests, run cargo, and write the report.
+**Confirmed on original code, not fixed in the copy:** `roundtrip()` hides void-request errors;
+missing DAMAGE aborts capture open and doctor; a vanished catalogue row hides the VRoid dropdown.
+
+**Not confirmed:** the XDamage sub-rect freeze. Re-prove it with a corrected test that records
+`DamageNotify.area`.
+
+**Strong hypotheses, re-confirm before fixing:** SHM mapping leak on a failed open; `u32` overflow
+in `client_geometry_from_presented`; stale shell snapshot after observer reconnect; empty
+`XDG_STATE_HOME` treated as a relative path; `shm_attach` / `damage_create` failures hidden by
+`roundtrip()`.
+
+Keep grouping exceptions and tests for Thunderbird, Brave, Bitwarden, Blender, and VRoid. VRoid
+grouping lives in `window_popups`, not in `WindowGroupingSnapshot`. Keep `FAR_CHILD_GAP` equal to
+client `FarChildGap`. Keep every public path the session uses. Protocol in this copy rejects
+monitor-command actions `> 4`; session JSON accepts up to 7. Do not start rejecting values the
+current host accepts.
+
+Scratch artifacts: `/tmp/fdplatform/` and `/tmp/platform-tests-before.txt`. Do not copy the scratch
+clone's temporary tests back into the working copy.
+
+Public paths that must keep working are listed in the platform report, including
+`platform::x11::{X11Capture, X11Cursor, X11Display, X11Link, X11Mouse, doctor_report, notify_layout_clients}`
+and the `windows` and `monitor_pool` functions session code calls. `FocusWindow` serialization
+skips empty `transient_for`, `modal` and `detached`. Atlas tile tuple types must stay.
+
+Baseline ignored tests on private Xvfb/KWin passed, including the nine named tests, the third-output
+capture test, and the `private_kwin` filter. `catalogue_and_activation_private_x11` was not run
+because it needs a release host binary. Live-display tests were not run.
+
+Intended split, not started beyond the three unwired files: `windows/` by catalogue, grouping,
+frame bounds, companions, shell observers, actions, KWin script, occluders and tests; then
+`capture/` and `monitor_pool/`. After a directory split, `--exact` test paths must stay, especially
+`platform::x11::pointer_device_tests::buttons_drag_timeout_and_drop_release`. Substring filters
+such as `private_kwin` still match if the test name is unchanged.
+
+`mouse.rs` is a straight move and kept the original log strings. `link.rs` added shared property
+helpers. `error.rs` belongs to the session area; prefer `From` impls inside `platform/x11`.
 
 ### 8.3 Client net and media
 
 - Agent: `ad410e25-95ff-4872-a46e-a92e97483ce1`
 - Copy: `~/.cache/fdwork/netmedia`
-- Area: client `net` and `media`
-- Status: **failed**, usage limit, while restructuring `WindowVideo.kt`.
+- Report: `.handoff/subagents/netmedia-ad410e25-95ff-4872-a46e-a92e97483ce1.md`
+- Status: **failed** at the usage limit after the decoder rewrite compiled. Decisions 4, 5, 6 and 8
+  through 12 were not started.
 
-Baseline before edits: format clean, client build succeeded, 30 of 30 JVM checks passed
-(`~/.cache/fdwork/netmedia-checks/all.txt`).
+**Partial work, uncommitted:**
 
-Partial work:
+- `H264.kt` renamed to `MonitorDecoder.kt` and rewritten. The class was already `MonitorDecoder`.
+- New `AvcCodec.kt`, `DesktopCodec.kt`, `LumaDump.kt`, `RtpReorder.kt`.
+- `H264Depacketizer.kt`, `WindowVideo.kt`, `WindowCaptureRetry.kt`, `checks/rtp.py` modified.
+- `DeskConnection.kt`, `VideoCompositor.kt`, `WindowCapturePool.kt`, `Protocol.kt`,
+  `WorkspaceInfo.kt`, and the smokes are untouched.
 
-- `media/H264.kt` renamed to `media/MonitorDecoder.kt`. The class was already named
-  `MonitorDecoder` in the main tree.
-- New files: `AvcCodec.kt`, `DesktopCodec.kt`, `LumaDump.kt`, `RtpReorder.kt`.
-- `H264Depacketizer.kt`, `WindowVideo.kt`, `WindowCaptureRetry.kt` and `checks/rtp.py` modified.
-  `rtp.py` now loads `RtpReorder.kt`.
-- `DeskConnection.kt` is identical to the main tree. `VideoCompositor.kt` was not restructured.
-- A later client build succeeded (`~/.cache/fdwork/netmedia-build.log`, 23:05). The JVM checks were
-  not rerun after these edits.
+Decoder fixes 1 to 3 are in the tree: failed desktop codec is released and replaced with backoff
+from 500 ms to 5 s; configure/start throw releases the codec; `stopAndRelease` always releases.
+These are **unverified as bug fixes**. After the rewrite the client compiled, and `rtp` plus
+`annex_b` passed. The full 30 checks were not rerun. No `decoder_recovery.py` exists.
+`MonitorDecoder.streamProgress` became private; the report found no other caller.
+`DesktopCodec` imports `net.WindowCaptureRetry`. `WindowVideo.close()` still joins 1500 ms.
 
-What the copy currently contains, from reading the files:
+Do not start a real `DeskConnection` in a JVM check. `start()` broadcasts to
+`255.255.255.255:47000`, and the live host is on this machine.
 
-- `AvcCodec.kt` releases a codec if `configure` or `start` throws, and `stopAndRelease` swallows a
-  throwing `stop` so `release` still runs.
-- `DesktopCodec.kt` replaces a failed decoder after a delay that grows from 0.5 s to 5 s, and asks
-  for a keyframe until the replacement starts.
-- `WindowVideo.kt` now calls `codec?.stopAndRelease()`. `close()` still joins the video thread for
-  up to 1500 ms.
-- `DeskConnection.onHello` still does not refuse a hello after disconnect.
-- The compositor timeout path still throws without `close()`.
+Smoke names that must survive any later split are listed in the netmedia report, including
+`DeskConnection` fields `control`, `currentMonitors`, `cursorLocation`, `decoders`, `videos`,
+`running`, and methods `controlLoop()`, `onHello`. `DecoderIdleSmoke` reflects `compositor`, `sps`,
+`pps`, `pending`. `VideoCompositorSmoke` reflects `handler`, `swaps`, `lookupTexture`.
 
-Unfinished: finish `WindowVideo` and the rest of `net` and `media`; fix or re-examine the disconnect
-race, port leak, compositor timeout and main-thread join; remove `memoryBytes` if still unused;
-repair `ControlRecoverySmoke`; keep smoke field names; rerun the checks; write the report.
+Keep `onBasePresented`. Remove `memoryBytes` only with the seven positional updates in
+`focus_interaction.py`. `cpuThreads`, `recommendedPixels`, `fps`, and `estimate` are also unread;
+decision 9 named only `memoryBytes`. `DeskConnection.cursorTopology` is assigned and never read.
+
+Decoder log text changed: failed start now logs `decoder failed to start WxH`,
+`decoder failed while decoding` and `decoder failed while draining`. `scripts/` search found
+`rendered=` and not the old configure-failed string. Re-search before finishing. `DesktopCodec.countFrame`
+still logs `rendered=$framesDecoded bytes=$bytes`.
+
+Possible unintended decoder behavior to re-read: baseline start caught exceptions and returned null
+without backoff; new code backs off. Baseline `queue()` kept the same codec after an exception; new
+code treats that as codec failure. While backoff is active, queued access units are dropped until a
+keyframe; `idle()` keeps calling `onGap`. `fmt.sh` may need another run: `MonitorDecoder.kt` was
+rewritten after the last format, and `DesktopCodec.kt` has a wrap that looks like a format artifact.
+`H264Depacketizer.kt` still has no file header. `AvcCodec.kt` is a small shared helper; if a
+reviewer objects, fold it into `DesktopCodec.kt`.
+
+Remaining confirmed bugs, not started: disconnect race, video port leak on partial reopen,
+compositor init timeout, and `WindowCapturePool.rebuild` blocking main. Planned remaining order in
+the netmedia report: stabilize decoder work, add `decoder_recovery.py`, then compositor timeout,
+port leak, disconnect ownership, capture rebuild off main, smoke javac repair, then the splits.
+Do not start a real `DeskConnection` in a JVM check.
 
 ### 8.4 Client panes and toolbars
 
 - Agent: `c1832b2f-680c-4a85-b573-2cb8f8cdba9a`
 - Copy: `~/.cache/fdwork/pane`
-- Area: `pane`, `cursor`, `toolbar`, `layout`, `palm`
-- Status: **failed**, usage limit, during review after the baseline. The copy has no source edits.
+- Report: `.handoff/subagents/pane-2026-12-25-opus-interrupted.md`
+- Status: **failed** at the usage limit. The copy is still identical to `base`. Seven edits for the
+  popup-depth fix were submitted and all were rejected or aborted. `keepsAuthoredPaneDepth` is not
+  in the copy.
 
-Baseline: client build succeeded, 30 of 30 JVM checks passed
-(`~/.cache/fdwork/pane-checks/all.txt`).
+The report records the owner-approved fixes, none applied:
 
-Findings from the read-only review are in section 5. The resume instructions asked it to:
+1. Shell popups and the drag preview skip the foreground fit because of `c0358d8` `fixed` shortcuts
+   at `WindowMagnifierPanel.kt` lines 218, 238, 801, 1410, 1461. Proposed pure function
+   `keepsAuthoredPaneDepth(...)`.
+2. Shell slot cleanup uses the newest callbacks, so hover and `fixedEditing` stay under the old
+   `system:` key.
+3. Zero-sized popups can reach `MonitorMesh`. Guard in this area, not in `WindowCapturePool.kt`.
+4. Remove `producerGeneration`, keep the `producer_generation=` log text, update the seven check
+   constructions.
+5. `WindowToolbarState.kt:199`: change to `if (mesh != null)`.
 
-- Fix shell-popup foreground fit, without changing authored-object depth.
-- Leave companion depth scale 1 as a report.
-- Fix stale hover and moving keys.
-- Leave list-position slot assignment as a report.
-- Reject zero-sized popups in its own area if possible.
-- Remove `producerGeneration`, with a minimal edit in `surface/SubmittedSurfaces.kt`.
-- Remove the redundant null check in `WindowToolbarState.kt`.
-- Put pane keys, including the `system:` / `shell:` conversion, in one small file.
+Report only: companion depth scale 1; list-position shell slots, with a proposed reuse of
+`retainedChildSlots`. Suspected: `system:` vs `shell:` owner lookup in
+`WorkspaceCompanionPanes.kt`; flat pane scale alternating between frames.
 
-None of that was started. A scan in that copy found `assigned` in `WorkspaceCompanionPanes.kt`
-unused. That was not removed. `divisions` and `modePanel` were found to be used.
+Every production pane that reaches `WindowMagnifierPanel` is `fixed`, including shell popups and
+the drag preview. The proposed `keepsAuthoredPaneDepth` rule therefore includes the drag preview,
+which is transient UI with `foregroundOwnerKey = "reference"`. Authored panes and companions pass
+no foreground keys, so they keep the current depth path.
+
+Fix 2, not applied: capture `live.id` in `DisposableEffect` and clear `system:$id` hover and
+`fixedEditing` on dispose. Fix 3, not applied: reject `width <= 0 || height <= 0` in
+`childPaneOrder` and in the shell popup path. Removals, not applied: `producerGeneration`, keeping
+`producer_generation=` log text; toolbar check `if (mesh != null)`. Then `PaneKeys.kt` with
+identical key text, leaving `WorkspaceRuntime.kt` alone.
+
+`scripts/check-native-wiring.py` greps shape assignment in `pane/WindowMagnifierPanel.kt`.
+`curved_resize.py` asserts the text `video.transformPoseTo(pose, parent)` stays in
+`PaneCornerResize.kt`. The unused local is `assigned` in `WorkspaceCompanionPanes.kt`, plus an
+unused `window` binding in `MagnifierRayDrag.move`. Wildcard imports still to expand are listed
+in the pane report.
 
 ### 8.5 Client runtime and input
 
 - Agent: `5244f5f9-8189-459f-9d57-4fb3d4278b79`
 - Copy: `~/.cache/fdwork/runtime`
-- Area: client root, `input`, `tracking`, `workspace`, `settings`, `diagnostics`
-- Status: **failed**, usage limit, while writing the workspace-store regression check.
+- Report: `.handoff/subagents/runtime-2026-12-25-opus-interrupted.md`
+- Status: **failed** at the usage limit while trying to make `workspace_store.py` compile.
 
-Partial work:
+**Partial work:** edited `WorkspaceStore.kt`, `WorkspaceJson.kt`, `LayoutRecordJson.kt`; new
+`WorkspaceMigration.kt` and `checks/workspace_store.py`. Format check currently exits 0. The client
+was not rebuilt after the store edits. `WorkspaceRuntime.kt` was not split. Palm-edit, loop
+exceptions, skipped-frame release, and the four redundant `session != null` checks were not started.
 
-- `WorkspaceStore.kt`, `WorkspaceJson.kt` and `LayoutRecordJson.kt` modified.
-- New `workspace/WorkspaceMigration.kt`.
-- New `checks/workspace_store.py`.
-- `WorkspaceRuntime.kt` was not split. The palm-editor and gesture-loop fixes were not started.
-- The four redundant `session != null` warnings were not removed.
+Immediate compile failure: `workspace_store.py` loads `WorkspacePlacement.kt`, which calls
+`deskLayout`, and does not load `DeskLayout.kt`. Add `"DeskLayout.kt"` after `"WorkspaceModel.kt"`
+in that check's `production(...)` list. The `org.json` substitute is untested and may lack `put`
+overloads used by production code.
 
-The store comments now say that a damaged row costs only itself, and that an unreadable file is
-archived before the next save. `load()` catches a parse failure, records the file in
-`archiveBeforeWrite`, and returns a default workspace. Whether a bad row is actually skipped, and
-whether the following save archives first, is **unverified**, because the new check does not
-compile.
+The runtime report lists ten possible regressions in the unfinished store rewrite. Review those
+before treating the store work as done:
 
-The new check failed with `unresolved reference 'deskLayout'` at generated lines 1681 and 1826.
-`workspace_store.py` loads `WorkspacePlacement.kt`, which calls `deskLayout`, and does not load
-`workspace/DeskLayout.kt`. The 30 existing checks were not rerun after the store edits. Their logs
-in `~/.cache/fdwork/runtime-checks/` are from the 17:19 baseline. The last runtime store-check log
-is 23:05.
+1. History and slot files are copied on first write, while the original store moved unreadable
+   files immediately.
+2. Missing `layout_records` may now derive from a different origin than the original `load()`.
+3. `attempt` swallows every `Exception`, including programming errors.
+4. `recordLayout` now saves even when the history write fails.
+5. `hasPlacementChange` now returns false on failure instead of throwing.
+6. `layoutPreviews` still reads `savedLayouts` without a catch.
+7. History with entries and no `index` may select the last entry instead of none.
+8. `WorkspaceStore` now imports `android.util.Log`. `workspace_regressions.py` stubs a
+   two-argument `Log.w`.
+9. `finiteFloat` treats JSON null as the default; confirm a normal file still round-trips.
+10. Null monitor rows are dropped. A layout that was `[null]` becomes empty, while original
+    `load()` returned a default workspace.
 
-The agent also noted that `window_grab_mode` and `focus_mode` are saved and never loaded. Keep those
-keys.
+The `org.json` substitute in `workspace_store.py` is untested. Known gaps versus Android include
+missing `JSONObject.put` collection overloads, a map constructor, `toString(indent)` ignoring
+indent, and parser rejection of `NaN` / `Infinity` literals.
+
+Gesture-loop tick order, bytecode sizes, `viewerReference` readers, and the four warning lines
+1882, 1940, 1981, 2007 are recorded in the runtime report. After the palm-edit capture is fixed,
+`focusReasons` probably needs no change while the panel stays open. Pause and root-null still clear
+the panel during an edit; report that gap.
+
+Keep Java-visible names used by smokes: `DiagnosticsCanvas`, `hudSurfaceLayout`, `HudGlyphTexture`,
+`workspace.Pose`, `workspace.WorkspaceStore`, and the `viewerReference` setter.
 
 ### 8.6 Desktop and geometry
 
 - Agent: `58b1b613-9065-48b4-adde-c0288b260a93`
 - Copy: `~/.cache/fdwork/desktop`
-- Area: `desktop`, `geometry`, `surface`, `manipulation`
-- Status: **interrupted**. The transcript ends on an assistant message at 22:49, with no
-  `turn_ended` record. The stop was treated as intentional. The agent was not resumed, because the
-  owner had not answered whether to continue that area.
+- Report: `.handoff/subagents/desktop-2026-12-25-opus-interrupted.md`
+- Status: **interrupted** at 22:49. The later report says the working copy is **uncompilable**.
 
-Partial work, left in place:
+Only `geometry/MonitorMesh.kt` and `geometry/PoseMath.kt` differ from `base`. The rewrite kept
+`class MonitorMesh` and deleted, without moving elsewhere:
 
-- `geometry/MonitorMesh.kt` rewritten from 1047 lines to 657. Diff: 419 insertions, 791 deletions
-  across the two files. The class stays in one file. The new file comment names monitor-local space
-  and image coordinates.
-- `geometry/PoseMath.kt` gained comments, a local `dot`, `wideDot` and `wideLength`. It no longer
-  imports `surface.dot`.
+- `viewerInMonitor`, `monitorProjectionCenter`, `desktopSphericalMesh`
+- `viewHalfAngles`, `focusViewHalfAngles`, `sphericalViewFocus`
+- `meshRayHit`, `monitorRayHit`, `eventMatrixHit`
+- `ViewProjection`, `InteractionPatch`, `interactionPatches`
+- `normalize4` from `PoseMath.kt`
 
-Those edits were not compiled or checked after the rewrite. The desktop, surface and manipulation
-packages were not otherwise changed. The agent planned to keep `MonitorSystemControls`, to consider
-removing unused `MonitorMesh.projection` / `applyProjection`, and to keep native statement order.
-None of the desktop or surface splits were started.
+Callers that now fail to resolve include `SurfaceHit.kt`, `DesktopSurfaceInteraction.kt`,
+`MonitorWarp.kt`, `LayoutAdjustment.kt`, `CurvedMonitorInput.kt`, media compositor files, and
+several JVM checks. `gestures.py` and `focus_interaction.py` still call `normalize4`.
+
+Other rewrite hazards:
+
+- `project` / `unproject` lost `applyProjection`.
+- Minimum-radius guard changed from `inner in 0f..<minimumGeometryRadius && inner > 0f` to
+  `inner <= 0f || inner >= minimumGeometryRadius`. For NaN, the new guard scales by
+  `minimumGeometryRadius / NaN`. The original condition left NaN alone. The interrupted session
+  started a fix that did not land.
+- Math substitutions were not compared for bit identity. Baseline bytecode is in `/tmp/fdesk/bc-old`
+  if that directory still exists. Original sources: `git show HEAD:path` in the copy, or
+  `/tmp/fdesk/old/` if it survived.
+
+Do not merge this rewrite. Restore compilability first: check out the two original files, or finish
+the split by writing the missing declarations and restoring `normalize4`, `applyProjection`, and the
+original NaN guard.
+
+DesktopScene, MonitorWarp, GrabGuideRenderer, and GrabInteraction were not split. Compiler warnings
+in those files were diagnosed as leftover conditions: `DesktopScene.kt:879` always true,
+`MonitorWarp.kt:803` always false, `GrabGuideRenderer.kt:73` always false. The MonitorWarp
+`previous == null` clause is load-bearing for a smart cast.
+
+Journal gaps listed in the desktop report were not patched: curved pointer attach, several
+`GrabGuideRenderer.close` calls, `FrozenMonitor.update` parent and pose, and MonitorWarp blend
+mode and scale. `qualityReferences` had no reader in the searched client paths.
+
+Original `MonitorMesh.kt` also held `viewHalfAngles`, `focusViewHalfAngles`, `viewerInMonitor`,
+`monitorProjectionCenter`, `desktopSphericalMesh`, the three ray-hit functions, `ViewProjection`,
+`InteractionPatch`, `interactionPatches` and `sphericalViewFocus`. Production never assigned
+`mesh.projection`, but `ViewProjection` the class is still used by media and the Java smoke.
+
+`MonitorSystemControls` and `normalize4` are used by checks; do not delete them without a whole-copy
+search that includes checks. Geometry comments in the original files mostly did not name coordinate
+space and unit. No gravity or world-up reference was found in the four packages. Do not change
+settle, presentation, cutout, grab or geometry intervals.
 
 ## 9. Where work was interrupted
 
 The main tree contains phases 1 and 2, the documentation rewrite, and the launcher fixes. It does
-not contain any phase 3 copy.
+not contain any phase 3 copy. On 25 December the only new main-tree paths from the later handoff
+turns are `.handoff/` and this file.
 
 The last implementation activity was the five resumed or still-running agents, which stopped
 between 23:05 and 23:06 when the model usage limit was reached. The desktop agent had already
-stopped at 22:49. The owner then asked that no further refactoring or implementation be done, and
-that this handoff be written instead.
+stopped at 22:49. Later turns on 25 December wrote area reports and did not resume implementation.
 
 At that point:
 
@@ -631,47 +829,56 @@ At that point:
   except for the Python group and the launcher check.
 - The live host service was still running the previous release binary, PID 4015723.
 
-Exact stop points:
+Exact stop points, from the area reports:
 
-- Session: rerunning the `occluders` comparison step.
-- Platform: writing `link.rs`, `mouse.rs` and `layout_notice.rs`, before wiring them into
-  `x11/mod.rs`.
-- Netmedia: restructuring `WindowVideo.kt` after the decoder split compiled.
-- Pane: waiting on a long baseline or scan, with no edits.
-- Runtime: running `workspace_store.py`, which failed to compile.
-- Desktop: rewriting geometry files, then stopped.
+- Session: comparison reruns had returned; the turn ended before the occluder conclusion, remaining
+  checks, diff review, or integrator report. The later report wrote that conclusion from the logs.
+- Platform: writing `link.rs`, `mouse.rs` and `layout_notice.rs`; a `windows/` write was interrupted
+  and left nothing.
+- Netmedia: decoder rewrite built; `rtp` and `annex_b` passed; next intended step was
+  `decoder_recovery.py`.
+- Pane: first popup-depth edits were rejected or aborted; copy unchanged.
+- Runtime: `workspace_store.py` failed on `deskLayout`; a `sed` to add `DeskLayout.kt` did not apply.
+- Desktop: geometry rewrite deleted live symbols; a NaN-guard fix was interrupted.
 
 ## 10. Plan for completing the work
 
 Do this only when the owner asks to continue. Preserve every copy and every uncommitted main-tree
-change. Do not discard a copy because its agent failed.
+change. Do not discard a copy because its agent failed. Read the matching report in
+`.handoff/subagents/` before editing that copy.
 
 1. **Freeze and snapshot.** Record `git status` in the main tree and in each copy. Do not reset any
-   copy.
+   copy. Remove stray files only after asking, especially `session-checks` and `/tmp/fdplatform`.
 2. **Review before merging.** Read each copy's full diff against `1a8adcd`. Reject a change that
    alters gesture timing, native call order, wire format, saved keys, or log text that scripts
    parse, unless it is a confirmed bug fix with a test. Take only the area's source files. Do not
    copy a whole working tree over the main tree.
 3. **Finish or set aside each copy, in this order:**
-   1. Runtime store fix, because it can destroy the saved workspace. Add `DeskLayout.kt` to
-      `workspace_store.py`, make the check pass, then rerun the client build and the JVM checks in
-      that copy. Then fix the palm-edit capture and the gesture-loop exceptions, and only then split
-      `WorkspaceRuntime.kt`.
-   2. Pane fixes for popup depth and stale slot keys, with checks. Leave headset-only suspicions
-      and list-position slots as reports.
-   3. Net and media: rerun the JVM checks on the current copy first. Then finish the remaining
-      confirmed bugs in `DeskConnection` and `VideoCompositor`, and the main-thread join. Repair
-      `ControlRecoverySmoke` before relying on it.
-   4. Session split. Finish the binary comparison, then `cargo fmt`, `cargo test` and clippy.
-      Decide explicitly whether deleting `protocol/src/workspace.rs`, `FrameMeta`, `serde`, and the
-      always-null timing fields is acceptable.
-   5. Platform split. First decide whether to keep or discard the unwired `link.rs`, `mouse.rs` and
-      `layout_notice.rs`. Keep every public path the session uses. Keep the grouping exceptions.
-   6. Desktop and geometry, only after the `MonitorMesh.kt` rewrite is compiled and the geometry
-      checks pass. Then continue with `desktop`, `surface` and `manipulation`.
+   1. Runtime store fix, because it can destroy the saved workspace. Add `DeskLayout.kt`, make
+      `workspace_store.py` pass, rebuild, rerun related checks, and review the ten store hypotheses
+      in the runtime report. Then fix the palm-edit capture and the gesture-loop exceptions, and
+      only then split `WorkspaceRuntime.kt`.
+   2. Pane fixes for popup depth, stale slot keys, and zero-sized popups, with checks. Leave
+      headset-only suspicions and list-position slots as reports.
+   3. Net and media: `fmt.sh`, full `check.sh`, re-read the decoder diff. Add a decoder recovery
+      check. Then compositor timeout, video port leak, disconnect ownership, and capture rebuild
+      off main. Repair smokes so `javac` succeeds. Do not start a real `DeskConnection` in a check.
+   4. Session split. Review the diff, add the missing regression tests, finish rustdoc and size
+      work, run fmt/clippy/tests and the three JVM checks. Do not rerun `compare.py` unless the
+      brief's no-display rule is overridden. Decide explicitly whether deleting
+      `protocol/src/workspace.rs`, `FrameMeta`, `serde`, and the always-null timing fields is
+      acceptable.
+   5. Platform split. First decide whether to keep or rewrite the unwired files, restoring flushes
+      and the layout-notice test. Re-prove the damage freeze before changing capture. Fix only
+      confirmed bugs. Keep public paths, grouping tests, and `--exact` test paths.
+   6. Desktop and geometry: restore a compiling tree first, from `git show HEAD:path` in the
+      copy or from `/tmp/fdesk/old` if that snapshot is still present. Do not merge the current
+      rewrite. Then finish the geometry split, update every check file list, and only then split
+      `DesktopScene` and `MonitorWarp` by moving whole blocks.
 4. **Merge one copy at a time** into the main tree. Expect conflicts in checks and in call sites.
    Format, build, and run `python3 scripts/verify.py` after each merge.
 5. **Update the docs** so file names, open issues and the architecture guide match the merged code.
+   Area reports list specific doc corrections. Copy docs are the pre-rewrite set.
 6. **Final verification:** default suite, Android build and lint, `javac` of the Java smokes,
    integration group in a separate copy, and a check that Cerberus worktrees were not overwritten.
    Report headset-only items separately. Do not claim composition, depth, hit areas, native lifetime
@@ -680,16 +887,23 @@ change. Do not discard a copy because its agent failed.
 
 ## 11. Limits of this handoff
 
-- Subagent transcripts were readable. None of the six produced the final report the brief required.
-- The session comparison result is taken from the agent's own transcript and logs. The comparison
-  was not independently rerun for this handoff.
-- The net and media decoder and codec-release changes were read in the copy. They were not rechecked
-  with the JVM suite.
-- The runtime store comments describe the intended repair. The new check does not compile, so the
-  repair is unverified.
-- Platform bugs listed as confirmed are the agent's confirmations. The new platform files are not
-  part of the build.
+- Subagent transcripts were readable. None of the six produced the brief's 700-word finish report.
+  The 25 December files are transfer reports written after the usage-limit stop.
+- Session cargo, clippy, fuzz, and comparison results are taken from the session report's reading of
+  logs. They were not re-run for this integrator file.
+- Netmedia decoder changes compiled and passed two JVM checks. The full suite was not rerun.
+- The runtime store rewrite is formatted and uncompiled. The new check does not compile.
+- Platform confirmed bugs were reproduced in a scratch clone, not in the working copy. The damage
+  freeze was not cleanly proved.
+- The desktop copy is reported uncompilable. That was confirmed here by searching for the deleted
+  symbols. `/tmp/fdesk/old` and `/tmp/fdesk/bc-old` were still present on 25 December.
+- Live host PID 4015723 was still running `target/release/floatdesk serve --existing --fps 30`.
+  `floatdesk-live.service` and `floatdesk-xr-crash-watch.service` were active.
+- `/tmp/nm/smokes.sh` and `/tmp/platform-tests-before.txt` were still present. `/tmp/fdplatform/`
+  still holds the scratch clone used to prove platform bugs.
 - `/tmp/fd-baseline.txt` is an incomplete baseline log. The complete JVM baseline is
   `/tmp/fdbase-jvm.txt`.
 - `docs/architecture.md` was written before phase 3 and describes the main tree, not the copies.
 - Copy trees still contain the pre-rewrite docs. Do not treat those docs as current.
+- `.handoff/` is untracked in the live tree. The platform copy also has a stray `.handoff/`
+  directory. Do not commit `.agent-artifacts/`. Ask before committing `.handoff/`.

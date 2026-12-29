@@ -121,6 +121,7 @@ internal data class WorkspaceFile(
     val encoderQuality: Int = 0,
     val encoderMbps: Float = 0f,
     val sharpening: Float = 0f,
+    val desktopAudio: Boolean = true,
     val detailTargetFps: Int = 30,
     val showResources: Boolean = true,
     val pinchThresholds: PinchThresholds = PinchThresholds.Default,

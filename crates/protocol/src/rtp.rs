@@ -3,7 +3,7 @@
 
 pub const RTP_PAYLOAD_TYPE: u8 = 96;
 pub const RTP_CLOCK_HZ: u32 = 90_000;
-const RTP_HEADER: usize = 12;
+pub(crate) const RTP_HEADER: usize = 12;
 const DEFAULT_MAX_PAYLOAD: usize = 1200;
 
 /// What one datagram completed.

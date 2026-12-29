@@ -63,6 +63,7 @@ private fun encode(workspace: WorkspaceFile): JSONObject {
         .put("encoder_quality", workspace.encoderQuality)
         .put("encoder_mbps", workspace.encoderMbps)
         .put("sharpening", workspace.sharpening)
+        .put("desktop_audio", workspace.desktopAudio)
         .put("detail_target_fps", workspace.detailTargetFps)
         .put("show_resources", workspace.showResources)
         .put(
@@ -141,6 +142,7 @@ internal fun decodeWorkspace(json: JSONObject): WorkspaceFile {
             encoderQuality = json.optInt("encoder_quality", 0).coerceIn(0, 2),
             encoderMbps = json.finiteFloat("encoder_mbps", 0f).coerceIn(0f, 200f),
             sharpening = json.finiteFloat("sharpening", 0f).coerceIn(0f, 1.5f),
+            desktopAudio = json.optBoolean("desktop_audio", true),
             detailTargetFps = json.optInt("detail_target_fps", 30).coerceIn(5, 120),
             showResources = json.optBoolean("show_resources", true),
             pinchThresholds =

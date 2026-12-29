@@ -77,6 +77,28 @@ def detail_pattern() -> bytes:
     )
 
 
+def opus_tone() -> bytes:
+    """Return 20 stereo Opus packets of 20 ms, each after its length as a big-endian u16."""
+    ogg = subprocess.check_output(
+        ["ffmpeg", "-v", "error", "-f", "lavfi"]
+        + ["-i", "sine=frequency=440:sample_rate=48000:duration=0.39,volume=4"]
+        + ["-ac", "2", "-c:a", "libopus", "-b:a", "128k", "-frame_duration", "20"]
+        + ["-f", "ogg", "pipe:1"]
+    )
+    packets, packet, at = [], b"", 0
+    while at < len(ogg):
+        sizes = ogg[at + 27 : at + 27 + ogg[at + 26]]
+        at += 27 + len(sizes)
+        for size in sizes:
+            packet += ogg[at : at + size]
+            at += size
+            if size < 255:  # A packet ends with the first segment that is not full.
+                packets.append(packet)
+                packet = b""
+    sound = packets[2:]  # After the two headers.
+    return b"".join(len(packet).to_bytes(2, "big") + packet for packet in sound)
+
+
 def fixture(name: str, frames: dict[str, bytes]) -> str:
     """Return a Java class that holds encoded frames as constants."""
     fields = "".join(
@@ -92,6 +114,7 @@ def compile_smokes(folder: Path, frames: dict[str, bytes], platform: Path) -> No
     fixtures = {
         "WindowFrameFixture": {"DATA": frames["512x384"]},
         "ThinPanelFixture": {"WIDE": frames["590x128"], "TALL": frames["128x1600"]},
+        "OpusToneFixture": {"DATA": frames["opus"]},
     }
     for name, fields in fixtures.items():
         (folder / f"{name}.java").write_text(fixture(name, fields))
@@ -176,6 +199,7 @@ def run_on_headset(folder: Path, platform: Path) -> None:
     )
     assert installed.startswith("/data/app/") and "\n" not in installed, installed
     frames = {size: red_frame(size) for size in ("512x384", "590x128", "128x1600")}
+    frames["opus"] = opus_tone()
     (folder / "pattern.h264").write_bytes(detail_pattern())
     compile_smokes(folder, frames, platform)
     (folder / "dex").mkdir()
@@ -198,7 +222,7 @@ def run_on_headset(folder: Path, platform: Path) -> None:
     try:
         for main in os.environ.get(
             "FLOATDESK_DEVICE_CHECKS",
-            "VideoCompositorSmoke,DecoderIdleSmoke,SharpenSmoke",
+            "VideoCompositorSmoke,DecoderIdleSmoke,SharpenSmoke,OpusDecoderSmoke",
         ).split(","):
             print("Running " + main, flush=True)
             subprocess.run(
@@ -221,7 +245,7 @@ def main() -> None:
     platform = sorted((SDK / "platforms").glob("android-*"))[-1] / "android.jar"
     with tempfile.TemporaryDirectory(prefix="floatdesk-compositor-") as temp:
         if args.compile_only:
-            sizes = ("512x384", "590x128", "128x1600")
+            sizes = ("512x384", "590x128", "128x1600", "opus")
             compile_smokes(Path(temp), dict.fromkeys(sizes, b""), platform)
             check_reflection()
         else:

@@ -35,6 +35,7 @@ fn decode_payload(kind: u8, p: &[u8]) -> Option<ControlPacket> {
             Some(ControlPacket::ClientHello {
                 name,
                 video_port: read_u16(rest, 0)?,
+                audio_port: read_u16(rest, 2).filter(|port| *port != 0),
             })
         }
         KIND_HOST_HELLO => decode_host_hello(p),

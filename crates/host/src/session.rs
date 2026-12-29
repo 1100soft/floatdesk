@@ -1,8 +1,10 @@
 //! The streaming session. One control loop ([`control`]) owns the socket, input devices and
 //! displays. Each monitor has its own capture thread, encoder and RTP stream. The cursor is
 //! polled independently and composited into captured frames. Magnified windows stream over
-//! their own TCP connections. Nothing is encoded until a client hello arrives.
+//! their own TCP connections, and sound has its own thread and port. Nothing is encoded until a
+//! client hello arrives. A headset on a USB cable looks like any other client ([`usb`]).
 
+mod audio;
 mod control;
 mod cursor;
 mod cursor_map;
@@ -16,6 +18,7 @@ mod shared;
 mod streaming;
 mod topology;
 mod transport;
+mod usb;
 mod window;
 pub use receiver::receive;
 

@@ -1,7 +1,7 @@
 # Architecture
 
 Floatdesk shows a Linux X11 desktop in an Android XR headset. A Rust host captures the screens and single windows,
-encodes them and sends them over the local network. A Kotlin app decodes them, draws them on surfaces in space, and sends
+encodes them and sends them over the local network or a USB cable. A Kotlin app decodes them, draws them on surfaces in space, and sends
 hand, gaze and pointer input back.
 
 This guide explains how the code is organized and why. [Behavior requirements](xr-regression-requirements.md) say what
@@ -27,10 +27,11 @@ is broken or unverified.
 crates/protocol/          Wire format shared by host and client: control packets, RTP, bitrate split
 crates/host/              The `floatdesk` binary
   src/main.rs             Command line
-  src/session.rs, session/  Client session: control loop, desktop stream, window streams, cursor
+  src/session.rs, session/  Client session: control loop, desktop stream, window streams, sound, cursor, USB relay
   src/platform/x11/       Capture, window catalogue and grouping, outputs, cursor, typing activity
   src/platform/touchpad.rs  Virtual touchpad for scrolling (uinput)
-  src/media/              GStreamer encoder and the mask for gaps between screens
+  src/platform/adb.rs     Ports published on headsets that are attached by USB
+  src/media/              GStreamer encoders for video and sound, and the mask for gaps between screens
   src/core/               Traits between the session and the platform
 client/android-xr/
   app/src/main/java/dev/floatdesk/client/   The app, one package per responsibility
@@ -58,7 +59,8 @@ ports all or none.
 
 `DeskConnection` keeps the sockets, epochs, control loop and desktop decoders, and is the only class of this package that
 the rest of the app calls. It delegates to one class for each other task: `FocusRequests`, `WindowActionRequests`,
-`DisplayRequests`, `TypingActivity`, `CursorMapPublisher`, `HostCursorImages`, and `NativeSubmissionGate` in `surface`.
+`DisplayRequests`, `TypingActivity`, `CursorMapPublisher`, `HostCursorImages`, `HostDiscovery`, `UsbRelay`,
+`AudioPlayer` in `media`, and `NativeSubmissionGate` in `surface`.
 `HostCommands` and `HostTelemetry` hold the JSON.
 
 ### Video
@@ -80,6 +82,33 @@ instead, and the panes that show it decide when to try again.
 
 The compositor draws crops, cutouts, the cursor marker, outlines and typing ink into the video. Several producers may ask
 for a redraw, and one frame is drawn per display refresh.
+
+### Sound
+
+```text
+monitor of the default output → Opus, 20 ms packets → RTP                                    host
+  → AudioJitterBuffer (order, reserve, replacement) → OpusDecoder → AudioTrack               client
+```
+
+Sound shares no thread, socket or failure with the video. The client asks for it by naming a port in its hello, which it
+repeats every second, and names none while the setting is off or the app is not in use. The host captures only while a
+client wants sound. `AudioPlayer.kt` lets the headset's audio clock set the pace: it decodes the next packet when less than
+40 ms are left to play. `AudioJitterBuffer.kt` keeps 80 ms in all and has no Android types.
+
+### USB cable
+
+```text
+session ↔ UDP on 127.47.x.y ↔ session/usb.rs ↔ TCP through adb ↔ UsbRelay.kt ↔ UDP on 127.0.0.1 ↔ app
+```
+
+The host asks the adb server to publish its control port and its window port on each attached headset that has the app
+(`platform/adb.rs`). A relay on each side carries the ordinary datagrams over that one TCP connection. For the host, the
+headset is a client at a local address. For the app, the host is one more address that sends beacons, and
+`HostDiscovery.kt` prefers it. Window streams are TCP and connect through adb directly.
+
+Moving between Wi-Fi and the cable is the same as moving between two network interfaces: a new hello, a new client on
+the host, released input and a keyframe. A cable takes over after 1.5 s of steady beacons, and the session leaves it as
+soon as the connection ends.
 
 ### Input
 
@@ -115,8 +144,8 @@ All under `dev.floatdesk.client`.
 | `surface` | Lifetime of native surfaces, colliders and models; the registry of presented surfaces | `NativeVideoSurface.kt`, `SubmittedSurfaces.kt` |
 | `desktop` | The main desktop: flat and curved surface, resize handles, focus framing, overlay ink ([desktop](#desktop)) | `DesktopScene.kt`, `MonitorWarp.kt` |
 | `pane` | Magnifiers, the desktop reference, companion windows, panels and popups ([panes](#panes)) | `WindowMagnifierPanel.kt` |
-| `media` | RTP reassembly, decoding, the compositor | `VideoCompositor.kt` |
-| `net` | Connection, protocol, window captures, outgoing input, resource samples | `DeskConnection.kt`, `Protocol.kt` |
+| `media` | RTP reassembly, decoding, the compositor, sound | `VideoCompositor.kt`, `AudioPlayer.kt` |
+| `net` | Connection, protocol, USB relay, window captures, outgoing input, resource samples | `DeskConnection.kt`, `Protocol.kt` |
 | `tracking` | Head, eye and hand handles, tracking quality, recovery | `WorkspaceTrackingPlacement.kt` |
 | `input` | Pinch recognition, gaze, Hand Mouse, window dragging, aiming beams | `WorkspaceGestureDispatch.kt` |
 | `manipulation` | Moving and resizing objects and the origin, guides | `TwoHandState.kt` |
@@ -254,6 +283,8 @@ entry points use these same rendering types.
 | `session/streaming.rs`, `transport.rs` | Desktop stream: capture, encode, packetize, pace; outgoing control packets and the beacon |
 | `session/window.rs`, `window/stream.rs` | Window streams over TCP: connections and framing; capture with children composed into the owner's frame |
 | `session/cursor.rs`, `cursor_map.rs` | Cursor image, and the logical map that decides where the real cursor goes |
+| `session/audio.rs` | Sound for a client that asked for it: capture, packets, retry |
+| `session/usb.rs` | The relay that stands in for a headset on a cable, and when its ports are published |
 | `session/receiver.rs` | Test receiver behind `floatdesk recv` |
 | `platform/x11/link.rs`, `mouse.rs`, `layout_notice.rs` | The X connection and its shared requests; pointer buttons with a lease; telling Qt about a new layout |
 | `platform/x11/capture.rs` | Screen capture through shared memory, driven by damage events for the whole desktop |
@@ -269,7 +300,8 @@ entry points use these same rendering types.
 | `platform/x11/arrange.rs` | Moves all outputs in one RandR step |
 | `platform/x11/monitor_watch.rs` | Notices layout changes made elsewhere |
 | `platform/x11/typing.rs` | When and which keys were typed, for the quiet period and key labels |
-| `media/encoder.rs`, `gst.rs` | Encoder choice, and GStreamer loaded at run time |
+| `platform/adb.rs` | Publishes ports on attached devices that have the app, through the running adb server |
+| `media/encoder.rs`, `audio.rs`, `gst.rs` | Encoder choice; capture and encoding of sound; GStreamer loaded at run time |
 
 GStreamer is loaded with `libloading`, so the host builds without its development files.
 
@@ -281,7 +313,11 @@ Everything is unencrypted and meant for a trusted local network.
 | --- | --- | --- |
 | Control | UDP 47000 on the host | Packets with the magic `FDC1`, version 1, little-endian |
 | Desktop video | UDP 48000 and up on the client | RTP, payload type 96 |
+| Desktop sound | UDP 48010 on the client | RTP, payload type 111, one Opus packet of 20 ms each. Lost packets are not resent. |
 | Window video | TCP, control port + 2 | One request and one framed reply per frame, checked against the session ID |
+| USB relay | TCP, control port, only from this computer | The datagrams of all UDP channels, each with its length and its port on the headset (`tunnel.rs`) |
+
+On the headset, adb publishes the relay as 127.0.0.1:47000 and window video as 127.0.0.1:47002, whatever port the host uses.
 
 `crates/protocol/src/control.rs` and `net/Protocol.kt` implement the same packets, which `net/Packet.kt` describes. To add a field, append it after the
 existing ones. Both decoders check the fields they know and ignore what follows. `MonitorStatus` extensions carry a tag,
@@ -416,6 +452,20 @@ The rectangles stay upright. The outline as it is seen only decides whether over
 The headset publishes a 2D map of its surfaces, and the host decides where the cursor is in it. When a surface disappears
 for a moment, a still cursor keeps its position.
 
+### The cable is another address
+
+If the senders of the session wrote into the USB connection themselves, a stalled cable would block the control loop, an
+open cable would take the packets of a client on the network, and window streams would need a path of their own. The
+relays keep the cable out of the session: no sender knows about it, a full cable drops datagrams like a full network, and
+the client alone decides which way it uses. Do not add a check for USB to a send or receive path.
+
+- The host talks to the running adb server and never starts one. A server that it started would belong to its service,
+  and restarting the service would end every other use of adb.
+- Devices that adb reaches over Wi-Fi are ignored. Only a host that listens on all addresses publishes ports, so the
+  hosts of the checks leave the headset alone.
+- Sound follows the headset's audio clock. Paced by the system clock it would drift until packets come too late. A new
+  capture on the host has a new SSRC, from which the buffer knows that the sequence numbers start again.
+
 ### Host safeguards
 
 - Never create or remove XInput master devices. It crashed the Plasma session.
@@ -445,6 +495,8 @@ for a moment, a still cursor keeps its position.
 | Change the depth order or distances | `ViewLayers` in `workspace/ViewLayers.kt` |
 | Group another application's windows | A link function in the host's `platform/x11/windows/grouping.rs` and a test in `windows/tests.rs` |
 | Add a control packet field | [Network protocol](#network-protocol) |
+| Change how much sound is buffered | `media/AudioJitterBuffer.kt`, with the simulated speaker in `checks/audio_stream.py` |
+| Change when the cable is used | `net/HostDiscovery.kt` |
 | Support another encoder | `crates/host/src/media/encoder.rs` |
 | Support another platform | Implement the traits in `crates/host/src/core/` |
 
@@ -471,6 +523,8 @@ No check covers SceneCore, native hits, depth, wake or comfort. State clearly wh
 | Native crash | `python3 scripts/xr-crash-report.py`, then [crash routes](xr-crash-routes.md#when-it-crashes) |
 | Gray scene after wake | `adb shell run-as dev.floatdesk.client cat files/wake-history.log` |
 | Lost connection | `connection-events.log` in the same directory |
+| No USB connection | The host logs "headset can connect over USB". `adb reverse --list` must show ports 47000 and 47002. The client logs changes in `connection-events.log`. |
+| No sound | The host logs "desktop audio started" or why it is unavailable. The client logs "Desktop audio interrupted". |
 | Speed and heat | The diagnostics overlay, and `python3 scripts/headset-matrix.py --soak-since "1 hour ago"` |
 | Stream without a headset | `floatdesk recv --host 127.0.0.1:47000 --output /tmp/out.h264` |
 

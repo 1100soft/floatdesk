@@ -67,13 +67,16 @@ internal fun ConnectWorkspace(state: WorkspaceRuntimeState, context: Context) {
     }
 }
 
-/** Send changed presentation and encoder settings to the connection. */
+/** Send changed presentation, sound and encoder settings to the connection. */
 @Composable
 @NonRestartableComposable
 internal fun ConfigureWorkspaceStream(state: WorkspaceRuntimeState) {
     val connection = state.connection
     LaunchedEffect(state.workspace.screenSpacing) {
         connection.configurePresentation(state.workspace.screenSpacing)
+    }
+    LaunchedEffect(state.workspace.desktopAudio) {
+        connection.configureAudio(state.workspace.desktopAudio)
     }
     LaunchedEffect(
         state.workspace.encoderQuality,

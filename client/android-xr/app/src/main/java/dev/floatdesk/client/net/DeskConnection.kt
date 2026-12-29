@@ -15,6 +15,7 @@ import dev.floatdesk.client.cursor.wires
 import dev.floatdesk.client.geometry.ViewProjection
 import dev.floatdesk.client.input.FocusTarget
 import dev.floatdesk.client.input.WindowMove
+import dev.floatdesk.client.media.AudioPlayer
 import dev.floatdesk.client.media.MonitorDecoder
 import dev.floatdesk.client.media.ScreenPresentation
 import dev.floatdesk.client.media.VideoAim
@@ -100,6 +101,11 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
         if (encodingChanged) sendEncoderSettings()
     }
 
+    private val audio = AudioPlayer(VideoSockets.AudioPort)
+
+    /** Play the desktop's sound on the headset. The next hello tells the host. */
+    fun configureAudio(enabled: Boolean) = audio.setEnabled(enabled)
+
     private fun sendEncoderSettings() = send(HostCommands.encoderSettings(videoQuality, videoMbps))
 
     private fun publishResources() {
@@ -142,7 +148,8 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
     private val monitorSequence = AtomicInteger()
     private val monitorPending = AtomicInteger()
     private var currentMonitors = emptyList<MonitorHello>()
-    private val hostDiscovery = HostDiscovery()
+    private val hostDiscovery = HostDiscovery(cable = UsbRelay.Endpoint)
+    @Volatile private var usb: UsbRelay? = null
     @Volatile private var lastAcceptedHello = 0L
     private val activeSurfaces = ConcurrentHashMap<Int, Surface>()
     private val main = Handler(Looper.getMainLooper())
@@ -223,6 +230,8 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
                 acquire()
             }
         running = true
+        usb = UsbRelay(log = ::logUsb).also { it.start() }
+        audio.setOpen(true)
         val power = context.applicationContext.getSystemService(android.os.PowerManager::class.java)
         hostSoak = null
         val soakRates = SoakFrameRates()
@@ -247,6 +256,11 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
         status.value = "Looking for your computer…"
         val epoch = controlOwner.claim()
         thread = Thread({ controlLoop(epoch) }, "floatdesk-control").also { it.start() }
+    }
+
+    private fun logUsb(message: String) {
+        Log.i("Floatdesk", message)
+        events.append(message)
     }
 
     private fun logSoakSample(sample: LocalSoakSample, rates: SoakFrameRates) {
@@ -280,6 +294,9 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
         running = false
         control?.close()
         beacon?.close()
+        audio.setOpen(false)
+        usb?.stop()
+        usb = null
         pointerDispatch.reset()
         outgoing = null
         outgoingThread?.quitSafely()
@@ -334,6 +351,7 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
     @Synchronized
     fun setRenderingActive(active: Boolean) {
         renderingActive = active
+        audio.setActive(active)
         if (!active) {
             cancelGazeFocus()
             publishCursorMap(CursorTopology())
@@ -704,7 +722,8 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
                         startedAt,
                         lastHostReplyAt,
                         lastBeaconAt,
-                        headsetNetwork(appContext),
+                        if (usb?.connected == true) HeadsetNetwork.USB
+                        else headsetNetwork(appContext),
                     )
                 )
             }
@@ -716,8 +735,9 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
             return reopened
         }
 
-        /** Move to another address of the same host if this one does not answer. */
+        /** Move to another address of the same host if it is better or this one does not answer. */
         private fun selectHost(now: Long) {
+            if (usb?.consumeLoss() == true) hostDiscovery.withdraw(UsbRelay.Endpoint)
             val selected =
                 hostDiscovery.select(
                     pendingRemote,
@@ -725,7 +745,8 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
                     now,
                 )
             if (selected != null && selected != pendingRemote) {
-                Log.i("Floatdesk", "Retrying host interface $pendingRemote -> $selected")
+                Log.i("Floatdesk", "Changing host interface $pendingRemote -> $selected")
+                events.append("host interface: ${hostLabel(selected)}")
                 lastAcceptedHello = 0L
                 invalidateHostState()
                 pendingRemote = selected
@@ -736,7 +757,9 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
         /** Until a host is known, the hello goes to everyone on the network. */
         private fun sayHello(now: Long) {
             if (now - lastHello <= HelloIntervalMs) return
-            val hello = Protocol.clientHello("floatdesk", VideoSockets.FirstPort)
+            if (pendingRemote == null && usb?.undecided() == true) return
+            val hello =
+                Protocol.clientHello("floatdesk", VideoSockets.FirstPort, audio.requestedPort)
             if (pendingRemote == null)
                 runCatching { socket.send(DatagramPacket(hello, hello.size, Broadcast)) }
             else send(hello)
@@ -890,7 +913,7 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
             recoverRenderingOutputs()
             main.post {
                 status.value =
-                    "Connected to ${remote.hostString}:${remote.port}, ${hello.monitors.size} monitor(s)"
+                    "Connected to ${hostLabel(remote)}, ${hello.monitors.size} monitor(s)"
                 requestDisplays()
             }
         }
@@ -966,10 +989,13 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
         main.post {
             monitors.value = hello.monitors
             if (monitorPending.get() == 0) requestDisplays()
-            status.value =
-                "Connected to ${remote.hostString}:${remote.port}, ${hello.monitors.size} monitor(s)"
+            status.value = "Connected to ${hostLabel(remote)}, ${hello.monitors.size} monitor(s)"
         }
     }
+
+    private fun hostLabel(remote: InetSocketAddress) =
+        if (remote == UsbRelay.Endpoint) "the computer over USB"
+        else "${remote.hostString}:${remote.port}"
 
     private fun askKeyframe() {
         val now = System.currentTimeMillis()

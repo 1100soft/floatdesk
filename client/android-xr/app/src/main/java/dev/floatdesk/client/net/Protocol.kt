@@ -36,12 +36,14 @@ internal object Protocol {
     /** Bytes of a cursor payload before its pixels. */
     private const val CURSOR_FIXED = 38
 
-    fun clientHello(name: String, videoPort: Int): ByteArray {
+    /** With [audioPort] 0 the host sends no sound. */
+    fun clientHello(name: String, videoPort: Int, audioPort: Int): ByteArray {
         val trimmed = name.encodeToByteArray().let { if (it.size > 64) it.copyOf(64) else it }
-        val payload = ByteBuffer.allocate(1 + trimmed.size + 2).order(ByteOrder.LITTLE_ENDIAN)
+        val payload = ByteBuffer.allocate(1 + trimmed.size + 4).order(ByteOrder.LITTLE_ENDIAN)
         payload.put(trimmed.size.toByte())
         payload.put(trimmed)
         payload.putShort(videoPort.toShort())
+        payload.putShort(audioPort.toShort())
         return frame(KIND_CLIENT_HELLO, payload.array())
     }
 

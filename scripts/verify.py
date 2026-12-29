@@ -114,6 +114,7 @@ def checks(groups: list[str], lib: str | None):
             "check-x11-private",
             "check-display-worker",
             "check-render-pause",
+            "check-usb-relay",
             "check-tray-polling",
             "check-serve-existing",
             "check-virtual-screen-power",

@@ -20,7 +20,7 @@ import dev.floatdesk.client.workspace.WorkspaceFile
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/** Streaming quality and diagnostics controls. */
+/** Streaming quality, sound and diagnostics controls. */
 @Composable
 internal fun StreamingSettingsPage(
     quality: WorkspaceFile,
@@ -37,6 +37,16 @@ internal fun StreamingSettingsPage(
             onCheckedChange = onViewDebug,
         )
         Text("Show diagnostics", color = Color.White)
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        androidx.compose.material3.Switch(
+            checked = quality.desktopAudio,
+            onCheckedChange = { onQuality(quality.copy(desktopAudio = it)) },
+        )
+        Text("Play desktop sound", color = Color.White)
     }
     StreamingSettings(quality, onQuality)
 }

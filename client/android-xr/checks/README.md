@@ -58,6 +58,7 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 | | `compositor_startup` | Release of the compositor's thread and EGL objects after a failed, late or interrupted start |
 | | `pointer_protocol`, `pointer_dispatch` | Pointer packets against the Rust fixture; outgoing queue and unmappable drag-release fallback over real UDP |
 | | `host_discovery`, `connection_health` | Hosts with two network interfaces; problem messages and the thermal gate |
+| | `control_ownership` | No step of an ended control loop after a disconnect or quick restart; video ports opened all or none |
 | | `display_requests` | Retries and reconciliation of display changes |
 | | `frame_coalescing`, `soak_metrics` | One redraw for several producers; resource sample rates |
 

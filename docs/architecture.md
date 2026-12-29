@@ -51,6 +51,11 @@ docs/                     This guide, requirements, open issues, crash routes; h
 3. The host broadcasts a beacon. The client answers with a hello, and the host replies with its monitors and a session ID.
 4. The client waits for stable tracking, places the saved layout in front of the wearer and presents the first frame.
 
+The control loop runs on its own thread and may still be busy when the wearer disconnects. It makes every change in a
+step of `ControlLoopOwnership`. `disconnect` ends the ownership first, which waits for a running step and refuses later
+ones, so a late hello cannot reopen ports or decoders and a quick restart has one loop. `VideoSockets` opens the video
+ports all or none.
+
 ### Video
 
 ```text

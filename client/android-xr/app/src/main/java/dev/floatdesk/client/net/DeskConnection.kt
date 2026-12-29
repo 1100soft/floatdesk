@@ -182,6 +182,7 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
     private var beacon: DatagramSocket? = null
     private var videos: List<DatagramSocket> = emptyList()
     private var thread: Thread? = null
+    private val controlOwner = ControlLoopOwnership()
     private var multicastLock: WifiManager.MulticastLock? = null
     @Volatile private var running = false
     @Volatile private var pendingRemote: InetSocketAddress? = null
@@ -197,11 +198,9 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
         lastHostReplyAt = 0L
         lastBeaconAt = 0L
         lastProblem = null
-        val opened = ArrayList<DatagramSocket>()
+        var opened = emptyList<DatagramSocket>()
         try {
-            for (port in 48000 until 48006) {
-                opened += DatagramSocket(port).apply { receiveBufferSize = 8 * 1024 * 1024 }
-            }
+            opened = VideoSockets.openAll()
             control = DatagramSocket().apply { broadcast = true }
             beacon =
                 DatagramSocket(47001).apply {
@@ -248,7 +247,8 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
                 outgoing = Handler(it.looper)
             }
         status.value = "Looking for your computer…"
-        thread = Thread({ controlLoop() }, "floatdesk-control").also { it.start() }
+        val epoch = controlOwner.claim()
+        thread = Thread({ controlLoop(epoch) }, "floatdesk-control").also { it.start() }
     }
 
     private fun logSoakSample(sample: LocalSoakSample, rates: SoakFrameRates) {
@@ -277,7 +277,12 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
         Log.i("Floatdesk", "soak_sample $json")
     }
 
+    /**
+     * End the connection and free its sockets and decoders. A hello that is being handled is
+     * finished first, so nothing can open them again afterwards, and [start] may follow at once.
+     */
     fun disconnect() {
+        controlOwner.revoke()
         publishCursorMap(CursorTopology())
         invalidateHostState()
         localResources?.close()
@@ -936,7 +941,11 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
         }
     }
 
-    private fun controlLoop() {
+    /**
+     * Find the host, say hello every second and handle its replies, until the ownership of [epoch]
+     * ends. Runs on "floatdesk-control".
+     */
+    private fun controlLoop(epoch: Int) {
         var socket = control ?: return
         socket.soTimeout = 200
         val buffer = ByteArray(65535)
@@ -946,7 +955,6 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
         var lastReplyAt = android.os.SystemClock.elapsedRealtime()
         val replyTimeoutMs = 10_000L
         fun reopenControl(reason: String): Boolean {
-            if (!running) return false
             val next =
                 try {
                     DatagramSocket().apply {
@@ -971,271 +979,281 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
             events.append("control socket reopened: $reason")
             return true
         }
-        while (running) {
-            try {
-                pollBeacon()
-                val discoveryNow = android.os.SystemClock.elapsedRealtime()
-                if (discoveryNow - lastProblemCheck >= 1000) {
-                    lastProblemCheck = discoveryNow
-                    reportProblem(
-                        connectionProblem(
-                            discoveryNow,
-                            startedAt,
-                            lastHostReplyAt,
-                            lastBeaconAt,
-                            headsetNetwork(appContext),
-                        )
-                    )
-                }
-                if (pendingRemote != null && discoveryNow - lastReplyAt >= replyTimeoutMs) {
-                    if (!reopenControl("host replies timed out")) Thread.sleep(250)
-                }
-                val selected =
-                    hostDiscovery.select(
-                        pendingRemote,
-                        lastAcceptedHello != 0L && discoveryNow - lastAcceptedHello < 5000,
+        /**
+         * Everything that is due without a packet. False if the control socket could not be
+         * reopened.
+         */
+        fun maintain(): Boolean {
+            var reopened = true
+            pollBeacon()
+            val discoveryNow = android.os.SystemClock.elapsedRealtime()
+            if (discoveryNow - lastProblemCheck >= 1000) {
+                lastProblemCheck = discoveryNow
+                reportProblem(
+                    connectionProblem(
                         discoveryNow,
+                        startedAt,
+                        lastHostReplyAt,
+                        lastBeaconAt,
+                        headsetNetwork(appContext),
                     )
-                if (selected != null && selected != pendingRemote) {
-                    Log.i("Floatdesk", "Retrying host interface $pendingRemote -> $selected")
-                    lastAcceptedHello = 0L
-                    invalidateHostState()
-                    pendingRemote = selected
-                    lastHello = 0L
+                )
+            }
+            if (pendingRemote != null && discoveryNow - lastReplyAt >= replyTimeoutMs) {
+                reopened = reopenControl("host replies timed out")
+            }
+            val selected =
+                hostDiscovery.select(
+                    pendingRemote,
+                    lastAcceptedHello != 0L && discoveryNow - lastAcceptedHello < 5000,
+                    discoveryNow,
+                )
+            if (selected != null && selected != pendingRemote) {
+                Log.i("Floatdesk", "Retrying host interface $pendingRemote -> $selected")
+                lastAcceptedHello = 0L
+                invalidateHostState()
+                pendingRemote = selected
+                lastHello = 0L
+            }
+            val now = discoveryNow
+            if (pendingRemote == null && now - lastHello > 1000) {
+                val hello = Protocol.clientHello("floatdesk", 48000)
+                runCatching { socket.send(DatagramPacket(hello, hello.size, broadcast)) }
+                lastHello = now
+            } else if (pendingRemote != null && now - lastHello > 1000) {
+                send(Protocol.clientHello("floatdesk", 48000))
+                lastHello = now
+            }
+            return reopened
+        }
+        fun handle(decoded: Packet) {
+            if (
+                incoming.address == pendingRemote?.address && incoming.port == pendingRemote?.port
+            ) {
+                lastReplyAt = android.os.SystemClock.elapsedRealtime()
+                lastHostReplyAt = lastReplyAt
+            }
+            when (decoded) {
+                is Packet.HostHello -> {
+                    if (
+                        pendingRemote != null &&
+                            (incoming.address != pendingRemote?.address ||
+                                incoming.port != pendingRemote?.port)
+                    )
+                        return
+                    lastHostReplyAt = android.os.SystemClock.elapsedRealtime()
+                    if (pendingRemote == null) {
+                        pendingRemote = InetSocketAddress(incoming.address, incoming.port)
+                    }
+                    val recovered =
+                        lastAcceptedHello == 0L ||
+                            detailSession != decoded.sessionId ||
+                            android.os.SystemClock.elapsedRealtime() - lastAcceptedHello > 3500L
+                    lastAcceptedHello = android.os.SystemClock.elapsedRealtime()
+                    onHello(
+                        decoded,
+                        InetSocketAddress(incoming.address, incoming.port),
+                        recovered,
+                    )
                 }
-                val now = discoveryNow
-                if (pendingRemote == null && now - lastHello > 1000) {
-                    val hello = Protocol.clientHello("floatdesk", 48000)
-                    runCatching { socket.send(DatagramPacket(hello, hello.size, broadcast)) }
-                    lastHello = now
-                } else if (pendingRemote != null && now - lastHello > 1000) {
-                    send(Protocol.clientHello("floatdesk", 48000))
-                    lastHello = now
+                is Packet.StreamState -> {
+                    if (
+                        incoming.address == pendingRemote?.address &&
+                            incoming.port == pendingRemote?.port
+                    )
+                        main.post { reloading.value = decoded.reloading || videoPending.get() }
                 }
+                is Packet.MonitorStatus -> {
+                    if (
+                        incoming.address == pendingRemote?.address &&
+                            incoming.port == pendingRemote?.port
+                    )
+                        main.post {
+                            if (
+                                (decoded.requestId == 0 && monitorPending.get() == 0) ||
+                                    (decoded.requestId != 0 &&
+                                        monitorPending.compareAndSet(decoded.requestId, 0))
+                            ) {
+                                displayBusy.value = false
+                                displayState.value = decoded
+                                configurePresentation(screenSpacing)
+                            }
+                        }
+                }
+                is Packet.Workspace -> {
+                    if (
+                        incoming.address == pendingRemote?.address &&
+                            incoming.port == pendingRemote?.port
+                    ) {
+                        val reply = runCatching {
+                            org.json.JSONObject(decoded.json)
+                        }
+                            .getOrNull()
+                        reply
+                            ?.takeIf { it.optString("type") == "windowActionResult" }
+                            ?.let { windowRequests.remove(it.optInt("requestId")) }
+                        reply
+                            ?.takeIf { it.optString("type") == "cursorOwner" }
+                            ?.let { reply ->
+                                cursorLocation =
+                                    reply
+                                        .optString("key")
+                                        .takeIf { it.isNotEmpty() }
+                                        ?.let {
+                                            CursorLocation(
+                                                it,
+                                                reply.optDouble("u").toFloat(),
+                                                reply.optDouble("v").toFloat(),
+                                                reply.optDouble("x").toFloat(),
+                                                reply.optDouble("y").toFloat(),
+                                                reply
+                                                    .optDouble("sourceX", reply.optDouble("x"))
+                                                    .toFloat(),
+                                                reply
+                                                    .optDouble("sourceY", reply.optDouble("y"))
+                                                    .toFloat(),
+                                            )
+                                        }
+                            }
+                        reply
+                            ?.takeIf { it.optString("type") == "typingState" }
+                            ?.let { reply ->
+                                typingWindow = reply.optLong("windowId").takeIf { it > 0L }
+                                lastTypingKey =
+                                    reply
+                                        .optString("keyLabel", reply.optString("shortcut", ""))
+                                        .takeIf { it.isNotBlank() && it != "null" }
+                                if (reply.optBoolean("available"))
+                                    lastTypingAt =
+                                        (android.os.SystemClock.uptimeMillis() -
+                                                reply.optLong("ageMs", 60000))
+                                            .coerceAtLeast(1)
+                            }
+                        reply
+                            ?.takeIf { it.optString("type") == "gazeFocusResult" }
+                            ?.let { reply ->
+                                if (gazeFocusPending.compareAndSet(reply.optInt("requestId"), 0))
+                                    main.post {
+                                        gazeFocusError.value =
+                                            if (reply.optBoolean("ok")) ""
+                                            else
+                                                reply.optString(
+                                                    "message",
+                                                    "Could not focus window",
+                                                )
+                                    }
+                            }
+                        reply
+                            ?.takeIf { it.optString("type") == "focusResult" }
+                            ?.let { reply ->
+                                val id = reply.optInt("requestId")
+                                if (id > 0 && focusPending.compareAndSet(id, 0))
+                                    main.post {
+                                        val a = reply.optJSONArray("rect")
+                                        val rect =
+                                            if (a != null && a.length() == 4)
+                                                FocusRect(
+                                                        a.getDouble(0).toFloat(),
+                                                        a.getDouble(1).toFloat(),
+                                                        a.getDouble(2).toFloat(),
+                                                        a.getDouble(3).toFloat(),
+                                                    )
+                                                    .takeIf {
+                                                        it.left >= 0 &&
+                                                            it.top >= 0 &&
+                                                            it.right <= 1 &&
+                                                            it.bottom <= 1 &&
+                                                            it.right > it.left &&
+                                                            it.bottom > it.top
+                                                    }
+                                            else null
+                                        focusBusy.value = false
+                                        focusResult.value =
+                                            FocusResult(
+                                                id,
+                                                reply.optBoolean("ok") && rect != null,
+                                                rect,
+                                                reply.optString("message"),
+                                            )
+                                    }
+                            }
+                        reply
+                            ?.takeIf { it.optString("type") == "resourceStats" }
+                            ?.let { stats ->
+                                fun n(key: String) =
+                                    stats.optDouble(key, Double.NaN).takeIf { it.isFinite() }
+                                hostSoak =
+                                    HostSoakSample(
+                                        android.os.SystemClock.elapsedRealtime(),
+                                        n("cpuPct"),
+                                        n("rssMiB"),
+                                        n("fps"),
+                                    )
+                                val gpu =
+                                    n("gpuPct")?.let {
+                                        String.format(java.util.Locale.ROOT, "%.0f%%", it)
+                                    } ?: "n/a"
+                                val stages =
+                                    if (n("captureMs") != null && n("encodeMs") != null)
+                                        String.format(
+                                            java.util.Locale.ROOT,
+                                            "cap %.1fms enc %.1fms",
+                                            n("captureMs"),
+                                            n("encodeMs"),
+                                        )
+                                    else "view timing n/a"
+                                val text =
+                                    String.format(
+                                        java.util.Locale.ROOT,
+                                        "Host CPU(core) %.0f%% RSS %.0fMiB free %.0fMiB GPU(proc) %s\nHost video %.1ffps %.1fMbps · %s",
+                                        n("cpuPct") ?: 0.0,
+                                        n("rssMiB") ?: 0.0,
+                                        n("availableMiB") ?: 0.0,
+                                        gpu,
+                                        n("fps") ?: 0.0,
+                                        n("mbps") ?: 0.0,
+                                        stages,
+                                    )
+                                val value = detailDiagnostics.updateAndGet {
+                                    it.copy(hostResources = text)
+                                }
+                                decoders[0]?.detailDebug(value)
+                                publishResources()
+                            }
+                        parseWorkspaceInfo(decoded.json)?.let { info ->
+                            main.post {
+                                workspaceInfo.value = info
+                                configurePresentation(screenSpacing)
+                            }
+                        }
+                    }
+                }
+                is Packet.Cursor ->
+                    if (
+                        incoming.address == pendingRemote?.address &&
+                            incoming.port == pendingRemote?.port
+                    )
+                        onCursor(decoded.fragment)
+                is Packet.Beacon -> Unit
+                is Packet.Ignored -> Unit
+            }
+        }
+        while (controlOwner.owns(epoch)) {
+            try {
+                if (!(controlOwner.step(epoch, ::maintain) ?: break)) Thread.sleep(250)
                 incoming.setLength(buffer.size)
                 socket.receive(incoming)
                 val decoded = Protocol.decode(buffer.copyOf(incoming.length)) ?: continue
-                if (
-                    incoming.address == pendingRemote?.address &&
-                        incoming.port == pendingRemote?.port
-                ) {
-                    lastReplyAt = android.os.SystemClock.elapsedRealtime()
-                    lastHostReplyAt = lastReplyAt
-                }
-                when (decoded) {
-                    is Packet.HostHello -> {
-                        if (
-                            pendingRemote != null &&
-                                (incoming.address != pendingRemote?.address ||
-                                    incoming.port != pendingRemote?.port)
-                        )
-                            continue
-                        lastHostReplyAt = android.os.SystemClock.elapsedRealtime()
-                        if (pendingRemote == null) {
-                            pendingRemote = InetSocketAddress(incoming.address, incoming.port)
-                        }
-                        val recovered =
-                            lastAcceptedHello == 0L ||
-                                detailSession != decoded.sessionId ||
-                                android.os.SystemClock.elapsedRealtime() - lastAcceptedHello > 3500L
-                        lastAcceptedHello = android.os.SystemClock.elapsedRealtime()
-                        onHello(
-                            decoded,
-                            InetSocketAddress(incoming.address, incoming.port),
-                            recovered,
-                        )
-                    }
-                    is Packet.StreamState -> {
-                        if (
-                            incoming.address == pendingRemote?.address &&
-                                incoming.port == pendingRemote?.port
-                        )
-                            main.post { reloading.value = decoded.reloading || videoPending.get() }
-                    }
-                    is Packet.MonitorStatus -> {
-                        if (
-                            incoming.address == pendingRemote?.address &&
-                                incoming.port == pendingRemote?.port
-                        )
-                            main.post {
-                                if (
-                                    (decoded.requestId == 0 && monitorPending.get() == 0) ||
-                                        (decoded.requestId != 0 &&
-                                            monitorPending.compareAndSet(decoded.requestId, 0))
-                                ) {
-                                    displayBusy.value = false
-                                    displayState.value = decoded
-                                    configurePresentation(screenSpacing)
-                                }
-                            }
-                    }
-                    is Packet.Workspace -> {
-                        if (
-                            incoming.address == pendingRemote?.address &&
-                                incoming.port == pendingRemote?.port
-                        ) {
-                            val reply = runCatching {
-                                org.json.JSONObject(decoded.json)
-                            }
-                                .getOrNull()
-                            reply
-                                ?.takeIf { it.optString("type") == "windowActionResult" }
-                                ?.let { windowRequests.remove(it.optInt("requestId")) }
-                            reply
-                                ?.takeIf { it.optString("type") == "cursorOwner" }
-                                ?.let { reply ->
-                                    cursorLocation =
-                                        reply
-                                            .optString("key")
-                                            .takeIf { it.isNotEmpty() }
-                                            ?.let {
-                                                CursorLocation(
-                                                    it,
-                                                    reply.optDouble("u").toFloat(),
-                                                    reply.optDouble("v").toFloat(),
-                                                    reply.optDouble("x").toFloat(),
-                                                    reply.optDouble("y").toFloat(),
-                                                    reply
-                                                        .optDouble("sourceX", reply.optDouble("x"))
-                                                        .toFloat(),
-                                                    reply
-                                                        .optDouble("sourceY", reply.optDouble("y"))
-                                                        .toFloat(),
-                                                )
-                                            }
-                                }
-                            reply
-                                ?.takeIf { it.optString("type") == "typingState" }
-                                ?.let { reply ->
-                                    typingWindow = reply.optLong("windowId").takeIf { it > 0L }
-                                    lastTypingKey =
-                                        reply
-                                            .optString("keyLabel", reply.optString("shortcut", ""))
-                                            .takeIf { it.isNotBlank() && it != "null" }
-                                    if (reply.optBoolean("available"))
-                                        lastTypingAt =
-                                            (android.os.SystemClock.uptimeMillis() -
-                                                    reply.optLong("ageMs", 60000))
-                                                .coerceAtLeast(1)
-                                }
-                            reply
-                                ?.takeIf { it.optString("type") == "gazeFocusResult" }
-                                ?.let { reply ->
-                                    if (
-                                        gazeFocusPending.compareAndSet(reply.optInt("requestId"), 0)
-                                    )
-                                        main.post {
-                                            gazeFocusError.value =
-                                                if (reply.optBoolean("ok")) ""
-                                                else
-                                                    reply.optString(
-                                                        "message",
-                                                        "Could not focus window",
-                                                    )
-                                        }
-                                }
-                            reply
-                                ?.takeIf { it.optString("type") == "focusResult" }
-                                ?.let { reply ->
-                                    val id = reply.optInt("requestId")
-                                    if (id > 0 && focusPending.compareAndSet(id, 0))
-                                        main.post {
-                                            val a = reply.optJSONArray("rect")
-                                            val rect =
-                                                if (a != null && a.length() == 4)
-                                                    FocusRect(
-                                                            a.getDouble(0).toFloat(),
-                                                            a.getDouble(1).toFloat(),
-                                                            a.getDouble(2).toFloat(),
-                                                            a.getDouble(3).toFloat(),
-                                                        )
-                                                        .takeIf {
-                                                            it.left >= 0 &&
-                                                                it.top >= 0 &&
-                                                                it.right <= 1 &&
-                                                                it.bottom <= 1 &&
-                                                                it.right > it.left &&
-                                                                it.bottom > it.top
-                                                        }
-                                                else null
-                                            focusBusy.value = false
-                                            focusResult.value =
-                                                FocusResult(
-                                                    id,
-                                                    reply.optBoolean("ok") && rect != null,
-                                                    rect,
-                                                    reply.optString("message"),
-                                                )
-                                        }
-                                }
-                            reply
-                                ?.takeIf { it.optString("type") == "resourceStats" }
-                                ?.let { stats ->
-                                    fun n(key: String) =
-                                        stats.optDouble(key, Double.NaN).takeIf { it.isFinite() }
-                                    hostSoak =
-                                        HostSoakSample(
-                                            android.os.SystemClock.elapsedRealtime(),
-                                            n("cpuPct"),
-                                            n("rssMiB"),
-                                            n("fps"),
-                                        )
-                                    val gpu =
-                                        n("gpuPct")?.let {
-                                            String.format(java.util.Locale.ROOT, "%.0f%%", it)
-                                        } ?: "n/a"
-                                    val stages =
-                                        if (n("captureMs") != null && n("encodeMs") != null)
-                                            String.format(
-                                                java.util.Locale.ROOT,
-                                                "cap %.1fms enc %.1fms",
-                                                n("captureMs"),
-                                                n("encodeMs"),
-                                            )
-                                        else "view timing n/a"
-                                    val text =
-                                        String.format(
-                                            java.util.Locale.ROOT,
-                                            "Host CPU(core) %.0f%% RSS %.0fMiB free %.0fMiB GPU(proc) %s\nHost video %.1ffps %.1fMbps · %s",
-                                            n("cpuPct") ?: 0.0,
-                                            n("rssMiB") ?: 0.0,
-                                            n("availableMiB") ?: 0.0,
-                                            gpu,
-                                            n("fps") ?: 0.0,
-                                            n("mbps") ?: 0.0,
-                                            stages,
-                                        )
-                                    val value = detailDiagnostics.updateAndGet {
-                                        it.copy(hostResources = text)
-                                    }
-                                    decoders[0]?.detailDebug(value)
-                                    publishResources()
-                                }
-                            parseWorkspaceInfo(decoded.json)?.let { info ->
-                                main.post {
-                                    workspaceInfo.value = info
-                                    configurePresentation(screenSpacing)
-                                }
-                            }
-                        }
-                    }
-                    is Packet.Cursor ->
-                        if (
-                            incoming.address == pendingRemote?.address &&
-                                incoming.port == pendingRemote?.port
-                        )
-                            onCursor(decoded.fragment)
-                    is Packet.Beacon -> Unit
-                    is Packet.Ignored -> Unit
-                }
+                controlOwner.step(epoch) { handle(decoded) } ?: break
             } catch (_: SocketTimeoutException) {} catch (error: java.net.SocketException) {
-                if (!running) break
+                if (!controlOwner.owns(epoch)) break
                 Log.w("Floatdesk", "Control socket failed", error)
                 events.append("control socket failed: $error")
-                if (!reopenControl("socket failure")) Thread.sleep(250)
+                if (controlOwner.step(epoch) { reopenControl("socket failure") } == false)
+                    Thread.sleep(250)
             } catch (error: Exception) {
                 // A malformed/unexpected reply must not permanently stop heartbeats and telemetry.
-                if (!running) break
+                if (!controlOwner.owns(epoch)) break
                 Log.w("Floatdesk", "Control packet rejected; keeping connection alive", error)
             }
         }
@@ -1317,11 +1335,15 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
         decoders.values.forEach { it.stop() }
         decoders.clear()
         videoPending.set(hello.monitors.isNotEmpty())
-        videos = videos.mapIndexed { index, socket ->
-            if (socket.isClosed)
-                DatagramSocket(48000 + index).apply { receiveBufferSize = 8 * 1024 * 1024 }
-            else socket
-        }
+        videos =
+            try {
+                VideoSockets.reopenClosed(videos)
+            } catch (error: java.net.SocketException) {
+                // Without decoders the next hello, a second later, comes back here.
+                Log.w("Floatdesk", "Video ports unavailable", error)
+                events.append("video ports unavailable: $error")
+                return
+            }
         currentMonitors = hello.monitors
         for (monitor in hello.monitors) {
             val video = videos.getOrNull(monitor.index) ?: continue

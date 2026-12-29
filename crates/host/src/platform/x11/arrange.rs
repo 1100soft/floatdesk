@@ -6,21 +6,27 @@ use x11rb::connection::Connection;
 use x11rb::protocol::randr::{ConnectionExt as _, GetCrtcInfoReply, SetConfig};
 use x11rb::protocol::xproto::ConnectionExt as _;
 
+/// An active CRTC: the part of the graphics hardware that shows an area of the root window.
 struct Crtc {
     id: u32,
+    /// The configuration to return to.
     before: GetCrtcInfoReply,
+    /// The new position in root pixels.
     position: (i16, i16),
+    /// Switch the picture off while the root window changes its size.
     suspend: bool,
 }
-fn set(link: &X11Link, row: &Crtc, off: bool, restore: bool) -> Result<()> {
+
+/// Configure a CRTC at a position, with its mode and outputs as before, or switched off.
+fn set(link: &X11Link, row: &Crtc, (x, y): (i16, i16), on: bool) -> Result<()> {
     let resources = link
         .conn
         .randr_get_screen_resources_current(link.root)?
         .reply()?;
-    let (x, y) = if restore {
-        (row.before.x, row.before.y)
+    let (mode, outputs) = if on {
+        (row.before.mode, row.before.outputs.as_slice())
     } else {
-        row.position
+        (0, [].as_slice())
     };
     let reply = link
         .conn
@@ -30,9 +36,9 @@ fn set(link: &X11Link, row: &Crtc, off: bool, restore: bool) -> Result<()> {
             resources.config_timestamp,
             x,
             y,
-            if off { 0 } else { row.before.mode },
+            mode,
             row.before.rotation,
-            if off { &[] } else { &row.before.outputs },
+            outputs,
         )?
         .reply()?;
     if reply.status != SetConfig::SUCCESS {
@@ -43,13 +49,19 @@ fn set(link: &X11Link, row: &Crtc, off: bool, restore: bool) -> Result<()> {
     }
     Ok(())
 }
+
+/// Resize the root window. `mm` is its physical size, which the server requires to be positive.
 fn size(link: &X11Link, width: u16, height: u16, mm: (u32, u32)) -> Result<()> {
     link.conn
         .randr_set_screen_size(link.root, width, height, mm.0.max(1), mm.1.max(1))?
-        .check()
-        .map_err(Error::x11)
+        .check()?;
+    Ok(())
 }
-/// Returns false when no virtual scanout is present; retain the desktop backend then.
+
+/// Move all active outputs, given as name, x and y in root pixels, in one step.
+///
+/// Returns false when no virtual scanout is present; retain the desktop backend then. The same
+/// goes for mirrored outputs. After an error the original arrangement is restored if possible.
 pub fn move_positions(positions: &[(String, i32, i32)]) -> Result<bool> {
     let link = X11Link::open()?;
     // A dropped connection also releases the server if collection or rollback fails.
@@ -131,7 +143,7 @@ pub fn move_positions(positions: &[(String, i32, i32)]) -> Result<bool> {
         }
         let apply: Result<()> = (|| {
             for row in rows.iter().filter(|r| r.suspend) {
-                set(&link, row, true, false)?;
+                set(&link, row, row.position, false)?;
             }
             size(
                 &link,
@@ -143,19 +155,20 @@ pub fn move_positions(positions: &[(String, i32, i32)]) -> Result<bool> {
                 ),
             )?;
             for row in rows.iter().filter(|r| r.suspend) {
-                set(&link, row, false, false)?;
+                set(&link, row, row.position, true)?;
             }
             Ok(())
         })();
         if let Err(error) = apply {
             // Restore every touched CRTC and the original root, even after partial application.
+            let original = |row: &Crtc| (row.before.x, row.before.y);
             let mut failed = false;
             for row in rows.iter().filter(|r| r.suspend) {
-                failed |= set(&link, row, true, true).is_err();
+                failed |= set(&link, row, original(row), false).is_err();
             }
             failed |= size(&link, geometry.width, geometry.height, mm).is_err();
             for row in rows.iter().filter(|r| r.suspend) {
-                failed |= set(&link, row, false, true).is_err();
+                failed |= set(&link, row, original(row), true).is_err();
             }
             return Err(Error::Msg(format!(
                 "{error}; original arrangement {}",

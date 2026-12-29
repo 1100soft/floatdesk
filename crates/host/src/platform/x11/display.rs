@@ -5,7 +5,7 @@
 //! The framebuffer is restored from a snapshot on drop, including after a crash
 //! on the next `floatdesk restore`.
 
-use super::{state_dir, FrameBuffer, X11Link};
+use super::{user_state_dir, FrameBuffer, X11Link};
 use crate::core::{DisplayBackend, MonitorRect};
 use crate::error::{Error, Result};
 use serde::{Deserialize, Serialize};
@@ -51,7 +51,10 @@ impl X11Display {
     }
 
     fn snapshot_path() -> PathBuf {
-        state_dir().join("x11-screen.json")
+        // Without a home directory, use the working directory rather than no record at all.
+        user_state_dir()
+            .unwrap_or_else(|| ".local/state/floatdesk".into())
+            .join("x11-screen.json")
     }
 
     fn read_snapshot() -> Result<Option<ScreenSnapshot>> {

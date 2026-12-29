@@ -242,7 +242,10 @@ entry points use these same rendering types.
 | `windows/grouping.rs`, `companions.rs` | Owners that applications do not name; the menus and dialogs shown with a window |
 | `windows/bounds.rs`, `occluders.rs` | Rectangles with and without the frame; what covers a window |
 | `windows/actions.rs`, `kwin.rs` | Focus, raise, move, resize and close; leaving KWin's quick tiling |
-| `platform/x11/monitor_pool.rs` | Adds, resizes and removes virtual screens through XRandR |
+| `platform/x11/monitor_pool.rs`, `monitor_pool/change.rs` | Moves screens; adds, resizes and removes virtual ones through Plasma or XRandR |
+| `monitor_pool/outputs.rs`, `plasma.rs`, `layout.rs` | What XRandR reports; `kscreen-doctor`; the rules for a connected arrangement |
+| `monitor_pool/power.rs`, `status.rs` | Disabling and restoring all virtual screens; the status message for the client |
+| `platform/x11/arrange.rs` | Moves all outputs in one RandR step |
 | `platform/x11/monitor_watch.rs` | Notices layout changes made elsewhere |
 | `platform/x11/typing.rs` | When and which keys were typed, for the quiet period and key labels |
 | `media/encoder.rs`, `gst.rs` | Encoder choice, and GStreamer loaded at run time |

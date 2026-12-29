@@ -27,13 +27,40 @@ pub use layout_notice::notify_layout_clients;
 pub use link::{FrameBuffer, X11Link};
 pub use mouse::X11Mouse;
 
+use std::ffi::OsString;
+use std::path::PathBuf;
+
 /// Where the host keeps small state files between runs.
-pub fn state_dir() -> std::path::PathBuf {
-    if let Ok(dir) = std::env::var("XDG_STATE_HOME") {
-        if !dir.is_empty() {
-            return std::path::PathBuf::from(dir).join("floatdesk");
-        }
+///
+/// Follows the XDG rules: an unset or empty `XDG_STATE_HOME` means `~/.local/state`. Returns `None`
+/// if there is no home directory either.
+fn user_state_dir() -> Option<PathBuf> {
+    state_dir_from(std::env::var_os("XDG_STATE_HOME"), std::env::var_os("HOME"))
+}
+
+fn state_dir_from(state: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
+    let directory = |value: Option<OsString>| value.filter(|v| !v.is_empty()).map(PathBuf::from);
+    let state = directory(state).or_else(|| Some(directory(home)?.join(".local/state")))?;
+    Some(state.join("floatdesk"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn state_directory_ignores_empty_variables() {
+        let from = |state: Option<&str>, home: Option<&str>| {
+            state_dir_from(state.map(Into::into), home.map(Into::into))
+        };
+        let default = Some(PathBuf::from("/home/me/.local/state/floatdesk"));
+        assert_eq!(from(None, Some("/home/me")), default);
+        assert_eq!(from(Some(""), Some("/home/me")), default);
+        assert_eq!(
+            from(Some("/state"), Some("/home/me")),
+            Some("/state/floatdesk".into())
+        );
+        assert_eq!(from(None, None), None);
+        assert_eq!(from(Some(""), Some("")), None);
     }
-    let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
-    std::path::PathBuf::from(home).join(".local/state/floatdesk")
 }

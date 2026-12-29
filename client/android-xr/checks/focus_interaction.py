@@ -12,6 +12,12 @@ for call in ("updateVisibility", "updateGaze"):
         "palmLayouts" if call == "updateVisibility" else "contentEyeRays", 1
     )[0]
     assert "palm.palmEditing()," in arguments
+# `fixed` alone does not mean that a pane keeps its depth: popups and the drag preview are fixed too.
+pane_panel = source_text("WindowMagnifierPanel.kt")
+for policy in ("keepsDepth(frame) -> frame", "keepsDepth(target) -> 1f"):
+    assert policy in pane_panel
+for shortcut in ("frame.fixed ->", "target.fixed ->", "if (requested.fixed)"):
+    assert shortcut not in pane_panel
 editor_accessor = next(
     line.strip()
     for line in source_text("WorkspaceRuntimeState.kt").splitlines()
@@ -83,6 +89,56 @@ code = (
         "WorkspacePointerRouting.kt",
     )
     + """
+/** Only panes that the wearer places keep their depth. Transient panes must clear other surfaces. */
+internal fun checkAuthoredPaneDepth() {
+    val below = setOf("reference", "fixed-1", "shell:7")
+    check(keepsAuthoredPaneDepth(true, null, emptySet()))
+    // Shell popups and the drag preview are also fixed.
+    check(!keepsAuthoredPaneDepth(true, null, below))
+    check(!keepsAuthoredPaneDepth(true, "reference", emptySet()))
+    check(!keepsAuthoredPaneDepth(false, null, emptySet()))
+}
+
+/** A fitted transient pane is shown at its fitted size and clears the owner in every frame. */
+internal fun checkForegroundPaneScale() {
+    val eye = Pose()
+    for (curved in listOf(false, true)) {
+        fun pane(id: Long, x: Float, y: Float, z: Float, w: Float, h: Float) =
+            MagnifiedWindow(id, Pose(floatArrayOf(x, y, -z)), w, h, 1000, (1000 * h / w).toInt(),
+                spherical = curved, fixed = true,
+                mesh = if (curved) MonitorMesh(w, h, floatArrayOf(-x, -y, z)) else null)
+        // The owner's canvas covers the whole popup and is nearer.
+        val owner = pane(1, 0f, 0f, 1.2f, 2.4f, 2.4f)
+        val native = pane(2, .1f, .05f, 1.6f, .5f, .4f)
+        val near = minOf(
+            paneFrontRadius(owner, eye),
+            owner.mesh?.canvasNearDistance(viewerInMonitor(eye.position, owner.pose.position, owner.pose.rotation))
+                ?: Float.MAX_VALUE,
+        )
+        val presented = foregroundMagnifierPopup(owner, native, eye, 2f)
+        check(presented.width < native.width * .9f) { "The case must need a fit" }
+        val sphere = native.mesh
+        run {
+            val scale = if (sphere == null) flatPaneScale(presented, native)
+                else retainedPaneDepthScale(presented.pose, eye, sphere)
+            val canvas = retainedPaneCanvasFrame(presented, scale)
+            // Native pixels, submitted geometry and the fit agree on one size.
+            check(abs(native.width * scale - presented.width) < .002f)
+            check(abs(canvas.width * scale - presented.width) < .0001f)
+            check(abs(canvas.width - native.width) < .004f)
+            val front = if (sphere == null) distance(presented.pose.position, eye.position)
+                else sphere.uniformlyScaled(scale).geometryRadius
+            check(front < near) { "curved=$curved front=$front owner=$near" }
+        }
+        // The angular size does not change.
+        check(abs(presented.width / distance(presented.pose.position, eye.position) -
+            native.width / distance(native.pose.position, eye.position)) < .001f)
+    }
+    // An unusable canvas width leaves the pane at its native scale.
+    val empty = MagnifiedWindow(3, Pose(), 0f, .2f, 10, 10)
+    check(flatPaneScale(empty, empty) == 1f)
+}
+
 internal fun checkPalmEditorTransitions() {
     var palmEdit by mutableStateOf<Any?>(null)
     """
@@ -404,6 +460,8 @@ fun main() {
  checkDragContinuity()
  checkPalmEditorTransitions()
  checkReferenceDragFeedback()
+ checkAuthoredPaneDepth()
+ checkForegroundPaneScale()
  val spaced=ScreenPresentation(floatArrayOf(0f,0f,.5f,1f,.5f,0f,1f,1f),.1f,FocusRect(0f,0f,200f,100f))
  val frame=SubmittedDesktop(Pose(),2f,1f,null,spaced)
  val focusRect=FocusRect(.25f,.25f,.75f,.75f)

@@ -207,6 +207,8 @@ internal fun WindowMagnifierPanel(
             initialViewer = viewer.get()
         }
         val projectionEye = placementViewerNow.value ?: initialViewer
+        fun keepsDepth(frame: MagnifiedWindow) =
+            keepsAuthoredPaneDepth(frame.fixed, foregroundOwnerKey, foregroundBelowNow.value)
         fun fitForeground(
             frame: MagnifiedWindow,
             eye: Pose,
@@ -215,7 +217,7 @@ internal fun WindowMagnifierPanel(
             val owner = foregroundOwnerKey?.let(submittedSurfaces::pane)?.geometry
             val below = foregroundBelowNow.value
             return when {
-                frame.fixed -> frame
+                keepsDepth(frame) -> frame
                 below.isNotEmpty() ->
                     foregroundMagnifierPopup(
                         below.mapNotNull { submittedSurfaces.pane(it)?.geometry },
@@ -391,9 +393,11 @@ internal fun WindowMagnifierPanel(
                                 ?.mesh
                                 ?.forPaneExtent(requested.width, requested.height)
                     )
-                else if (keepGeometry && old != null)
-                    requested.copy(width = old.width, height = old.height, mesh = old.mesh)
-                else requested
+                else if (keepGeometry && old != null) {
+                    // Scales are relative to the native canvas, not to the size last shown on it.
+                    val canvas = resources.baseGeometry ?: old
+                    requested.copy(width = canvas.width, height = canvas.height, mesh = canvas.mesh)
+                } else requested
             fun shape(surface: MagnifiedWindow): SurfaceEntity.Shape {
                 if (!RenderPolicy.CustomMeshes || !surface.spherical || surface.mesh == null) {
                     val border = if (showFrame) .01f * surface.units else 0f
@@ -798,7 +802,7 @@ internal fun WindowMagnifierPanel(
             val fixedCanvas =
                 baseCanvas?.mesh?.takeIf { savedPaneSize != null && companionOwnerId == null }
             val initialPresentationScale =
-                if (requested.fixed) 1f
+                if (keepsDepth(requested)) 1f
                 else
                     fixedCanvas?.let {
                         retainedDesktopClearanceScale(requested, it, tracking.desktopSphereRadius)
@@ -1403,16 +1407,15 @@ internal fun WindowMagnifierPanel(
                     if (projectFrame) magnifierFrame(current, prior, projectionEye, units(), false)
                     else projectPaneAtPlacement(current, prior, projectionEye, false)
                 val presented = fitForeground(frame, projectionEye, prior)
-                val previousPresentationScale = resources.presentationScale.coerceAtLeast(.0001f)
                 val nativeSphere = baseCanvas?.mesh ?: target.mesh?.takeUnless { it.planar }
                 val layerScale =
                     when {
-                        target.fixed -> 1f
-                        nativeSphere != null &&
-                            (resources.freePlaced ||
-                                childAperture ||
-                                foregroundOwnerKey != null ||
-                                foregroundBelowNow.value.isNotEmpty()) ->
+                        nativeSphere == null -> flatPaneScale(presented, target)
+                        keepsDepth(target) -> 1f
+                        resources.freePlaced ||
+                            childAperture ||
+                            foregroundOwnerKey != null ||
+                            foregroundBelowNow.value.isNotEmpty() ->
                             retainedPaneDepthScale(presented.pose, projectionEye, nativeSphere)
                         fixedCanvas != null ->
                             retainedDesktopClearanceScale(
@@ -1420,33 +1423,26 @@ internal fun WindowMagnifierPanel(
                                 fixedCanvas,
                                 tracking.desktopSphereRadius,
                             )
-                        foregroundOwnerKey != null || foregroundBelowNow.value.isNotEmpty() ->
-                            presented.width / target.width
                         else -> 1f
                     }
                 val retainedFrame =
                     if (sphericalFit && baseCanvas != null && !resources.resizing)
                         retainedPaneFrame(presented, baseCanvas, layerScale)
                     else null
-                val projectedScale = retainedFrame?.presentationScale ?: layerScale
+                val desiredEntityScale = retainedFrame?.presentationScale ?: layerScale
                 val appliedScale =
-                    if (resources.resizing) resources.presentationScale else projectedScale
+                    if (resources.resizing) resources.presentationScale else desiredEntityScale
                 val localPresented =
                     retainedFrame?.canvasAperture
-                        ?: if (nativeSphere != null)
-                            retainedPaneCanvasFrame(presented, appliedScale)
-                        else retainedPaneCanvasFrame(presented, previousPresentationScale)
+                        ?: retainedPaneCanvasFrame(presented, appliedScale)
                 val sizeScale =
                     retainedFrame?.sizeScale
                         ?: (localPresented.width / target.width).takeIf { it.isFinite() && it > 0f }
                         ?: 1f
                 val sizeScaleChanged =
                     kotlin.math.abs(sizeScale - resources.presentationSizeScale) > .001f
-                val desiredEntityScale =
-                    retainedFrame?.presentationScale
-                        ?: layerScale * (if (nativeSphere == null) sizeScale else 1f)
-                val scaleChanged =
-                    kotlin.math.abs(desiredEntityScale - resources.presentationScale) > .001f
+                val previousScale = resources.presentationScale
+                val scaleChanged = kotlin.math.abs(desiredEntityScale - previousScale) > .001f
                 if (!resources.resizing) {
                     resources.presentationScale = desiredEntityScale
                     resources.presentationSizeScale = sizeScale
@@ -1458,7 +1454,7 @@ internal fun WindowMagnifierPanel(
                 val placedSphere = resources.presentedSphere ?: nativeSphere
                 val actualPose =
                     when {
-                        target.fixed -> presented.pose
+                        keepsDepth(target) -> presented.pose
                         placedSphere == null -> presented.pose
                         foregroundOwnerKey != null ||
                             foregroundBelowNow.value.isNotEmpty() ||
@@ -1504,14 +1500,7 @@ internal fun WindowMagnifierPanel(
                             if (kotlin.math.abs(factor - 1f) > .0001f) {
                                 val authored = windowNow.value ?: start
                                 placementNow.value(resizedMagnifier(authored, factor), true)
-                            } else
-                                entity.setScale(
-                                    submittedScale *
-                                        (resources.presentationScale *
-                                            (if (nativeSphere == null)
-                                                resources.presentationSizeScale
-                                            else 1f))
-                                )
+                            } else entity.setScale(submittedScale * resources.presentationScale)
                             resources.resizeStart = null
                             movingNow.value(false)
                         }
@@ -1519,12 +1508,7 @@ internal fun WindowMagnifierPanel(
                 } else {
                     resources.corners.cancel()
                     if (resources.resizing) {
-                        entity.setScale(
-                            submittedScale *
-                                (resources.presentationScale *
-                                    (if (nativeSphere == null) resources.presentationSizeScale
-                                    else 1f))
-                        )
+                        entity.setScale(submittedScale * resources.presentationScale)
                         resources.resizing = false
                         resources.resizeStart = null
                         movingNow.value(false)
@@ -1532,10 +1516,7 @@ internal fun WindowMagnifierPanel(
                 }
 
                 if (resources.resizing) {
-                    val factor =
-                        resources.resizeFactor *
-                            resources.presentationScale *
-                            (if (nativeSphere == null) resources.presentationSizeScale else 1f)
+                    val factor = resources.resizeFactor * resources.presentationScale
                     if (
                         submittedScale.x == submittedScale.y && submittedScale.y == submittedScale.z
                     )
@@ -1565,7 +1546,7 @@ internal fun WindowMagnifierPanel(
                             "sampleAt=${tracking.nowMs} inputPose=${current.pose.position.contentToString()} " +
                             "finalPose=${next.pose.position.contentToString()} priorPose=${prior.pose.position.contentToString()} " +
                             "inputSize=${current.width}x${current.height} finalSize=${next.width}x${next.height} " +
-                            "targetSize=${target.width}x${target.height} previousScale=$previousPresentationScale " +
+                            "targetSize=${target.width}x${target.height} previousScale=$previousScale " +
                             "depthScale=$layerScale entityScale=$desiredEntityScale contentScale=$sizeScale " +
                             "aperture=${baseCanvas?.let{"${localPresented.width/it.width},${localPresented.height/it.height}"} ?: "none"} " +
                             "poseChanged=$poseChanged scaleChanged=$scaleChanged sizeChanged=$sizeChanged apply=${poseChanged || scaleChanged || sizeChanged}",

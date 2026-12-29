@@ -292,6 +292,10 @@ the same direction and apparent size.
 Objects keep their radial layer. The order is desktop, magnifiers, panels and menus, diagnostics (`ViewLayers`), spaced in
 diopters. Only the viewing-distance setting redistributes them.
 
+Shell popups and the preview of a dragged window are the exception. They name the surfaces they must cover, and
+`keepsAuthoredPaneDepth` lets those panes be fitted in front of them. Being `fixed` does not decide this, because every
+pane is `fixed`. Use that function in each new fit or scale path.
+
 ### Native surfaces are reused and serialized
 
 Creating or replacing surfaces is the main crash route. A curved pane keeps one canvas and moves a transparent opening

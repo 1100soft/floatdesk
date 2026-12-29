@@ -1110,6 +1110,20 @@ internal fun foregroundMagnifierPopup(
     return placePaneInsideDesktop(popup, viewer, radius)
 }
 
+/**
+ * Whether a pane stays on the radial layer it was placed on, even where another surface overlaps
+ * it.
+ *
+ * Objects that the wearer places are `fixed` and keep their depth. Shell popups and the preview of
+ * a dragged window are `fixed` too, because their pose is given, but they are transient: they name
+ * the panes they must cover and are fitted in front of those.
+ */
+internal fun keepsAuthoredPaneDepth(
+    fixed: Boolean,
+    foregroundOwnerKey: String?,
+    foregroundBelowKeys: Set<String>,
+): Boolean = fixed && foregroundOwnerKey == null && foregroundBelowKeys.isEmpty()
+
 /** Match the fitted depth with a retained sphere without changing its apparent footprint. */
 internal fun retainedPaneDepthScale(pose: Pose, viewer: Pose, nativeSphere: MonitorMesh): Float {
     val range = distance(pose.position, viewer.position)

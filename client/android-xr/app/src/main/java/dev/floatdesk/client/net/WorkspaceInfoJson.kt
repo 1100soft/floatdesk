@@ -1,43 +1,25 @@
 package dev.floatdesk.client.net
 
+import org.json.JSONArray
 import org.json.JSONObject
 
+/**
+ * Parse the host's `status` message, or return null if it is another message or a required field is
+ * missing or wrong. Fields that newer hosts added are optional and default to off. Positions and
+ * sizes are host pixels.
+ */
 internal fun parseWorkspaceInfo(text: String): WorkspaceInfo? = runCatching {
-    val j = JSONObject(text)
+    parseStatus(JSONObject(text))
+}
+    .getOrNull()
+
+private fun parseStatus(j: JSONObject): WorkspaceInfo {
     require(j.getString("type") == "status")
-    fun modes(o: JSONObject): List<Pair<Int, Int>> {
-        val a = o.optJSONArray("modes") ?: return emptyList()
-        return (0 until a.length())
-            .map {
-                val m = a.getJSONArray(it)
-                m.getInt(0) to m.getInt(1)
-            }
-            .filter { it.first > 0 && it.second > 0 }
-            .distinct()
-            .sortedBy { it.first.toLong() * it.second }
-    }
-    val a = j.getJSONArray("screens")
-    val screens =
-        (0 until a.length()).map { i ->
-            val o = a.getJSONObject(i)
-            DesktopOutput(
-                    o.getString("name"),
-                    o.getInt("width"),
-                    o.getInt("height"),
-                    o.getInt("x"),
-                    o.getInt("y"),
-                    o.getBoolean("managed"),
-                    o.getBoolean("primary"),
-                    o.getInt("role"),
-                    modes(o),
-                    o.optDouble("refreshHz", 0.0),
-                )
-                .also { require(it.width > 0 && it.height > 0) }
-        }
-    WorkspaceInfo(
-        screens,
+    val screens = j.getJSONArray("screens")
+    return WorkspaceInfo(
+        List(screens.length()) { parseScreen(screens.getJSONObject(it)) },
         j.getInt("available"),
-        modes(j),
+        parseModes(j),
         j.getInt("cpuThreads"),
         j.getLong("recommendedPixels"),
         j.getInt("targetFps"),
@@ -45,46 +27,66 @@ internal fun parseWorkspaceInfo(text: String): WorkspaceInfo? = runCatching {
         j.getBoolean("setupRequired"),
         j.optJSONArray("desktopLimits")?.let { it.getInt(0) to it.getInt(1) } ?: (32767 to 32767),
         j.optBoolean("windowFocus", false),
-        j.optJSONArray("windows")?.let { a ->
-            (0 until a.length()).mapNotNull { i ->
-                val w = a.getJSONObject(i)
-                val id = w.getLong("id")
-                val width = w.getInt("width")
-                val height = w.getInt("height")
-                if (id <= 0 || width <= 0 || height <= 0) null
-                else
-                    DesktopWindow(
-                        id,
-                        w.getInt("x"),
-                        w.getInt("y"),
-                        width,
-                        height,
-                        transientFor = w.optLong("transient_for").takeIf { it > 0 },
-                        modal = w.optBoolean("modal"),
-                    )
-            }
-        } ?: emptyList(),
+        parseWindows(j.optJSONArray("windows")) { row, window ->
+            window.copy(
+                transientFor = row.optLong("transient_for").takeIf { it > 0 },
+                modal = row.optBoolean("modal"),
+            )
+        },
         j.optBoolean("gazeFocus", false),
         j.optBoolean("windowMagnify", false),
-        j.optJSONArray("systemWindows")?.let { rows ->
-            (0 until rows.length()).mapNotNull { i ->
-                val w = rows.getJSONObject(i)
-                val id = w.getLong("id")
-                val width = w.getInt("width")
-                val height = w.getInt("height")
-                if (id <= 0 || width <= 0 || height <= 0) null
-                else
-                    DesktopWindow(
-                        id,
-                        w.getInt("x"),
-                        w.getInt("y"),
-                        width,
-                        height,
-                        w.optBoolean("panel", false),
-                    )
-            }
-        } ?: emptyList(),
+        parseWindows(j.optJSONArray("systemWindows")) { row, window ->
+            window.copy(panel = row.optBoolean("panel", false))
+        },
         j.optBoolean("virtualScreensDisabled", false),
     )
 }
-    .getOrNull()
+
+private fun parseScreen(row: JSONObject) =
+    DesktopOutput(
+            row.getString("name"),
+            row.getInt("width"),
+            row.getInt("height"),
+            row.getInt("x"),
+            row.getInt("y"),
+            row.getBoolean("managed"),
+            row.getBoolean("primary"),
+            row.getInt("role"),
+            parseModes(row),
+            row.optDouble("refreshHz", 0.0),
+        )
+        .also { require(it.width > 0 && it.height > 0) }
+
+/** The sizes in `modes`, each once, from the fewest pixels to the most. */
+private fun parseModes(row: JSONObject): List<Pair<Int, Int>> {
+    val modes = row.optJSONArray("modes") ?: return emptyList()
+    return List(modes.length()) {
+            val mode = modes.getJSONArray(it)
+            mode.getInt(0) to mode.getInt(1)
+        }
+        .filter { it.first > 0 && it.second > 0 }
+        .distinct()
+        .sortedBy { it.first.toLong() * it.second }
+}
+
+/**
+ * Windows without an ID or an area are left out. [details] adds the fields that only one of the two
+ * window lists has.
+ */
+private fun parseWindows(
+    rows: JSONArray?,
+    details: (JSONObject, DesktopWindow) -> DesktopWindow,
+): List<DesktopWindow> =
+    (0 until (rows?.length() ?: 0)).mapNotNull { i ->
+        val row = rows!!.getJSONObject(i)
+        val window =
+            DesktopWindow(
+                row.getLong("id"),
+                row.getInt("x"),
+                row.getInt("y"),
+                row.getInt("width"),
+                row.getInt("height"),
+            )
+        if (window.id <= 0 || window.width <= 0 || window.height <= 0) null
+        else details(row, window)
+    }

@@ -46,6 +46,9 @@ private class Sender(port: Int) {
 """
 sources = production(
     "Protocol.kt",
+    "Packet.kt",
+    "MonitorStatusDecoder.kt",
+    "CursorAssembler.kt",
     "PointerDispatch.kt",
 )
 checks = '''

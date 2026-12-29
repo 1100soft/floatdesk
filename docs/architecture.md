@@ -249,7 +249,7 @@ Everything is unencrypted and meant for a trusted local network.
 | Desktop video | UDP 48000 and up on the client | RTP, payload type 96 |
 | Window video | TCP, control port + 2 | One request and one framed reply per frame, checked against the session ID |
 
-`crates/protocol/src/control.rs` and `net/Protocol.kt` implement the same packets. To add a field, append it after the
+`crates/protocol/src/control.rs` and `net/Protocol.kt` implement the same packets, which `net/Packet.kt` describes. To add a field, append it after the
 existing ones. Both decoders check the fields they know and ignore what follows. `MonitorStatus` extensions carry a tag,
 and unknown tags are skipped. `Cursor` ends in pixel data and cannot be extended this way. `Workspace` packets carry JSON.
 Add a case to `compatibility_tests` in `control.rs` and to `checks/monitor_management.py`.

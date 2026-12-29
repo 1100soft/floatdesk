@@ -31,8 +31,11 @@ class Paint { var color = 0; var strokeWidth = 0f }
 
 platform = """
 import android.graphics.Paint
+import android.util.Log
+import androidx.compose.runtime.mutableIntStateOf
 import java.util.concurrent.*
 import java.util.concurrent.atomic.*
+import org.json.JSONArray
 import org.json.JSONObject
 
 internal class FocusHover(val display: FocusTarget, val window: FocusTarget?)
@@ -87,7 +90,9 @@ internal class VideoMirror(
         crop: (() -> VideoCrop?)? = null, ink: (() -> VideoAim)? = null,
     ) = VideoMirror(surface, padX, padY, pinned, aspect, transparentFit, aperture)
 }
-internal data class VideoCrop(val left: Float, val top: Float, val right: Float, val bottom: Float, val aspect: Float)
+internal data class VideoCrop(val left: Float, val top: Float, val right: Float, val bottom: Float, val aspect: Float) {
+    val empty get() = right <= left || bottom <= top
+}
 
 /** Attaches and detaches outputs on its own thread, like the real one. */
 internal class VideoCompositor(val width: Int, val height: Int) : AutoCloseable {
@@ -296,6 +301,9 @@ code = (
     platform
     + production(
         "WindowCapturePool.kt",
+        "WindowCaptureSource.kt",
+        "WindowCaptureMember.kt",
+        "WindowCaptureLayout.kt",
         "WindowCaptureFormat.kt",
         "BackgroundRelease.kt",
         "RenderPolicy.kt",

@@ -20,12 +20,7 @@ or repeated stress runs.
 
 ## Waiting for a headset check
 
-- The angular 2D map: the mouse crossing between the desktop and each support object at the place where they seem to meet,
-  the same speed on both, and no overlap marks between separate objects.
-- Snap, Auto adjust and Reset support on that map: no visible gaps or overlaps. Layouts saved before it may show small ones
-  until Auto adjust is used once.
-- A level origin: dragging the origin adds no tilt, Reset origin removes an existing one, and Align, Face and Auto adjust
-  then keep supporting objects flush with the desktop. With the origin away from the desktop, they may turn slightly.
+- Snap on the angular 2D map: no visible gaps or overlaps.
 - Two-hand resizing of a magnifier: matching preview, collider and released size, and no edge freezes.
 - Two-hand guide creation through the shared transaction gate, on the desktop and on supporting objects.
 - Entering Layout after its guides were serialized.

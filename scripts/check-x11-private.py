@@ -66,6 +66,6 @@ def run(tests: list[str], minimum: int, xvfb_options: list[str]) -> None:
 
 
 skip = [part for name in (*SKIPPED, WITHOUT_DAMAGE) for part in ("--skip", name)]
-run(skip, 9, [])
+run(skip, 11, [])
 run([WITHOUT_DAMAGE], 1, ["-extension", "DAMAGE"])
 print("Private X11 tests passed.")

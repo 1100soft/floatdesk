@@ -235,7 +235,8 @@ entry points use these same rendering types.
 | `session/cursor.rs`, `cursor_map.rs` | Cursor image, and the logical map that decides where the real cursor goes |
 | `session/receiver.rs` | Test receiver behind `floatdesk recv` |
 | `platform/x11/link.rs`, `mouse.rs`, `layout_notice.rs` | The X connection and its shared requests; pointer buttons with a lease; telling Qt about a new layout |
-| `platform/x11/capture.rs` | Screen capture through shared memory, driven by damage events |
+| `platform/x11/capture.rs` | Screen capture through shared memory, driven by damage events for the whole desktop |
+| `capture/render_target.rs`, `atlas.rs`, `window.rs` | Scaling on the X server; several rectangles in one image; the backing pixmap of one window |
 | `platform/x11/windows.rs` | The window row sent to the headset, and the entry points of `windows/` |
 | `windows/catalogue.rs`, `shell.rs` | Application windows; panels and Plasma surfaces |
 | `windows/grouping.rs`, `companions.rs` | Owners that applications do not name; the menus and dialogs shown with a window |

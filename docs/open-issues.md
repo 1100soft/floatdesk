@@ -69,7 +69,8 @@ modules establish new evidence and resolve gaps.
 
 ## Known gaps in the code
 
-- During a palm edit, the pause and missing scene-root paths in `WorkspaceRuntime.kt` clear the live palm panel.
+- During a palm edit, the pause path in `WorkspaceFrameLoop.kt` and the missing scene-root path in
+  `WorkspaceFrameTracking.kt` clear the live palm panel.
   The edit session and draft remain, and Hand Mouse and window drag are blocked. Focus taps can be unblocked until
   the live panel is reacquired, because `WorkspaceInputGate.focusReasons` checks the live panel.
 - `store.viewerReference` is still set to the live head pose on every tracked frame. Nothing should be placed from it.

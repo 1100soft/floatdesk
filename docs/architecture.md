@@ -69,7 +69,7 @@ for a redraw, and one frame is drawn per display refresh.
 
 ### Input
 
-The frame loop in `WorkspaceRuntime.kt` runs about every 10 ms, and every 50 ms during a cooling pause:
+The frame loop in `WorkspaceFrameLoop.kt` runs about every 10 ms, and every 50 ms during a cooling pause:
 
 1. Read head, eyes and hands. Stop here while tracking is unreliable.
 2. Find what each hand and the gaze point at, using the surfaces that are really presented.
@@ -95,7 +95,7 @@ All under `dev.floatdesk.client`.
 
 | Package | Responsibility | Start reading at |
 | --- | --- | --- |
-| (root) | Activity, session and wake, and the runtime that wires everything together | `WorkspaceRuntime.kt` |
+| (root) | Activity, session and wake, and the [runtime](#runtime) that wires everything together | `WorkspaceRuntime.kt` |
 | `workspace` | The saved model: layout records, seat, reset, depth layers, JSON | `WorkspaceModel.kt`, `WorkspacePlacement.kt` |
 | `geometry` | Pure math: poses, curved meshes, clipping, hit tests | `MonitorMesh.kt`, `PoseMath.kt` |
 | `surface` | Lifetime of native surfaces, colliders and models; the registry of presented surfaces | `NativeVideoSurface.kt`, `SubmittedSurfaces.kt` |
@@ -113,9 +113,36 @@ All under `dev.floatdesk.client`.
 | `settings` | Settings, screen arrangement and connection status panels | `WorkspaceSettingsPanel.kt` |
 | `diagnostics` | The diagnostics overlay | `DiagnosticsOverlay.kt` |
 
-`geometry` and the model in `workspace` are the bottom layer and contain no Android types. `WorkspaceRuntime` is the only
+`geometry` and the model in `workspace` are the bottom layer and contain no Android types. The runtime is the only
 place that knows every package. A `Workspace*` class owns one job of the runtime, and the runtime passes it state and
 callbacks.
+
+### Runtime
+
+`FloatdeskApp` in `WorkspaceRuntime.kt` creates the state, registers the effects and composes the scene.
+
+| File | Owns |
+| --- | --- |
+| `WorkspaceRuntimeState.kt` | All remembered state, grouped into panes, input, follow, palm and focus requests, and the edits that several parts share, such as Reset desktop |
+| `WorkspaceRuntimeEffects.kt` | Connection and stream settings, permissions, focus replies, guide models, screen changes |
+| `WorkspaceFrameLoop.kt` | The order of one frame, pause and resume, and the release of held input on a dropped frame |
+| `WorkspaceFrameTracking.kt` | Head, eyes and hands in desk space, and seating the origin |
+| `WorkspaceFramePointers.kt` | What hands and gaze point at, window selection, contacts on the desktop reference |
+| `WorkspaceFrameOverlays.kt` | Ink in the video, two-hand guides, aiming beams |
+| `WorkspaceFrameFollow.kt` | Fist recognition and the lock between head and layout |
+| `WorkspacePalmActions.kt` | What each palm button does, and the saved palm layouts |
+| `WorkspaceRuntimePanes.kt` | Composition of magnifiers, the reference, panels, companions and the toolbar |
+
+Three rules keep this working:
+
+- Effects and the frame loop outlive recomposition. They read `WorkspaceRuntimeState` at each use and never keep a value
+  taken from a composition.
+- The composables in these files have no restart scope of their own. They pass on values that are not Compose state, such
+  as the latest viewer pose, and only a recomposition of `FloatdeskApp` refreshes those.
+- The steps of a frame run in a fixed order without suspending. Later steps read what earlier ones wrote.
+
+`WorkspaceStore.viewerReference` is the last reliable head pose. It is never saved. Reset desktop falls back to it, focus
+framing uses it, and `monitorPlaced` keeps the desktop's viewing distance with it.
 
 ### Workspace, input and tracking helpers
 
@@ -308,7 +335,7 @@ for a moment, a still cursor keeps its position.
 | Task | Place |
 | --- | --- |
 | Add a setting | Field in `WorkspaceModel.kt`, key with a default in `WorkspaceJson.kt`, control in `settings/` |
-| Add a palm menu button | `PalmAction` in `palm/`, its handling in `WorkspaceRuntime.kt` |
+| Add a palm menu button | `PalmAction` in `palm/`, its handling in `WorkspacePalmActions.kt` |
 | Add a layout command | `layout/WorkspaceLayoutCommands.kt` |
 | Change pinch recognition | `input/MouseGestures.kt`; distances are in `input/PinchPolicy.kt` |
 | Change what a hand or gaze targets | `input/WorkspacePointerRouting.kt` |

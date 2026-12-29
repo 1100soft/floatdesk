@@ -5,16 +5,16 @@ from kotlin_harness import production, run_check, source_text
 
 
 # The session effect must call the live accessor for visibility, gaze and input arbitration.
-runtime = source_text("WorkspaceRuntime.kt")
-assert "editingPalm = palmEditing()," in runtime
+frame_loop = source_text("WorkspaceFrameLoop.kt")
+assert "editingPalm = palm.palmEditing()," in frame_loop
 for call in ("updateVisibility", "updateGaze"):
-    arguments = runtime.split(f"palmInteraction.{call}(", 1)[1].split(
+    arguments = frame_loop.split(f"palmInteraction.{call}(", 1)[1].split(
         "palmLayouts" if call == "updateVisibility" else "contentEyeRays", 1
     )[0]
-    assert "palmEditing()," in arguments
+    assert "palm.palmEditing()," in arguments
 editor_accessor = next(
     line.strip()
-    for line in runtime.splitlines()
+    for line in source_text("WorkspaceRuntimeState.kt").splitlines()
     if line.strip().startswith("fun palmEditing()")
 )
 

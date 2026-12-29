@@ -138,6 +138,5 @@ host inputs used for the successful M31b integration verification.
 
 On 29 December the host was restarted with that release binary and the updated debug APK
 was installed and launched on the Galaxy XR. Startup logs show host connection, tracking
-reacquisition and continuing decoded video frames. Wearer-visible behavior remains to
-be confirmed. The additional full verification rerun was still running at deployment.
+reacquisition and continuing decoded video frames. The wearer subsequently confirmed that the headset is working as before. The additional full verification rerun was still running at deployment.
 The [progress ledger](PROGRESS.md) records the deployment hashes, logs and rollback location.

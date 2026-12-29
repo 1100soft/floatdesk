@@ -814,3 +814,6 @@ This is a startup/log observation; wearer-visible rendering and interaction rema
 be confirmed in ordinary use. Rollback artifacts are in
 `.agent-artifacts/deploy-20261229/`. The broader default rerun was still in progress at
 deployment, with no failure reported; its logs are in `/tmp/floatdesk-verify-26ll2oyn`.
+
+On 29 December the wearer confirmed that the headset is working as before and requested
+committing and synchronizing the integrated refactor.

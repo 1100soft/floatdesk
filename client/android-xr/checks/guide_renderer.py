@@ -97,6 +97,8 @@ internal class SurfaceEntity(name:String):Entity(name) {
 """
 guides = production(
     "GrabGuideRenderer.kt",
+    "GuideBeams.kt",
+    "LayoutOriginMarker.kt",
     "WorldLayoutAxes.kt",
     "NativeNodeState.kt",
 )

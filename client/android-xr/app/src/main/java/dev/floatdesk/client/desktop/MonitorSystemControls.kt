@@ -30,6 +30,7 @@ import dev.floatdesk.client.surface.NativeNodeState
 import dev.floatdesk.client.surface.NativeTag
 import dev.floatdesk.client.surface.journalShape
 
+/** Where a move by the system stands. */
 internal enum class SystemMovePhase {
     START,
     UPDATE,
@@ -46,6 +47,7 @@ internal class MonitorSystemControls(private val submitShape: (() -> Boolean) ->
     private var movable: MovableComponent? = null
     private var visible = true
 
+    /** Show or hide the frame. Hiding it ends a gesture. */
     fun setVisible(value: Boolean) {
         if (visible == value) return
         visible = value

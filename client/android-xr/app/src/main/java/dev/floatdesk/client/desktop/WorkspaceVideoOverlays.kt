@@ -16,6 +16,10 @@ import dev.floatdesk.client.surface.SubmittedDesktop
 import dev.floatdesk.client.surface.distance
 import dev.floatdesk.client.workspace.Pose
 
+/**
+ * What is drawn into the video of the reference pane: the dragged window with its destination, or
+ * the targets under the hands.
+ */
 internal fun referenceVideoAim(
     enabled: Boolean,
     contacts: Map<String, PointerTarget>,
@@ -35,6 +39,11 @@ internal fun referenceVideoAim(
     return focusOutlines(targets, mapping)
 }
 
+/**
+ * What is drawn into the video of one desktop: the typed key, the [wires] to other panes and the
+ * cursor glow. Only the first desktop has them. [wires] are line segments in image coordinates from
+ * 0 to 1.
+ */
 internal fun desktopVideoAim(
     index: Int,
     pixelWidth: Int,

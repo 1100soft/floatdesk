@@ -22,18 +22,23 @@ internal class SubmittedSurfaces(private val onGeometryChanged: () -> Unit = {})
 
     private val desktops = mutableMapOf<Int, Pair<Any, SubmittedDesktop>>()
 
+    /** [owner] presents the desktop at [index] with this geometry. */
     fun publishDesktop(index: Int, owner: Any, geometry: SubmittedDesktop) {
         desktops[index] = owner to geometry
     }
 
+    /** The desktop is no longer visible. Does nothing if another owner has published it since. */
     fun withdrawDesktop(index: Int, owner: Any) {
         if (desktops[index]?.first === owner) desktops.remove(index)
     }
 
+    /** The presented geometry of one desktop, or null while it is not visible. */
     fun desktop(index: Int): SubmittedDesktop? = desktops[index]?.second
 
+    /** The presented desktops, by index. */
     fun visibleDesktops(): Map<Int, SubmittedDesktop> = desktops.mapValues { it.value.second }
 
+    /** Publish the [pane] of [owner], or withdraw it while it has no visible opaque frame. */
     fun update(owner: Any, pane: SubmittedPane?, opaqueContentPresented: Boolean) {
         if (pane == null || !opaqueContentPresented) withdraw(owner)
         else {
@@ -42,13 +47,17 @@ internal class SubmittedSurfaces(private val onGeometryChanged: () -> Unit = {})
         }
     }
 
+    /** The pane of [owner] is no longer visible. */
     fun withdraw(owner: Any) {
         if (presented.remove(owner) != null) onGeometryChanged()
     }
 
+    /** The visible pane with this slot key. */
     fun pane(key: String): SubmittedPane? = presented.values.firstOrNull { it.key == key }
 
+    /** All visible panes, in the order in which they appeared. */
     fun visiblePanes(): List<SubmittedPane> = presented.values.toList()
 
+    /** The geometry of all visible panes, for cutting them out of a curved desktop. */
     fun cutoutGeometry(): List<MagnifiedWindow> = presented.values.map { it.geometry }
 }

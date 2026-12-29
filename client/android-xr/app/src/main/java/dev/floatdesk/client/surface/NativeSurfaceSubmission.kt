@@ -8,6 +8,11 @@ internal class NativeSurfaceSubmission(
 ) {
     private val queued = mutableSetOf<Pair<String, String>>()
 
+    /**
+     * Run [submit] as a surface transaction of its own, then keep the others waiting for
+     * [settleMs]. Returns false when it is not its turn, and the caller asks again. The wait for
+     * one [target] is recorded once.
+     */
     fun trySubmit(
         tag: NativeTag,
         target: String,

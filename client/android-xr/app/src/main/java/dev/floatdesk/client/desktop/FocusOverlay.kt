@@ -7,6 +7,7 @@ import dev.floatdesk.client.media.ScreenPresentation
 import dev.floatdesk.client.media.VideoAim
 import dev.floatdesk.client.net.DesktopWindow
 
+/** Frames around [targets], in image coordinates from 0 to 1. */
 internal fun focusOutlines(targets: List<FocusTarget>, mapping: ScreenPresentation): VideoAim =
     outlineInk(
         targets.flatMap { target ->
@@ -14,6 +15,7 @@ internal fun focusOutlines(targets: List<FocusTarget>, mapping: ScreenPresentati
         }
     )
 
+/** Frames around the dragged window and around its destination. */
 internal fun referenceDragOutlines(
     source: DesktopWindow,
     target: WindowMove?,
@@ -39,6 +41,7 @@ internal fun referenceDragOutlines(
     return outlineInk(sourceRects.map { it to true } + targetRects.map { it to false })
 }
 
+/** Rectangles as line segments, in violet with true (a window) and in cyan otherwise. */
 private fun outlineInk(rects: List<Pair<FocusRect, Boolean>>): VideoAim {
     val segments = ArrayList<Float>()
     val colors = ArrayList<Float>()

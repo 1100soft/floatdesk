@@ -11,6 +11,7 @@ import dev.floatdesk.client.workspace.monitorAt
 import dev.floatdesk.client.workspace.monitorPlaced
 import dev.floatdesk.client.workspace.workspaceSeat
 
+/** Move every desktop that is held with both hands, and save the layout when a grab ends. */
 internal fun advanceDesktopGrabs(
     enabled: Boolean,
     grabs: Map<Int, TwoHandManipulation>,
@@ -103,6 +104,10 @@ internal fun acquireDesktopGrab(
     }
 }
 
+/**
+ * The guides of the grabs that would start if the hands closed now, by desktop. They use the
+ * presented geometry. A hand on a pane takes precedence over the desktop behind it.
+ */
 internal fun desktopGrabPreviews(
     enabled: Boolean,
     workspace: WorkspaceFile,

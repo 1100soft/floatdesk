@@ -1,5 +1,6 @@
 package dev.floatdesk.client.surface
 
+/** Video surfaces of this process. Retired ones were given up without being destroyed. */
 internal data class NativeVideoCounts(val live: Int, val retired: Int, val released: Int)
 
 /**
@@ -34,12 +35,17 @@ internal object NativeJournal {
     private val repeats = LinkedHashMap<String, Int>()
     private var summaryAt = Long.MIN_VALUE
 
+    /** Connect the journal to the log. [clock] gives milliseconds since boot. */
     fun install(pid: Int, clock: () -> Long, sink: (String) -> Unit) {
         this.pid = pid
         this.clock = clock
         this.sink = sink
     }
 
+    /**
+     * Write a line before the native call it describes, because a crash in that call leaves no
+     * later one.
+     */
     fun record(tag: NativeTag, operation: String, detail: String = "") {
         append(
             "${prefix()} pane=${tag.pane} owner=${tag.owner} child=${tag.child} gen=${tag.generation} mode=${if(tag.curved)"curved" else "flat"} op=$operation" +
@@ -47,6 +53,7 @@ internal object NativeJournal {
         )
     }
 
+    /** Record [operation], then run [block], which must contain the native call. */
     inline fun <T> native(
         tag: NativeTag,
         operation: String,
@@ -66,6 +73,7 @@ internal object NativeJournal {
         return block()
     }
 
+    /** Record that [target] is about to be shown or hidden, if that is a change. */
     fun noteEnabled(tag: NativeTag, target: String, value: Boolean) {
         val state = "${tag.generation}:$value"
         if (synchronized(this) { visibility.put("${tag.pane}#$target", state) != state })
@@ -105,6 +113,10 @@ internal object NativeJournal {
     private var retiredVideoSurfaces = 0
     private var releasedVideoSurfaces = 0
 
+    /**
+     * Count a new video surface. Call the result once when it is given up: with true if the native
+     * object had to be kept alive, with false if it was destroyed.
+     */
     @Synchronized
     fun videoAllocated(tag: NativeTag): (retained: Boolean) -> Unit {
         liveVideoSurfaces++
@@ -122,6 +134,7 @@ internal object NativeJournal {
         }
     }
 
+    /** The counts for the diagnostics panel. */
     @Synchronized
     fun videoCounts() =
         NativeVideoCounts(liveVideoSurfaces, retiredVideoSurfaces, releasedVideoSurfaces)
@@ -134,6 +147,7 @@ internal object NativeJournal {
         )
     }
 
+    /** The last [Capacity] lines, oldest first. */
     fun recent(): List<String> = synchronized(this) { ring.toList() }
 
     private fun prefix() = "t=${clock()} pid=$pid thread=${Thread.currentThread().name}"

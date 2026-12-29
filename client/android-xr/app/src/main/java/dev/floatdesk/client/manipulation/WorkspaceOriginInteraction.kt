@@ -18,10 +18,18 @@ internal class WorkspaceOriginInteraction {
     val active
         get() = grab.active
 
+    /** End the grab without telling the workspace. */
     fun clear() {
         grab.clear()
     }
 
+    /**
+     * Draw the marker and move the origin with the hand that holds it. Called once per frame.
+     *
+     * While it is held, the marker stays on the sightline from where the grab began. A DOWN that
+     * arrives before the hand is tracked waits for it for a short time. [onStarted] and
+     * [onFinished] frame a grab, and [onMoved] gets the new origin with the scene units per meter.
+     */
     fun update(
         root: Entity,
         renderer: GrabGuideRenderer?,

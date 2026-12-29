@@ -1,5 +1,6 @@
 package dev.floatdesk.client.surface
 
+/** The stages of a native video surface, in the order of [NativeSurfaceLifecycle]. */
 internal enum class NativeSurfaceState {
     Unallocated,
     Allocating,
@@ -13,10 +14,13 @@ internal enum class NativeSurfaceState {
 
 /** SceneCore side of one video surface. Each call releases one dependency of the native canvas. */
 internal interface NativeVideoPort {
+    /** Stop the decoder or compositor that draws on the surface. */
     fun detachProducer()
 
+    /** Remove the collider and its listener. */
     fun detachInput()
 
+    /** Give up the canvas itself. Nothing refers to it any more. */
     fun releaseGeometry()
 }
 
@@ -62,6 +66,7 @@ internal class NativeSurfaceLifecycle(private val tag: () -> NativeTag) {
         return true
     }
 
+    /** Run [create] as the allocation. If it throws, a later allocation may still succeed. */
     fun <T> allocate(create: () -> T): T {
         check(allocate()) { "Previous native surface was not retired" }
         val surface =
@@ -75,6 +80,7 @@ internal class NativeSurfaceLifecycle(private val tag: () -> NativeTag) {
         return surface
     }
 
+    /** Creation of the native surface begins. */
     fun allocate() =
         move(
             "allocate",
@@ -83,6 +89,7 @@ internal class NativeSurfaceLifecycle(private val tag: () -> NativeTag) {
             NativeSurfaceState.Released,
         )
 
+    /** The native surface exists and its texture gets its final size next. */
     fun allocated() =
         move("allocated", NativeSurfaceState.TextureInit, NativeSurfaceState.Allocating)
 
@@ -90,25 +97,30 @@ internal class NativeSurfaceLifecycle(private val tag: () -> NativeTag) {
     fun allocationFailed() =
         move("allocation-failed", NativeSurfaceState.Released, NativeSurfaceState.Allocating)
 
+    /** The texture has its final size. Producer and input may be attached now. */
     fun textureSettled() =
         move("texture-settled", NativeSurfaceState.Attached, NativeSurfaceState.TextureInit)
 
+    /** A producer is about to draw on the surface. False means that it must not. */
     fun attachProducer(): Boolean {
         if (!live) return refuse("attach-producer")
         producerAttached = true
         return true
     }
 
+    /** A collider is about to be attached. False means that it must not. */
     fun attachInput(): Boolean {
         if (!live) return refuse("attach-input")
         inputAttached = true
         return true
     }
 
+    /** The producer has stopped, but the surface stays. */
     fun producerDetached() {
         producerAttached = false
     }
 
+    /** A frame is visible on the surface. */
     fun present(): Boolean {
         if (!producerAttached) return refuse("present")
         return move(
@@ -129,6 +141,10 @@ internal class NativeSurfaceLifecycle(private val tag: () -> NativeTag) {
             state = NativeSurfaceState.Hidden
     }
 
+    /**
+     * Give up the surface: producer first, then input, then geometry. False means that there is
+     * nothing to retire.
+     */
     fun retire(port: NativeVideoPort): Boolean {
         if (!live && state != NativeSurfaceState.TextureInit) return refuse("retire")
         state = NativeSurfaceState.Retiring

@@ -3,7 +3,7 @@
 
 from kotlin_harness import production, run_check, source_text
 
-desktop = source_text("DesktopScene.kt")
+desktop = source_text("DesktopFrameLoop.kt")
 corners = source_text("PaneCornerResize.kt")
 # These two wirings live inside Compose and SceneCore code that no JVM check can run.
 assert "independentParent = true" in desktop, (

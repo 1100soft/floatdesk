@@ -45,6 +45,10 @@ private constructor(
     private var displayedMesh: MonitorMesh? = null
     private var attachedTo: Entity? = null
 
+    /**
+     * Place the image where the desktop is, and hide the video behind it the first time. With a new
+     * [mesh] the image takes its shape.
+     */
     fun update(placement: MonitorPlacement, mesh: MonitorMesh? = null) {
         if (closed) return
         val p = placement.pose.position
@@ -82,6 +86,7 @@ private constructor(
         }
     }
 
+    /** Hide the image while Settings is open. The next [update] hides the video again. */
     fun suspendVisibility() {
         NativeJournal.noteEnabled(NativeTag("frozen"), "snapshot", false)
         entity.setEnabled(false)

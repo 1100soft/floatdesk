@@ -113,13 +113,13 @@ All under `dev.floatdesk.client`.
 | `workspace` | The saved model: layout records, seat, reset, depth layers, JSON | `WorkspaceModel.kt`, `WorkspacePlacement.kt` |
 | `geometry` | Pure math: vectors and poses, curved meshes, clipping, hit tests | `MonitorMesh.kt`, `MonitorRayHit.kt`, `VideoGeometry.kt`, `VectorMath.kt` |
 | `surface` | Lifetime of native surfaces, colliders and models; the registry of presented surfaces | `NativeVideoSurface.kt`, `SubmittedSurfaces.kt` |
-| `desktop` | The main desktop: flat and curved surface, resize handles, focus framing, overlay ink | `DesktopScene.kt`, `MonitorWarp.kt`, `MonitorInputListener.kt`, `CurveFocus.kt` |
+| `desktop` | The main desktop: flat and curved surface, resize handles, focus framing, overlay ink ([desktop](#desktop)) | `DesktopScene.kt`, `MonitorWarp.kt` |
 | `pane` | Magnifiers, the desktop reference, companion windows, panels and popups ([panes](#panes)) | `WindowMagnifierPanel.kt` |
 | `media` | RTP reassembly, decoding, the compositor | `VideoCompositor.kt` |
 | `net` | Connection, protocol, window captures, outgoing input, resource samples | `DeskConnection.kt`, `Protocol.kt` |
 | `tracking` | Head, eye and hand handles, tracking quality, recovery | `WorkspaceTrackingPlacement.kt` |
 | `input` | Pinch recognition, gaze, Hand Mouse, window dragging, aiming beams | `WorkspaceGestureDispatch.kt` |
-| `manipulation` | Moving and resizing objects and the origin, guides | `GrabInteraction.kt` |
+| `manipulation` | Moving and resizing objects and the origin, guides | `TwoHandState.kt` |
 | `layout` | Layout commands: align, snap, face, auto adjust, reset support, history | `WorkspaceLayoutCommands.kt`, `LayoutAdjustment.kt`, `SupportSeats.kt` |
 | `cursor` | The 2D map the mouse moves in, and publishing it to the host | `CursorTopology.kt`, `WorkspaceCursorPublication.kt` |
 | `toolbar` | The menu above a window and the snap grid | `WorkspaceToolbarInteraction.kt` |
@@ -182,6 +182,27 @@ rays, pane and image, `SavedPanePlacement.kt` converts saved panes, `CompanionPa
 
 A run is cancelled and started again when one of the effect's keys changes. The surface and its input listener survive
 that, so the listener keeps the request that created it.
+
+### Desktop
+
+`DeskContent` in `DesktopScene.kt` composes the desktops of the active layout and the panels of the workspace itself:
+diagnostics, Settings, status messages and the palm menu. Its parts are not restartable, so they recompose together.
+Compose owns the flat surface of a desktop, and everything else follows it once per frame.
+
+| File | Owns |
+| --- | --- |
+| `DesktopMonitor.kt` | One desktop: what is remembered, its effects, and creating and releasing its surface |
+| `DesktopFrameLoop.kt` | One frame: resolution, shape, one-hand drag, corner handles, output, publishing submitted geometry |
+| `DesktopInputPolicy.kt` | Native events in layout mode: handing them to the two-hand grab, starting a one-hand drag |
+| `DesktopScope.kt` | What all desktops share, and the state that the loop, the input and the surface callbacks share |
+| `DesktopSurfaceTicket.kt` | The turn to create the curved canvas, from the first shape to the first frame |
+| `DesktopCutouts.kt` | The holes in a curved desktop under the panes in front |
+| `MonitorWarp.kt` | The flat and the curved native surface; `CurveFocus.kt`, `DesktopVideoShape.kt` and `MonitorInputListener.kt` belong to it |
+| `FrozenMonitor.kt` | The still image that is shown during a two-hand grab |
+
+A grab with both hands is the same for desktops and panes. `TwoHandManipulation.kt` owns it, `TwoHandState.kt` decides
+when it starts and ends, and `GrabPlacement.kt` is the math of the held surface. `GrabTracking.kt` carries the hands of
+the current frame. It stays a plain class without Compose state or submitted surfaces.
 
 ### Workspace, input and tracking helpers
 

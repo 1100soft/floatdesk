@@ -81,7 +81,6 @@ internal class PointerControl {
         systemGazeEnabled = true
     }
 
-    val qualityReferences = mutableMapOf<Int, MonitorMesh?>()
     val meshes = mutableMapOf<Int, MonitorMesh?>()
     private val nativeOwners = mutableSetOf<Int>()
     val nativeManipulating: Boolean
@@ -155,7 +154,6 @@ internal class PointerControl {
         if (gazeHover?.monitor == monitor) gazeHover = null
         hovering.entries.removeAll { it.value.monitor == monitor }
         meshes.remove(monitor)
-        qualityReferences.remove(monitor)
         nativeOwners.remove(monitor)
     }
 

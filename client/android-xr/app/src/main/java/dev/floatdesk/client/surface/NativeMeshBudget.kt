@@ -10,11 +10,16 @@ internal class NativeMeshBudget {
 
     private var readyAt = 0L
 
+    /** Allow no upload before [time]. */
     @Synchronized
     fun deferUntil(time: Long) {
         readyAt = maxOf(readyAt, time)
     }
 
+    /**
+     * Run [submit] if an upload is allowed at [now]. If it reports success, the next one has to
+     * wait for [interval] milliseconds. A mesh above [MaxUploadBytes] is never submitted.
+     */
     @Synchronized
     fun trySubmit(now: Long, interval: Long, bytes: Long, submit: () -> Boolean): Boolean {
         if (now < readyAt || !accepts(bytes) || !submit()) return false

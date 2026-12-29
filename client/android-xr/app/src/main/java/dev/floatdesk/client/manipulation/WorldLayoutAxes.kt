@@ -81,6 +81,10 @@ internal class WorldLayoutAxes(private val session: Session) : AutoCloseable {
         return Surface(entity, state, inputTransparent)
     }
 
+    /**
+     * Show the axes on both layers and the line between them, or hide everything when [guide] is
+     * null. Missing surfaces are created one at a time, when the gate admits them.
+     */
     fun update(
         parent: Entity,
         guide: LayoutOriginGuide?,

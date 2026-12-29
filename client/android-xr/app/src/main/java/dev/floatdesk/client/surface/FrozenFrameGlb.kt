@@ -4,6 +4,13 @@ import dev.floatdesk.client.geometry.MonitorMesh
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
+/**
+ * A glTF binary file with one mesh that shows [png].
+ *
+ * Without a [mesh] it is a flat unit square, or one triangle with [interactionTriangle]. The
+ * positions of a mesh are divided by its size, so that the entity can be scaled to the desktop.
+ * With [interactionOnly] it is invisible and only receives input.
+ */
 internal fun frozenFrameGlb(
     png: ByteArray,
     mesh: MonitorMesh? = null,

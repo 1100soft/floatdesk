@@ -44,11 +44,10 @@ internal fun WorkspaceShellPanels(
     savePlacement: (FixedMagnifierPlacement, Boolean) -> Unit,
 ): List<MagnifiedWindow> {
     val renderedSystem = mutableListOf<MagnifiedWindow>()
-    val shellRows =
-        systemInfo
-            ?.systemWindows
-            .orEmpty()
-            .sortedWith(compareBy<DesktopWindow> { !it.panel }.thenBy { it.id })
+    val shellRows = shellPaneRows(systemInfo?.systemWindows.orEmpty())
+    // The capture reports its own extent, which can be missing until its first frame.
+    fun capturedExtent(row: DesktopWindow) =
+        connection.windowCaptures.source(row.id)?.takeIf { it.drawable } ?: row
     var shellSlots by remember { mutableIntStateOf(0) }
     if (shellRows.size > shellSlots) shellSlots = shellRows.size
     repeat(shellSlots) { slot ->
@@ -59,7 +58,7 @@ internal fun WorkspaceShellPanels(
             val live = row ?: requireNotNull(retainedRow)
             // Plasma reuses its preview X11 window ID across icons. The live catalogue
             // has the current extent before the retained capture reports another frame.
-            val source = if (live.panel) connection.windowCaptures.source(live.id) ?: live else live
+            val source = if (live.panel) capturedExtent(live) else live
             val output = panelOutput(source, systemInfo)
             val placementKey = panelPlacementKey(source, output)
             val record =
@@ -109,7 +108,7 @@ internal fun WorkspaceShellPanels(
             val panels = renderedSystem.mapNotNull { pane ->
                 shellRows
                     .firstOrNull { it.id == pane.id && it.panel }
-                    ?.let { pane to (connection.windowCaptures.source(it.id) ?: it) }
+                    ?.let { pane to capturedExtent(it) }
             }
             val entry =
                 remember(row, panels.map { it.first.id }) {
@@ -153,7 +152,18 @@ internal fun WorkspaceShellPanels(
                     )
             val enabled = row != null && magnifierSurfacesAllowed(true, sceneReady(), displaysOpen)
             if (enabled) renderedSystem.add(pane)
-            DisposableEffect(live.id) { onDispose { systemRuntime.remove(live.id) } }
+            // Keyed by the window shown here, not by the one retained while the slot is empty: that
+            // window may already be live in another slot. The panel's own cleanup reaches only the
+            // callbacks of the window that replaced it.
+            DisposableEffect(row?.id) {
+                onDispose {
+                    row?.id?.let { id ->
+                        systemRuntime.remove(id)
+                        magnifierHands.release("system:$id")
+                        onMoving(id, false)
+                    }
+                }
+            }
             WindowMagnifierPanel(
                 session,
                 magnifierRoot,

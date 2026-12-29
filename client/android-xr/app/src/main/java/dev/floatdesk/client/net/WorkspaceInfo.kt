@@ -14,7 +14,13 @@ internal data class DesktopWindow(
     val transientFor: Long? = null,
     val modal: Boolean = false,
     val detached: Boolean = false,
-)
+) {
+    /**
+     * The host can report a window before it has an extent. A pane or mesh cannot be built for it.
+     */
+    val drawable: Boolean
+        get() = width > 0 && height > 0
+}
 
 /**
  * A child separated from its parent by more than this share of the parent's extent opens at the

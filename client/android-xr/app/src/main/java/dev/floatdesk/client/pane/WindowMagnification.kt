@@ -271,12 +271,16 @@ internal fun angularMagnifierPlacement(
     else magnifierGeometry(next, viewer, units, atLayer, updateMesh)
 }
 
-/** Parent-first traversal of one capture atlas, retaining sibling stacking order. */
+/**
+ * Parent-first traversal of one capture atlas, retaining sibling stacking order. Windows without an
+ * extent are left out, together with their children, which have no visible parent to attach to.
+ */
 internal fun childPaneOrder(owner: Long, windows: List<DesktopWindow>): List<DesktopWindow> {
     // Fully coincident siblings have the same image footprint. Keep the last
     // (topmost) one, so native video depth cannot expose the obscured sibling.
-    val visible = windows.filterIndexed { index, window ->
-        windows.drop(index + 1).none { front ->
+    val drawable = windows.filter { it.drawable }
+    val visible = drawable.filterIndexed { index, window ->
+        drawable.drop(index + 1).none { front ->
             (front.transientFor ?: owner) == (window.transientFor ?: owner) &&
                 front.x == window.x &&
                 front.y == window.y &&

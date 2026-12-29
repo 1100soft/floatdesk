@@ -41,6 +41,10 @@ internal class MagnifierContacts(
         }
     }
 
+    /** Drop every contact that [owner] still holds. Contacts of other panes stay. */
+    fun release(owner: String) =
+        owners.filterValues { it == owner }.keys.forEach { update(owner, it, null, null) }
+
     fun owner(side: String) = owners[side]
 
     fun window(side: String) = windows[side]

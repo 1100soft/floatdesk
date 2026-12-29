@@ -339,6 +339,39 @@ internal fun checkCoincidentChildren() {
  check(childPaneOrder(1,listOf(newer,older)).map{it.id}==listOf(10L))
  check(childPaneOrder(1,listOf(older,newer.copy(x=101))).size==2)
 }
+/** A window without an extent never reaches mesh construction, which rejects it. */
+internal fun checkWindowsWithoutExtent() {
+ val menu=DesktopWindow(10,100,120,640,480,transientFor=1)
+ val child=menu.copy(id=11,width=200,transientFor=10)
+ for(bad in listOf(menu.copy(width=0),menu.copy(height=0),menu.copy(width=-4),menu.copy(height=-1))){
+  check(!bad.drawable)
+  check(childPaneOrder(1,listOf(bad)).isEmpty())
+  // Its child has no visible parent. An unrelated sibling stays.
+  check(childPaneOrder(1,listOf(bad,child,menu.copy(id=12))).map{it.id}==listOf(12L))
+  check(shellPaneRows(listOf(bad.copy(panel=true),menu.copy(id=12))).map{it.id}==listOf(12L))
+ }
+ check(childPaneOrder(1,listOf(menu,child)).map{it.id}==listOf(10L,11L))
+ // Panels come first, then window ID.
+ val rows=listOf(menu.copy(id=5),menu.copy(id=9,panel=true),menu.copy(id=3),menu.copy(id=7,panel=true))
+ check(shellPaneRows(rows).map{it.id}==listOf(7L,9L,3L,5L))
+}
+/** A slot that changes windows releases the old window's contacts and leaves all others. */
+internal fun checkReleasedContacts() {
+ val contacts=MagnifierContacts()
+ val uv=.5f to .5f
+ contacts.update("system:1","LEFT",uv,1L,5L,floatArrayOf(0f,0f,-1f))
+ contacts.update("system:2","RIGHT",uv,2L,5L)
+ contacts.release("system:1")
+ check(contacts.owner("LEFT")==null && contacts["LEFT"]==null && contacts.window("LEFT")==null)
+ check(contacts.beamContact("LEFT")==null && contacts.contactTime("LEFT")==null)
+ check(contacts.owner("RIGHT")=="system:2" && contacts.paneKey("RIGHT")=="shell:2")
+ // The new window can already hold the pointer when the old one is released.
+ contacts.update("system:1","LEFT",uv,1L);contacts.update("system:2","LEFT",uv,2L)
+ contacts.release("system:1")
+ check(contacts.owner("LEFT")=="system:2")
+ contacts.release("system:2")
+ check(contacts.isEmpty())
+}
 internal fun checkPartialCompanionStackDepth() {
  val viewer=Pose(floatArrayOf(0f,0f,0f))
  val lower=MagnifiedWindow(10,Pose(floatArrayOf(.25f,0f,-1f)),.6f,.4f,640,480)
@@ -455,6 +488,8 @@ fun main() {
  checkWindowCaptureAndCanvasScale()
  checkReferenceDropBounds()
  checkCoincidentChildren()
+ checkWindowsWithoutExtent()
+ checkReleasedContacts()
  checkPartialCompanionStackDepth()
  checkNestedCompanionFitUsesRootDepth()
  checkDragContinuity()

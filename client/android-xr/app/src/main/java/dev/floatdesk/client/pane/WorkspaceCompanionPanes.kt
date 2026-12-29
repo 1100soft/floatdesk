@@ -121,13 +121,7 @@ internal fun WorkspaceCompanionPanes(
                 val name = "popup:$ownerKey:$slot"
                 val topologyKey = popup?.let { "menu:${it.id}:$rootKey" }
                 DisposableEffect(name, topologyKey) {
-                    onDispose {
-                        topologyKey?.let { key ->
-                            listOf("LEFT", "RIGHT").forEach { side ->
-                                magnifierHands.update(key, side, null, null)
-                            }
-                        }
-                    }
+                    onDispose { topologyKey?.let(magnifierHands::release) }
                 }
                 val actual =
                     topologyKey?.let(submissions::get)?.takeIf { it.geometry.id == pane?.id }

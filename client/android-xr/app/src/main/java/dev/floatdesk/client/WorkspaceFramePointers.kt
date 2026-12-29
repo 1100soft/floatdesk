@@ -21,6 +21,7 @@ import dev.floatdesk.client.media.ScreenPresentation
 import dev.floatdesk.client.net.DesktopWindow
 import dev.floatdesk.client.net.WorkspaceInfo
 import dev.floatdesk.client.pane.MagnifiedWindow
+import dev.floatdesk.client.pane.PaneKeys
 import dev.floatdesk.client.pane.magnifierHandTargets
 import dev.floatdesk.client.pane.magnifierPointerTarget
 import dev.floatdesk.client.surface.SubmittedDesktop
@@ -95,12 +96,12 @@ internal class WorkspaceFramePointers(
         hoverHands: Map<String, PointerTarget>,
     ): PointerFrame? {
         val workspace = state.workspace
-        val reference = submittedSurfaces.pane("reference")?.geometry
+        val reference = submittedSurfaces.pane(PaneKeys.Reference)?.geometry
         val desktopHands = hoverHands.filterKeys { it !in magnifierHands }
         val panelHands = magnifierHandTargets(magnifierHands, reference != null, ::magnifiedTarget)
         val contextHands =
             if (workspace.handMouseActive)
-                desktopHands + panelHands.filterValues { it.spaceKey != "reference" }
+                desktopHands + panelHands.filterValues { it.spaceKey != PaneKeys.Reference }
             else emptyMap()
         val nativeFocusGazeEnabled =
             (workspace.focusMode || workspace.windowGrabMode) && pointerControl.systemGazeEnabled
@@ -203,12 +204,12 @@ internal class WorkspaceFramePointers(
             connection.pollTyping(handTracking.nowMs)
         input.typingLocked = connection.typingLocked(handTracking.nowMs)
         val paneOwner = paneGaze?.first?.id?.let { connection.windowCaptures.owner(it) }
-        val popupGaze = paneGaze?.third?.startsWith("menu:") == true
+        val popupGaze = paneGaze?.third?.let(PaneKeys::isMenu) == true
         val handChild =
             pointers.panelHands.keys.firstNotNullOfOrNull { side ->
                 val key = pointers.panelHands[side]?.spaceKey
                 pointers.panes
-                    .firstOrNull { it.first == key && it.first.startsWith("menu:") }
+                    .firstOrNull { it.first == key && PaneKeys.isMenu(it.first) }
                     ?.second
                     ?.id
             }
@@ -268,14 +269,20 @@ internal class WorkspaceFramePointers(
     ): FocusFrame {
         val enabled = state.workspace.focusMode || state.workspace.windowGrabMode
         val referenceHands =
-            if (enabled) pointers.panelHands.filterValues { it.spaceKey == "reference" }
+            if (enabled) pointers.panelHands.filterValues { it.spaceKey == PaneKeys.Reference }
             else emptyMap()
         val referenceGaze =
             pointers.gaze.paneGaze
-                ?.takeIf { enabled && it.third == "reference" }
+                ?.takeIf { enabled && it.third == PaneKeys.Reference }
                 ?.second
                 ?.let { uv ->
-                    PointerTarget(0, uv.first, uv.second, floatArrayOf(0f, 0f, 0f), "reference")
+                    PointerTarget(
+                        0,
+                        uv.first,
+                        uv.second,
+                        floatArrayOf(0f, 0f, 0f),
+                        PaneKeys.Reference,
+                    )
                 }
         val liveContacts =
             focusAimContacts(
@@ -290,7 +297,7 @@ internal class WorkspaceFramePointers(
             if (input.windowGrab.engaged) input.windowDragRay.point(dragPoses, handTracking.nowMs)
             else null
         val contacts = heldDragContact?.let { mapOf(it) } ?: liveContacts
-        val mapping = submittedSurfaces.pane("reference")?.sourceMapping
+        val mapping = submittedSurfaces.pane(PaneKeys.Reference)?.sourceMapping
         val dragPoint =
             heldDragContact?.second?.let { hit -> mapping?.extendedDesktopPoint(hit.u, hit.v) }
         val hover =

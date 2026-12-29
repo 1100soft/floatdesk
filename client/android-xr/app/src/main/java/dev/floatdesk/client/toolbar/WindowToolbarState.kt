@@ -196,7 +196,7 @@ internal fun ToolbarStrip.gridInFrontOf(
         }
     val mesh = owner?.mesh?.takeUnless { it.planar }
     val aligned =
-        if (mesh != null && owner != null) {
+        if (mesh != null) {
             val center = transformPoint(owner.pose, mesh.eye)
             copy(
                 pose =

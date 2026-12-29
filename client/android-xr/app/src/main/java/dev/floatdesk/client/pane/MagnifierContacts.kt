@@ -51,7 +51,7 @@ internal class MagnifierContacts(
 
     fun paneKey(side: String): String? =
         owner(side)?.let { owner ->
-            if (owner.startsWith("system:")) "shell:${window(side)}" else owner
+            PaneKeys.presented(owner, window(side))
         }
 
     fun clear() {
@@ -77,9 +77,9 @@ internal fun workspacePaneIncluded(
     displaysOpen: Boolean,
 ): Boolean =
     when {
-        key == "reference" -> workspace.desktopReference
-        key.startsWith("menu:") -> sceneActive && !displaysOpen
-        key.startsWith("shell:") ->
+        key == PaneKeys.Reference -> workspace.desktopReference
+        PaneKeys.isMenu(key) -> sceneActive && !displaysOpen
+        PaneKeys.isShell(key) ->
             magnifierSurfacesAllowed(workspace.magnifySystemPanels, sceneActive, displaysOpen)
         else -> workspace.magnifyWindow && workspace.fixedMagnifiers.any { it.id == key }
     }
@@ -105,7 +105,7 @@ internal fun foregroundPaneGaze(
                         direction,
                     ) ?: return@firstNotNullOfOrNull null
                 val behindDesktop =
-                    !key.startsWith("menu:") &&
+                    !PaneKeys.isMenu(key) &&
                         desktopDepth(i)?.let { it + .002f * units < depth } == true
                 if (behindDesktop) null
                 else

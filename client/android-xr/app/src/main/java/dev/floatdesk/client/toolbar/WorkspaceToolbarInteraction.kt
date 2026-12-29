@@ -13,6 +13,7 @@ import dev.floatdesk.client.net.DesktopWindow
 import dev.floatdesk.client.net.WorkspaceInfo
 import dev.floatdesk.client.pane.MagnifiedWindow
 import dev.floatdesk.client.pane.MagnifierContacts
+import dev.floatdesk.client.pane.PaneKeys
 import dev.floatdesk.client.surface.SubmittedSurfaces
 import dev.floatdesk.client.surface.distance
 import dev.floatdesk.client.workspace.Pose
@@ -113,7 +114,7 @@ internal fun WorkspaceToolbarUi.updateHover(
             systemGaze,
             rawDesktopGazeTarget,
             isMagnifier = { key ->
-                key == "reference" || workspace.fixedMagnifiers.any { it.id == key }
+                key == PaneKeys.Reference || workspace.fixedMagnifiers.any { it.id == key }
             },
             isDesktopHand = { it !in magnifierHands },
             isWindow = { id -> info?.windows?.any { it.id == id } == true },

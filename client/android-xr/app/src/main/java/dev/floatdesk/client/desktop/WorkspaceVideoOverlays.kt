@@ -11,6 +11,7 @@ import dev.floatdesk.client.input.WindowMove
 import dev.floatdesk.client.media.ScreenPresentation
 import dev.floatdesk.client.media.VideoAim
 import dev.floatdesk.client.net.DesktopWindow
+import dev.floatdesk.client.pane.PaneKeys
 import dev.floatdesk.client.surface.SubmittedDesktop
 import dev.floatdesk.client.surface.distance
 import dev.floatdesk.client.workspace.Pose
@@ -27,7 +28,7 @@ internal fun referenceVideoAim(
     if (dragSource != null) return referenceDragOutlines(dragSource, dragTarget, mapping)
     val targets =
         hover
-            .filterKeys { contacts[it]?.spaceKey == "reference" }
+            .filterKeys { contacts[it]?.spaceKey == PaneKeys.Reference }
             .values
             .flatMap { listOfNotNull(it.screen, it.window) }
             .distinct()

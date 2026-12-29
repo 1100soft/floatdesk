@@ -173,7 +173,7 @@ internal fun WindowMagnifierPanel(
         retryToken,
         desktopMirror,
     ) {
-        resources.journalKey = topologyKey ?: "window:${window?.id}"
+        resources.journalKey = topologyKey ?: PaneKeys.window(window?.id)
         resources.journalOwner = captureId ?: window?.id ?: 0L
         resources.journalChild = regionId ?: 0L
         resources.corners.journalKey = "${resources.journalKey}/corners"
@@ -648,7 +648,7 @@ internal fun WindowMagnifierPanel(
                                     "pane beam enter key=${topologyNow.value} curved=${active.mesh!=null} side=$side uv=$uv contact=${contact?.contentToString()}",
                                 )
                             if (
-                                topologyNow.value != "reference" &&
+                                topologyNow.value != PaneKeys.Reference &&
                                     event.action == InputEvent.Action.HOVER_MOVE
                             ) {
                                 val previous = resources.hoverTraceUv.put(side, uv)
@@ -697,7 +697,7 @@ internal fun WindowMagnifierPanel(
                         ) {
                             android.util.Log.i(
                                 "FloatdeskGrab",
-                                "pane contact key=${topologyKey ?: "window:${active.id}"} " +
+                                "pane contact key=${topologyKey ?: PaneKeys.window(active.id)} " +
                                     "side=$side pointerType=$pointerSide captured=${resources.capturedHands.sorted()} " +
                                     "action=${event.action} eventTime=${event.timestamp} hit=${hit!=null} " +
                                     "uv=$uv local=${local?.contentToString()} stored=${resources.freeContacts[side]} tracked=${side in tracking.points} " +
@@ -923,7 +923,6 @@ internal fun WindowMagnifierPanel(
                             companionOwnerId ?: captureId ?: target.id,
                             regionId ?: target.id.takeIf { companionOwnerId != null },
                             resources.surfaceGeneration,
-                            generation,
                             geometry,
                             source,
                             frame?.pts,
@@ -933,7 +932,7 @@ internal fun WindowMagnifierPanel(
                 submittedSurfaces.update(resources, pane, shown && resources.visible)
                 val revision = placementRevisionNow.value
                 if (
-                    topologyKey?.startsWith("shell:") == true &&
+                    topologyKey?.let(PaneKeys::isShell) == true &&
                         pane != null &&
                         shown &&
                         resources.visible &&
@@ -1211,7 +1210,7 @@ internal fun WindowMagnifierPanel(
                             0,
                         )
                     val freeState =
-                        "key=${topologyKey ?: "window:${active.id}"} contacts=${resources.freeContacts.keys.sorted()} " +
+                        "key=${topologyKey ?: PaneKeys.window(active.id)} contacts=${resources.freeContacts.keys.sorted()} " +
                             "tracked=${tracking.points.keys.filter{it=="LEFT" || it=="RIGHT"}.sorted()} " +
                             "pinched=${tracking.pinched.filter{it=="LEFT" || it=="RIGHT"}.sorted()} " +
                             "busy=${resources.free.busy} engaged=${resources.free.engaged} moving=${resources.moving} resizing=${resources.resizing}"
@@ -1223,7 +1222,7 @@ internal fun WindowMagnifierPanel(
                         )
                     }
                     val wasEngaged = resources.free.engaged
-                    val targetKey = topologyKey ?: "window:${active.id}"
+                    val targetKey = topologyKey ?: PaneKeys.window(active.id)
                     val targetFrame =
                         TwoHandTargetFrame(
                             targetKey,
@@ -1305,7 +1304,7 @@ internal fun WindowMagnifierPanel(
                         resources.freeTraceReadiness = null
                         android.util.Log.i(
                             "FloatdeskGrab",
-                            "pane readiness disabled key=${topologyKey ?: "window:${windowNow.value?.id}"} " +
+                            "pane readiness disabled key=${topologyKey ?: PaneKeys.window(windowNow.value?.id)} " +
                                 "enabled=${freeMode.value} resizing=${resources.resizing} sampleAt=${tracking.nowMs}",
                         )
                     }
@@ -1542,7 +1541,7 @@ internal fun WindowMagnifierPanel(
                     resources.freeTracePresentationAt = tracking.nowMs
                     android.util.Log.i(
                         "FloatdeskGrab",
-                        "pair render key=${topologyNow.value ?: "window:${next.id}"} " +
+                        "pair render key=${topologyNow.value ?: PaneKeys.window(next.id)} " +
                             "sampleAt=${tracking.nowMs} inputPose=${current.pose.position.contentToString()} " +
                             "finalPose=${next.pose.position.contentToString()} priorPose=${prior.pose.position.contentToString()} " +
                             "inputSize=${current.width}x${current.height} finalSize=${next.width}x${next.height} " +

@@ -41,7 +41,7 @@ internal fun WorkspaceCompanionPanes(
             submittedSurfaces.visiblePanes().associateBy { it.key }
         }
     val owners =
-        (renderedFixed + renderedSystem.map { "system:${it.id}" to it })
+        (renderedFixed + renderedSystem.map { PaneKeys.system(it.id) to it })
             .sortedBy { (_, pane) -> pane.layerDistanceM }
             .map { (key, pane) -> PopupOwner(key, pane, key, mutableSetOf(pane.id)) }
             .toMutableList()
@@ -50,7 +50,7 @@ internal fun WorkspaceCompanionPanes(
         val (ownerKey, requestedOwner, rootKey, assignedPopups) = owners[ownerIndex++]
         key("popup-owner", ownerKey) {
             val submittedOwner =
-                submissions[ownerKey.removePrefix("detached:")]?.takeIf {
+                submissions[PaneKeys.submitted(ownerKey)]?.takeIf {
                     it.geometry.id == requestedOwner.id
                 }
             val ownerId = requestedOwner.id
@@ -118,8 +118,8 @@ internal fun WorkspaceCompanionPanes(
                             "child pane owner=$ownerId child=${popup.id} parent=$parentId far=$far detached=${popup.detached} slot=$slot",
                         )
                 }
-                val name = "popup:$ownerKey:$slot"
-                val topologyKey = popup?.let { "menu:${it.id}:$rootKey" }
+                val name = PaneKeys.emptySlot(ownerKey, slot)
+                val topologyKey = popup?.let { PaneKeys.menu(it.id, rootKey) }
                 DisposableEffect(name, topologyKey) {
                     onDispose { topologyKey?.let(magnifierHands::release) }
                 }
@@ -130,7 +130,7 @@ internal fun WorkspaceCompanionPanes(
                     if (popup?.detached == true)
                         owners.add(
                             PopupOwner(
-                                "detached:$topologyKey",
+                                PaneKeys.detached(topologyKey),
                                 actual.geometry,
                                 rootKey,
                                 assignedPopups,

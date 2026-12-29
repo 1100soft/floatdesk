@@ -41,7 +41,7 @@ internal fun magnifierHandTargets(
             val window = contacts.window(side)
             if (window == -1L)
                 return@mapNotNull if (referencePresented)
-                    side to PointerTarget(0, uv.first, uv.second, FloatArray(3), "reference")
+                    side to PointerTarget(0, uv.first, uv.second, FloatArray(3), PaneKeys.Reference)
                 else null
             val key = contacts.paneKey(side) ?: return@mapNotNull null
             target(uv, window, key)?.let { side to it }

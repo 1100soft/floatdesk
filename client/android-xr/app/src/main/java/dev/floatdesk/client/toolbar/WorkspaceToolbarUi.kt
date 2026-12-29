@@ -18,6 +18,7 @@ import dev.floatdesk.client.input.FocusTarget
 import dev.floatdesk.client.net.DeskConnection
 import dev.floatdesk.client.net.WorkspaceInfo
 import dev.floatdesk.client.pane.MagnifiedWindow
+import dev.floatdesk.client.pane.PaneKeys
 import dev.floatdesk.client.surface.SubmittedSurfaces
 import dev.floatdesk.client.surface.meters
 import dev.floatdesk.client.workspace.Pose
@@ -71,7 +72,7 @@ internal fun WorkspaceWindowToolbar(
     val toolbarWindow = toolbarUi.window
     val toolbarSource = info?.windows?.firstOrNull { it.id == toolbarWindow }
     val toolbarMagnifier = (toolbarUi.target as? ToolbarTarget.Magnifier)?.key
-    val reference = toolbarMagnifier == "reference"
+    val reference = toolbarMagnifier == PaneKeys.Reference
     WorkspaceToolbarPanels(
         toolbarUi,
         workspace.layoutModeActive,

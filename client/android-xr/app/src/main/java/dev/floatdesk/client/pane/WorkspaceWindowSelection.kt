@@ -121,7 +121,7 @@ internal class WorkspaceWindowSelection(private val connection: DeskConnection) 
         val aimingContacts =
             if (workspace.aimToMagnify && !toolbarEngaged)
                 pointerControl.focusHands(desktopHands) +
-                    panelHands.filterValues { it.spaceKey == "reference" }
+                    panelHands.filterValues { it.spaceKey == PaneKeys.Reference }
             else emptyMap()
         val magnifyTarget =
             magnificationContactWindow(
@@ -129,7 +129,7 @@ internal class WorkspaceWindowSelection(private val connection: DeskConnection) 
                 gazeMagnifyTarget,
                 workspace.gazeToFocus,
                 { side, hit ->
-                    if (hit.spaceKey == "reference") magnifierHands.contactTime(side) ?: 0L
+                    if (hit.spaceKey == PaneKeys.Reference) magnifierHands.contactTime(side) ?: 0L
                     else pointerControl.contactTime(side) ?: 0L
                 },
                 ::windowAtMagnificationContact,

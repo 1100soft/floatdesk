@@ -10,7 +10,6 @@ internal data class SubmittedPane(
     val ownerId: Long,
     val childId: Long?,
     val surfaceGeneration: Int,
-    val producerGeneration: Int,
     val geometry: MagnifiedWindow,
     val source: FocusRect? = null,
     val framePts: Long? = null,

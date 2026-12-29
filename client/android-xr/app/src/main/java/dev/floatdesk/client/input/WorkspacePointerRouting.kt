@@ -6,6 +6,7 @@ import dev.floatdesk.client.desktop.gazePointerTarget
 import dev.floatdesk.client.geometry.transformPoint
 import dev.floatdesk.client.pane.MagnifiedWindow
 import dev.floatdesk.client.pane.MagnifierContacts
+import dev.floatdesk.client.pane.PaneKeys
 import dev.floatdesk.client.pane.foregroundPaneGaze
 import dev.floatdesk.client.pane.magnifierContentPoint
 import dev.floatdesk.client.pane.magnifierCursorPoint
@@ -59,7 +60,7 @@ internal fun workspaceGazeFrame(
     val overToolbar = toolbarGaze()
     val magnifierGaze =
         paneGaze
-            ?.takeUnless { it.third == "reference" }
+            ?.takeUnless { it.third == PaneKeys.Reference }
             ?.let { (window, uv, key) ->
                 magnifiedTarget(magnifierContentPoint(window, uv), window.id, key)
             }

@@ -159,7 +159,7 @@ internal fun WorkspaceShellPanels(
                 onDispose {
                     row?.id?.let { id ->
                         systemRuntime.remove(id)
-                        magnifierHands.release("system:$id")
+                        magnifierHands.release(PaneKeys.system(id))
                         onMoving(id, false)
                     }
                 }
@@ -176,7 +176,7 @@ internal fun WorkspaceShellPanels(
                 submittedSurfaces,
                 {
                     if (live.panel) {
-                        val actual = submittedSurfaces.pane("shell:${live.id}")?.geometry
+                        val actual = submittedSurfaces.pane(PaneKeys.shell(live.id))?.geometry
                         Log.i(
                             "FloatdeskLayout",
                             "op=presented_panel pane=$placementKey revision=$layoutPlacementRevision requested=${pane.width}x${pane.height} presented=${actual?.width}x${actual?.height} source=${source.width}x${source.height}",
@@ -186,7 +186,7 @@ internal fun WorkspaceShellPanels(
                 { message -> Log.w("Floatdesk", message) },
                 { side, uv, contact ->
                     magnifierHands.update(
-                        "system:${live.id}",
+                        PaneKeys.system(live.id),
                         side,
                         uv,
                         pane.id,
@@ -211,7 +211,7 @@ internal fun WorkspaceShellPanels(
                 { moving -> onMoving(live.id, moving) },
                 allowManipulation = workspace().layoutModeActive && live.panel,
                 freeManipulation = workspace().layoutModeActive && live.panel,
-                topologyKey = "shell:${live.id}",
+                topologyKey = PaneKeys.shell(live.id),
                 projectionMode = workspace().sphericalWarp,
                 transientSurface = !live.panel,
                 previewBounds = row?.takeUnless { it.panel },
@@ -223,8 +223,8 @@ internal fun WorkspaceShellPanels(
                     if (live.panel) emptySet()
                     else
                         workspace().fixedMagnifiers.map { it.id }.toSet() +
-                            "reference" +
-                            shellRows.filter { it.panel }.map { "shell:${it.id}" },
+                            PaneKeys.Reference +
+                            shellRows.filter { it.panel }.map { PaneKeys.shell(it.id) },
             )
         }
     }

@@ -19,6 +19,7 @@ import dev.floatdesk.client.cursor.PublishWorkspaceCursorTopology
 import dev.floatdesk.client.net.WorkspaceInfo
 import dev.floatdesk.client.pane.InPlaceWindowDetail
 import dev.floatdesk.client.pane.MagnifiedWindow
+import dev.floatdesk.client.pane.PaneKeys
 import dev.floatdesk.client.pane.WindowMagnifierPanel
 import dev.floatdesk.client.pane.WorkspaceCompanionPanes
 import dev.floatdesk.client.pane.WorkspaceFixedMagnifiers
@@ -159,11 +160,11 @@ private fun ReferencePane(state: WorkspaceRuntimeState, scene: PaneScene) {
                 state.workspace =
                     state.workspace.copy(
                         referencePlacement =
-                            saveFixedMagnifier("reference", next, layoutBasis, unit)
+                            saveFixedMagnifier(PaneKeys.Reference, next, layoutBasis, unit)
                     )
         },
-        onMoving = { state.updatePaneEditing("reference", it, "reference gesture") },
-        onPointerHover = { hands, gaze -> panes.pointerHover["reference"] = hands to gaze },
+        onMoving = { state.updatePaneEditing(PaneKeys.Reference, it, "reference gesture") },
+        onPointerHover = { hands, gaze -> panes.pointerHover[PaneKeys.Reference] = hands to gaze },
     )
 }
 
@@ -241,8 +242,10 @@ private fun shellPanels(
         panes.magnifierHands,
         panes.systemRuntime,
         panes.systemPlacements,
-        editing = { id -> "system:$id" in panes.editing },
-        onMoving = { id, moving -> state.updatePaneEditing("system:$id", moving, "panel gesture") },
+        editing = { id -> PaneKeys.system(id) in panes.editing },
+        onMoving = { id, moving ->
+            state.updatePaneEditing(PaneKeys.system(id), moving, "panel gesture")
+        },
         savePlacement = { saved, persist ->
             state.workspace =
                 state.workspace.copy(
@@ -274,11 +277,11 @@ private fun DragPreview(state: WorkspaceRuntimeState, session: Session, root: En
         {},
         allowManipulation = false,
         showFrame = false,
-        topologyKey = "window-drag-preview",
+        topologyKey = PaneKeys.DragPreview,
         receiveInput = false,
         projectFrame = false,
         projectionMode = state.workspace.sphericalWarp,
-        foregroundOwnerKey = "reference",
+        foregroundOwnerKey = PaneKeys.Reference,
     )
 }
 

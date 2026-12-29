@@ -134,7 +134,7 @@ fun main() {
     check(registry.desktop(0)==null)
     val owner=Any()
     val geometry=MagnifiedWindow(1f,.8f,true)
-    val submitted=SubmittedPane("menu:42:slot",41L,42L,1,2,geometry)
+    val submitted=SubmittedPane("menu:42:slot",41L,42L,1,geometry)
     registry.update(owner,submitted,opaqueContentPresented=false)
     check(registry.cutoutGeometry().isEmpty())
     registry.update(Any(),null,opaqueContentPresented=true)

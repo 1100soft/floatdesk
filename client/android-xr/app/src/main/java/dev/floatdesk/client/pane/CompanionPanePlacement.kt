@@ -58,7 +58,7 @@ internal fun companionPanePlacement(
             (bounds.right - bounds.left).toInt(),
             (bounds.bottom - bounds.top).toInt(),
         )
-    val far = !ownerKey.startsWith("system:") && (popup.detached || popup.farFrom(source))
+    val far = !PaneKeys.isSystem(ownerKey) && (popup.detached || popup.farFrom(source))
     val sticky =
         stickyMagnifier(
             parentPane,

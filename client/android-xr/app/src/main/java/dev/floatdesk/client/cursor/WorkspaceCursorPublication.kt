@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import dev.floatdesk.client.geometry.transformPoint
 import dev.floatdesk.client.net.DeskConnection
+import dev.floatdesk.client.pane.PaneKeys
 import dev.floatdesk.client.pane.magnifierContentRect
 import dev.floatdesk.client.surface.RenderPolicy
 import dev.floatdesk.client.surface.SubmittedSurfaces
@@ -127,7 +128,7 @@ internal fun PublishWorkspaceCursorTopology(
                     val pane = submission.geometry
                     if (!includePane(key, file)) continue
                     val source =
-                        if (key == "reference") mapping?.sourceBounds else submission.source
+                        if (key == PaneKeys.Reference) mapping?.sourceBounds else submission.source
                     if (source == null) continue
                     patches +=
                         cursorPatches(

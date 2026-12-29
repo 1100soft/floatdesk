@@ -27,6 +27,7 @@ editor_accessor = next(
 code = (
     "import kotlin.math.*\n"
     + production(
+        "PaneKeys.kt",
         "MonitorMesh.kt",
         "SurfaceHit.kt",
         "PointerControl.kt",
@@ -355,6 +356,25 @@ internal fun checkWindowsWithoutExtent() {
  val rows=listOf(menu.copy(id=5),menu.copy(id=9,panel=true),menu.copy(id=3),menu.copy(id=7,panel=true))
  check(shellPaneRows(rows).map{it.id}==listOf(7L,9L,3L,5L))
 }
+/** Saved placements, logs and submitted panes depend on the exact text of these keys. */
+internal fun checkPaneKeys() {
+ check(PaneKeys.Reference=="reference" && PaneKeys.DragPreview=="window-drag-preview")
+ check(PaneKeys.menu(44,"shell:43")=="menu:44:shell:43")
+ check(PaneKeys.system(43)=="system:43" && PaneKeys.shell(43)=="shell:43")
+ check(PaneKeys.emptySlot("system:43",2)=="popup:system:43:2")
+ check(PaneKeys.detached("menu:44:root")=="detached:menu:44:root")
+ check(PaneKeys.window(7)=="window:7" && PaneKeys.window(null)=="window:null")
+ check(PaneKeys.presented("system:43",43)=="shell:43" && PaneKeys.presented("system:43",null)=="shell:null")
+ check(PaneKeys.submitted("detached:menu:44:root")=="menu:44:root")
+ check(PaneKeys.menuChild("menu:44:shell:43")==44L && PaneKeys.menuChild("menu:x:root")==null)
+ val magnifier="0b0e4f5c-menu:1"
+ for(key in listOf("reference","window-drag-preview","shell:43","system:43","detached:menu:44:root",magnifier)){
+  check(!PaneKeys.isMenu(key) && PaneKeys.menuChild(key)==null)
+  check(PaneKeys.isShell(key)==(key=="shell:43") && PaneKeys.isSystem(key)==(key=="system:43"))
+  if(!PaneKeys.isSystem(key))check(PaneKeys.presented(key,9)==key)
+  if(!key.startsWith("detached:"))check(PaneKeys.submitted(key)==key)
+ }
+}
 /** A slot that changes windows releases the old window's contacts and leaves all others. */
 internal fun checkReleasedContacts() {
  val contacts=MagnifierContacts()
@@ -390,13 +410,13 @@ internal fun checkPartialCompanionStackDepth() {
 internal fun checkNestedCompanionFitUsesRootDepth() {
  val viewer=Pose()
  val root=magnifiedWindow(70,1200,800,viewer,.7f,.5f,1f,false,layerDistanceM=ViewLayers.MagnifierDistanceM)
- val rootSubmission=SubmittedPane("root",70,null,1,1,root,
+ val rootSubmission=SubmittedPane("root",70,null,1,root,
      FocusRect(0f,0f,1200f,800f))
  val firstPopup=DesktopWindow(71,1100,250,300,300,transientFor=70)
  val first=companionPanePlacement("root",rootSubmission,rootSubmission,firstPopup,0,viewer,
      floatArrayOf(.45f,.35f),null)!!.pane
  val firstSource=DesktopWindow(71,firstPopup.x,firstPopup.y,firstPopup.width,firstPopup.height)
- val firstSubmission=SubmittedPane("menu:71:root",70,71,1,1,first,
+ val firstSubmission=SubmittedPane("menu:71:root",70,71,1,first,
      FocusRect(firstPopup.x.toFloat(),firstPopup.y.toFloat(),(firstPopup.x+firstPopup.width).toFloat(),
          (firstPopup.y+firstPopup.height).toFloat()))
  val secondPopup=DesktopWindow(72,1380,260,260,180,transientFor=71)
@@ -490,6 +510,7 @@ fun main() {
  checkCoincidentChildren()
  checkWindowsWithoutExtent()
  checkReleasedContacts()
+ checkPaneKeys()
  checkPartialCompanionStackDepth()
  checkNestedCompanionFitUsesRootDepth()
  checkDragContinuity()
@@ -880,7 +901,7 @@ fun main() {
  check(desktopInk.indices.isNotEmpty())
  val registry=SubmittedSurfaces()
  val paneOwner=Any()
- val submission=SubmittedPane("magnifier",42L,null,1,1,frontPane)
+ val submission=SubmittedPane("magnifier",42L,null,1,frontPane)
  fun desktopMasks()=desktopForegroundCutouts(overlapDesktop,overlapEye,registry.cutoutGeometry(),overlapSphere)
  registry.update(paneOwner,submission,opaqueContentPresented=false)
  check(desktopMasks().isEmpty())
@@ -1426,7 +1447,7 @@ fun main() {
   val source=DesktopWindow(1,100,100,1200,800)
   val popup=DesktopWindow(2,1250,700,300,240)
   val note=stickyMagnifier(pane,source,popup,layerViewer)
-  val submittedParent=SubmittedPane("pane",source.id,null,1,1,pane,
+  val submittedParent=SubmittedPane("pane",source.id,null,1,pane,
     FocusRect(source.x.toFloat(),source.y.toFloat(),(source.x+source.width).toFloat(),(source.y+source.height).toFloat()))
   val angles=floatArrayOf(.45f,.35f)
   check(companionPanePlacement("pane",submittedParent,null,popup,0,layerViewer,angles,null)==null)
@@ -1469,7 +1490,7 @@ fun main() {
  val contacts=MagnifierContacts()
  val routeRegistry=SubmittedSurfaces()
  val routePane=frontPane.copy(id=43L)
- val shellSubmission=SubmittedPane("shell:43",43L,null,1,1,routePane,FocusRect(50f,25f,100f,75f))
+ val shellSubmission=SubmittedPane("shell:43",43L,null,1,routePane,FocusRect(50f,25f,100f,75f))
  val routeOwner=Any()
  routeRegistry.update(routeOwner,shellSubmission,opaqueContentPresented=true)
  fun route(uv:Pair<Float,Float>,id:Long?,key:String)=
@@ -1482,7 +1503,7 @@ fun main() {
  check(routed.getValue("RIGHT").spaceKey=="reference")
  check(magnifierHandTargets(contacts,false,::route).keys==setOf("LEFT"))
  check(route(.5f to .5f,42L,"shell:43")==null)
- val childSubmission=SubmittedPane("menu:44:shell:43",42L,44L,1,1,routePane,FocusRect(75f,30f,125f,70f))
+ val childSubmission=SubmittedPane("menu:44:shell:43",42L,44L,1,routePane,FocusRect(75f,30f,125f,70f))
  routeRegistry.update(routeOwner,childSubmission,opaqueContentPresented=true)
  val childPointerTarget=route(.5f to .5f,43L,childSubmission.key)!!
  check(childPointerTarget.targetWindowId==44L && childPointerTarget.captureOwnerId==42L) { "child click route got ${childPointerTarget.targetWindowId}/${childPointerTarget.captureOwnerId}" }

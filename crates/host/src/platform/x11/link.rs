@@ -25,6 +25,9 @@ macro_rules! report_as_x11_error {
 }
 report_as_x11_error!(ConnectError, ConnectionError, ReplyError, ReplyOrIdError);
 
+/// How many 32-bit values [`X11Link::values`] reads at most.
+const MAX_PROPERTY_VALUES: u32 = 4096;
+
 /// An open connection to the display named by `DISPLAY`.
 ///
 /// The X server frees the windows, pixmaps, pictures and damage objects of a connection when
@@ -51,6 +54,51 @@ impl X11Link {
             root,
             root_depth,
         })
+    }
+
+    /// Look up an atom by name. The server creates it if it does not exist yet.
+    pub fn atom(&self, name: &[u8]) -> Result<u32> {
+        Ok(self.conn.intern_atom(false, name)?.reply()?.atom)
+    }
+
+    /// Read a property made of 32-bit values, up to [`MAX_PROPERTY_VALUES`]. The list is empty if
+    /// the property is absent or has another type. Fails if the window does not exist.
+    pub fn values(
+        &self,
+        window: u32,
+        property: impl Into<u32>,
+        kind: impl Into<u32>,
+    ) -> Result<Vec<u32>> {
+        let reply = self
+            .conn
+            .get_property(false, window, property, kind, 0, MAX_PROPERTY_VALUES)?
+            .reply()?;
+        Ok(reply.value32().map(Iterator::collect).unwrap_or_default())
+    }
+
+    /// The first value of a property, with the rules of [`X11Link::values`].
+    pub fn first_value(
+        &self,
+        window: u32,
+        property: impl Into<u32>,
+        kind: impl Into<u32>,
+    ) -> Result<Option<u32>> {
+        Ok(self.values(window, property, kind)?.first().copied())
+    }
+
+    /// The first `words * 4` bytes of a text property, or nothing if it is absent.
+    pub fn text(
+        &self,
+        window: u32,
+        property: impl Into<u32>,
+        kind: impl Into<u32>,
+        words: u32,
+    ) -> Result<Vec<u8>> {
+        Ok(self
+            .conn
+            .get_property(false, window, property, kind, 0, words)?
+            .reply()?
+            .value)
     }
 
     /// Move the real pointer to a position in root coordinates.

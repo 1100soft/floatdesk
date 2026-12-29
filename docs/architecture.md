@@ -236,7 +236,11 @@ entry points use these same rendering types.
 | `session/receiver.rs` | Test receiver behind `floatdesk recv` |
 | `platform/x11/link.rs`, `mouse.rs`, `layout_notice.rs` | The X connection and its shared requests; pointer buttons with a lease; telling Qt about a new layout |
 | `platform/x11/capture.rs` | Screen capture through shared memory, driven by damage events |
-| `platform/x11/windows.rs` | Window catalogue, grouping rules, window actions |
+| `platform/x11/windows.rs` | The window row sent to the headset, and the entry points of `windows/` |
+| `windows/catalogue.rs`, `shell.rs` | Application windows; panels and Plasma surfaces |
+| `windows/grouping.rs`, `companions.rs` | Owners that applications do not name; the menus and dialogs shown with a window |
+| `windows/bounds.rs`, `occluders.rs` | Rectangles with and without the frame; what covers a window |
+| `windows/actions.rs`, `kwin.rs` | Focus, raise, move, resize and close; leaving KWin's quick tiling |
 | `platform/x11/monitor_pool.rs` | Adds, resizes and removes virtual screens through XRandR |
 | `platform/x11/monitor_watch.rs` | Notices layout changes made elsewhere |
 | `platform/x11/typing.rs` | When and which keys were typed, for the quiet period and key labels |
@@ -390,7 +394,7 @@ for a moment, a still cursor keeps its position.
 | Change the curve or its input | `geometry/MonitorMesh.kt`. Run the geometry, gesture and warp checks. |
 | Change what is drawn into the video | `desktop/WorkspaceVideoOverlays.kt` for the content, `media/VideoPass.kt`, `InkPass.kt` and `KeyLabelPass.kt` for the drawing |
 | Change the depth order or distances | `ViewLayers` in `workspace/ViewLayers.kt` |
-| Group another application's windows | A link function and a test in the host's `platform/x11/windows.rs` |
+| Group another application's windows | A link function in the host's `platform/x11/windows/grouping.rs` and a test in `windows/tests.rs` |
 | Add a control packet field | [Network protocol](#network-protocol) |
 | Support another encoder | `crates/host/src/media/encoder.rs` |
 | Support another platform | Implement the traits in `crates/host/src/core/` |

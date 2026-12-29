@@ -2,7 +2,7 @@
 
 use super::display::X11Display;
 use super::X11Link;
-use crate::error::{Error, Result};
+use crate::error::Result;
 use x11rb::protocol::damage::ConnectionExt as _;
 use x11rb::protocol::randr::ConnectionExt as _;
 use x11rb::protocol::shm::ConnectionExt as _;
@@ -27,12 +27,7 @@ pub fn doctor_report() -> Result<DoctorReport> {
     let mut lines = Vec::new();
     let mut ok = true;
 
-    let randr = link
-        .conn
-        .randr_query_version(1, 5)
-        .map_err(Error::x11)?
-        .reply()
-        .map_err(Error::x11)?;
+    let randr = link.conn.randr_query_version(1, 5)?.reply()?;
     let randr_ok =
         randr.major_version > 1 || (randr.major_version == 1 && randr.minor_version >= 5);
     lines.push(format!(
@@ -43,12 +38,7 @@ pub fn doctor_report() -> Result<DoctorReport> {
     ));
     ok &= randr_ok;
 
-    let range = link
-        .conn
-        .randr_get_screen_size_range(link.root)
-        .map_err(Error::x11)?
-        .reply()
-        .map_err(Error::x11)?;
+    let range = link.conn.randr_get_screen_size_range(link.root)?.reply()?;
     let fb = link.geometry()?;
     lines.push(format!(
         "Framebuffer: {}x{} mm {}x{}, range {}x{} .. {}x{}",
@@ -73,7 +63,7 @@ pub fn doctor_report() -> Result<DoctorReport> {
         }
     }
 
-    match link.conn.shm_query_version().map_err(Error::x11)?.reply() {
+    match link.conn.shm_query_version()?.reply() {
         Ok(ver) => lines.push(format!(
             "MIT-SHM: {}.{}",
             ver.major_version, ver.minor_version
@@ -83,12 +73,7 @@ pub fn doctor_report() -> Result<DoctorReport> {
             lines.push(format!("MIT-SHM: unavailable ({err})"));
         }
     }
-    match link
-        .conn
-        .damage_query_version(1, 1)
-        .map_err(Error::x11)?
-        .reply()
-    {
+    match link.conn.damage_query_version(1, 1)?.reply() {
         Ok(ver) => lines.push(format!(
             "XDamage: {}.{}",
             ver.major_version, ver.minor_version
@@ -98,12 +83,7 @@ pub fn doctor_report() -> Result<DoctorReport> {
             lines.push(format!("XDamage: unavailable ({err})"));
         }
     }
-    match link
-        .conn
-        .xfixes_query_version(5, 0)
-        .map_err(Error::x11)?
-        .reply()
-    {
+    match link.conn.xfixes_query_version(5, 0)?.reply() {
         Ok(ver) => lines.push(format!(
             "XFixes: {}.{}",
             ver.major_version, ver.minor_version

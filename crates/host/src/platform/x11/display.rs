@@ -81,10 +81,8 @@ impl X11Display {
         let reply = self
             .link
             .conn
-            .randr_get_monitors(self.link.root, false)
-            .map_err(Error::x11)?
-            .reply()
-            .map_err(Error::x11)?;
+            .randr_get_monitors(self.link.root, false)?
+            .reply()?;
         let mut out = Vec::new();
         for monitor in reply.monitors {
             let name = atom_name(&self.link, monitor.name)?;
@@ -97,19 +95,15 @@ impl X11Display {
         let resources = self
             .link
             .conn
-            .randr_get_screen_resources_current(self.link.root)
-            .map_err(Error::x11)?
-            .reply()
-            .map_err(Error::x11)?;
+            .randr_get_screen_resources_current(self.link.root)?
+            .reply()?;
         let mut boxes = Vec::new();
         for crtc in resources.crtcs {
             let info = self
                 .link
                 .conn
-                .randr_get_crtc_info(crtc, CURRENT_TIME)
-                .map_err(Error::x11)?
-                .reply()
-                .map_err(Error::x11)?;
+                .randr_get_crtc_info(crtc, CURRENT_TIME)?
+                .reply()?;
             if info.mode == 0 || info.width == 0 || info.height == 0 {
                 continue;
             }
@@ -174,17 +168,9 @@ impl DisplayBackend for X11Display {
         let range = self
             .link
             .conn
-            .randr_get_screen_size_range(self.link.root)
-            .map_err(Error::x11)?
-            .reply()
-            .map_err(Error::x11)?;
-        let version = self
-            .link
-            .conn
-            .randr_query_version(1, 5)
-            .map_err(Error::x11)?
-            .reply()
-            .map_err(Error::x11)?;
+            .randr_get_screen_size_range(self.link.root)?
+            .reply()?;
+        let version = self.link.conn.randr_query_version(1, 5)?.reply()?;
         if version.major_version == 0 || (version.major_version == 1 && version.minor_version < 5) {
             return Err(Error::X11(format!(
                 "RandR {}.{} is older than 1.5, so logical monitors without outputs are unavailable",
@@ -234,8 +220,7 @@ impl DisplayBackend for X11Display {
         };
         self.link
             .conn
-            .randr_set_screen_size(self.link.root, new_w, new_h, new_mm_w, new_mm_h)
-            .map_err(Error::x11)?;
+            .randr_set_screen_size(self.link.root, new_w, new_h, new_mm_w, new_mm_h)?;
         self.link.roundtrip()?;
         let grown = self.link.geometry()?;
         if grown.width < new_w || grown.height < new_h {
@@ -254,10 +239,8 @@ impl DisplayBackend for X11Display {
             let atom = self
                 .link
                 .conn
-                .intern_atom(false, name.as_bytes())
-                .map_err(Error::x11)?
-                .reply()
-                .map_err(Error::x11)?
+                .intern_atom(false, name.as_bytes())?
+                .reply()?
                 .atom;
             let info = MonitorInfo {
                 name: atom,
@@ -273,10 +256,7 @@ impl DisplayBackend for X11Display {
                     as u32,
                 outputs: Vec::new(),
             };
-            self.link
-                .conn
-                .randr_set_monitor(self.link.root, info)
-                .map_err(Error::x11)?;
+            self.link.conn.randr_set_monitor(self.link.root, info)?;
             self.created.push(atom);
             created.push(MonitorRect {
                 index,
@@ -313,8 +293,7 @@ impl DisplayBackend for X11Display {
             if name.starts_with(PREFIX) || self.created.contains(&info.name) {
                 self.link
                     .conn
-                    .randr_delete_monitor(self.link.root, info.name)
-                    .map_err(Error::x11)?;
+                    .randr_delete_monitor(self.link.root, info.name)?;
             }
         }
         self.link.roundtrip().ok();
@@ -324,16 +303,13 @@ impl DisplayBackend for X11Display {
             self.armed = false;
             return Ok(());
         };
-        self.link
-            .conn
-            .randr_set_screen_size(
-                self.link.root,
-                snapshot.width,
-                snapshot.height,
-                snapshot.width_mm,
-                snapshot.height_mm,
-            )
-            .map_err(Error::x11)?;
+        self.link.conn.randr_set_screen_size(
+            self.link.root,
+            snapshot.width,
+            snapshot.height,
+            snapshot.width_mm,
+            snapshot.height_mm,
+        )?;
         match self.link.roundtrip() {
             Ok(()) => {
                 let _ = fs::remove_file(Self::snapshot_path());
@@ -378,22 +354,15 @@ pub struct CrtcBox {
 }
 
 fn atom_name(link: &X11Link, atom: u32) -> Result<String> {
-    let reply = link
-        .conn
-        .get_atom_name(atom)
-        .map_err(Error::x11)?
-        .reply()
-        .map_err(Error::x11)?;
+    let reply = link.conn.get_atom_name(atom)?.reply()?;
     Ok(String::from_utf8_lossy(&reply.name).into_owned())
 }
 
 fn output_mm(link: &X11Link, output: u32) -> Result<(u32, u32)> {
     let info = link
         .conn
-        .randr_get_output_info(output, CURRENT_TIME)
-        .map_err(Error::x11)?
-        .reply()
-        .map_err(Error::x11)?;
+        .randr_get_output_info(output, CURRENT_TIME)?
+        .reply()?;
     Ok((info.mm_width, info.mm_height))
 }
 

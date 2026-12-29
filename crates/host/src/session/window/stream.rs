@@ -318,25 +318,19 @@ impl<'a> WindowStream<'a> {
             conn.change_window_attributes(
                 id,
                 &ChangeWindowAttributesAux::new().event_mask(EventMask::STRUCTURE_NOTIFY),
-            )
-            .map_err(Error::x11)?
-            .check()
-            .map_err(Error::x11)?;
+            )?
+            .check()?;
             self.watched_preview = id;
         }
         let mut remapped = false;
-        while let Some(event) = conn.poll_for_event().map_err(Error::x11)? {
+        while let Some(event) = conn.poll_for_event()? {
             remapped |= match event {
                 Event::MapNotify(event) => event.window == id,
                 Event::UnmapNotify(event) => event.window == id,
                 _ => false,
             };
         }
-        let attributes = conn
-            .get_window_attributes(id)
-            .map_err(Error::x11)?
-            .reply()
-            .map_err(Error::x11)?;
+        let attributes = conn.get_window_attributes(id)?.reply()?;
         if attributes.map_state != MapState::VIEWABLE {
             return Err(Error::Msg("Shell preview closed".into()));
         }
@@ -467,10 +461,8 @@ impl<'a> WindowStream<'a> {
         let origin = self
             .link
             .conn
-            .translate_coordinates(id, self.link.root, 0, 0)
-            .map_err(Error::x11)?
-            .reply()
-            .map_err(Error::x11)?;
+            .translate_coordinates(id, self.link.root, 0, 0)?
+            .reply()?;
         Ok(local_rect(
             owner.0 - i32::from(origin.dst_x),
             owner.1 - i32::from(origin.dst_y),

@@ -24,21 +24,13 @@ pub struct FocusWindow {
     pub detached: bool,
 }
 fn atom(link: &X11Link, name: &[u8]) -> Result<u32> {
-    Ok(link
-        .conn
-        .intern_atom(false, name)
-        .map_err(Error::x11)?
-        .reply()
-        .map_err(Error::x11)?
-        .atom)
+    Ok(link.conn.intern_atom(false, name)?.reply()?.atom)
 }
 fn values(link: &X11Link, window: u32, property: u32, kind: AtomEnum) -> Result<Vec<u32>> {
     let reply = link
         .conn
-        .get_property(false, window, property, kind, 0, 4096)
-        .map_err(Error::x11)?
-        .reply()
-        .map_err(Error::x11)?;
+        .get_property(false, window, property, kind, 0, 4096)?
+        .reply()?;
     Ok(reply.value32().map(|v| v.collect()).unwrap_or_default())
 }
 
@@ -53,18 +45,11 @@ pub struct WindowCaptureBounds {
 
 /// Resolve the rendered bounds from WM-published frame extents without changing the client XID.
 pub fn window_frame_bounds(link: &X11Link, window: u32) -> Result<WindowCaptureBounds> {
-    let geometry = link
-        .conn
-        .get_geometry(window)
-        .map_err(Error::x11)?
-        .reply()
-        .map_err(Error::x11)?;
+    let geometry = link.conn.get_geometry(window)?.reply()?;
     let position = link
         .conn
-        .translate_coordinates(window, link.root, 0, 0)
-        .map_err(Error::x11)?
-        .reply()
-        .map_err(Error::x11)?;
+        .translate_coordinates(window, link.root, 0, 0)?
+        .reply()?;
     let client = WindowCaptureBounds {
         capture_id: window,
         x: position.dst_x.into(),
@@ -130,18 +115,11 @@ fn client_geometry_from_presented(
 /// Resolve a managed client to its matching frame hierarchy for pixels only.
 pub fn window_capture_target(link: &X11Link, window: u32) -> Result<WindowCaptureBounds> {
     let frame = window_frame_bounds(link, window)?;
-    let geometry = link
-        .conn
-        .get_geometry(window)
-        .map_err(Error::x11)?
-        .reply()
-        .map_err(Error::x11)?;
+    let geometry = link.conn.get_geometry(window)?.reply()?;
     let position = link
         .conn
-        .translate_coordinates(window, link.root, 0, 0)
-        .map_err(Error::x11)?
-        .reply()
-        .map_err(Error::x11)?;
+        .translate_coordinates(window, link.root, 0, 0)?
+        .reply()?;
     let client = WindowCaptureBounds {
         capture_id: window,
         x: position.dst_x.into(),
@@ -158,28 +136,15 @@ pub fn window_capture_target(link: &X11Link, window: u32) -> Result<WindowCaptur
     }
     let mut current = window;
     loop {
-        let parent = link
-            .conn
-            .query_tree(current)
-            .map_err(Error::x11)?
-            .reply()
-            .map_err(Error::x11)?
-            .parent;
+        let parent = link.conn.query_tree(current)?.reply()?.parent;
         if parent == 0 || parent == link.root || parent == current {
             return Ok(client);
         }
-        let frame_geometry = link
-            .conn
-            .get_geometry(parent)
-            .map_err(Error::x11)?
-            .reply()
-            .map_err(Error::x11)?;
+        let frame_geometry = link.conn.get_geometry(parent)?.reply()?;
         let frame_position = link
             .conn
-            .translate_coordinates(parent, link.root, 0, 0)
-            .map_err(Error::x11)?
-            .reply()
-            .map_err(Error::x11)?;
+            .translate_coordinates(parent, link.root, 0, 0)?
+            .reply()?;
         if i32::from(frame_position.dst_x) == frame.x
             && i32::from(frame_position.dst_y) == frame.y
             && u32::from(frame_geometry.width) == frame.width
@@ -441,12 +406,7 @@ pub fn catalogue() -> Result<(bool, Vec<FocusWindow>)> {
         .rev()
     {
         let row = (|| -> Result<Option<FocusWindow>> {
-            let attrs = link
-                .conn
-                .get_window_attributes(id)
-                .map_err(Error::x11)?
-                .reply()
-                .map_err(Error::x11)?;
+            let attrs = link.conn.get_window_attributes(id)?.reply()?;
             if attrs.map_state != MapState::VIEWABLE || attrs.override_redirect {
                 return Ok(None);
             }
@@ -468,18 +428,11 @@ pub fn catalogue() -> Result<(bool, Vec<FocusWindow>)> {
             if kinds.contains(&dock) || kinds.contains(&desktop) {
                 return Ok(None);
             }
-            let g = link
-                .conn
-                .get_geometry(id)
-                .map_err(Error::x11)?
-                .reply()
-                .map_err(Error::x11)?;
+            let g = link.conn.get_geometry(id)?.reply()?;
             let p = link
                 .conn
-                .translate_coordinates(id, link.root, 0, 0)
-                .map_err(Error::x11)?
-                .reply()
-                .map_err(Error::x11)?;
+                .translate_coordinates(id, link.root, 0, 0)?
+                .reply()?;
             let mut window = FocusWindow {
                 id,
                 x: i32::from(p.dst_x),
@@ -675,10 +628,8 @@ pub fn window_popups(link: &X11Link, client: u32) -> Result<Vec<FocusWindow>> {
     let window_class = |id| -> Result<Vec<u8>> {
         Ok(link
             .conn
-            .get_property(false, id, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 128)
-            .map_err(Error::x11)?
-            .reply()
-            .map_err(Error::x11)?
+            .get_property(false, id, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 128)?
+            .reply()?
             .value)
     };
     let owner_is_vroid = vroid_class(&window_class(client)?);
@@ -711,12 +662,7 @@ pub fn window_popups(link: &X11Link, client: u32) -> Result<Vec<FocusWindow>> {
         atom(link, b"_NET_CLIENT_LIST_STACKING")?,
         AtomEnum::WINDOW,
     )?;
-    let tree = link
-        .conn
-        .query_tree(link.root)
-        .map_err(Error::x11)?
-        .reply()
-        .map_err(Error::x11)?;
+    let tree = link.conn.query_tree(link.root)?.reply()?;
     let (_, catalogue) = observed_catalogue();
     let fallback_parent = |id| {
         catalogue
@@ -737,12 +683,7 @@ pub fn window_popups(link: &X11Link, client: u32) -> Result<Vec<FocusWindow>> {
             continue;
         }
         let item = (|| -> Result<Option<FocusWindow>> {
-            let a = link
-                .conn
-                .get_window_attributes(id)
-                .map_err(Error::x11)?
-                .reply()
-                .map_err(Error::x11)?;
+            let a = link.conn.get_window_attributes(id)?.reply()?;
             if a.map_state != MapState::VIEWABLE
                 || a.class != x11rb::protocol::xproto::WindowClass::INPUT_OUTPUT
             {
@@ -909,33 +850,18 @@ pub fn raise_owned_popup(owner: u32, target: u32, x: i32, y: i32) -> Result<()> 
             "Click target is not owned by the magnified window".into(),
         ));
     }
-    let attrs = link
-        .conn
-        .get_window_attributes(target)
-        .map_err(Error::x11)?
-        .reply()
-        .map_err(Error::x11)?;
+    let attrs = link.conn.get_window_attributes(target)?.reply()?;
     if attrs.override_redirect {
         link.conn
             .configure_window(
                 target,
                 &ConfigureWindowAux::new().stack_mode(StackMode::ABOVE),
-            )
-            .map_err(Error::x11)?
-            .check()
-            .map_err(Error::x11)?;
-        link.conn
-            .get_input_focus()
-            .map_err(Error::x11)?
-            .reply()
-            .map_err(Error::x11)?;
+            )?
+            .check()?;
+        link.conn.get_input_focus()?.reply()?;
     } else {
         window_action(&serde_json::json!({"windowId":target,"action":"raise"}))?;
-        link.conn
-            .get_input_focus()
-            .map_err(Error::x11)?
-            .reply()
-            .map_err(Error::x11)?;
+        link.conn.get_input_focus()?.reply()?;
     }
     for _ in 0..20 {
         let children = window_popups(&link, owner)?;
@@ -1025,25 +951,13 @@ pub fn system_catalogue() -> Result<Vec<FocusWindow>> {
         atom(&link, b"_NET_CLIENT_LIST_STACKING")?,
         AtomEnum::WINDOW,
     )?;
-    ids.extend(
-        link.conn
-            .query_tree(link.root)
-            .map_err(Error::x11)?
-            .reply()
-            .map_err(Error::x11)?
-            .children,
-    );
+    ids.extend(link.conn.query_tree(link.root)?.reply()?.children);
     ids.sort_unstable();
     ids.dedup();
     let mut result = Vec::new();
     for id in ids {
         let row = (|| -> Result<Option<FocusWindow>> {
-            let a = link
-                .conn
-                .get_window_attributes(id)
-                .map_err(Error::x11)?
-                .reply()
-                .map_err(Error::x11)?;
+            let a = link.conn.get_window_attributes(id)?.reply()?;
             if a.map_state != MapState::VIEWABLE
                 || a.class != x11rb::protocol::xproto::WindowClass::INPUT_OUTPUT
             {
@@ -1055,10 +969,8 @@ pub fn system_catalogue() -> Result<Vec<FocusWindow>> {
             }
             let wmclass = link
                 .conn
-                .get_property(false, id, class, AtomEnum::STRING, 0, 128)
-                .map_err(Error::x11)?
-                .reply()
-                .map_err(Error::x11)?
+                .get_property(false, id, class, AtomEnum::STRING, 0, 128)?
+                .reply()?
                 .value;
             let plasma = wmclass
                 .split(|v| *v == 0)
@@ -1066,12 +978,7 @@ pub fn system_catalogue() -> Result<Vec<FocusWindow>> {
             if !kinds.contains(&dock) && !plasma {
                 return Ok(None);
             }
-            let g = link
-                .conn
-                .get_geometry(id)
-                .map_err(Error::x11)?
-                .reply()
-                .map_err(Error::x11)?;
+            let g = link.conn.get_geometry(id)?.reply()?;
             // Plasma task thumbnails are tooltip windows. Leave small textual hints in
             // the desktop image and mirror the substantial previews next to their panel.
             if kinds.contains(&tooltip) && (!plasma || g.width < 64 || g.height < 64) {
@@ -1086,10 +993,8 @@ pub fn system_catalogue() -> Result<Vec<FocusWindow>> {
             }
             let p = link
                 .conn
-                .translate_coordinates(id, link.root, 0, 0)
-                .map_err(Error::x11)?
-                .reply()
-                .map_err(Error::x11)?;
+                .translate_coordinates(id, link.root, 0, 0)?
+                .reply()?;
             let raw = [
                 i32::from(p.dst_x),
                 i32::from(p.dst_y),
@@ -1278,10 +1183,8 @@ pub fn activate(id: u32) -> Result<()> {
                 link.root,
                 mask,
                 ClientMessageEvent::new(32, id, atom(&link, name)?, data),
-            )
-            .map_err(Error::x11)?
-            .check()
-            .map_err(Error::x11)?;
+            )?
+            .check()?;
     }
     link.conn.flush().map_err(Error::x11)
 }
@@ -1298,13 +1201,7 @@ pub fn focus_without_raise(id: u32) -> Result<()> {
         return Err(Error::Msg("Gaze target is no longer visible".into()));
     }
     let link = X11Link::open()?;
-    let mut focused = link
-        .conn
-        .get_input_focus()
-        .map_err(Error::x11)?
-        .reply()
-        .map_err(Error::x11)?
-        .focus;
+    let mut focused = link.conn.get_input_focus()?.reply()?.focus;
     // Preserve the application's current text field/subwindow when it already owns focus.
     for _ in 0..32 {
         if focused == id {
@@ -1313,7 +1210,7 @@ pub fn focus_without_raise(id: u32) -> Result<()> {
         if focused <= 1 || focused == link.root {
             break;
         }
-        focused = match link.conn.query_tree(focused).map_err(Error::x11)?.reply() {
+        focused = match link.conn.query_tree(focused)?.reply() {
             Ok(tree) => tree.parent,
             Err(_) => break,
         };
@@ -1330,7 +1227,7 @@ pub fn focus_without_raise(id: u32) -> Result<()> {
         ));
     }
     // ICCCM WM_TAKE_FOCUS requires a real server timestamp, never CurrentTime.
-    let helper = link.conn.generate_id().map_err(Error::x11)?;
+    let helper = link.conn.generate_id()?;
     link.conn
         .create_window(
             0,
@@ -1344,10 +1241,8 @@ pub fn focus_without_raise(id: u32) -> Result<()> {
             WindowClass::INPUT_ONLY,
             0,
             &CreateWindowAux::new().event_mask(EventMask::PROPERTY_CHANGE),
-        )
-        .map_err(Error::x11)?
-        .check()
-        .map_err(Error::x11)?;
+        )?
+        .check()?;
     link.conn
         .change_property32(
             PropMode::REPLACE,
@@ -1355,12 +1250,10 @@ pub fn focus_without_raise(id: u32) -> Result<()> {
             atom(&link, b"_FLOATDESK_FOCUS_TIME")?,
             AtomEnum::CARDINAL,
             &[0],
-        )
-        .map_err(Error::x11)?
-        .check()
-        .map_err(Error::x11)?;
+        )?
+        .check()?;
     let timestamp = loop {
-        if let Event::PropertyNotify(e) = link.conn.wait_for_event().map_err(Error::x11)? {
+        if let Event::PropertyNotify(e) = link.conn.wait_for_event()? {
             if e.window == helper {
                 break e.time;
             }
@@ -1384,16 +1277,12 @@ pub fn focus_without_raise(id: u32) -> Result<()> {
             atom(&link, b"_NET_WM_USER_TIME")?,
             AtomEnum::CARDINAL,
             &[timestamp],
-        )
-        .map_err(Error::x11)?
-        .check()
-        .map_err(Error::x11)?;
+        )?
+        .check()?;
     if accepts {
         link.conn
-            .set_input_focus(InputFocus::PARENT, id, timestamp)
-            .map_err(Error::x11)?
-            .check()
-            .map_err(Error::x11)?;
+            .set_input_focus(InputFocus::PARENT, id, timestamp)?
+            .check()?;
     }
     if takes {
         link.conn
@@ -1407,17 +1296,11 @@ pub fn focus_without_raise(id: u32) -> Result<()> {
                     atom(&link, b"WM_PROTOCOLS")?,
                     [take_focus, timestamp, 0, 0, 0],
                 ),
-            )
-            .map_err(Error::x11)?
-            .check()
-            .map_err(Error::x11)?;
+            )?
+            .check()?;
     }
-    link.conn
-        .destroy_window(helper)
-        .map_err(Error::x11)?
-        .check()
-        .map_err(Error::x11)?;
-    link.conn.flush().map_err(Error::x11)?;
+    link.conn.destroy_window(helper)?.check()?;
+    link.conn.flush()?;
     let active = atom(&link, b"_NET_ACTIVE_WINDOW")?;
     for _ in 0..40 {
         if values(&link, link.root, active, AtomEnum::WINDOW)?.first() == Some(&id) {
@@ -1433,12 +1316,7 @@ pub fn focus_without_raise(id: u32) -> Result<()> {
 pub fn occluders(link: &X11Link, client: u32) -> Result<Vec<[i32; 4]>> {
     let mut frame = client;
     for _ in 0..12 {
-        let tree = link
-            .conn
-            .query_tree(frame)
-            .map_err(Error::x11)?
-            .reply()
-            .map_err(Error::x11)?;
+        let tree = link.conn.query_tree(frame)?.reply()?;
         if tree.parent == link.root {
             break;
         }
@@ -1447,12 +1325,7 @@ pub fn occluders(link: &X11Link, client: u32) -> Result<Vec<[i32; 4]>> {
         }
         frame = tree.parent;
     }
-    let tree = link
-        .conn
-        .query_tree(link.root)
-        .map_err(Error::x11)?
-        .reply()
-        .map_err(Error::x11)?;
+    let tree = link.conn.query_tree(link.root)?.reply()?;
     let Some(index) = tree.children.iter().position(|w| *w == frame) else {
         return Ok(Vec::new());
     };
@@ -1460,23 +1333,13 @@ pub fn occluders(link: &X11Link, client: u32) -> Result<Vec<[i32; 4]>> {
     let mut result = Vec::new();
     for id in tree.children.iter().skip(index + 1) {
         let entry = (|| -> Result<Option<[i32; 4]>> {
-            let attrs = link
-                .conn
-                .get_window_attributes(*id)
-                .map_err(Error::x11)?
-                .reply()
-                .map_err(Error::x11)?;
+            let attrs = link.conn.get_window_attributes(*id)?.reply()?;
             if attrs.map_state != MapState::VIEWABLE
                 || attrs.class != x11rb::protocol::xproto::WindowClass::INPUT_OUTPUT
             {
                 return Ok(None);
             }
-            let g = link
-                .conn
-                .get_geometry(*id)
-                .map_err(Error::x11)?
-                .reply()
-                .map_err(Error::x11)?;
+            let g = link.conn.get_geometry(*id)?.reply()?;
             if attrs.override_redirect
                 && g.width >= screen.width_in_pixels
                 && g.height >= screen.height_in_pixels
@@ -1490,20 +1353,16 @@ pub fn occluders(link: &X11Link, client: u32) -> Result<Vec<[i32; 4]>> {
                         AtomEnum::ATOM,
                         0,
                         16,
-                    )
-                    .map_err(Error::x11)?
-                    .reply()
-                    .map_err(Error::x11)?;
+                    )?
+                    .reply()?;
                 if types.value.is_empty() {
                     return Ok(None);
                 }
             }
             let p = link
                 .conn
-                .translate_coordinates(*id, link.root, 0, 0)
-                .map_err(Error::x11)?
-                .reply()
-                .map_err(Error::x11)?;
+                .translate_coordinates(*id, link.root, 0, 0)?
+                .reply()?;
             Ok(Some([
                 p.dst_x.into(),
                 p.dst_y.into(),
@@ -1539,10 +1398,8 @@ fn kwin(link: &X11Link) -> Result<bool> {
             atom(link, b"UTF8_STRING")?,
             0,
             32,
-        )
-        .map_err(Error::x11)?
-        .reply()
-        .map_err(Error::x11)?;
+        )?
+        .reply()?;
     Ok(name.value.starts_with(b"KWin"))
 }
 
@@ -1652,10 +1509,8 @@ pub fn window_action(value: &serde_json::Value) -> Result<()> {
                         protocols,
                         [delete, x11rb::CURRENT_TIME, 0, 0, 0],
                     ),
-                )
-                .map_err(Error::x11)?
-                .check()
-                .map_err(Error::x11)?;
+                )?
+                .check()?;
             return link.conn.flush().map_err(Error::x11);
         }
     }
@@ -1703,31 +1558,27 @@ pub fn window_action(value: &serde_json::Value) -> Result<()> {
                         link.root,
                         mask,
                         ClientMessageEvent::new(32, id, state, [0, fullscreen, 0, 2, 0]),
-                    )
-                    .map_err(Error::x11)?
-                    .check()
-                    .map_err(Error::x11)?;
+                    )?
+                    .check()?;
             }
             // Remove maximization before applying an explicit application snap.
-            link.conn
-                .send_event(
-                    false,
-                    link.root,
-                    mask,
-                    ClientMessageEvent::new(
-                        32,
-                        id,
-                        atom(&link, b"_NET_WM_STATE")?,
-                        [
-                            0,
-                            atom(&link, b"_NET_WM_STATE_MAXIMIZED_HORZ")?,
-                            atom(&link, b"_NET_WM_STATE_MAXIMIZED_VERT")?,
-                            2,
-                            0,
-                        ],
-                    ),
-                )
-                .map_err(Error::x11)?;
+            link.conn.send_event(
+                false,
+                link.root,
+                mask,
+                ClientMessageEvent::new(
+                    32,
+                    id,
+                    atom(&link, b"_NET_WM_STATE")?,
+                    [
+                        0,
+                        atom(&link, b"_NET_WM_STATE_MAXIMIZED_HORZ")?,
+                        atom(&link, b"_NET_WM_STATE_MAXIMIZED_VERT")?,
+                        2,
+                        0,
+                    ],
+                ),
+            )?;
             if kwin(&link).unwrap_or(false) {
                 // KWin ignores EWMH geometry while a window is quick-tiled.
                 // Clear its tile without a native drag, then apply the release geometry below.
@@ -1757,10 +1608,8 @@ pub fn window_action(value: &serde_json::Value) -> Result<()> {
             link.root,
             mask,
             ClientMessageEvent::new(32, id, atom(&link, name.as_bytes())?, data),
-        )
-        .map_err(Error::x11)?
-        .check()
-        .map_err(Error::x11)?;
+        )?
+        .check()?;
     link.conn.flush().map_err(Error::x11)
 }
 

@@ -1,22 +1,41 @@
-//! Observe typing activity and retain only the latest key label for the connected headset.
-use super::*;
+//! Notices when and into which window the user types.
+//!
+//! The session delays disruptive work while someone types and shows the latest key on the
+//! headset. Only the last key label is kept, for [`LABEL_LIFETIME_MS`]; nothing is logged or
+//! stored. One thread per process watches raw key events and publishes through the statics
+//! below, so readers never wait for X.
+
+use super::X11Link;
+use crate::error::Result;
 use std::sync::{
     atomic::{AtomicU64, Ordering},
     Mutex, OnceLock,
 };
 use std::time::{Duration, Instant};
+use x11rb::connection::Connection as _;
 use x11rb::protocol::xinput::{ConnectionExt as _, EventMask, XIEventMask};
 use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _};
-static START: OnceLock<Instant> = OnceLock::new();
-static LAST: AtomicU64 = AtomicU64::new(0);
-static WINDOW: AtomicU64 = AtomicU64::new(0);
-static LABEL: Mutex<Option<(u64, u64, String)>> = Mutex::new(None);
 
+/// How long a key label stays available, in milliseconds.
+const LABEL_LIFETIME_MS: u64 = 1500;
+
+/// Zero point of [`now`].
+static START: OnceLock<Instant> = OnceLock::new();
+/// Time of the latest key press, or 0 before the first one.
+static LAST: AtomicU64 = AtomicU64::new(0);
+/// Window that was active at the latest key press, or 0 if unknown.
+static WINDOW: AtomicU64 = AtomicU64::new(0);
+/// Time, active window and text of the latest key press.
+static LABEL: Mutex<Option<(u64, u64, String)>> = Mutex::new(None);
+/// Whether the watching thread was started. Set once per process.
+static WATCH: OnceLock<bool> = OnceLock::new();
+
+/// The latest key typed into `window`, if it is recent enough to show.
 pub fn key_label(window: u64) -> Option<String> {
     let mut latest = LABEL.lock().ok()?;
     if latest
         .as_ref()
-        .is_some_and(|(at, _, _)| now().saturating_sub(*at) >= 1500)
+        .is_some_and(|(at, _, _)| now().saturating_sub(*at) >= LABEL_LIFETIME_MS)
     {
         *latest = None;
     }
@@ -26,8 +45,8 @@ pub fn key_label(window: u64) -> Option<String> {
         .map(|(_, _, label)| label.clone())
 }
 
+/// The unshifted keysym of every keycode, indexed by keycode.
 fn keyboard_map(link: &X11Link) -> Option<Vec<u32>> {
-    use x11rb::connection::Connection;
     let first = link.conn.setup().min_keycode;
     let last = link.conn.setup().max_keycode;
     let map = link
@@ -47,6 +66,8 @@ fn keyboard_map(link: &X11Link) -> Option<Vec<u32>> {
     Some(keys)
 }
 
+/// Text for a key press such as `Ctrl + C`. `held` tells whether either of two keysyms (the left
+/// and right variant of a modifier) is down. Returns `None` for keys without a label.
 fn format_key_label(symbol: u32, held: impl Fn(u32, u32) -> bool) -> Option<String> {
     let ctrl = held(0xffe3, 0xffe4);
     let alt = held(0xffe9, 0xffea);
@@ -106,13 +127,15 @@ fn format_key_label(symbol: u32, held: impl Fn(u32, u32) -> bool) -> Option<Stri
     (!parts.is_empty()).then(|| parts.join(" + "))
 }
 
+/// Window that was active at the latest key press, or 0.
 pub fn window_id() -> u64 {
     WINDOW.load(Ordering::Relaxed)
 }
-static WATCH: OnceLock<bool> = OnceLock::new();
+/// Milliseconds since the first call, starting at 1 so that 0 can mean "never".
 fn now() -> u64 {
     START.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1
 }
+/// Milliseconds since the latest key press, or `u64::MAX` if none was seen.
 pub fn age_ms() -> u64 {
     let last = LAST.load(Ordering::Relaxed);
     if last == 0 {
@@ -121,15 +144,12 @@ pub fn age_ms() -> u64 {
         now().saturating_sub(last)
     }
 }
+/// Start watching once per process. Returns false if raw key events are unavailable.
 pub fn start() -> bool {
     *WATCH.get_or_init(|| {
         let setup = (|| -> Result<X11Link> {
             let link = X11Link::open()?;
-            link.conn
-                .xinput_xi_query_version(2, 0)
-                .map_err(Error::x11)?
-                .reply()
-                .map_err(Error::x11)?;
+            link.conn.xinput_xi_query_version(2, 0)?.reply()?;
             link.conn
                 .xinput_xi_select_events(
                     link.root,
@@ -137,11 +157,9 @@ pub fn start() -> bool {
                         deviceid: 1,
                         mask: vec![XIEventMask::RAW_KEY_PRESS | XIEventMask::RAW_KEY_RELEASE],
                     }],
-                )
-                .map_err(Error::x11)?
-                .check()
-                .map_err(Error::x11)?;
-            link.conn.flush().map_err(Error::x11)?;
+                )?
+                .check()?;
+            link.conn.flush()?;
             Ok(link)
         })();
         match setup {
@@ -220,6 +238,7 @@ pub fn start() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use x11rb::protocol::xtest::ConnectionExt as _;
     #[test]
     fn labels_normal_keys_and_shortcuts() {
         assert_eq!(

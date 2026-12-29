@@ -89,12 +89,7 @@ fn desktop_limits() -> (u32, u32) {
     *LIMITS.get_or_init(|| {
         (|| -> Result<(u32, u32)> {
             let link = super::X11Link::open()?;
-            let size = link
-                .conn
-                .randr_get_screen_size_range(link.root)
-                .map_err(Error::x11)?
-                .reply()
-                .map_err(Error::x11)?;
+            let size = link.conn.randr_get_screen_size_range(link.root)?.reply()?;
             Ok((u32::from(size.max_width), u32::from(size.max_height)))
         })()
         .unwrap_or((32767, 32767))

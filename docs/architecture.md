@@ -234,6 +234,7 @@ entry points use these same rendering types.
 | `session/window.rs`, `window/stream.rs` | Window streams over TCP: connections and framing; capture with children composed into the owner's frame |
 | `session/cursor.rs`, `cursor_map.rs` | Cursor image, and the logical map that decides where the real cursor goes |
 | `session/receiver.rs` | Test receiver behind `floatdesk recv` |
+| `platform/x11/link.rs`, `mouse.rs`, `layout_notice.rs` | The X connection and its shared requests; pointer buttons with a lease; telling Qt about a new layout |
 | `platform/x11/capture.rs` | Screen capture through shared memory, driven by damage events |
 | `platform/x11/windows.rs` | Window catalogue, grouping rules, window actions |
 | `platform/x11/monitor_pool.rs` | Adds, resizes and removes virtual screens through XRandR |

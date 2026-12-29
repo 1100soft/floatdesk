@@ -15,10 +15,8 @@ struct Crtc {
 fn set(link: &X11Link, row: &Crtc, off: bool, restore: bool) -> Result<()> {
     let resources = link
         .conn
-        .randr_get_screen_resources_current(link.root)
-        .map_err(Error::x11)?
-        .reply()
-        .map_err(Error::x11)?;
+        .randr_get_screen_resources_current(link.root)?
+        .reply()?;
     let (x, y) = if restore {
         (row.before.x, row.before.y)
     } else {
@@ -35,10 +33,8 @@ fn set(link: &X11Link, row: &Crtc, off: bool, restore: bool) -> Result<()> {
             if off { 0 } else { row.before.mode },
             row.before.rotation,
             if off { &[] } else { &row.before.outputs },
-        )
-        .map_err(Error::x11)?
-        .reply()
-        .map_err(Error::x11)?;
+        )?
+        .reply()?;
     if reply.status != SetConfig::SUCCESS {
         return Err(Error::Msg(format!(
             "RandR position transaction rejected: {:?}",
@@ -49,8 +45,7 @@ fn set(link: &X11Link, row: &Crtc, off: bool, restore: bool) -> Result<()> {
 }
 fn size(link: &X11Link, width: u16, height: u16, mm: (u32, u32)) -> Result<()> {
     link.conn
-        .randr_set_screen_size(link.root, width, height, mm.0.max(1), mm.1.max(1))
-        .map_err(Error::x11)?
+        .randr_set_screen_size(link.root, width, height, mm.0.max(1), mm.1.max(1))?
         .check()
         .map_err(Error::x11)
 }
@@ -58,18 +53,9 @@ fn size(link: &X11Link, width: u16, height: u16, mm: (u32, u32)) -> Result<()> {
 pub fn move_positions(positions: &[(String, i32, i32)]) -> Result<bool> {
     let link = X11Link::open()?;
     // A dropped connection also releases the server if collection or rollback fails.
-    link.conn
-        .grab_server()
-        .map_err(Error::x11)?
-        .check()
-        .map_err(Error::x11)?;
+    link.conn.grab_server()?.check()?;
     let result = (|| {
-        let geometry = link
-            .conn
-            .get_geometry(link.root)
-            .map_err(Error::x11)?
-            .reply()
-            .map_err(Error::x11)?;
+        let geometry = link.conn.get_geometry(link.root)?.reply()?;
         let screen = &link.conn.setup().roots[link.screen];
         let mm = (
             u32::from(screen.width_in_millimeters),
@@ -77,10 +63,8 @@ pub fn move_positions(positions: &[(String, i32, i32)]) -> Result<bool> {
         );
         let resources = link
             .conn
-            .randr_get_screen_resources_current(link.root)
-            .map_err(Error::x11)?
-            .reply()
-            .map_err(Error::x11)?;
+            .randr_get_screen_resources_current(link.root)?
+            .reply()?;
         let mut rows = Vec::new();
         let mut width = 0u16;
         let mut height = 0u16;
@@ -88,10 +72,8 @@ pub fn move_positions(positions: &[(String, i32, i32)]) -> Result<bool> {
         for id in &resources.crtcs {
             let before = link
                 .conn
-                .randr_get_crtc_info(*id, resources.config_timestamp)
-                .map_err(Error::x11)?
-                .reply()
-                .map_err(Error::x11)?;
+                .randr_get_crtc_info(*id, resources.config_timestamp)?
+                .reply()?;
             if before.mode == 0 {
                 continue;
             }
@@ -100,10 +82,8 @@ pub fn move_positions(positions: &[(String, i32, i32)]) -> Result<bool> {
             for output in &before.outputs {
                 let info = link
                     .conn
-                    .randr_get_output_info(*output, resources.config_timestamp)
-                    .map_err(Error::x11)?
-                    .reply()
-                    .map_err(Error::x11)?;
+                    .randr_get_output_info(*output, resources.config_timestamp)?
+                    .reply()?;
                 let name = String::from_utf8_lossy(&info.name);
                 virtual_crtc |= super::monitor_pool::virtual_name(&name);
                 let Some((_, x, y)) = positions.iter().find(|(n, _, _)| n == name.as_ref()) else {
@@ -144,12 +124,7 @@ pub fn move_positions(positions: &[(String, i32, i32)]) -> Result<bool> {
         if rows.iter().all(|r| r.position == (r.before.x, r.before.y)) {
             return Ok(true);
         }
-        let range = link
-            .conn
-            .randr_get_screen_size_range(link.root)
-            .map_err(Error::x11)?
-            .reply()
-            .map_err(Error::x11)?;
+        let range = link.conn.randr_get_screen_size_range(link.root)?.reply()?;
         let (width, height) = (width.max(range.min_width), height.max(range.min_height));
         if width > range.max_width || height > range.max_height {
             return Err(Error::Msg("Arrangement exceeds RandR bounds".into()));
@@ -193,11 +168,7 @@ pub fn move_positions(positions: &[(String, i32, i32)]) -> Result<bool> {
         }
         Ok(true)
     })();
-    link.conn
-        .ungrab_server()
-        .map_err(Error::x11)?
-        .check()
-        .map_err(Error::x11)?;
+    link.conn.ungrab_server()?.check()?;
     result
 }
 

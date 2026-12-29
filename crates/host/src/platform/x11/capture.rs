@@ -21,12 +21,7 @@ struct RenderTarget {
 impl RenderTarget {
     fn create(link: &X11Link, rect: MonitorRect, width: u16, height: u16) -> Result<Self> {
         let screen = &link.conn.setup().roots[link.screen];
-        let formats = link
-            .conn
-            .render_query_pict_formats()
-            .map_err(Error::x11)?
-            .reply()
-            .map_err(Error::x11)?;
+        let formats = link.conn.render_query_pict_formats()?.reply()?;
         let format = formats
             .screens
             .get(link.screen)
@@ -39,18 +34,16 @@ impl RenderTarget {
             .map(|v| v.format)
             .ok_or_else(|| Error::Msg("Root visual has no Render format".into()))?;
         let target = Self {
-            pixmap: link.conn.generate_id().map_err(Error::x11)?,
-            source: link.conn.generate_id().map_err(Error::x11)?,
-            destination: link.conn.generate_id().map_err(Error::x11)?,
+            pixmap: link.conn.generate_id()?,
+            source: link.conn.generate_id()?,
+            destination: link.conn.generate_id()?,
             width,
             height,
         };
         let result = (|| {
             link.conn
-                .create_pixmap(link.root_depth, target.pixmap, link.root, width, height)
-                .map_err(Error::x11)?
-                .check()
-                .map_err(Error::x11)?;
+                .create_pixmap(link.root_depth, target.pixmap, link.root, width, height)?
+                .check()?;
             link.conn
                 .render_create_picture(
                     target.source,
@@ -58,20 +51,16 @@ impl RenderTarget {
                     format,
                     &render::CreatePictureAux::new()
                         .subwindowmode(SubwindowMode::INCLUDE_INFERIORS),
-                )
-                .map_err(Error::x11)?
-                .check()
-                .map_err(Error::x11)?;
+                )?
+                .check()?;
             link.conn
                 .render_create_picture(
                     target.destination,
                     target.pixmap,
                     format,
                     &render::CreatePictureAux::new(),
-                )
-                .map_err(Error::x11)?
-                .check()
-                .map_err(Error::x11)?;
+                )?
+                .check()?;
             let fixed = |v: f64| (v * 65536.0).round() as i32;
             let transform = render::Transform {
                 matrix11: fixed(f64::from(rect.width) / f64::from(width)),
@@ -85,15 +74,11 @@ impl RenderTarget {
                 matrix33: 65536,
             };
             link.conn
-                .render_set_picture_transform(target.source, transform)
-                .map_err(Error::x11)?
-                .check()
-                .map_err(Error::x11)?;
+                .render_set_picture_transform(target.source, transform)?
+                .check()?;
             link.conn
-                .render_set_picture_filter(target.source, b"bilinear", &[])
-                .map_err(Error::x11)?
-                .check()
-                .map_err(Error::x11)?;
+                .render_set_picture_filter(target.source, b"bilinear", &[])?
+                .check()?;
             Ok(())
         })();
         if let Err(error) = result {
@@ -169,12 +154,7 @@ impl X11Capture {
         let mapping = stride as usize * height as usize;
         let mapping = mapping.max(1).div_ceil(4096) * 4096;
 
-        let shm_ver = link
-            .conn
-            .shm_query_version()
-            .map_err(Error::x11)?
-            .reply()
-            .map_err(Error::x11)?;
+        let shm_ver = link.conn.shm_query_version()?.reply()?;
         if shm_ver.major_version == 0 && shm_ver.minor_version == 0 {
             return Err(Error::X11("MIT-SHM is not available".into()));
         }
@@ -197,21 +177,18 @@ impl X11Capture {
         // The segment is removed when the last attachment drops, including the X server's.
         unsafe { libc::shmctl(shm_id, libc::IPC_RMID, std::ptr::null_mut()) };
 
-        let seg = link.conn.generate_id().map_err(Error::x11)?;
-        link.conn
-            .shm_attach(seg, shm_id as u32, false)
-            .map_err(Error::x11)?;
+        let seg = link.conn.generate_id()?;
+        link.conn.shm_attach(seg, shm_id as u32, false)?;
         if let Err(err) = link.roundtrip() {
             unsafe { libc::shmdt(addr) };
             return Err(err);
         }
 
         let mut damage_ok = true;
-        let damage = link.conn.generate_id().map_err(Error::x11)?;
+        let damage = link.conn.generate_id()?;
         if link
             .conn
-            .damage_query_version(1, 1)
-            .map_err(Error::x11)?
+            .damage_query_version(1, 1)?
             .reply()
             .map_err(Error::x11)
             .is_err()
@@ -220,8 +197,7 @@ impl X11Capture {
         }
         if damage_ok {
             link.conn
-                .damage_create(damage, link.root, damage::ReportLevel::NON_EMPTY)
-                .map_err(Error::x11)?;
+                .damage_create(damage, link.root, damage::ReportLevel::NON_EMPTY)?;
             if link.roundtrip().is_err() {
                 damage_ok = false;
             }
@@ -254,18 +230,8 @@ impl X11Capture {
         let link = X11Link::open()?;
         let bounds = crate::platform::x11::windows::window_capture_target(&link, window)?;
         let capture_window = bounds.capture_id;
-        let geometry = link
-            .conn
-            .get_geometry(capture_window)
-            .map_err(Error::x11)?
-            .reply()
-            .map_err(Error::x11)?;
-        let attrs = link
-            .conn
-            .get_window_attributes(capture_window)
-            .map_err(Error::x11)?
-            .reply()
-            .map_err(Error::x11)?;
+        let geometry = link.conn.get_geometry(capture_window)?.reply()?;
+        let attrs = link.conn.get_window_attributes(capture_window)?.reply()?;
         let rect = MonitorRect {
             index: 0,
             x: 0,
@@ -274,40 +240,29 @@ impl X11Capture {
             height: geometry.height.into(),
         };
         let mut capture = Self::workspace(rect, width, height)?;
-        let pixmap = capture.link.conn.generate_id().map_err(Error::x11)?;
+        let pixmap = capture.link.conn.generate_id()?;
         let mut owned = false;
         if capture
             .link
             .conn
-            .composite_name_window_pixmap(capture_window, pixmap)
-            .map_err(Error::x11)?
+            .composite_name_window_pixmap(capture_window, pixmap)?
             .check()
             .is_err()
         {
             capture
                 .link
                 .conn
-                .composite_redirect_window(capture_window, Redirect::AUTOMATIC)
-                .map_err(Error::x11)?
-                .check()
-                .map_err(Error::x11)?;
+                .composite_redirect_window(capture_window, Redirect::AUTOMATIC)?
+                .check()?;
             owned = true;
             capture
                 .link
                 .conn
-                .composite_name_window_pixmap(capture_window, pixmap)
-                .map_err(Error::x11)?
-                .check()
-                .map_err(Error::x11)?;
+                .composite_name_window_pixmap(capture_window, pixmap)?
+                .check()?;
         }
         capture.window_pixmap = Some((capture_window, pixmap, owned));
-        let formats = capture
-            .link
-            .conn
-            .render_query_pict_formats()
-            .map_err(Error::x11)?
-            .reply()
-            .map_err(Error::x11)?;
+        let formats = capture.link.conn.render_query_pict_formats()?.reply()?;
         let format = formats
             .screens
             .iter()
@@ -316,21 +271,17 @@ impl X11Capture {
             .find(|v| v.visual == attrs.visual)
             .map(|v| v.format)
             .ok_or_else(|| Error::Msg("Window visual cannot be captured".into()))?;
-        let source = capture.link.conn.generate_id().map_err(Error::x11)?;
+        let source = capture.link.conn.generate_id()?;
         capture
             .link
             .conn
-            .render_create_picture(source, pixmap, format, &render::CreatePictureAux::new())
-            .map_err(Error::x11)?
-            .check()
-            .map_err(Error::x11)?;
+            .render_create_picture(source, pixmap, format, &render::CreatePictureAux::new())?
+            .check()?;
         capture
             .link
             .conn
-            .render_set_picture_filter(source, b"bilinear", &[])
-            .map_err(Error::x11)?
-            .check()
-            .map_err(Error::x11)?;
+            .render_set_picture_filter(source, b"bilinear", &[])?
+            .check()?;
         let target = capture.render.as_mut().unwrap();
         let _ = capture.link.conn.render_free_picture(target.source);
         target.source = source;
@@ -344,13 +295,7 @@ impl X11Capture {
         }
         // The viewed atlas is request-driven; it never waits for Damage notifications.
         if result.damage_ok {
-            result
-                .link
-                .conn
-                .damage_destroy(result.damage)
-                .map_err(Error::x11)?
-                .check()
-                .map_err(Error::x11)?;
+            result.link.conn.damage_destroy(result.damage)?.check()?;
         }
         result.damage = 0;
         result.damage_ok = false;
@@ -380,27 +325,22 @@ impl X11Capture {
             .as_ref()
             .ok_or_else(|| Error::Msg("Missing atlas workspace".into()))?;
         let mut checked = Vec::new();
-        checked.push(
-            self.link
-                .conn
-                .render_fill_rectangles(
-                    render::PictOp::SRC,
-                    target.destination,
-                    render::Color {
-                        red: 0,
-                        green: 0,
-                        blue: 0,
-                        alpha: 65535,
-                    },
-                    &[x11rb::protocol::xproto::Rectangle {
-                        x: 0,
-                        y: 0,
-                        width: self.width as u16,
-                        height: self.height as u16,
-                    }],
-                )
-                .map_err(Error::x11)?,
-        );
+        checked.push(self.link.conn.render_fill_rectangles(
+            render::PictOp::SRC,
+            target.destination,
+            render::Color {
+                red: 0,
+                green: 0,
+                blue: 0,
+                alpha: 65535,
+            },
+            &[x11rb::protocol::xproto::Rectangle {
+                x: 0,
+                y: 0,
+                width: self.width as u16,
+                height: self.height as u16,
+            }],
+        )?);
         let fixed = |v: f64| (v * 65536.0).round() as i32;
         for (index, &(source, r, x, y, w, h)) in tiles.iter().enumerate() {
             let picture = source
@@ -417,52 +357,40 @@ impl X11Capture {
             {
                 return Err(Error::Msg("Atlas tile exceeds allocation".into()));
             }
-            checked.push(
-                self.link
-                    .conn
-                    .render_set_picture_transform(
-                        picture,
-                        render::Transform {
-                            matrix11: fixed(r.width as f64 / w as f64),
-                            matrix12: 0,
-                            matrix13: fixed(
-                                r.x as f64 - f64::from(gutter) * r.width as f64 / f64::from(w),
-                            ),
-                            matrix21: 0,
-                            matrix22: fixed(r.height as f64 / h as f64),
-                            matrix23: fixed(
-                                r.y as f64 - f64::from(gutter) * r.height as f64 / f64::from(h),
-                            ),
-                            matrix31: 0,
-                            matrix32: 0,
-                            matrix33: 65536,
-                        },
-                    )
-                    .map_err(Error::x11)?,
-            );
-            checked.push(
-                self.link
-                    .conn
-                    .render_composite(
-                        if index == 0 {
-                            render::PictOp::SRC
-                        } else {
-                            render::PictOp::OVER
-                        },
-                        picture,
-                        0u32,
-                        target.destination,
-                        0,
-                        0,
-                        0,
-                        0,
-                        (x - gutter) as i16,
-                        (y - gutter) as i16,
-                        w + 2 * gutter,
-                        h + 2 * gutter,
-                    )
-                    .map_err(Error::x11)?,
-            );
+            checked.push(self.link.conn.render_set_picture_transform(
+                picture,
+                render::Transform {
+                    matrix11: fixed(r.width as f64 / w as f64),
+                    matrix12: 0,
+                    matrix13: fixed(r.x as f64 - f64::from(gutter) * r.width as f64 / f64::from(w)),
+                    matrix21: 0,
+                    matrix22: fixed(r.height as f64 / h as f64),
+                    matrix23: fixed(
+                        r.y as f64 - f64::from(gutter) * r.height as f64 / f64::from(h),
+                    ),
+                    matrix31: 0,
+                    matrix32: 0,
+                    matrix33: 65536,
+                },
+            )?);
+            checked.push(self.link.conn.render_composite(
+                if index == 0 {
+                    render::PictOp::SRC
+                } else {
+                    render::PictOp::OVER
+                },
+                picture,
+                0u32,
+                target.destination,
+                0,
+                0,
+                0,
+                0,
+                (x - gutter) as i16,
+                (y - gutter) as i16,
+                w + 2 * gutter,
+                h + 2 * gutter,
+            )?);
         }
         let reply = self
             .link
@@ -477,12 +405,10 @@ impl X11Capture {
                 u8::from(ImageFormat::Z_PIXMAP),
                 self.seg,
                 0,
-            )
-            .map_err(Error::x11)?
-            .reply()
-            .map_err(Error::x11)?;
+            )?
+            .reply()?;
         for cookie in checked {
-            cookie.check().map_err(Error::x11)?
+            cookie.check()?
         }
         let need = self.stride as usize * self.height as usize;
         if need > self.mapping || (reply.size != 0 && reply.size as usize > need) {
@@ -534,10 +460,8 @@ impl X11Capture {
                     0,
                     target.width,
                     target.height,
-                )
-                .map_err(Error::x11)?
-                .check()
-                .map_err(Error::x11)?;
+                )?
+                .check()?;
             (target.pixmap, 0, 0)
         } else {
             (self.link.root, x, y)
@@ -555,10 +479,8 @@ impl X11Capture {
                 u8::from(ImageFormat::Z_PIXMAP),
                 self.seg,
                 0,
-            )
-            .map_err(Error::x11)?
-            .reply()
-            .map_err(Error::x11)?;
+            )?
+            .reply()?;
         let need = self.stride as usize * self.height as usize;
         if self.mapping < need {
             return Err(Error::X11(

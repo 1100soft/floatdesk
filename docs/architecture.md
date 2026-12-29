@@ -113,7 +113,7 @@ All under `dev.floatdesk.client`.
 | `workspace` | The saved model: layout records, seat, reset, depth layers, JSON | `WorkspaceModel.kt`, `WorkspacePlacement.kt` |
 | `geometry` | Pure math: vectors and poses, curved meshes, clipping, hit tests | `MonitorMesh.kt`, `MonitorRayHit.kt`, `VideoGeometry.kt`, `VectorMath.kt` |
 | `surface` | Lifetime of native surfaces, colliders and models; the registry of presented surfaces | `NativeVideoSurface.kt`, `SubmittedSurfaces.kt` |
-| `desktop` | The main desktop: flat and curved surface, resize handles, focus framing, overlay ink | `DesktopScene.kt`, `MonitorWarp.kt` |
+| `desktop` | The main desktop: flat and curved surface, resize handles, focus framing, overlay ink | `DesktopScene.kt`, `MonitorWarp.kt`, `MonitorInputListener.kt`, `CurveFocus.kt` |
 | `pane` | Magnifiers, the desktop reference, companion windows, panels and popups ([panes](#panes)) | `WindowMagnifierPanel.kt` |
 | `media` | RTP reassembly, decoding, the compositor | `VideoCompositor.kt` |
 | `net` | Connection, protocol, window captures, outgoing input, resource samples | `DeskConnection.kt`, `Protocol.kt` |

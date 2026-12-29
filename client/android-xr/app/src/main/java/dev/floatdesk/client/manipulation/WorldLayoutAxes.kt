@@ -38,7 +38,7 @@ internal class WorldLayoutAxes(private val session: Session) : AutoCloseable {
 
     private fun vector(point: FloatArray) = Vector3(point[0], point[1], point[2])
 
-    private fun surface(geometry: VideoGeometry, color: Int? = null): Surface {
+    private fun surface(geometry: VideoGeometry, target: String, color: Int? = null): Surface {
         val entity =
             NativeJournal.native(NativeTag("axes"), "create", "target=axis") {
                 SurfaceEntity.create(
@@ -49,7 +49,7 @@ internal class WorldLayoutAxes(private val session: Session) : AutoCloseable {
                     mediaBlendingMode = SurfaceEntity.MediaBlendingMode.OPAQUE,
                 )
             }
-        entity.setEnabled(false)
+        val state = NativeNodeState(entity, NativeTag("axes"), target).apply { enabled(false) }
         val inputTransparent =
             NativeJournal.native(NativeTag("axes"), "collider-disable", "target=axis") {
                 SurfaceInput.disableCollider(entity)
@@ -78,7 +78,7 @@ internal class WorldLayoutAxes(private val session: Session) : AutoCloseable {
         } finally {
             output.unlockCanvasAndPost(canvas)
         }
-        return Surface(entity, NativeNodeState(entity), inputTransparent)
+        return Surface(entity, state, inputTransparent)
     }
 
     fun update(
@@ -102,6 +102,7 @@ internal class WorldLayoutAxes(private val session: Session) : AutoCloseable {
                     axes.add(
                         surface(
                             worldAxisGeometry(guide.spherical),
+                            "axis:$layer:${guide.spherical}",
                             if (layer == 0) cyan else violet,
                         )
                     )
@@ -141,7 +142,7 @@ internal class WorldLayoutAxes(private val session: Session) : AutoCloseable {
                     intArrayOf(0, 1, 2, 1, 3, 2, 0, 2, 1, 1, 2, 3),
                 )
             submitSurface(NativeTag("axes", curved = guide.spherical), "connector") {
-                connector = surface(geometry)
+                connector = surface(geometry, "connector")
             }
         }
         val beam = connector ?: return

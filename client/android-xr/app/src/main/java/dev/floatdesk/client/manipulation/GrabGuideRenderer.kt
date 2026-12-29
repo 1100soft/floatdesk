@@ -32,6 +32,7 @@ private constructor(
 ) : AutoCloseable {
     private class Group(
         val root: Entity,
+        val state: NativeNodeState,
         val parts: MutableList<GltfModelEntity>,
         var readyAt: Long = Long.MAX_VALUE,
     )
@@ -40,7 +41,12 @@ private constructor(
     private var closed = false
     private val nodeStates = java.util.IdentityHashMap<Entity, NativeNodeState>()
 
-    private fun state(entity: Entity) = nodeStates.getOrPut(entity) { NativeNodeState(entity) }
+    /** What a node was last told. With a [target] its visibility and parent get a journal line. */
+    private fun state(entity: Entity, target: String? = null) =
+        nodeStates.getOrPut(entity) {
+            if (target == null) NativeNodeState(entity)
+            else NativeNodeState(entity, NativeTag("guides"), target)
+        }
 
     private val beamStates = java.util.IdentityHashMap<Entity, NativeNodeState>()
 
@@ -72,8 +78,8 @@ private constructor(
         val hitGuide = guide?.foreground(desktopRange, units)
         if (hitGuide == null || guide == null) {
             worldAxes.update(parent, null, submitSurface)
-            originCollider?.let { state(it).enabled(false) }
-            originSphere?.let { state(it).enabled(false) }
+            originCollider?.let { state(it, "origin-collider").enabled(false) }
+            originSphere?.let { state(it, "origin-sphere").enabled(false) }
             return
         }
         val sphere =
@@ -130,7 +136,7 @@ private constructor(
         val normal = vector(guide.viewer.position) - vector(hitGuide.near)
         val q = facingMagnifierRotation(hitGuide.near, guide.viewer, guide.rotation)
         val rotation = Quaternion.fromLookTowards(normal, vector(rotateVector(q, 0f, 1f, 0f)))
-        state(sphere).apply {
+        state(sphere, "origin-sphere").apply {
             this.parent(parent)
             pose(Pose(vector(hitGuide.near), rotation))
             scale(hitGuide.gripRadius)
@@ -138,7 +144,7 @@ private constructor(
         }
         val hitCenter =
             (vector(hitGuide.near) + vector(guide.viewer.position) * .04f) * (1f / 1.04f)
-        state(collider).apply {
+        state(collider, "origin-collider").apply {
             this.parent(parent)
             pose(Pose(hitCenter, rotation))
             scale(Vector3(hitGuide.gripRadius * 2.65f, hitGuide.gripRadius * 2.65f, 1f))
@@ -159,7 +165,7 @@ private constructor(
                     mediaBlendingMode = SurfaceEntity.MediaBlendingMode.OPAQUE,
                 )
             }
-        entity.setEnabled(false)
+        state(entity, "origin-sphere").enabled(false)
         NativeJournal.native(
             NativeTag("guides"),
             "texture-size",
@@ -210,7 +216,9 @@ private constructor(
             }
         )
             return null
-        return root?.let { Group(it, mutableListOf()) }
+        return root?.let {
+            Group(it, state(it, "guide-group-root-${groups.size}"), mutableListOf())
+        }
     }
 
     /** SplitEngine must settle each model material before the next model is submitted. */
@@ -273,14 +281,14 @@ private constructor(
                 allGuidesReady = false
                 continue
             }
-            state(group.root).parent(parent)
+            group.state.parent(parent)
             growGroup(group, edgeCount, submitModel)
             if (group.parts.size < edgeCount + 4 || now < group.readyAt) {
-                state(group.root).enabled(false)
+                group.state.enabled(false)
                 allGuidesReady = false
                 continue
             }
-            state(group.root).enabled(true)
+            group.state.enabled(true)
             val unit = guide.unitsPerMeter
             for (edge in 0 until edgeCount) beam(
                 group.parts[edge],
@@ -302,7 +310,7 @@ private constructor(
                 point(group.parts[edgeCount + 2 + hand], contact, .006f * unit)
             }
         }
-        for (index in guides.size until groups.size) state(groups[index].root).enabled(false)
+        for (index in guides.size until groups.size) groups[index].state.enabled(false)
         val unit = guides.firstOrNull()?.unitsPerMeter ?: 1f
         val beamPairReady =
             (0..1).all { side -> aimBeams[side]?.let { (beamReadyAt[it] ?: 0L) <= now } == true }
@@ -535,7 +543,7 @@ private constructor(
         val b = vector(to)
         val delta = b - a
         if (delta.length < 1e-6f) {
-            entity.setEnabled(false)
+            state(entity).enabled(false)
             return
         }
         state(entity).enabled(true)
@@ -551,6 +559,15 @@ private constructor(
         entity.setScale(radius)
     }
 
+    /** Hide and unparent a marker. It is not disposed: SceneCore may still hold its material. */
+    private fun detach(entity: SurfaceEntity, target: String) {
+        if (entity.isDisposed) return
+        NativeJournal.enabled(NativeTag("guides"), target, false) { entity.setEnabled(false) }
+        NativeJournal.native(NativeTag("guides"), "parent", "target=$target attached=false") {
+            entity.parent = null
+        }
+    }
+
     override fun close() {
         if (closed) return
         closed = true
@@ -560,28 +577,30 @@ private constructor(
             "target=all groups=${groups.size} beams=${aimBeams.size}",
         )
         worldAxes.close()
-        originCollider?.let {
-            if (!it.isDisposed) {
-                it.setEnabled(false)
-                it.parent = null
-            }
-        }
+        originCollider?.let { detach(it, "origin-collider") }
         originCollider = null
-        originSphere?.let {
-            if (!it.isDisposed) {
-                it.setEnabled(false)
-                it.parent = null
-            }
-        }
+        originSphere?.let { detach(it, "origin-sphere") }
         originSphere = null
         nodeStates.clear()
         groups.forEach { group ->
-            if (!group.root.isDisposed) group.root.dispose()
+            if (!group.root.isDisposed)
+                NativeJournal.native(NativeTag("guides"), "dispose", "target=guide-group-root") {
+                    group.root.dispose()
+                }
         }
-        aimBeams.values.forEach {
-            if (!it.isDisposed) {
-                it.parent = null
-                it.dispose()
+        aimBeams.forEach { (index, beam) ->
+            if (!beam.isDisposed) {
+                val target = "hand-beam-${if(index==0)"left" else "right"}"
+                NativeJournal.native(
+                    NativeTag("guides"),
+                    "parent",
+                    "target=$target attached=false",
+                ) {
+                    beam.parent = null
+                }
+                NativeJournal.native(NativeTag("guides"), "dispose", "target=$target") {
+                    beam.dispose()
+                }
             }
         }
         aimBeams.clear()
@@ -681,7 +700,13 @@ private constructor(
                     session.lifecycleOwner.lifecycle.currentState !=
                         androidx.lifecycle.Lifecycle.State.DESTROYED
                 )
-                    loaded.forEach { it.close() }
+                    NativeJournal.native(
+                        NativeTag("guides"),
+                        "gltf-release",
+                        "models=${loaded.size} failed=true",
+                    ) {
+                        loaded.forEach { it.close() }
+                    }
                 throw failure
             }
         }

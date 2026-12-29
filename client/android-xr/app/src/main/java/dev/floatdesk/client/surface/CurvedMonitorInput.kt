@@ -179,7 +179,9 @@ private constructor(
                     }
                 }
                 val pointer = SpatialPointerComponent.create(session)
-                check(created.addComponent(pointer)) { "Could not set curved monitor pointer" }
+                NativeJournal.native(tag, "pointer-attach", "target=collider") {
+                    check(created.addComponent(pointer)) { "Could not set curved monitor pointer" }
+                }
                 pointer.spatialPointerIcon = SpatialPointerIcon.NONE
                 return CurvedMonitorInput(
                     mesh,

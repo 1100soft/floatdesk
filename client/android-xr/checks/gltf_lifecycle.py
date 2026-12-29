@@ -55,7 +55,11 @@ internal class GltfModelEntity(val model:GltfModel):Entity() {
  init {model.instances++}
  override fun dispose(){super.dispose();model.instances--}
  fun removeComponent(c:Any){}
- fun addComponent(c:Any)=!failComponent
+ fun addComponent(c:Any):Boolean {
+  val operation=if(c is SpatialPointerComponent) "pointer-attach" else "collider-attach"
+  check(NativeJournal.recent().last().contains("op=$operation target=collider")) {"Attached without its journal line"}
+  return !failComponent
+ }
  companion object {
   var failComponent=false
   fun create(s:Session,m:GltfModel,parent:Entity?=null)=GltfModelEntity(m).also {it.parent=parent}

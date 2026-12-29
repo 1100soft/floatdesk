@@ -10,6 +10,7 @@ import androidx.xr.runtime.Session
 import androidx.xr.runtime.math.Pose
 import androidx.xr.runtime.math.Quaternion
 import androidx.xr.runtime.math.Vector3
+import androidx.xr.scenecore.Entity
 import androidx.xr.scenecore.GltfModel
 import androidx.xr.scenecore.GltfModelEntity
 import androidx.xr.scenecore.SurfaceEntity
@@ -42,12 +43,22 @@ private constructor(
     private var closed = false
 
     private var displayedMesh: MonitorMesh? = null
+    private var attachedTo: Entity? = null
 
     fun update(placement: MonitorPlacement, mesh: MonitorMesh? = null) {
         if (closed) return
         val p = placement.pose.position
         val q = placement.pose.rotation
-        entity.parent = live.parent
+        val parent = live.parent
+        if (attachedTo !== parent) {
+            NativeJournal.record(
+                NativeTag("frozen"),
+                "parent",
+                "target=snapshot attached=${parent != null}",
+            )
+            attachedTo = parent
+        }
+        entity.parent = parent
         entity.setPose(Pose(Vector3(p[0], p[1], p[2]), Quaternion(q[0], q[1], q[2], q[3])))
         if (dynamic && mesh != null) {
             entity.setScale(1f)

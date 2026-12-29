@@ -94,6 +94,11 @@ internal class SurfaceEntity(var shape: Shape): Entity() {
     fun getSurface() = surface
     var primaryAlphaMaskTexture: Texture? = null
     var mediaBlendingMode = MediaBlendingMode.TRANSPARENT
+        set(value) {
+            if(attached) check(NativeJournal.recent().last().contains("op=blending target=flat")) // The flat surface is Compose's.
+            field=value
+        }
+    var attached=false
     enum class SuperSampling { NONE }
     enum class MediaBlendingMode { TRANSPARENT, OPAQUE }
     interface Shape {
@@ -102,7 +107,7 @@ internal class SurfaceEntity(var shape: Shape): Entity() {
         class CustomMesh(val mesh: TriangleMesh, val rightEye: TriangleMesh? = null): Shape {val leftEye get()=mesh}
     }
     companion object {
-        fun create(session: Session, shape: Shape,pose: Pose=Pose(),parent: Entity?=null,superSampling: SuperSampling=SuperSampling.NONE,mediaBlendingMode:MediaBlendingMode=MediaBlendingMode.TRANSPARENT) = SurfaceEntity(shape).also { it.mediaBlendingMode=mediaBlendingMode;it.setPose(pose); it.parent=parent; session.scene.entities.add(it) }
+        fun create(session: Session, shape: Shape,pose: Pose=Pose(),parent: Entity?=null,superSampling: SuperSampling=SuperSampling.NONE,mediaBlendingMode:MediaBlendingMode=MediaBlendingMode.TRANSPARENT) = SurfaceEntity(shape).also { it.mediaBlendingMode=mediaBlendingMode;it.attached=true;it.setPose(pose); it.parent=parent; session.scene.entities.add(it) }
     }
 }
 internal class ScreenPresentation
@@ -137,6 +142,9 @@ sources = production(
     "NativeVideoSurface.kt",
     "SurfaceInput.kt",
     "MonitorWarp.kt",
+    "MonitorInputListener.kt",
+    "CurveFocus.kt",
+    "DesktopVideoShape.kt",
 )
 sources += production(
     "SurfaceHit.kt",

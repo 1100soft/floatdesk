@@ -16,7 +16,7 @@ CLIENT = ROOT / "client/android-xr"
 PYTHON_SOURCES = ["scripts", "client/android-xr/checks"]
 # Modules in checks/ that are not standalone JVM checks: the shared harness, and the
 # compositor smoke test that needs a connected headset.
-NOT_JVM_CHECKS = {"kotlin_harness", "video_compositor_device"}
+NOT_JVM_CHECKS = {"fake_gl", "kotlin_harness", "video_compositor_device"}
 
 
 def kotlin_lib(explicit: str | None) -> Path:

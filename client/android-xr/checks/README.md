@@ -28,6 +28,7 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 - Everything is joined into one file without packages, so app imports disappear and top-level names must be unique.
 - Keep logic worth testing in files without Android types. Otherwise the check needs a substitute for each type.
 - When you move a declaration to another file, add that file to every check that needs it.
+- `fake_gl.py` has recording stand-ins for EGL, GL, `Handler` and `SurfaceTexture`, for checks that run the compositor.
 - Never copy production code into a check. Test the file itself.
 
 ## JVM checks
@@ -54,6 +55,7 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 | | `screen_arrangement`, `monitor_management` | Snapping in the arrangement editor; display messages and layout reconciliation |
 | Network and video | `rtp`, `annex_b` | Packet reordering and reassembly; keyframe detection |
 | | `decoder_recovery` | Release and delayed replacement of failed codecs, over loopback; the end of a failed window stream |
+| | `compositor_startup` | Release of the compositor's thread and EGL objects after a failed, late or interrupted start |
 | | `pointer_protocol`, `pointer_dispatch` | Pointer packets against the Rust fixture; outgoing queue and unmappable drag-release fallback over real UDP |
 | | `host_discovery`, `connection_health` | Hosts with two network interfaces; problem messages and the thermal gate |
 | | `display_requests` | Retries and reconciliation of display changes |

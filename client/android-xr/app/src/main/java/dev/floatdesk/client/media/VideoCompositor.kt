@@ -482,7 +482,17 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
                 ready.countDown()
             }
         }
-        check(ready.await(5, TimeUnit.SECONDS)) { "video compositor initialization timed out" }
+        val finished =
+            try {
+                ready.await(StartupTimeoutMs, TimeUnit.MILLISECONDS)
+            } catch (error: InterruptedException) {
+                release()
+                throw error
+            }
+        if (!finished) {
+            release()
+            throw IllegalStateException("video compositor initialization timed out")
+        }
         failure?.let {
             close()
             throw IllegalStateException("video compositor initialization failed", it)
@@ -1140,7 +1150,17 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
         return linked
     }
 
+    /** Release everything and wait up to a second, so that the outputs are free afterwards. */
     override fun close() {
+        release()
+        if (Thread.currentThread() !== thread) thread.join(1000)
+    }
+
+    /**
+     * Release everything on the GL thread, without waiting. Startup may still be running there. The
+     * release comes after it and also covers what it creates late.
+     */
+    private fun release() {
         closed = true
         handler.post {
             outputLock.withLock {
@@ -1165,10 +1185,10 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
             }
             thread.quitSafely()
         }
-        if (Thread.currentThread() !== thread) thread.join(1000)
     }
 
     companion object {
+        private const val StartupTimeoutMs = 5_000L
         private val nextFrameCounterGeneration = java.util.concurrent.atomic.AtomicLong()
         private const val VERTEX =
             """

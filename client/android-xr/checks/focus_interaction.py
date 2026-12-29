@@ -37,6 +37,10 @@ code = (
     + production(
         "PaneKeys.kt",
         "MonitorMesh.kt",
+        "InteractionPatches.kt",
+        "MonitorRayHit.kt",
+        "ViewProjection.kt",
+        "ViewerGeometry.kt",
         "SurfaceHit.kt",
         "PointerControl.kt",
         "PinchPolicy.kt",
@@ -83,6 +87,7 @@ code = (
         "WindowCaptureRetry.kt",
         "WindowCaptureFormat.kt",
         "PoseMath.kt",
+        "VectorMath.kt",
         "SubmittedDesktop.kt",
         "DesktopSurfaceInteraction.kt",
         "WorkspaceFocusFraming.kt",

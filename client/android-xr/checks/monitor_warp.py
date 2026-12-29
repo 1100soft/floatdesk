@@ -33,8 +33,6 @@ internal data class FloatSize2d(val width: Float, val height: Float)
 internal data class WorkspacePose(val position: FloatArray=floatArrayOf(.1f,0f,-1f),val rotation: FloatArray=floatArrayOf(0f,0f,0f,1f))
 internal fun Pose.toWorkspacePose()=WorkspacePose(floatArrayOf(translation.x,translation.y,translation.z),
     floatArrayOf(rotation.x,rotation.y,rotation.z,rotation.w))
-internal fun add(a:FloatArray,b:FloatArray)=FloatArray(3){a[it]+b[it]}
-internal fun subtract(a:FloatArray,b:FloatArray)=FloatArray(3){a[it]-b[it]}
 internal data class MonitorPlacement(val physicalWidthM: Float, val physicalHeightM: Float,val pose: WorkspacePose=WorkspacePose(),val pixelWidth: Int=2560,val pixelHeight: Int=1600,val viewCenterU:Float=.5f,val viewCenterV:Float=.5f)
 internal class NativeHit(val hitPosition: Vector3,val distance: Float)
 internal open class Entity {
@@ -128,6 +126,10 @@ internal class CurvedMonitorInput(var mesh: MonitorMesh,val entity: Entity) {
 sources = production(
     "NativeJournal.kt",
     "MonitorMesh.kt",
+    "MonitorRayHit.kt",
+    "VectorMath.kt",
+    "ViewProjection.kt",
+    "ViewerGeometry.kt",
     "VideoGeometry.kt",
     "BoundedHistory.kt",
     "NativeSurfaceResources.kt",

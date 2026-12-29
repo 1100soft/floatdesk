@@ -117,6 +117,9 @@ internal class MovableComponent(val scaleInZ:Boolean) {
 sources = production(
     "NativeJournal.kt",
     "MonitorMesh.kt",
+    "VectorMath.kt",
+    "ViewProjection.kt",
+    "ViewerGeometry.kt",
     "ResizeFrameGeometry.kt",
     "NativeNodeState.kt",
     "MonitorSystemControls.kt",

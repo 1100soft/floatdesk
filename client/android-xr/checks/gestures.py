@@ -27,6 +27,9 @@ internal class ScreenPresentation
 """
 sources = production(
     "MonitorMesh.kt",
+    "MonitorRayHit.kt",
+    "ViewProjection.kt",
+    "ViewerGeometry.kt",
     "TrackingGuard.kt",
     "PinchPolicy.kt",
     "MouseGestures.kt",
@@ -41,6 +44,7 @@ sources = production(
     "DesktopSurfaceInteraction.kt",
     "NativeHitPosition.kt",
     "PoseMath.kt",
+    "VectorMath.kt",
 )
 checks = """
 private fun near(a: FloatArray, b: FloatArray) { check(distance(a,b) < 0.0001f) { "${a.contentToString()} != ${b.contentToString()}" } }

@@ -1,7 +1,10 @@
 package dev.floatdesk.client.geometry
 
-import dev.floatdesk.client.surface.dot
-
+/**
+ * The flat frame shown behind an image while it is resized. [center] is monitor-local and the sizes
+ * are lengths, all in scene units. [normal] points to the viewer and [up] to the image's top; both
+ * are monitor-local unit vectors.
+ */
 internal data class ResizeFrameGeometry(
     val center: FloatArray,
     val normal: FloatArray,
@@ -10,14 +13,16 @@ internal data class ResizeFrameGeometry(
     val height: Float,
 )
 
-/** Put the frame behind the sphere's tangent plane, with corners on the image's viewing rays. */
+/**
+ * The frame behind the sphere's tangent plane, with corners on the image's viewing rays. It is
+ * monitor-local, in scene units.
+ */
 internal fun curvedResizeFrame(mesh: MonitorMesh): ResizeFrameGeometry {
     val offset = mesh.geometryRadius * .003f
     val n = mesh.normal
     val xAxis = mesh.tangentX
     val yAxis = mesh.tangentY
     val base = FloatArray(3) { mesh.eye[it] - n[it] * (mesh.geometryRadius + offset) }
-    fun dot(a: FloatArray, b: FloatArray) = (0..2).sumOf { (a[it] * b[it]).toDouble() }.toFloat()
     var minX = Float.POSITIVE_INFINITY
     var maxX = Float.NEGATIVE_INFINITY
     var minY = Float.POSITIVE_INFINITY
@@ -27,7 +32,7 @@ internal fun curvedResizeFrame(mesh: MonitorMesh): ResizeFrameGeometry {
     val wraparound =
         (0 until mesh.positions.size / 3).any { v ->
             val i = v * 3
-            dot(FloatArray(3) { mesh.positions[i + it] - mesh.eye[it] }, n) >
+            wideDot(FloatArray(3) { mesh.positions[i + it] - mesh.eye[it] }, n) >
                 -mesh.geometryRadius * .05f
         }
     // A curved outline can extend beyond its four corners. Include its complete perimeter.
@@ -40,10 +45,10 @@ internal fun curvedResizeFrame(mesh: MonitorMesh): ResizeFrameGeometry {
             continue
         val i = (row * (mesh.columns + 1) + col) * 3
         val ray = FloatArray(3) { mesh.positions[i + it] - mesh.eye[it] }
-        val t = if (wraparound) 1f else -(mesh.geometryRadius + offset) / dot(ray, n)
+        val t = if (wraparound) 1f else -(mesh.geometryRadius + offset) / wideDot(ray, n)
         val p = FloatArray(3) { mesh.eye[it] + ray[it] * t - base[it] }
-        val px = dot(p, xAxis)
-        val py = dot(p, yAxis)
+        val px = wideDot(p, xAxis)
+        val py = wideDot(p, yAxis)
         minX = minOf(minX, px)
         maxX = maxOf(maxX, px)
         minY = minOf(minY, py)
@@ -60,7 +65,10 @@ internal fun curvedResizeFrame(mesh: MonitorMesh): ResizeFrameGeometry {
     )
 }
 
-/** Parallel backing plane, perspective-corrected to the flat image's corner rays. */
+/**
+ * Parallel backing plane, perspective-corrected to the flat image's corner rays. [eye] is
+ * monitor-local; without a usable one the frame has the image's own size. Lengths are scene units.
+ */
 internal fun flatResizeFrame(width: Float, height: Float, eye: FloatArray?): ResizeFrameGeometry {
     val offset = minOf(width, height) * .01f
     val factor = if (eye != null && eye[2] > .1f) (eye[2] + offset) / eye[2] else 1f
@@ -79,7 +87,12 @@ internal fun flatResizeFrame(width: Float, height: Float, eye: FloatArray?): Res
     )
 }
 
-/** One aspect-preserving size for preview and release; no fixed workspace-size ceiling. */
+/**
+ * [width] by [height] scene units resized by [factor], or null when the result is not usable.
+ *
+ * Preview and release both use this one aspect-preserving size. It has a floor and no fixed
+ * workspace-size ceiling.
+ */
 internal fun resizeDimensions(width: Float, height: Float, factor: Float): Pair<Float, Float>? {
     if (
         !width.isFinite() ||
@@ -108,7 +121,9 @@ internal fun resizeHandleEdge(distanceM: Float, localPerMeter: Float): Float {
 }
 
 /**
- * Place a handle on the submitted aperture and move it toward the eye to avoid coplanar clipping.
+ * Monitor-local place for a corner handle, in scene units. [x] and [y] are -1 or 1 and select the
+ * corner toward the image's right and top. The handle sits on the submitted aperture, moved toward
+ * [eye] by up to [clearance] to avoid coplanar clipping.
  */
 internal fun resizeHandlePosition(
     x: Int,
@@ -123,13 +138,17 @@ internal fun resizeHandlePosition(
     val point = mesh?.project(flat, onTriangles = true) ?: flat
     if (eye == null) return point.also { it[2] += clearance }
     val delta = FloatArray(3) { eye[it] - point[it] }
-    val length = kotlin.math.sqrt(delta.sumOf { (it * it).toDouble() }).toFloat()
+    val length = wideLength(delta)
     if (length < 1e-6f) return point
     val offset = minOf(clearance, length * .5f)
     return FloatArray(3) { point[it] + delta[it] * offset / length }
 }
 
-/** Aspect-preserving resize at a visible corner, measured in that pane's frozen axes. */
+/**
+ * Aspect-preserving size factor for a hand that moved by [dx] and [dy] scene units along the pane's
+ * frozen right and top axes, holding the corner [x], [y] (each -1 or 1). [base] is the factor at
+ * the start of the movement.
+ */
 internal fun cornerResizeFactor(
     width: Float,
     height: Float,
@@ -144,7 +163,10 @@ internal fun cornerResizeFactor(
 }
 
 /**
- * Scale relative to the grabbed point, so a hit away from the corner does not resize immediately.
+ * Size factor for a hand now at [projection], which grabbed the pane at [grabbed]. Both are lengths
+ * along the diagonal from the pane's center to its corner, at [radius]. The factor is relative to
+ * the grabbed point, so a hit away from the corner does not resize immediately. NaN when it cannot
+ * be calculated.
  */
 internal fun anchoredCornerFactor(projection: Float, grabbed: Float, radius: Float): Float {
     if (!projection.isFinite() || !grabbed.isFinite() || !(radius > 0f)) return Float.NaN

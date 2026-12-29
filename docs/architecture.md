@@ -111,7 +111,7 @@ All under `dev.floatdesk.client`.
 | --- | --- | --- |
 | (root) | Activity, session and wake, and the [runtime](#runtime) that wires everything together | `WorkspaceRuntime.kt` |
 | `workspace` | The saved model: layout records, seat, reset, depth layers, JSON | `WorkspaceModel.kt`, `WorkspacePlacement.kt` |
-| `geometry` | Pure math: poses, curved meshes, clipping, hit tests | `MonitorMesh.kt`, `PoseMath.kt` |
+| `geometry` | Pure math: vectors and poses, curved meshes, clipping, hit tests | `MonitorMesh.kt`, `MonitorRayHit.kt`, `VideoGeometry.kt`, `VectorMath.kt` |
 | `surface` | Lifetime of native surfaces, colliders and models; the registry of presented surfaces | `NativeVideoSurface.kt`, `SubmittedSurfaces.kt` |
 | `desktop` | The main desktop: flat and curved surface, resize handles, focus framing, overlay ink | `DesktopScene.kt`, `MonitorWarp.kt` |
 | `pane` | Magnifiers, the desktop reference, companion windows, panels and popups ([panes](#panes)) | `WindowMagnifierPanel.kt` |
@@ -395,7 +395,7 @@ for a moment, a still cursor keeps its position.
 | Add a layout command | `layout/WorkspaceLayoutCommands.kt` |
 | Change pinch recognition | `input/MouseGestures.kt`; distances are in `input/PinchPolicy.kt` |
 | Change what a hand or gaze targets | `input/WorkspacePointerRouting.kt` |
-| Change the curve or its input | `geometry/MonitorMesh.kt`. Run the geometry, gesture and warp checks. |
+| Change the curve or its input | `geometry/MonitorMesh.kt` for the shape, `MonitorRayHit.kt` for contacts, `InteractionPatches.kt` for the collider. Run the geometry, gesture and warp checks. |
 | Change what is drawn into the video | `desktop/WorkspaceVideoOverlays.kt` for the content, `media/VideoPass.kt`, `InkPass.kt` and `KeyLabelPass.kt` for the drawing |
 | Change the depth order or distances | `ViewLayers` in `workspace/ViewLayers.kt` |
 | Group another application's windows | A link function in the host's `platform/x11/windows/grouping.rs` and a test in `windows/tests.rs` |

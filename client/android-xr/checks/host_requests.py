@@ -254,6 +254,7 @@ code = (
         "WorkspaceInfo.kt",
         "FocusRect.kt",
         "PoseMath.kt",
+        "VectorMath.kt",
     )
     + checks
 )

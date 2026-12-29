@@ -2,6 +2,11 @@ package dev.floatdesk.client.geometry
 
 import dev.floatdesk.client.workspace.Pose
 
+/**
+ * Where a desk-space [ray], given as origin and direction, meets the visible image of a surface at
+ * [pose]. The result is local to the surface; null means a miss. The image is flat when [mesh] is
+ * null. Everything is in scene units.
+ */
 internal fun surfaceInputHit(
     ray: Pair<FloatArray, FloatArray>,
     pose: Pose,

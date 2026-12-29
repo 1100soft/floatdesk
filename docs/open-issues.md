@@ -20,7 +20,6 @@ or repeated stress runs.
 
 ## Waiting for a headset check
 
-- Snap on the angular 2D map: no visible gaps or overlaps.
 - Two-hand resizing of a magnifier: matching preview, collider and released size, and no edge freezes.
 - Two-hand guide creation through the shared transaction gate, on the desktop and on supporting objects.
 - Entering Layout after its guides were serialized.

@@ -56,6 +56,11 @@ step of `ControlLoopOwnership`. `disconnect` ends the ownership first, which wai
 ones, so a late hello cannot reopen ports or decoders and a quick restart has one loop. `VideoSockets` opens the video
 ports all or none.
 
+`DeskConnection` keeps the sockets, epochs, control loop and desktop decoders, and is the only class of this package that
+the rest of the app calls. It delegates to one class for each other task: `FocusRequests`, `WindowActionRequests`,
+`DisplayRequests`, `TypingActivity`, `CursorMapPublisher`, `HostCursorImages`, and `NativeSubmissionGate` in `surface`.
+`HostCommands` and `HostTelemetry` hold the JSON.
+
 ### Video
 
 ```text

@@ -87,7 +87,8 @@ and PySide6. Do not run this group in a checkout whose `target/release/floatdesk
 `check-mouse-x11.py` (XTest buttons) and `check-static-stream.py` (RTP output of an idle desktop) are run by hand.
 
 Some Rust tests are ignored by default. Those that draw or send input require `FLOATDESK_SYNTHETIC_DISPLAY=1` and a private
-Xvfb. Never set that variable on the real desktop.
+Xvfb. Never set that variable on the real desktop. `check-x11-private.py` runs them on its own servers, once more without
+the DAMAGE extension, and `check-gaze-focus.py` runs those that need a window manager.
 
 ## Accepted baseline for native coordinates
 

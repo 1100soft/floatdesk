@@ -111,6 +111,7 @@ def checks(groups: list[str], lib: str | None):
         )
         for name in (
             "check-gaze-focus",
+            "check-x11-private",
             "check-display-worker",
             "check-render-pause",
             "check-tray-polling",

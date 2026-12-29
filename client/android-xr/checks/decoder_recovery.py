@@ -264,6 +264,7 @@ private fun checkWindowStream() {
                     // Nothing has failed, so the stream asks for the next frame. Closing it stops the codec.
                     input.readInt()
                     check(MediaCodec.created.single().shown == 1)
+                    video.close() // Before the host closes: a lost connection would be reported.
                 } else waitFor("$stage to be reported") { messages.isNotEmpty() }
             }
             video.close()

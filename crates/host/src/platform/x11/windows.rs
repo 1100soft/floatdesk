@@ -101,14 +101,16 @@ fn client_geometry_from_presented(
         return (x, y, width, height);
     };
     let [left, right, top, bottom] = [extents[0], extents[1], extents[2], extents[3]];
-    if left + right + top + bottom == 0 {
+    if [left, right, top, bottom] == [0; 4] {
         return (x, y, width, height);
     }
+    // Any client can write these values, so they may be far outside the screen.
+    let offset = |value: u32| i32::try_from(value).unwrap_or(i32::MAX);
     (
-        x.saturating_add(left as i32),
-        y.saturating_add(top as i32),
-        width.saturating_sub(left + right).max(1),
-        height.saturating_sub(top + bottom).max(1),
+        x.saturating_add(offset(left)),
+        y.saturating_add(offset(top)),
+        width.saturating_sub(left.saturating_add(right)).max(1),
+        height.saturating_sub(top.saturating_add(bottom)).max(1),
     )
 }
 
@@ -1616,6 +1618,19 @@ pub fn window_action(value: &serde_json::Value) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unbelievable_frame_extents_do_not_overflow() {
+        // Any client can write this property, so the values are not trustworthy.
+        assert_eq!(
+            client_geometry_from_presented(10, 20, 300, 200, &[u32::MAX, 1, 0, 0]),
+            (i32::MAX, 20, 1, 200)
+        );
+        assert_eq!(
+            client_geometry_from_presented(10, 20, 300, 200, &[2, 3, u32::MAX, u32::MAX]),
+            (12, i32::MAX, 295, 1)
+        );
+    }
 
     #[test]
     fn presented_frame_geometry_round_trips_to_client_moveresize() {

@@ -1,5 +1,8 @@
 //! MIT-SHM capture of one rectangle, gated by XDamage.
 
+mod shared_memory;
+
+use self::shared_memory::SharedMemory;
 use super::X11Link;
 use crate::core::{CaptureBackend, CapturedFrame, MonitorRect};
 use crate::error::{Error, Result};
@@ -94,15 +97,26 @@ impl RenderTarget {
     }
 }
 
+/// Ask for one notice whenever the root window changes after its damage was cleared. Fails if the
+/// server has no DAMAGE extension.
+fn create_damage(link: &X11Link) -> Result<u32> {
+    link.conn.damage_query_version(1, 1)?.reply()?;
+    let damage = link.conn.generate_id()?;
+    link.conn
+        .damage_create(damage, link.root, damage::ReportLevel::NON_EMPTY)?
+        .check()?;
+    Ok(damage)
+}
+
 pub struct X11Capture {
     link: X11Link,
     rect: MonitorRect,
     render: Option<RenderTarget>,
     width: u32,
     height: u32,
+    /// The server's id for `memory`.
     seg: u32,
-    addr: *mut libc::c_void,
-    mapping: usize,
+    memory: SharedMemory,
     stride: u32,
     damage: u32,
     damage_ok: bool,
@@ -112,7 +126,8 @@ pub struct X11Capture {
     window_pixmap: Option<(u32, u32, bool)>,
 }
 
-// The SHM mapping and the X connection are used by one capture thread.
+// SAFETY: the raw mapping in `memory` is only reachable through this value, and one capture
+// thread uses it at a time.
 unsafe impl Send for X11Capture {}
 
 impl X11Capture {
@@ -151,57 +166,24 @@ impl X11Capture {
         });
         let format = link.pixel_format()?;
         let stride = format.stride(width)?;
-        let mapping = stride as usize * height as usize;
-        let mapping = mapping.max(1).div_ceil(4096) * 4096;
 
         let shm_ver = link.conn.shm_query_version()?.reply()?;
         if shm_ver.major_version == 0 && shm_ver.minor_version == 0 {
             return Err(Error::X11("MIT-SHM is not available".into()));
         }
 
-        let shm_id = unsafe { libc::shmget(libc::IPC_PRIVATE, mapping, libc::IPC_CREAT | 0o600) };
-        if shm_id < 0 {
-            return Err(Error::X11(format!(
-                "shmget failed: {}",
-                std::io::Error::last_os_error()
-            )));
-        }
-        let addr = unsafe { libc::shmat(shm_id, std::ptr::null(), 0) };
-        if addr as usize == usize::MAX {
-            unsafe { libc::shmctl(shm_id, libc::IPC_RMID, std::ptr::null_mut()) };
-            return Err(Error::X11(format!(
-                "shmat failed: {}",
-                std::io::Error::last_os_error()
-            )));
-        }
-        // The segment is removed when the last attachment drops, including the X server's.
-        unsafe { libc::shmctl(shm_id, libc::IPC_RMID, std::ptr::null_mut()) };
-
+        let memory = SharedMemory::create(stride as usize * height as usize)?;
         let seg = link.conn.generate_id()?;
-        link.conn.shm_attach(seg, shm_id as u32, false)?;
-        if let Err(err) = link.roundtrip() {
-            unsafe { libc::shmdt(addr) };
-            return Err(err);
-        }
+        link.conn.shm_attach(seg, memory.id(), false)?.check()?;
 
-        let mut damage_ok = true;
-        let damage = link.conn.generate_id()?;
-        if link
-            .conn
-            .damage_query_version(1, 1)?
-            .reply()
-            .map_err(Error::x11)
-            .is_err()
-        {
-            damage_ok = false;
-        }
-        if damage_ok {
-            link.conn
-                .damage_create(damage, link.root, damage::ReportLevel::NON_EMPTY)?;
-            if link.roundtrip().is_err() {
-                damage_ok = false;
+        let damage = match create_damage(&link) {
+            Ok(damage) => damage,
+            Err(error) => {
+                tracing::warn!(%error, "Change notices unavailable; capturing at the full frame rate");
+                0
             }
-        }
+        };
+        let damage_ok = damage != 0;
 
         Ok(Self {
             link,
@@ -210,10 +192,9 @@ impl X11Capture {
             width,
             height,
             seg,
-            addr,
-            mapping,
+            memory,
             stride,
-            damage: if damage_ok { damage } else { 0 },
+            damage,
             damage_ok,
             dirty: true,
             generation: 1,
@@ -411,10 +392,13 @@ impl X11Capture {
             cookie.check()?
         }
         let need = self.stride as usize * self.height as usize;
-        if need > self.mapping || (reply.size != 0 && reply.size as usize > need) {
+        let pixels = self
+            .memory
+            .bytes(need)
+            .filter(|_| reply.size == 0 || reply.size as usize <= need);
+        let Some(pixels) = pixels else {
             return Err(Error::Msg("Atlas SHM reply exceeds allocation".into()));
-        }
-        let pixels = unsafe { std::slice::from_raw_parts(self.addr as *const u8, need) };
+        };
         Ok(CapturedFrame {
             width: self.width,
             height: self.height,
@@ -482,12 +466,11 @@ impl X11Capture {
             )?
             .reply()?;
         let need = self.stride as usize * self.height as usize;
-        if self.mapping < need {
+        let Some(bytes) = self.memory.bytes(need) else {
             return Err(Error::X11(
                 "shared-memory mapping is smaller than the frame".into(),
             ));
-        }
-        let bytes = unsafe { std::slice::from_raw_parts(self.addr as *const u8, need) };
+        };
         if reply.size != 0 && reply.size as usize > need {
             return Err(Error::X11(format!(
                 "server wrote {} bytes into a {} byte mapping",
@@ -619,10 +602,6 @@ impl Drop for X11Capture {
         if self.seg != 0 {
             let _ = self.link.conn.shm_detach(self.seg);
             let _ = self.link.conn.flush();
-        }
-        if !self.addr.is_null() {
-            unsafe { libc::shmdt(self.addr) };
-            self.addr = std::ptr::null_mut();
         }
     }
 }
@@ -1197,5 +1176,51 @@ mod scaled_checks {
                 started.elapsed().as_secs_f64() * 1000.0 / 15.0
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod missing_damage_checks {
+    use super::*;
+
+    fn shared_mappings() -> usize {
+        std::fs::read_to_string("/proc/self/maps")
+            .unwrap()
+            .lines()
+            .filter(|line| line.contains("/SYSV"))
+            .count()
+    }
+
+    #[test]
+    #[ignore = "requires a private Xvfb started with -extension DAMAGE"]
+    fn capture_and_doctor_work_without_damage() {
+        assert_eq!(
+            std::env::var("FLOATDESK_SYNTHETIC_DISPLAY").as_deref(),
+            Ok("1")
+        );
+        let rect = MonitorRect {
+            index: 0,
+            x: 0,
+            y: 0,
+            width: 320,
+            height: 200,
+        };
+        let before = shared_mappings();
+        let opened = X11Capture::open(rect).map(|mut capture| {
+            assert!(!capture.damage_ok, "the server has DAMAGE");
+            // Without notices every due poll delivers a frame.
+            for _ in 0..3 {
+                assert!(capture.poll(Duration::ZERO, false).unwrap().is_some());
+            }
+        });
+        let leaked = shared_mappings() - before;
+        let report = crate::platform::x11::doctor_report().map(|r| (r.lines, r.ok));
+        eprintln!("opened={opened:?} leaked={leaked} report={report:?}");
+        assert_eq!(leaked, 0);
+        opened.unwrap();
+        let (lines, ok) = report.unwrap();
+        assert!(!ok);
+        assert!(lines.iter().any(|l| l.starts_with("XDamage: unavailable")));
+        assert!(lines.iter().any(|l| l.starts_with("Transport:")));
     }
 }

@@ -77,13 +77,6 @@ impl X11Link {
         Ok(self.conn.flush()?)
     }
 
-    /// Wait until the server has processed every request sent so far. Errors of earlier void
-    /// requests are not reported here.
-    pub fn roundtrip(&self) -> Result<()> {
-        self.conn.get_input_focus()?.reply()?;
-        Ok(())
-    }
-
     /// Current size of the root window in pixels, with the physical size the server reported
     /// when the connection opened.
     pub fn geometry(&self) -> Result<FrameBuffer> {

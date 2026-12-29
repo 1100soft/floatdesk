@@ -37,7 +37,8 @@ fn buttons_drag_timeout_and_drop_release() {
     let mut mouse = X11Mouse::open().unwrap();
     mouse.click(120, 160, 1).unwrap();
     mouse.click(120, 160, 2).unwrap();
-    watcher.roundtrip().unwrap();
+    // A reply means that the server has handled everything sent before.
+    watcher.geometry().unwrap();
     let mut edges = Vec::new();
     while let Some(event) = watcher.conn.poll_for_event().unwrap() {
         match event {

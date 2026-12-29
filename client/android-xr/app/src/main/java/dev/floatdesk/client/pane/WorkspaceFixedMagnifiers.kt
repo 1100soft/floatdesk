@@ -19,6 +19,10 @@ import dev.floatdesk.client.workspace.WorkspaceFile
 import dev.floatdesk.client.workspace.workspaceSeat
 import java.util.concurrent.atomic.AtomicReference
 
+/**
+ * The magnifiers placed in the scene. Each shows its pinned window, else the window its open
+ * toolbar acts on, else the selected one. Returns the requested panes by record ID.
+ */
 @Composable
 internal fun WorkspaceFixedMagnifiers(
     session: Session,

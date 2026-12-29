@@ -1,6 +1,7 @@
 package dev.floatdesk.client.toolbar
 
 import dev.floatdesk.client.input.PointerTarget
+import dev.floatdesk.client.pane.PaneKeys
 
 /** Gaze highlights only under system eye-and-hand aiming; hand-only aiming requires hover. */
 internal fun toolbarHoverTarget(
@@ -24,11 +25,11 @@ internal fun toolbarHoverTarget(
                 }
                 ?.key
     val childPaneKey =
-        paneGazeKey?.takeIf { it.startsWith("menu:") }
+        paneGazeKey?.takeIf(PaneKeys::isMenu)
             ?: panelHands.values.firstNotNullOfOrNull {
-                it.spaceKey.takeIf { key -> key.startsWith("menu:") }
+                it.spaceKey.takeIf(PaneKeys::isMenu)
             }
-    val childHover = childPaneKey?.removePrefix("menu:")?.substringBefore(':')?.toLongOrNull()
+    val childHover = childPaneKey?.let(PaneKeys::menuChild)
     val windowHover =
         childHover?.takeIf(isWindow)
             ?: (if (!eyeAiming || paneGazeKey != null) null

@@ -1,8 +1,11 @@
 package dev.floatdesk.client.pane
 
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import dev.floatdesk.client.net.DeskConnection
-import kotlinx.coroutines.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 
 /** Reuse the desktop's compositor, geometry and input. No additional scene surface. */
 @Composable

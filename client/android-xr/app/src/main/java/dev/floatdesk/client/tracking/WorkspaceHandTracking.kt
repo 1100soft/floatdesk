@@ -20,6 +20,11 @@ import dev.floatdesk.client.surface.toArray
 import dev.floatdesk.client.surface.toRuntimePose
 import dev.floatdesk.client.surface.toWorkspacePose
 
+/**
+ * The usable hands of one frame, by side. [fingerTips] and the menus are in the space of the
+ * workspace root, the rest in tracking space. [rawTracking] counts the tracked hands and [tracking]
+ * those whose shape could be read.
+ */
 internal data class WorkspaceHandFrame(
     val quality: HandTrackingDecision,
     val palmCandidates: MutableMap<String, PalmPanelState>,
@@ -138,14 +143,20 @@ internal class WorkspaceHandTracking(private val current: Session) {
                     if (thresholds.indexClosed(side, distance(thumb, index)))
                         handTracking.pinched.add(side)
                     handTracking.points[side] =
-                        deskPose(current, root, Pose((thumb + index) * 0.5f)).translation.toArray()
-                    fingerTips[side] = deskPose(current, root, Pose(index)).translation.toArray()
+                        frameConversion { deskPose(current, root, Pose((thumb + index) * 0.5f)) }
+                            .translation
+                            .toArray()
+                    fingerTips[side] =
+                        frameConversion { deskPose(current, root, Pose(index)) }
+                            .translation
+                            .toArray()
                 }
                 palmControls(state, perceived, side, diagnostics, panelHand == side, joints)?.let {
                     palmCandidates[side] =
                         it.copy(
                             pose =
-                                deskPose(current, root, it.pose.toRuntimePose()).toWorkspacePose(),
+                                frameConversion { deskPose(current, root, it.pose.toRuntimePose()) }
+                                    .toWorkspacePose(),
                             unitsPerMeter = handTracking.unitsPerMeter,
                         )
                 }

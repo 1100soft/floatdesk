@@ -1,6 +1,11 @@
 package dev.floatdesk.client.geometry
 
-/** Retain asynchronous consumers' inputs with explicit entry and memory budgets. */
+/**
+ * Keeps the newest values alive for native code that still reads them after a call has returned.
+ *
+ * At most [maxEntries] values and [maxBytes] bytes are kept, with [weight] giving a value's size in
+ * bytes. The oldest go first. Not safe for use from several threads.
+ */
 internal class BoundedHistory<T : Any>(
     private val maxEntries: Int,
     private val maxBytes: Long,

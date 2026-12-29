@@ -43,13 +43,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.floatdesk.client.net.WorkspaceInfo
 import dev.floatdesk.client.workspace.WorkspaceFile
-import kotlin.math.floor
-import kotlin.math.roundToInt
 
+/** Height of the row below the menu with the label, cancel and save buttons. */
 internal const val PalmEditorControlsHeightM = .06f
 
+/** A palm page being edited. The [panel] stays where it was opened. */
 internal data class PalmEditSession(val panel: PalmPanelState, val draft: PalmCustomLayout)
 
+/**
+ * A palm page in its custom arrangement. While [editing], buttons and labels are dragged on the
+ * grid and do not act, and tapping a label edits its text.
+ *
+ * [saved] is the draft or the saved layout, or null for the default. [bodyFraction] is the part of
+ * the panel height that the page takes. The rest is for the editor's buttons. [onFinish] receives
+ * null after Cancel.
+ */
 @Composable
 internal fun EditablePalmControls(
     page: PalmPage,
@@ -93,20 +101,6 @@ internal fun EditablePalmControls(
             if (editing)
                 plane =
                     plane.pointerInput(page) {
-                        fun cell(x: Float, y: Float, button: Boolean): PalmGridPoint {
-                            val min = if (button) 1 else 0
-                            return PalmGridPoint(
-                                (x / PalmGridM)
-                                    .roundToInt()
-                                    .coerceIn(
-                                        min,
-                                        floor(PalmMenuLayout.widthM / PalmGridM).toInt() - 1,
-                                    ),
-                                (y / PalmGridM)
-                                    .roundToInt()
-                                    .coerceIn(min, floor(heightM / PalmGridM).toInt() - 1),
-                            )
-                        }
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             val u = down.position.x / size.width
@@ -139,46 +133,9 @@ internal fun EditablePalmControls(
                                         if (dragged != null) {
                                             val dx = delta.x / size.width * PalmMenuLayout.widthM
                                             val dy = delta.y / size.height * heightM
-                                            when (item) {
-                                                is PalmDragItem.Button ->
-                                                    if (button != null)
-                                                        changeDraft.value(
-                                                            latest.move(
-                                                                page,
-                                                                item.action,
-                                                                cell(
-                                                                    (button.x + button.w / 2) *
-                                                                        PalmMenuLayout.widthM + dx,
-                                                                    (button.y + button.h / 2) *
-                                                                        heightM + dy,
-                                                                    true,
-                                                                ),
-                                                            )
-                                                        )
-                                                is PalmDragItem.Label -> {
-                                                    val destination =
-                                                        cell(
-                                                            item.point.x + dx,
-                                                            item.point.y + dy,
-                                                            false,
-                                                        )
-                                                    val text =
-                                                        latest.labels
-                                                            .firstOrNull { it.point == item.point }
-                                                            ?.text
-                                                    if (
-                                                        text != null &&
-                                                            latest.labels.none {
-                                                                it.point == destination
-                                                            }
-                                                    )
-                                                        changeDraft.value(
-                                                            latest
-                                                                .label(item.point, "")
-                                                                .label(destination, text)
-                                                        )
-                                                }
-                                            }
+                                            latest
+                                                .dropped(page, item, button, dx, dy)
+                                                ?.let(changeDraft.value)
                                         } else if (item is PalmDragItem.Label) editLabel(item.point)
                                         break
                                     }
@@ -196,12 +153,12 @@ internal fun EditablePalmControls(
                     Canvas(Modifier.fillMaxSize()) {
                         val dx = size.width * PalmGridM / PalmMenuLayout.widthM
                         val dy = size.height * PalmGridM / heightM
-                        for (i in 1..floor(PalmMenuLayout.widthM / PalmGridM).toInt()) drawLine(
+                        for (i in 1..PalmCustomLayout.columns) drawLine(
                             Color(0xFF43627C),
                             Offset(i * dx, 0f),
                             Offset(i * dx, size.height),
                         )
-                        for (i in 1..floor(heightM / PalmGridM).toInt()) drawLine(
+                        for (i in 1..PalmCustomLayout.rows(page)) drawLine(
                             Color(0xFF43627C),
                             Offset(0f, i * dy),
                             Offset(size.width, i * dy),
@@ -306,24 +263,7 @@ internal fun EditablePalmControls(
                     Row {
                         TextButton(
                             onClick = {
-                                val columns =
-                                    1 until floor(PalmMenuLayout.widthM / PalmGridM).toInt()
-                                val rows = 1 until floor(heightM / PalmGridM).toInt()
-                                val point =
-                                    rows
-                                        .asSequence()
-                                        .flatMap { row ->
-                                            columns.asSequence().map { PalmGridPoint(it, row) }
-                                        }
-                                        .firstOrNull { cell ->
-                                            chosen.labels.none { it.point == cell } &&
-                                                chosen.buttons(page).none {
-                                                    cell.x / PalmMenuLayout.widthM in
-                                                        it.x..it.x + it.w &&
-                                                        cell.y / heightM in it.y..it.y + it.h
-                                                }
-                                        }
-                                point?.let(::editLabel)
+                                chosen.freePoint(page)?.let(::editLabel)
                             }
                         ) {
                             Text("Add label")

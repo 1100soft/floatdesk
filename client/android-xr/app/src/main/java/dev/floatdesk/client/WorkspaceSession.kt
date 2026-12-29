@@ -25,6 +25,7 @@ import dev.floatdesk.client.surface.liveOrNull
 import java.util.function.Consumer
 import kotlinx.coroutines.delay
 
+/** Whether the XR session runs, and whether the app may show panels and 3D content. */
 internal data class WorkspaceSessionState(val resumed: Boolean, val spatialUiAvailable: Boolean)
 
 /** Observe the XR session independently of activity and device wake state. */

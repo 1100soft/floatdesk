@@ -8,6 +8,7 @@ import dev.floatdesk.client.input.windowWorkArea
 import dev.floatdesk.client.net.DesktopWindow
 import dev.floatdesk.client.net.WorkspaceInfo
 
+/** The part of the desktop to focus on for [source], as fractions of the desktop. */
 internal fun toolbarFocusTarget(source: DesktopWindow?, info: WorkspaceInfo?): FocusTarget? {
     source ?: return null
     val bounds = info?.bounds() ?: return null
@@ -21,6 +22,10 @@ internal fun toolbarFocusTarget(source: DesktopWindow?, info: WorkspaceInfo?): F
     return FocusTarget(rect, "", source.id)
 }
 
+/**
+ * The move that puts [window] into the cells of [range] on the work area of its screen, or of the
+ * primary one if it is on none.
+ */
 internal fun toolbarSnapMove(
     window: Long?,
     source: DesktopWindow?,

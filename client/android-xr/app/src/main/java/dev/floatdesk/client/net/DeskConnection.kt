@@ -10,12 +10,9 @@ import android.view.Surface
 import androidx.compose.runtime.mutableStateOf
 import dev.floatdesk.client.cursor.CursorLocation
 import dev.floatdesk.client.cursor.CursorTopology
-import dev.floatdesk.client.cursor.coarsened
 import dev.floatdesk.client.cursor.debugSegments
 import dev.floatdesk.client.cursor.wires
-import dev.floatdesk.client.geometry.FocusRect
 import dev.floatdesk.client.geometry.ViewProjection
-import dev.floatdesk.client.input.FocusResult
 import dev.floatdesk.client.input.FocusTarget
 import dev.floatdesk.client.input.WindowMove
 import dev.floatdesk.client.media.MonitorDecoder
@@ -23,10 +20,8 @@ import dev.floatdesk.client.media.ScreenPresentation
 import dev.floatdesk.client.media.VideoAim
 import dev.floatdesk.client.media.VideoCompositor
 import dev.floatdesk.client.surface.NativeJournal
-import dev.floatdesk.client.surface.NativeMeshBudget
-import dev.floatdesk.client.surface.NativeSurfaceSubmission
+import dev.floatdesk.client.surface.NativeSubmissionGate
 import dev.floatdesk.client.surface.NativeTag
-import dev.floatdesk.client.surface.VideoSurfaceTransactions
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetSocketAddress
@@ -36,6 +31,17 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
+/**
+ * The connection to the host and everything the rest of the app reads from it or asks of it.
+ *
+ * Three threads change it. Main calls the public functions and owns all Compose states.
+ * "floatdesk-control" runs the control loop, which ends with its epoch ([ControlLoopOwnership]).
+ * "floatdesk-input" sends packets. The decoders, their surfaces and the presentation are guarded by
+ * this object's monitor. A second epoch, `inputEpoch`, advances whenever the host may have
+ * forgotten this client, and voids open requests and input of the time before.
+ *
+ * [dumpFile] receives the raw luma of decoded frames in place of a display, for tests.
+ */
 internal class DeskConnection(private val dumpFile: java.io.File? = null) {
     val status = mutableStateOf("Looking for your computer…")
     val problem = mutableStateOf<String?>(null)
@@ -94,18 +100,7 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
         if (encodingChanged) sendEncoderSettings()
     }
 
-    private fun sendEncoderSettings() {
-        send(
-            Protocol.workspace(
-                org.json
-                    .JSONObject()
-                    .put("type", "encoderSettings")
-                    .put("quality", videoQuality)
-                    .put("bitrateMbps", videoMbps)
-                    .toString()
-            )
-        )
-    }
+    private fun sendEncoderSettings() = send(HostCommands.encoderSettings(videoQuality, videoMbps))
 
     private fun publishResources() {
         val state = detailDiagnostics.get()
@@ -139,11 +134,6 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
         decoders[0]?.detailDebug(state)
     }
 
-    val focusResult = mutableStateOf<FocusResult?>(null)
-    val focusBusy = mutableStateOf(false)
-    private val focusPending = AtomicInteger()
-    private val gazeFocusPending = AtomicInteger()
-    val gazeFocusError = mutableStateOf("")
     private val screenPresentation = AtomicReference(ScreenPresentation())
     private var screenSpacing = 0f
     val reloading = mutableStateOf(false)
@@ -156,14 +146,12 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
     @Volatile private var lastAcceptedHello = 0L
     private val activeSurfaces = ConcurrentHashMap<Int, Surface>()
     private val main = Handler(Looper.getMainLooper())
-    private var assembler = CursorAssembler()
+    private val cursorImages = HostCursorImages(main, cursors)
     private val inputEpoch = AtomicInteger()
     @Volatile private var renderingActive = true
     @Volatile private var desktopVisible = true
     private val decoders = ConcurrentHashMap<Int, MonitorDecoder>()
     private val viewProjections = HashMap<Int, ViewProjection?>()
-    private val pendingCursors = ConcurrentHashMap<Int, CursorView>()
-    private val cursorSeq = AtomicInteger()
     @Volatile private var outgoing: Handler? = null
     private val pointerDispatch =
         PointerDispatch(
@@ -176,12 +164,23 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
             remote = { pendingRemote },
         )
     private var outgoingThread: HandlerThread? = null
-    private val cursorFlushPosted = AtomicBoolean(false)
+    private val focusRequests =
+        FocusRequests(main, { outgoing }, ::send, monitorSequence::incrementAndGet)
+    val focusResult
+        get() = focusRequests.result
+
+    val focusBusy
+        get() = focusRequests.busy
+
+    val gazeFocusError
+        get() = focusRequests.gazeError
+
     private var lastGapAsk = 0L
     @Volatile private var control: DatagramSocket? = null
     private var beacon: DatagramSocket? = null
     private var videos: List<DatagramSocket> = emptyList()
     private var thread: Thread? = null
+    private val controlOwner = ControlLoopOwnership()
     private var multicastLock: WifiManager.MulticastLock? = null
     @Volatile private var running = false
     @Volatile private var pendingRemote: InetSocketAddress? = null
@@ -197,11 +196,9 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
         lastHostReplyAt = 0L
         lastBeaconAt = 0L
         lastProblem = null
-        val opened = ArrayList<DatagramSocket>()
+        var opened = emptyList<DatagramSocket>()
         try {
-            for (port in 48000 until 48006) {
-                opened += DatagramSocket(port).apply { receiveBufferSize = 8 * 1024 * 1024 }
-            }
+            opened = VideoSockets.openAll()
             control = DatagramSocket().apply { broadcast = true }
             beacon =
                 DatagramSocket(47001).apply {
@@ -248,36 +245,33 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
                 outgoing = Handler(it.looper)
             }
         status.value = "Looking for your computer…"
-        thread = Thread({ controlLoop() }, "floatdesk-control").also { it.start() }
+        val epoch = controlOwner.claim()
+        thread = Thread({ controlLoop(epoch) }, "floatdesk-control").also { it.start() }
     }
 
     private fun logSoakSample(sample: LocalSoakSample, rates: SoakFrameRates) {
         val native = NativeJournal.videoCounts()
         val frames = rates.sample(sample.at, decoders[0]?.windowRenderer()?.frameCounters())
-        val host = hostSoak?.takeIf { sample.at - it.at in 0..5_000L }
-        val missing = org.json.JSONObject.NULL
+        val host = hostSoak?.takeIf { sample.at - it.at in 0..HostSampleMaxAgeMs }
         val json =
-            org.json
-                .JSONObject()
-                .put("pid", android.os.Process.myPid())
-                .put("elapsedMs", sample.at)
-                .put("live", native.live)
-                .put("retired", native.retired)
-                .put("released", native.released)
-                .put("xrCpuPct", sample.cpuPct)
-                .put("xrPssMiB", sample.pssMiB ?: missing)
-                .put("thermal", sample.thermal)
-                .put("rendering", renderingActive)
-                .put("thermalPaused", heatPaused)
-                .put("imageFps", frames?.imageFps ?: missing)
-                .put("redrawFps", frames?.redrawFps ?: missing)
-                .put("hostCpuPct", host?.cpuPct ?: missing)
-                .put("hostRssMiB", host?.rssMiB ?: missing)
-                .put("hostFps", host?.fps ?: missing)
+            soakSampleJson(
+                android.os.Process.myPid(),
+                sample,
+                native,
+                renderingActive,
+                heatPaused,
+                frames,
+                host,
+            )
         Log.i("Floatdesk", "soak_sample $json")
     }
 
+    /**
+     * End the connection and free its sockets and decoders. A hello that is being handled is
+     * finished first, so nothing can open them again afterwards, and [start] may follow at once.
+     */
     fun disconnect() {
+        controlOwner.revoke()
         publishCursorMap(CursorTopology())
         invalidateHostState()
         localResources?.close()
@@ -297,8 +291,7 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
         currentMonitors = emptyList()
         screenPresentation.set(ScreenPresentation())
         monitorPending.set(0)
-        focusPending.set(0)
-        gazeFocusPending.set(0)
+        focusRequests.clear()
         videoPending.set(false)
         decoderGeneration.incrementAndGet()
         videos.forEach { runCatching { it.close() } }
@@ -317,8 +310,8 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
             cursors.value = emptyMap()
             displayBusy.value = false
             workspaceInfo.value = null
-            focusBusy.value = false
-            focusResult.value = null
+            focusRequests.busy.value = false
+            focusRequests.result.value = null
             reloading.value = false
             status.value = "Disconnected"
             problem.value = null
@@ -335,17 +328,8 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
         decoders.values.forEach { it.setRenderingActive(isVideoActive() && visible) }
     }
 
-    private fun sendRenderingState() {
-        send(
-            Protocol.workspace(
-                org.json
-                    .JSONObject()
-                    .put("type", "renderState")
-                    .put("active", isVideoActive() && desktopVisible)
-                    .toString()
-            )
-        )
-    }
+    private fun sendRenderingState() =
+        send(HostCommands.renderState(isVideoActive() && desktopVisible))
 
     @Synchronized
     fun setRenderingActive(active: Boolean) {
@@ -430,7 +414,7 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
     fun requestRemoveDisplay(name: String) {
         if (lastAcceptedHello == 0L || outgoing == null) return
         val id = displayRequests.begin() ?: return
-        submitDisplayRequest(id, namedMonitorCommand(id, 2, name, 0, 0), false)
+        submitDisplayRequest(id, HostCommands.display(id, 2, name, 0, 0), false)
     }
 
     fun requestArrangement(positions: List<Pair<Int, Int>>) {
@@ -438,28 +422,7 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
         val info = workspaceInfo.value ?: return
         if (positions.size != info.screens.size || outgoing == null) return
         val id = displayRequests.begin() ?: return
-        val rows = org.json.JSONArray()
-        info.screens.forEachIndexed { i, s ->
-            rows.put(
-                org.json
-                    .JSONObject()
-                    .put("name", s.name)
-                    .put("x", positions[i].first)
-                    .put("y", positions[i].second)
-                    .put("width", s.width)
-                    .put("height", s.height)
-            )
-        }
-        val packet =
-            Protocol.workspace(
-                org.json
-                    .JSONObject()
-                    .put("type", "command")
-                    .put("action", 5)
-                    .put("requestId", id)
-                    .put("positions", rows)
-                    .toString()
-            )
+        val packet = HostCommands.arrangement(id, info.screens, positions)
         submitDisplayRequest(id, packet, false)
     }
 
@@ -497,207 +460,54 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
 
     fun hasWindowDetail() = decoders[0]?.windowRenderer()?.hasWindowDetail() == true
 
-    @Volatile private var lastTypingAt = 0L
-    private var lastTypingPoll = 0L
-    @Volatile private var lastTypingKey: String? = null
-    @Volatile var typingWindow: Long? = null
-    var typingQuietMs = 1000L
+    private val typing = TypingActivity(::send)
+    val typingWindow
+        get() = typing.window
+
+    var typingQuietMs by typing::quietMs
 
     fun typingLocked(now: Long = android.os.SystemClock.uptimeMillis()): Boolean =
-        lastTypingAt > 0 && now - lastTypingAt < typingQuietMs
+        typing.locked(now)
 
-    fun typingLabel(now: Long): String? = lastTypingKey?.takeIf {
-        lastTypingAt > 0 && now - lastTypingAt < 1200
-    }
+    fun typingLabel(now: Long): String? = typing.label(now)
 
-    fun pollTyping(now: Long) {
-        if (now - lastTypingPoll >= 150) {
-            lastTypingPoll = now
-            send(Protocol.workspace(org.json.JSONObject().put("type", "typingState").toString()))
-        }
-    }
+    fun pollTyping(now: Long) = typing.poll(now)
 
-    fun cancelGazeFocus() {
-        gazeFocusPending.set(0)
-    }
+    fun cancelGazeFocus() = focusRequests.cancelGaze()
 
     fun requestGazeFocus(window: Long) {
         if (lastAcceptedHello == 0L) return
-        val handler = outgoing ?: return
-        val id = monitorSequence.incrementAndGet()
-        gazeFocusPending.set(id)
-        gazeFocusError.value = ""
-        val packet =
-            Protocol.workspace(
-                org.json
-                    .JSONObject()
-                    .put("type", "gazeFocus")
-                    .put("quietMs", typingQuietMs)
-                    .put("requestId", id)
-                    .put("windowId", window)
-                    .toString()
-            )
-        for (delay in listOf(0L, 300L, 900L)) handler.postDelayed(
-            { if (gazeFocusPending.get() == id) send(packet) },
-            delay,
-        )
-        main.postDelayed(
-            {
-                if (gazeFocusPending.compareAndSet(id, 0))
-                    gazeFocusError.value = "Gaze focus request timed out"
-            },
-            2000,
-        )
+        focusRequests.requestGaze(window, typingQuietMs)
     }
 
     @Volatile var cursorLocation: CursorLocation? = null
     @Volatile var layoutMapDebug = floatArrayOf()
-    @Volatile var cursorTopology = CursorTopology()
-    private val cursorMapSequence = java.util.concurrent.atomic.AtomicLong()
-    @Volatile var cursorMapDebug = floatArrayOf()
-    @Volatile var cursorWires = emptyMap<String, FloatArray>()
-    private var lastCursorMap: CursorTopology? = null
-    private var lastCursorMapJson = ""
-    private var lastCursorMapSummary = ""
-    private var cursorMapSentAt = 0L
-    private var cursorMapSentEpoch = -1
-
-    fun publishCursorMap(map: CursorTopology) {
-        val now = android.os.SystemClock.uptimeMillis()
-        if (lastCursorMap == map) {
-            if (cursorMapSentEpoch != inputEpoch.get() || now - cursorMapSentAt >= 400) {
-                cursorMapSentEpoch = inputEpoch.get()
-                cursorMapSentAt = now
-                sendCursorMap(lastCursorMapJson)
-            }
-            return
-        }
-        var actual = map
-        var json = actual.toCursorMapJson()
-        var coarsened = false
-        while (json.toByteArray(Charsets.UTF_8).size > 60000) {
-            val next = actual.coarsened()
-            actual = if (next.patches.size < actual.patches.size) next else CursorTopology()
-            coarsened = true
-            json = actual.toCursorMapJson()
-        }
-        val summary =
-            actual.patches.joinToString(";") { patch ->
-                "${patch.key}:${if(patch.front)1 else 0}:${patch.source.left.toInt()},${patch.source.top.toInt()},${patch.source.right.toInt()},${patch.source.bottom.toInt()}"
-            } + "|scale=${actual.scale.first},${actual.scale.second}|coarsened=$coarsened"
-        if (summary != lastCursorMapSummary) {
-            Log.i(
-                "FloatdeskCursor",
-                "map topology epoch=${inputEpoch.get()} active=$renderingActive visible=$desktopVisible patches=${actual.patches.size} rows=$summary",
-            )
-            lastCursorMapSummary = summary
-        }
-        if (actual.patches.isEmpty()) cursorLocation = null
-        cursorTopology = actual
-        cursorMapDebug = actual.debugSegments()
-        val bounds = workspaceInfo.value?.bounds()
-        cursorWires =
-            actual
-                .wires()
-                .groupBy { it.back }
-                .mapValues { (key, rows) ->
-                    val pieces = actual.patches.filter { it.key == key }
-                    val l = pieces.minOf { it.source.left }
-                    val r = pieces.maxOf { it.source.right }
-                    val t = pieces.minOf { it.source.top }
-                    val b = pieces.maxOf { it.source.bottom }
-                    fun point(p: Pair<Float, Float>): Pair<Float, Float> {
-                        if (key == "desktop" && bounds != null)
-                            return presentation()
-                                .extendedDisplayPoint(
-                                    (p.first - bounds[0]) / bounds[2],
-                                    (p.second - bounds[1]) / bounds[3],
-                                ) ?: (0f to 0f)
-                        return (p.first - l) / (r - l) to (p.second - t) / (b - t)
-                    }
-                    rows
-                        .flatMap {
-                            val a = point(it.a)
-                            val b = point(it.b)
-                            listOf(a.first, a.second, b.first, b.second)
-                        }
-                        .toFloatArray()
-                }
-        lastCursorMap = map
-        lastCursorMapJson = json
-        cursorMapSentAt = now
-        cursorMapSentEpoch = inputEpoch.get()
-        sendCursorMap(json)
-    }
-
-    private fun sendCursorMap(json: String) =
-        send(
-            Protocol.workspace(
-                org.json
-                    .JSONObject(json)
-                    .put("sequence", cursorMapSequence.incrementAndGet())
-                    .toString()
-            )
+    private val cursorMap =
+        CursorMapPublisher(
+            inputEpoch,
+            ::send,
+            { workspaceInfo.value?.bounds() },
+            ::presentation,
+            { "active=$renderingActive visible=$desktopVisible" },
+            { cursorLocation = null },
         )
+    val cursorMapDebug
+        get() = cursorMap.debugSegments
 
-    private val windowRequests = java.util.concurrent.ConcurrentHashMap<Int, ByteArray>()
+    val cursorWires
+        get() = cursorMap.wires
+
+    fun publishCursorMap(map: CursorTopology) = cursorMap.publish(map)
+
+    private val windowRequests = WindowActionRequests(main, { outgoing }, ::send)
 
     fun windowAction(window: Long, action: String, move: WindowMove? = null) {
         if (lastAcceptedHello == 0L) return
-        val json =
-            org.json
-                .JSONObject()
-                .put("type", "windowAction")
-                .put("requestId", monitorSequence.incrementAndGet())
-                .put("windowId", window)
-                .put("action", action)
-        move?.let {
-            json.put("x", it.x).put("y", it.y)
-            it.width?.let { w -> json.put("width", w) }
-            it.height?.let { h -> json.put("height", h) }
-        }
-        val id = json.getInt("requestId")
-        val packet = Protocol.workspace(json.toString())
-        send(packet)
-        run {
-            // Moves are release-only transactions now, so they need the same ACK/retry as other
-            // actions.
-            windowRequests[id] = packet
-            for (delay in listOf(300L, 900L)) outgoing?.postDelayed(
-                { if (windowRequests[id] === packet) send(packet) },
-                delay,
-            )
-            main.postDelayed({ windowRequests.remove(id) }, 2000)
-        }
+        windowRequests.submit(monitorSequence.incrementAndGet(), window, action, move)
     }
 
-    fun requestFocus(target: FocusTarget): Boolean {
-        if (lastAcceptedHello == 0L) return false
-        val handler = outgoing ?: return false
-        if (!focusPending.compareAndSet(0, -1)) return false
-        val id = monitorSequence.incrementAndGet()
-        focusPending.set(id)
-        focusBusy.value = true
-        val json = org.json.JSONObject().put("type", "focus").put("requestId", id)
-        if (target.windowId != null) json.put("windowId", target.windowId)
-        else json.put("screen", target.screen)
-        json.put("contactU", target.contactU).put("contactV", target.contactV)
-        val packet = Protocol.workspace(json.toString())
-        for (delay in listOf(0L, 300L, 900L, 1800L)) handler.postDelayed(
-            { if (focusPending.get() == id) send(packet) },
-            delay,
-        )
-        main.postDelayed(
-            {
-                if (focusPending.compareAndSet(id, 0)) {
-                    focusBusy.value = false
-                    focusResult.value = FocusResult(id, false, null, "Focus request timed out")
-                }
-            },
-            3500,
-        )
-        return true
-    }
+    fun requestFocus(target: FocusTarget): Boolean =
+        lastAcceptedHello != 0L && focusRequests.request(target)
 
     private fun monitorCommand(
         id: Int,
@@ -709,21 +519,8 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
         val info =
             workspaceInfo.value ?: return Protocol.monitorCommand(id, action, index, width, height)
         val name = info.screens.getOrNull(index)?.name ?: ""
-        return namedMonitorCommand(id, action, name, width, height)
+        return HostCommands.display(id, action, name, width, height)
     }
-
-    private fun namedMonitorCommand(id: Int, action: Int, name: String, width: Int, height: Int) =
-        Protocol.workspace(
-            org.json
-                .JSONObject()
-                .put("type", "command")
-                .put("requestId", id)
-                .put("action", action)
-                .put("name", name)
-                .put("width", width)
-                .put("height", height)
-                .toString()
-        )
 
     @Synchronized
     fun attachSurface(index: Int, surface: Surface) {
@@ -777,102 +574,26 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
         decoders[index]?.projection(value)
     }
 
-    internal val videoSurfaceTransactions = VideoSurfaceTransactions()
-    private val retireVideoSurfaces =
-        object : Runnable {
-            override fun run() {
-                if (videoSurfaceTransactions.pumpRetirements(android.os.SystemClock.uptimeMillis()))
-                    main.postDelayed(this, 32)
-            }
-        }
+    private val nativeGate =
+        NativeSubmissionGate(main, { thermalPaused.value }, { limitOptionalRendering })
+    internal val videoSurfaceTransactions
+        get() = nativeGate.transactions
 
-    internal fun queueVideoRetirement(tag: NativeTag, retire: () -> Unit) {
-        NativeJournal.record(tag, "queued", "operation=retire")
-        videoSurfaceTransactions.enqueueRetirement { ticket ->
-            NativeJournal.record(
-                tag,
-                "started",
-                "ticket=$ticket operation=retire",
-            )
-            try {
-                retire()
-            } catch (failure: Exception) {
-                Log.w("Floatdesk", "Video surface retirement failed", failure)
-            } finally {
-                NativeJournal.record(
-                    tag,
-                    "settled",
-                    "ticket=$ticket reason=retired settle_ms=${VideoSurfaceTransactions.SettleMs}",
-                )
-            }
-        }
-        if (!main.hasCallbacks(retireVideoSurfaces)) main.post(retireVideoSurfaces)
-    }
+    internal fun queueVideoRetirement(tag: NativeTag, retire: () -> Unit) =
+        nativeGate.queueRetirement(tag, retire)
 
-    private val nativeMeshBudget = NativeMeshBudget()
-    private val nativeSurfaceSubmission =
-        NativeSurfaceSubmission(
-            videoSurfaceTransactions,
-            { submit -> tryNativeMeshUpdate(submit) },
-            { android.os.SystemClock.uptimeMillis() },
-        )
-    private var nextOversizedMeshLog = 0L
+    fun deferNativeMeshUpdates() = nativeGate.deferMeshUpdates()
 
-    /** Let an arriving child become visible before replacing a desktop cutout mesh. */
-    fun deferNativeMeshUpdates() {
-        nativeMeshBudget.deferUntil(
-            android.os.SystemClock.uptimeMillis() + VideoSurfaceTransactions.SettleMs
-        )
-    }
+    fun tryNativeMeshUpdate(submit: () -> Boolean): Boolean = nativeGate.tryMeshUpdate(0L, submit)
 
-    fun tryNativeMeshUpdate(submit: () -> Boolean): Boolean = tryNativeMeshUpdate(0L, submit)
+    fun tryNativeMeshUpdate(uploadBytes: Long, submit: () -> Boolean): Boolean =
+        nativeGate.tryMeshUpdate(uploadBytes, submit)
 
-    /**
-     * Mesh replacements share one SceneCore command queue, even across different video decoders.
-     */
-    fun tryNativeMeshUpdate(uploadBytes: Long, submit: () -> Boolean): Boolean {
-        val now = android.os.SystemClock.uptimeMillis()
-        if (thermalPaused.value) return false
-        if (!NativeMeshBudget.accepts(uploadBytes) && now >= nextOversizedMeshLog) {
-            nextOversizedMeshLog = now + 1000L
-            Log.w(
-                "Floatdesk",
-                "Native mesh upload deferred bytes=$uploadBytes limit=${NativeMeshBudget.MaxUploadBytes}",
-            )
-        }
-        return nativeMeshBudget.trySubmit(
-            now,
-            if (limitOptionalRendering) 64L else 32L,
-            uploadBytes,
-            submit,
-        )
-    }
+    fun tryAuxiliarySurfaceUpdate(tag: NativeTag, target: String, submit: () -> Unit): Boolean =
+        nativeGate.tryAuxiliarySurface(tag, target, submit)
 
-    /**
-     * Serialize non-video surfaces with the shared native mesh gate and surface settle interval.
-     */
-    fun tryAuxiliarySurfaceUpdate(
-        tag: NativeTag,
-        target: String,
-        submit: () -> Unit,
-    ): Boolean = !thermalPaused.value && nativeSurfaceSubmission.trySubmit(tag, target, submit)
-
-    /**
-     * Pace guide-model allocations through the same gate as surfaces without extending their
-     * current 80 ms cadence.
-     */
-    fun tryAuxiliaryModelUpdate(
-        tag: NativeTag,
-        target: String,
-        submit: () -> Unit,
-    ): Boolean =
-        !thermalPaused.value &&
-            nativeSurfaceSubmission.trySubmit(
-                tag,
-                target,
-                submit,
-                VideoSurfaceTransactions.ModelAllocationIntervalMs,
-            )
+    fun tryAuxiliaryModelUpdate(tag: NativeTag, target: String, submit: () -> Unit): Boolean =
+        nativeGate.tryAuxiliaryModel(tag, target, submit)
 
     fun desktopPresentation(index: Int, surface: Surface): ScreenPresentation? =
         decoders[index]?.windowRenderer()?.presentedMapping(surface)
@@ -880,10 +601,7 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
     fun desktopPresented(index: Int, surface: Surface): Boolean =
         desktopPresentation(index, surface) != null
 
-    fun tryCornerMeshUpdate(submit: () -> Boolean): Boolean {
-        if (!videoSurfaceTransactions.isIdle(android.os.SystemClock.uptimeMillis())) return false
-        return tryNativeMeshUpdate(submit)
-    }
+    fun tryCornerMeshUpdate(submit: () -> Boolean): Boolean = nativeGate.tryIdleMeshUpdate(submit)
 
     fun tryDesktopShapeUpdate(index: Int, uploadBytes: Long, update: () -> Unit): Boolean {
         val compositor = decoders[index]?.windowRenderer()
@@ -917,41 +635,120 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
         windowRequests.clear()
         pointerDispatch.clearPending()
         cursorLocation = null
-        pendingCursors.clear()
-        assembler = CursorAssembler()
-        lastTypingAt = 0L
-        typingWindow = null
-        lastTypingKey = null
+        cursorImages.clear()
+        typing.clear()
         monitorPending.set(0)
-        focusPending.set(0)
-        gazeFocusPending.set(0)
+        focusRequests.clear()
         val epoch = inputEpoch.get()
         main.post {
             if (inputEpoch.get() != epoch) return@post
             pointerDispatch.resetEdges()
             cursors.value = emptyMap()
             displayBusy.value = false
-            focusBusy.value = false
-            focusResult.value = null
+            focusRequests.busy.value = false
+            focusRequests.result.value = null
         }
     }
 
-    private fun controlLoop() {
-        var socket = control ?: return
-        socket.soTimeout = 200
-        val buffer = ByteArray(65535)
-        val incoming = DatagramPacket(buffer, buffer.size)
-        val broadcast = InetSocketAddress("255.255.255.255", 47000)
-        var lastHello = 0L
-        var lastReplyAt = android.os.SystemClock.elapsedRealtime()
-        val replyTimeoutMs = 10_000L
-        fun reopenControl(reason: String): Boolean {
-            if (!running) return false
+    /** Runs on "floatdesk-control" until the ownership of [epoch] ends. */
+    private fun controlLoop(epoch: Int) = control?.let { ControlLoop(epoch, it).run() }
+
+    /**
+     * Finds the host, says hello every second and handles the replies. Only packets from the
+     * selected host count. All of its state is used on its own thread.
+     */
+    private inner class ControlLoop(private val epoch: Int, private var socket: DatagramSocket) {
+        private val buffer = ByteArray(65535)
+        private val incoming = DatagramPacket(buffer, buffer.size)
+        private var lastHello = 0L
+        private var lastReplyAt = android.os.SystemClock.elapsedRealtime()
+
+        fun run() {
+            socket.soTimeout = ReceiveTimeoutMs
+            while (controlOwner.owns(epoch)) {
+                try {
+                    if (!(controlOwner.step(epoch, ::maintain) ?: break))
+                        Thread.sleep(ReopenRetryMs)
+                    incoming.setLength(buffer.size)
+                    socket.receive(incoming)
+                    val decoded = Protocol.decode(buffer.copyOf(incoming.length)) ?: continue
+                    controlOwner.step(epoch) { handle(decoded) } ?: break
+                } catch (_: SocketTimeoutException) {} catch (error: java.net.SocketException) {
+                    if (!controlOwner.owns(epoch)) break
+                    Log.w("Floatdesk", "Control socket failed", error)
+                    events.append("control socket failed: $error")
+                    if (controlOwner.step(epoch) { reopen("socket failure") } == false)
+                        Thread.sleep(ReopenRetryMs)
+                } catch (error: Exception) {
+                    // A malformed/unexpected reply must not permanently stop heartbeats and
+                    // telemetry.
+                    if (!controlOwner.owns(epoch)) break
+                    Log.w("Floatdesk", "Control packet rejected; keeping connection alive", error)
+                }
+            }
+        }
+
+        /**
+         * Everything that is due without a packet. False if the control socket could not be
+         * reopened.
+         */
+        private fun maintain(): Boolean {
+            var reopened = true
+            pollBeacon()
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - lastProblemCheck >= 1000) {
+                lastProblemCheck = now
+                reportProblem(
+                    connectionProblem(
+                        now,
+                        startedAt,
+                        lastHostReplyAt,
+                        lastBeaconAt,
+                        headsetNetwork(appContext),
+                    )
+                )
+            }
+            if (pendingRemote != null && now - lastReplyAt >= ReplyTimeoutMs) {
+                reopened = reopen("host replies timed out")
+            }
+            selectHost(now)
+            sayHello(now)
+            return reopened
+        }
+
+        /** Move to another address of the same host if this one does not answer. */
+        private fun selectHost(now: Long) {
+            val selected =
+                hostDiscovery.select(
+                    pendingRemote,
+                    lastAcceptedHello != 0L && now - lastAcceptedHello < 5000,
+                    now,
+                )
+            if (selected != null && selected != pendingRemote) {
+                Log.i("Floatdesk", "Retrying host interface $pendingRemote -> $selected")
+                lastAcceptedHello = 0L
+                invalidateHostState()
+                pendingRemote = selected
+                lastHello = 0L
+            }
+        }
+
+        /** Until a host is known, the hello goes to everyone on the network. */
+        private fun sayHello(now: Long) {
+            if (now - lastHello <= HelloIntervalMs) return
+            val hello = Protocol.clientHello("floatdesk", VideoSockets.FirstPort)
+            if (pendingRemote == null)
+                runCatching { socket.send(DatagramPacket(hello, hello.size, Broadcast)) }
+            else send(hello)
+            lastHello = now
+        }
+
+        private fun reopen(reason: String): Boolean {
             val next =
                 try {
                     DatagramSocket().apply {
-                        this.broadcast = true
-                        soTimeout = 200
+                        broadcast = true
+                        soTimeout = ReceiveTimeoutMs
                     }
                 } catch (error: Exception) {
                     Log.e("Floatdesk", "Control socket reopen failed", error)
@@ -971,274 +768,81 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
             events.append("control socket reopened: $reason")
             return true
         }
-        while (running) {
-            try {
-                pollBeacon()
-                val discoveryNow = android.os.SystemClock.elapsedRealtime()
-                if (discoveryNow - lastProblemCheck >= 1000) {
-                    lastProblemCheck = discoveryNow
-                    reportProblem(
-                        connectionProblem(
-                            discoveryNow,
-                            startedAt,
-                            lastHostReplyAt,
-                            lastBeaconAt,
-                            headsetNetwork(appContext),
-                        )
-                    )
-                }
-                if (pendingRemote != null && discoveryNow - lastReplyAt >= replyTimeoutMs) {
-                    if (!reopenControl("host replies timed out")) Thread.sleep(250)
-                }
-                val selected =
-                    hostDiscovery.select(
-                        pendingRemote,
-                        lastAcceptedHello != 0L && discoveryNow - lastAcceptedHello < 5000,
-                        discoveryNow,
-                    )
-                if (selected != null && selected != pendingRemote) {
-                    Log.i("Floatdesk", "Retrying host interface $pendingRemote -> $selected")
-                    lastAcceptedHello = 0L
-                    invalidateHostState()
-                    pendingRemote = selected
-                    lastHello = 0L
-                }
-                val now = discoveryNow
-                if (pendingRemote == null && now - lastHello > 1000) {
-                    val hello = Protocol.clientHello("floatdesk", 48000)
-                    runCatching { socket.send(DatagramPacket(hello, hello.size, broadcast)) }
-                    lastHello = now
-                } else if (pendingRemote != null && now - lastHello > 1000) {
-                    send(Protocol.clientHello("floatdesk", 48000))
-                    lastHello = now
-                }
-                incoming.setLength(buffer.size)
-                socket.receive(incoming)
-                val decoded = Protocol.decode(buffer.copyOf(incoming.length)) ?: continue
-                if (
-                    incoming.address == pendingRemote?.address &&
-                        incoming.port == pendingRemote?.port
-                ) {
-                    lastReplyAt = android.os.SystemClock.elapsedRealtime()
-                    lastHostReplyAt = lastReplyAt
-                }
-                when (decoded) {
-                    is Packet.HostHello -> {
-                        if (
-                            pendingRemote != null &&
-                                (incoming.address != pendingRemote?.address ||
-                                    incoming.port != pendingRemote?.port)
-                        )
-                            continue
-                        lastHostReplyAt = android.os.SystemClock.elapsedRealtime()
-                        if (pendingRemote == null) {
-                            pendingRemote = InetSocketAddress(incoming.address, incoming.port)
-                        }
-                        val recovered =
-                            lastAcceptedHello == 0L ||
-                                detailSession != decoded.sessionId ||
-                                android.os.SystemClock.elapsedRealtime() - lastAcceptedHello > 3500L
-                        lastAcceptedHello = android.os.SystemClock.elapsedRealtime()
-                        onHello(
-                            decoded,
-                            InetSocketAddress(incoming.address, incoming.port),
-                            recovered,
-                        )
-                    }
-                    is Packet.StreamState -> {
-                        if (
-                            incoming.address == pendingRemote?.address &&
-                                incoming.port == pendingRemote?.port
-                        )
-                            main.post { reloading.value = decoded.reloading || videoPending.get() }
-                    }
-                    is Packet.MonitorStatus -> {
-                        if (
-                            incoming.address == pendingRemote?.address &&
-                                incoming.port == pendingRemote?.port
-                        )
-                            main.post {
-                                if (
-                                    (decoded.requestId == 0 && monitorPending.get() == 0) ||
-                                        (decoded.requestId != 0 &&
-                                            monitorPending.compareAndSet(decoded.requestId, 0))
-                                ) {
-                                    displayBusy.value = false
-                                    displayState.value = decoded
-                                    configurePresentation(screenSpacing)
-                                }
-                            }
-                    }
-                    is Packet.Workspace -> {
-                        if (
-                            incoming.address == pendingRemote?.address &&
-                                incoming.port == pendingRemote?.port
-                        ) {
-                            val reply = runCatching {
-                                org.json.JSONObject(decoded.json)
-                            }
-                                .getOrNull()
-                            reply
-                                ?.takeIf { it.optString("type") == "windowActionResult" }
-                                ?.let { windowRequests.remove(it.optInt("requestId")) }
-                            reply
-                                ?.takeIf { it.optString("type") == "cursorOwner" }
-                                ?.let { reply ->
-                                    cursorLocation =
-                                        reply
-                                            .optString("key")
-                                            .takeIf { it.isNotEmpty() }
-                                            ?.let {
-                                                CursorLocation(
-                                                    it,
-                                                    reply.optDouble("u").toFloat(),
-                                                    reply.optDouble("v").toFloat(),
-                                                    reply.optDouble("x").toFloat(),
-                                                    reply.optDouble("y").toFloat(),
-                                                    reply
-                                                        .optDouble("sourceX", reply.optDouble("x"))
-                                                        .toFloat(),
-                                                    reply
-                                                        .optDouble("sourceY", reply.optDouble("y"))
-                                                        .toFloat(),
-                                                )
-                                            }
-                                }
-                            reply
-                                ?.takeIf { it.optString("type") == "typingState" }
-                                ?.let { reply ->
-                                    typingWindow = reply.optLong("windowId").takeIf { it > 0L }
-                                    lastTypingKey =
-                                        reply
-                                            .optString("keyLabel", reply.optString("shortcut", ""))
-                                            .takeIf { it.isNotBlank() && it != "null" }
-                                    if (reply.optBoolean("available"))
-                                        lastTypingAt =
-                                            (android.os.SystemClock.uptimeMillis() -
-                                                    reply.optLong("ageMs", 60000))
-                                                .coerceAtLeast(1)
-                                }
-                            reply
-                                ?.takeIf { it.optString("type") == "gazeFocusResult" }
-                                ?.let { reply ->
-                                    if (
-                                        gazeFocusPending.compareAndSet(reply.optInt("requestId"), 0)
-                                    )
-                                        main.post {
-                                            gazeFocusError.value =
-                                                if (reply.optBoolean("ok")) ""
-                                                else
-                                                    reply.optString(
-                                                        "message",
-                                                        "Could not focus window",
-                                                    )
-                                        }
-                                }
-                            reply
-                                ?.takeIf { it.optString("type") == "focusResult" }
-                                ?.let { reply ->
-                                    val id = reply.optInt("requestId")
-                                    if (id > 0 && focusPending.compareAndSet(id, 0))
-                                        main.post {
-                                            val a = reply.optJSONArray("rect")
-                                            val rect =
-                                                if (a != null && a.length() == 4)
-                                                    FocusRect(
-                                                            a.getDouble(0).toFloat(),
-                                                            a.getDouble(1).toFloat(),
-                                                            a.getDouble(2).toFloat(),
-                                                            a.getDouble(3).toFloat(),
-                                                        )
-                                                        .takeIf {
-                                                            it.left >= 0 &&
-                                                                it.top >= 0 &&
-                                                                it.right <= 1 &&
-                                                                it.bottom <= 1 &&
-                                                                it.right > it.left &&
-                                                                it.bottom > it.top
-                                                        }
-                                                else null
-                                            focusBusy.value = false
-                                            focusResult.value =
-                                                FocusResult(
-                                                    id,
-                                                    reply.optBoolean("ok") && rect != null,
-                                                    rect,
-                                                    reply.optString("message"),
-                                                )
-                                        }
-                                }
-                            reply
-                                ?.takeIf { it.optString("type") == "resourceStats" }
-                                ?.let { stats ->
-                                    fun n(key: String) =
-                                        stats.optDouble(key, Double.NaN).takeIf { it.isFinite() }
-                                    hostSoak =
-                                        HostSoakSample(
-                                            android.os.SystemClock.elapsedRealtime(),
-                                            n("cpuPct"),
-                                            n("rssMiB"),
-                                            n("fps"),
-                                        )
-                                    val gpu =
-                                        n("gpuPct")?.let {
-                                            String.format(java.util.Locale.ROOT, "%.0f%%", it)
-                                        } ?: "n/a"
-                                    val stages =
-                                        if (n("captureMs") != null && n("encodeMs") != null)
-                                            String.format(
-                                                java.util.Locale.ROOT,
-                                                "cap %.1fms enc %.1fms",
-                                                n("captureMs"),
-                                                n("encodeMs"),
-                                            )
-                                        else "view timing n/a"
-                                    val text =
-                                        String.format(
-                                            java.util.Locale.ROOT,
-                                            "Host CPU(core) %.0f%% RSS %.0fMiB free %.0fMiB GPU(proc) %s\nHost video %.1ffps %.1fMbps · %s",
-                                            n("cpuPct") ?: 0.0,
-                                            n("rssMiB") ?: 0.0,
-                                            n("availableMiB") ?: 0.0,
-                                            gpu,
-                                            n("fps") ?: 0.0,
-                                            n("mbps") ?: 0.0,
-                                            stages,
-                                        )
-                                    val value = detailDiagnostics.updateAndGet {
-                                        it.copy(hostResources = text)
-                                    }
-                                    decoders[0]?.detailDebug(value)
-                                    publishResources()
-                                }
-                            parseWorkspaceInfo(decoded.json)?.let { info ->
-                                main.post {
-                                    workspaceInfo.value = info
-                                    configurePresentation(screenSpacing)
-                                }
-                            }
-                        }
-                    }
-                    is Packet.Cursor ->
-                        if (
-                            incoming.address == pendingRemote?.address &&
-                                incoming.port == pendingRemote?.port
-                        )
-                            onCursor(decoded.fragment)
-                    is Packet.Beacon -> Unit
-                    is Packet.Ignored -> Unit
-                }
-            } catch (_: SocketTimeoutException) {} catch (error: java.net.SocketException) {
-                if (!running) break
-                Log.w("Floatdesk", "Control socket failed", error)
-                events.append("control socket failed: $error")
-                if (!reopenControl("socket failure")) Thread.sleep(250)
-            } catch (error: Exception) {
-                // A malformed/unexpected reply must not permanently stop heartbeats and telemetry.
-                if (!running) break
-                Log.w("Floatdesk", "Control packet rejected; keeping connection alive", error)
+
+        private fun fromHost() =
+            incoming.address == pendingRemote?.address && incoming.port == pendingRemote?.port
+
+        private fun handle(decoded: Packet) {
+            if (fromHost()) {
+                lastReplyAt = android.os.SystemClock.elapsedRealtime()
+                lastHostReplyAt = lastReplyAt
+            }
+            when (decoded) {
+                is Packet.HostHello -> if (pendingRemote == null || fromHost()) acceptHello(decoded)
+                is Packet.StreamState ->
+                    if (fromHost())
+                        main.post { reloading.value = decoded.reloading || videoPending.get() }
+                is Packet.MonitorStatus -> if (fromHost()) onMonitorStatus(decoded)
+                is Packet.Workspace -> if (fromHost()) onWorkspaceReply(decoded.json)
+                is Packet.Cursor -> if (fromHost()) cursorImages.push(decoded.fragment)
+                is Packet.Beacon -> Unit
+                is Packet.Ignored -> Unit
             }
         }
+
+        private fun acceptHello(hello: Packet.HostHello) {
+            lastHostReplyAt = android.os.SystemClock.elapsedRealtime()
+            if (pendingRemote == null) {
+                pendingRemote = InetSocketAddress(incoming.address, incoming.port)
+            }
+            val recovered =
+                lastAcceptedHello == 0L ||
+                    detailSession != hello.sessionId ||
+                    android.os.SystemClock.elapsedRealtime() - lastAcceptedHello > 3500L
+            lastAcceptedHello = android.os.SystemClock.elapsedRealtime()
+            onHello(hello, InetSocketAddress(incoming.address, incoming.port), recovered)
+        }
+    }
+
+    /** Accept the answer to the open display request, or a state the host sent by itself. */
+    private fun onMonitorStatus(status: Packet.MonitorStatus) {
+        main.post {
+            if (
+                (status.requestId == 0 && monitorPending.get() == 0) ||
+                    (status.requestId != 0 && monitorPending.compareAndSet(status.requestId, 0))
+            ) {
+                displayBusy.value = false
+                displayState.value = status
+                configurePresentation(screenSpacing)
+            }
+        }
+    }
+
+    private fun onWorkspaceReply(text: String) {
+        val reply = runCatching { org.json.JSONObject(text) }.getOrNull() ?: return
+        when (reply.optString("type")) {
+            "windowActionResult" -> windowRequests.onResult(reply)
+            "cursorOwner" -> cursorLocation = HostCommands.cursorLocation(reply)
+            "typingState" -> typing.onReply(reply)
+            "gazeFocusResult" -> focusRequests.onGazeResult(reply)
+            "focusResult" -> focusRequests.onResult(reply)
+            "resourceStats" -> onHostResources(HostResourceStats(reply))
+            "status" ->
+                parseWorkspaceInfo(text)?.let { info ->
+                    main.post {
+                        workspaceInfo.value = info
+                        configurePresentation(screenSpacing)
+                    }
+                }
+        }
+    }
+
+    private fun onHostResources(stats: HostResourceStats) {
+        hostSoak = stats.soakSample(android.os.SystemClock.elapsedRealtime())
+        val text = stats.text()
+        val value = detailDiagnostics.updateAndGet { it.copy(hostResources = text) }
+        decoders[0]?.detailDebug(value)
+        publishResources()
     }
 
     private fun reportProblem(next: String?) {
@@ -1317,11 +921,15 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
         decoders.values.forEach { it.stop() }
         decoders.clear()
         videoPending.set(hello.monitors.isNotEmpty())
-        videos = videos.mapIndexed { index, socket ->
-            if (socket.isClosed)
-                DatagramSocket(48000 + index).apply { receiveBufferSize = 8 * 1024 * 1024 }
-            else socket
-        }
+        videos =
+            try {
+                VideoSockets.reopenClosed(videos)
+            } catch (error: java.net.SocketException) {
+                // Without decoders the next hello, a second later, comes back here.
+                Log.w("Floatdesk", "Video ports unavailable", error)
+                events.append("video ports unavailable: $error")
+                return
+            }
         currentMonitors = hello.monitors
         for (monitor in hello.monitors) {
             val video = videos.getOrNull(monitor.index) ?: continue
@@ -1363,35 +971,6 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
         }
     }
 
-    private fun onCursor(fragment: CursorFragment) {
-        val view = assembler.push(fragment)
-        val previous = pendingCursors[fragment.monitor] ?: cursors.value[fragment.monitor]
-        val merged =
-            if (view.pixels == null && previous?.pixels != null) {
-                view.copy(pixels = previous.pixels)
-            } else {
-                view
-            }
-        pendingCursors[fragment.monitor] = merged
-        cursorSeq.incrementAndGet()
-        if (cursorFlushPosted.compareAndSet(false, true)) {
-            main.post { flushCursors() }
-        }
-    }
-
-    private fun flushCursors() {
-        val seen = cursorSeq.get()
-        cursors.value = HashMap(pendingCursors)
-        if (cursorSeq.get() != seen) {
-            main.post { flushCursors() }
-        } else {
-            cursorFlushPosted.set(false)
-            if (cursorSeq.get() != seen && cursorFlushPosted.compareAndSet(false, true)) {
-                main.post { flushCursors() }
-            }
-        }
-    }
-
     private fun askKeyframe() {
         val now = System.currentTimeMillis()
         if (now - lastGapAsk < 1000) return
@@ -1407,6 +986,8 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
         spaceKey: String? = null,
     ) = pointerDispatch.movePointer(monitor, x, y, dragging, spaceKey)
 
+    fun releasePointer() = pointerDispatch.releasePointer()
+
     fun clickPointer(
         monitor: Int,
         x: Float,
@@ -1419,4 +1000,16 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
     fun touchpad(fingers: Int, x: Float, y: Float) = pointerDispatch.touchpad(fingers, x, y)
 
     private fun send(bytes: ByteArray) = pointerDispatch.send(bytes)
+
+    private companion object {
+        const val HelloIntervalMs = 1000L
+        /** Longest wait for a packet before the control loop looks after its other duties. */
+        const val ReceiveTimeoutMs = 200
+        /** Silence after which the control socket is replaced. */
+        const val ReplyTimeoutMs = 10_000L
+        const val ReopenRetryMs = 250L
+        /** A host sample older than this does not describe the same moment. */
+        const val HostSampleMaxAgeMs = 5_000L
+        val Broadcast = InetSocketAddress("255.255.255.255", 47000)
+    }
 }

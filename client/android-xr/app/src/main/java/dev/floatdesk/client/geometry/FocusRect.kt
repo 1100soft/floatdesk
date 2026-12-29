@@ -1,6 +1,9 @@
 package dev.floatdesk.client.geometry
 
-/** Logical desktop coordinates, independent of stream downscaling and visual screen spacing. */
+/**
+ * A rectangle in the combined desktop image, from 0 to 1 from its left and top edges. It does not
+ * depend on stream downscaling or on the visual spacing between screens.
+ */
 internal data class FocusRect(
     val left: Float,
     val top: Float,
@@ -15,6 +18,7 @@ internal data class FocusRect(
 
     fun contains(u: Float, v: Float) = u >= left && u <= right && v >= top && v <= bottom
 
+    /** The common part, or null when there is none. */
     fun intersect(other: FocusRect): FocusRect? {
         val r =
             FocusRect(

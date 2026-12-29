@@ -6,14 +6,18 @@ pub const RTP_CLOCK_HZ: u32 = 90_000;
 const RTP_HEADER: usize = 12;
 const DEFAULT_MAX_PAYLOAD: usize = 1200;
 
+/// What one datagram completed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Depacketized {
     NeedMore,
-    /// One access unit in Annex-B (each NAL prefixed with a 4-byte start code).
+    /// One access unit in Annex-B (each NAL prefixed with a 4-byte start code). The value is
+    /// reserved for its timestamp and always 0.
     AccessUnit(u32),
+    /// A packet is missing. The picture was dropped, and later ones may depend on it.
     Lost,
 }
 
+/// Splits the pictures of one stream into datagrams and numbers them.
 pub struct RtpH264Packetizer {
     ssrc: u32,
     sequence: u16,
@@ -29,6 +33,7 @@ impl RtpH264Packetizer {
         }
     }
 
+    /// Datagrams for one access unit in Annex-B. The last one carries the marker bit.
     pub fn packetize(&mut self, annex_b: &[u8], rtp_timestamp: u32) -> Vec<Vec<u8>> {
         let nals = split_annex_b(annex_b);
         let mut packets = Vec::new();
@@ -84,6 +89,7 @@ impl RtpH264Packetizer {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MalformedRtp;
 
+/// Joins the datagrams of one stream in the order of their numbers. It does not reorder them.
 #[derive(Debug, Default)]
 pub struct RtpH264Depacketizer {
     expected_seq: Option<u16>,
@@ -140,6 +146,7 @@ impl RtpH264Depacketizer {
         std::mem::take(&mut self.au)
     }
 
+    /// Add one fragment of a NAL unit. A gap drops the whole picture.
     fn push_fu(&mut self, payload: &[u8], marker: bool) -> Result<Depacketized, MalformedRtp> {
         if payload.len() < 3 {
             return Err(MalformedRtp);
@@ -181,8 +188,7 @@ impl RtpH264Depacketizer {
             self.au.extend_from_slice(&[0, 0, 0, 1]);
             self.au.extend_from_slice(nal);
         }
-        let ts_placeholder = 0;
-        Ok(Depacketized::AccessUnit(ts_placeholder))
+        Ok(Depacketized::AccessUnit(0))
     }
 
     fn reset_picture(&mut self) {
@@ -192,6 +198,7 @@ impl RtpH264Depacketizer {
     }
 }
 
+/// The NAL units between the start codes, without the codes.
 pub fn split_annex_b(data: &[u8]) -> Vec<&[u8]> {
     let mut marks = Vec::new();
     let mut i = 0;
@@ -226,7 +233,7 @@ fn start_code_len(data: &[u8], i: usize) -> Option<usize> {
     }
 }
 
-/// 90 kHz RTP timestamp from a shared host monotonic epoch.
+/// 90 kHz RTP timestamp from a shared host monotonic epoch. It wraps at 32 bits, as RTP expects.
 pub fn rtp_timestamp(capture_ns: u64, epoch_ns: u64) -> u32 {
     let delta_us = capture_ns.saturating_sub(epoch_ns) / 1_000;
     ((delta_us.saturating_mul(90)) / 1_000) as u32

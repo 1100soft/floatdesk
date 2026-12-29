@@ -27,24 +27,66 @@ internal class ScreenPresentation
 """
 sources = production(
     "MonitorMesh.kt",
+    "MonitorRayHit.kt",
+    "ViewProjection.kt",
+    "ViewerGeometry.kt",
     "TrackingGuard.kt",
     "PinchPolicy.kt",
     "MouseGestures.kt",
+    "PinchFrameBuffer.kt",
     "GrabGuide.kt",
     "PointerControl.kt",
     "PalmMenuLayout.kt",
     "PalmCustomLayout.kt",
     "PalmContact.kt",
-    "GrabInteraction.kt",
+    "GrabTracking.kt",
+    "GrabPlacement.kt",
+    "TwoHandState.kt",
     "SubmittedDesktop.kt",
     "DesktopSurfaceInteraction.kt",
     "NativeHitPosition.kt",
     "PoseMath.kt",
+    "VectorMath.kt",
 )
 checks = """
 private fun near(a: FloatArray, b: FloatArray) { check(distance(a,b) < 0.0001f) { "${a.contentToString()} != ${b.contentToString()}" } }
 private fun point(m: MonitorPlacement, local: FloatArray, scale: Float = 1f) = transformPoint(m.pose, local, scale)
+private fun checkPalmEditing() {
+    val page = PalmPage.MAIN
+    val layout = PalmCustomLayout.defaults(page)
+    val reset = layout.buttons(page).first { it.action == PalmAction.RESET }
+    fun drop(item: PalmDragItem, dx: Float, dy: Float, button: PalmButton? = null) =
+        layout.dropped(page, item, button, dx, dy)
+    // A dropped button snaps to the grid and stays on the page. An occupied place changes nothing.
+    val corner = drop(PalmDragItem.Button(PalmAction.RESET), -1f, -1f, reset)!!
+    check(corner.positions == mapOf(PalmAction.RESET to PalmGridPoint(1, 1)))
+    val settings = layout.buttons(page).first { it.action == PalmAction.SETTINGS }
+    val onto = drop(
+        PalmDragItem.Button(PalmAction.RESET),
+        (settings.x - reset.x) * PalmMenuLayout.widthM,
+        (settings.y - reset.y) * PalmMenuLayout.heightM(page),
+        reset,
+    )
+    check(onto == layout)
+    val label = layout.labels[0]
+    val moved = drop(PalmDragItem.Label(label.point), PalmGridM, 0f)!!
+    check(moved.labels.count { it.text == label.text } == 1 &&
+        PalmMenuLabel(PalmGridPoint(label.point.column + 1, label.point.row), label.text) in moved.labels)
+    val other = layout.labels[1].point
+    check(drop(PalmDragItem.Label(label.point), other.x - label.point.x, other.y - label.point.y) == null)
+    // Free points run out without repeating one.
+    var filled = layout
+    val used = mutableSetOf<PalmGridPoint>()
+    while (true) {
+        val point = filled.freePoint(page) ?: break
+        check(used.add(point) && layout.itemAt(page, point.x / PalmMenuLayout.widthM, point.y / PalmMenuLayout.heightM(page)) !is PalmDragItem.Button)
+        filled = filled.label(point, "x")
+    }
+    check(used.isNotEmpty())
+}
+
 fun main() {
+    checkPalmEditing()
     for(page in PalmPage.entries){
         val buttons=PalmMenuLayout.buttons(page)
         check(buttons.count{it.action==PalmAction.RESET_SUPPORT}==1){"reset support on $page"}

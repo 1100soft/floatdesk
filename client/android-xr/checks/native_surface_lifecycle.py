@@ -4,7 +4,7 @@
 from kotlin_harness import production, run_check, source_text
 
 axes = source_text("WorldLayoutAxes.kt")
-guides = source_text("GrabGuideRenderer.kt")
+marker = source_text("LayoutOriginMarker.kt")
 # Decoration surfaces are created from Compose, so their use of the gate is guarded by wording.
 for source, call, purpose in (
     (axes, 'submitSurface(NativeTag("axes", curved = guide.spherical)', "layout axis"),
@@ -13,8 +13,8 @@ for source, call, purpose in (
         'submitSurface(NativeTag("axes", curved = guide.spherical), "connector")',
         "layout connector",
     ),
-    (guides, 'submitSurface(NativeTag("guides"), "origin-sphere"', "origin visual"),
-    (guides, 'submitSurface(NativeTag("guides"), "origin-collider"', "origin input"),
+    (marker, 'submitSurface(NativeTag("guides"), SPHERE)', "origin visual"),
+    (marker, 'submitSurface(NativeTag("guides"), COLLIDER)', "origin input"),
 ):
     assert call in source, (
         f"{purpose} allocation must use the shared native surface transaction gate"

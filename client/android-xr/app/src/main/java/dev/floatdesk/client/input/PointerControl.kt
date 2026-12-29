@@ -2,6 +2,15 @@ package dev.floatdesk.client.input
 
 import dev.floatdesk.client.geometry.MonitorMesh
 
+/**
+ * A point on the image of a desktop or a pane.
+ *
+ * [u] and [v] run from 0 to 1 across the image of the desktop at index [monitor], from the top
+ * left. [local] is the point on the surface in its own space. [spaceKey] is "desktop" or the key of
+ * the pane, and [paneUv] the point on that pane. [sourcePoint] is the same point across the host
+ * desktop, if the pane knows it. [captureOwnerId] is the window whose capture the pane shows and
+ * [targetWindowId] the window in it that gets the input.
+ */
 internal data class PointerTarget(
     val monitor: Int,
     val u: Float,
@@ -14,6 +23,7 @@ internal data class PointerTarget(
     val captureOwnerId: Long? = null,
 )
 
+/** The point across the host desktop from 0 to 1, or null when it hits no screen. */
 internal fun PointerTarget.hostPoint(
     desktopPoint: (Int, Float, Float) -> Pair<Float, Float>?
 ): Pair<Float, Float>? = sourcePoint ?: desktopPoint(monitor, u, v)
@@ -30,8 +40,13 @@ internal fun dragStepFraction(
     return ((elapsedMs.coerceIn(0L, 20L) * .0025f) / delta).coerceAtMost(1f)
 }
 
+/** A wrist in tracking space, with its rotation as a quaternion x, y, z, w. */
 internal data class HandAimPose(val position: FloatArray, val rotation: FloatArray)
 
+/**
+ * What aims at present. PREVIEW and GRAB mean that both hands are about to hold, or hold, an
+ * object.
+ */
 internal enum class PointerMode {
     OFF,
     GAZE,
@@ -43,6 +58,7 @@ internal enum class PointerMode {
         get() = this == PREVIEW || this == GRAB
 }
 
+/** Who aims, and at what. */
 internal data class PointerChoice(val mode: PointerMode, val target: PointerTarget? = null)
 
 /** Hover is observational: it never arms a pinch or changes the monitor pose. */
@@ -81,7 +97,6 @@ internal class PointerControl {
         systemGazeEnabled = true
     }
 
-    val qualityReferences = mutableMapOf<Int, MonitorMesh?>()
     val meshes = mutableMapOf<Int, MonitorMesh?>()
     private val nativeOwners = mutableSetOf<Int>()
     val nativeManipulating: Boolean
@@ -155,7 +170,6 @@ internal class PointerControl {
         if (gazeHover?.monitor == monitor) gazeHover = null
         hovering.entries.removeAll { it.value.monitor == monitor }
         meshes.remove(monitor)
-        qualityReferences.remove(monitor)
         nativeOwners.remove(monitor)
     }
 

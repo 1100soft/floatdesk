@@ -7,9 +7,15 @@ from kotlin_harness import production, run_check
 code = (
     production(
         "MonitorMesh.kt",
+        "MonitorRayHit.kt",
+        "VectorMath.kt",
+        "ViewProjection.kt",
     )
     + r"""
 fun main() {
+ // An unusable clearance leaves the sphere where it is, instead of spreading to every vertex.
+ val plain=MonitorMesh(2f,1.25f,floatArrayOf(0f,0f,1.5f),focus=floatArrayOf(0f,0f))
+ for(minimum in listOf(Float.NaN,Float.POSITIVE_INFINITY,0f)) check(MonitorMesh(2f,1.25f,plain.eye,focus=floatArrayOf(0f,0f),minimumGeometryRadius=minimum).positions.contentEquals(plain.positions))
  val identity=floatArrayOf(1f,0f,0f,0f,0f,1f,0f,0f,0f,0f,1f,0f,0f,0f,0f,1f)
  var formerlyRejected=0
  for(width in listOf(2f,7.3f,16f)) for(focus in listOf(0f,.4f*width)) {

@@ -13,6 +13,12 @@ only what an agent needs on top of it.
 [docs/history](docs/history/README.md) is an archive. It describes features that were changed or removed. Never restore
 behavior from it.
 
+## December refactor
+
+The refactor is integrated. The [final report](.handoff/FINAL_REPORT.md) and [progress ledger](.handoff/PROGRESS.md)
+record the modules, checks and remaining headset verification. Use the latest integrated source tree, including
+uncommitted changes. Old area reports and copies are evidence only.
+
 ## Rules
 
 - Other agents work in this tree. Check `git status` and recent history first, and keep their changes.

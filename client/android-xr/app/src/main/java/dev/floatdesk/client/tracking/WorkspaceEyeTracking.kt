@@ -49,7 +49,7 @@ internal class WorkspaceEyeTracking(private val current: Session, private val co
             eyeRequestAt = SystemClock.uptimeMillis()
         }
         eyeAction.configureFine?.let { fine ->
-            val result = runCatching {
+            val result = trackingResult {
                 current.configure(
                     Config.Builder(current.config)
                         .setEyeTracking(
@@ -63,8 +63,8 @@ internal class WorkspaceEyeTracking(private val current: Session, private val co
         if (eyeAction.refreshResources) {
             gazeEyes =
                 listOfNotNull(
-                    runCatching { Eye.left(current) }.getOrNull(),
-                    runCatching { Eye.right(current) }.getOrNull(),
+                    trackingResult { Eye.left(current) }.getOrNull(),
+                    trackingResult { Eye.right(current) }.getOrNull(),
                 )
             Log.i("Floatdesk", "eye resources refreshed count=${gazeEyes.size}")
         }
@@ -91,7 +91,9 @@ internal class WorkspaceEyeTracking(private val current: Session, private val co
             val state = eye.state.value
             if (!state.isOpen || state.trackingState != TrackingState.TRACKING) null
             else {
-                val gaze = deskPose(current, root, devicePose.compose(state.pose))
+                val gaze = frameConversion {
+                    deskPose(current, root, devicePose.compose(state.pose))
+                }
                 val q = gaze.rotation
                 gaze.translation.toArray() to
                     rotateVector(floatArrayOf(q.x, q.y, q.z, q.w), 0f, 0f, -1f)

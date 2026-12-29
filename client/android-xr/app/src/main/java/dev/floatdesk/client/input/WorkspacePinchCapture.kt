@@ -18,6 +18,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+/** The fingers of a tracked hand, or null if a needed joint is missing. */
 private fun fingerSample(state: Hand.State): FingerPinch? {
     if (state.trackingState != TrackingState.TRACKING) return null
     val joints = state.handJoints

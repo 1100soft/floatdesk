@@ -1,11 +1,15 @@
 //! Clip a rectangular capture to the union of real output rectangles.
 use crate::core::{CapturedFrame, MonitorRect};
 
+/// The parts of a captured rectangle that no screen covers. Without it they would show whatever the
+/// X server left there.
 pub struct DesktopMask {
     /// Output row and pixel interval to clear. Precomputed once per arrangement.
     gaps: Vec<(usize, usize, usize)>,
 }
 impl DesktopMask {
+    /// `view` is the captured rectangle and `screens` the outputs, both in host pixels. The frames are
+    /// `width` by `height`, which may be smaller than the rectangle.
     pub fn new(view: MonitorRect, width: u32, height: u32, screens: &[MonitorRect]) -> Self {
         let mut gaps = Vec::new();
         let ceil = |n: i64, d: i64| -(-n).div_euclid(d);
@@ -58,14 +62,11 @@ impl DesktopMask {
         }
         Self { gaps }
     }
+    /// Black out the gaps of a frame, which must have the size given to [`Self::new`].
     pub fn apply(&self, frame: &mut CapturedFrame) {
-        self.apply_at(frame, 0, 0);
-    }
-    pub fn apply_at(&self, frame: &mut CapturedFrame, x: usize, y: usize) {
         for &(row, left, right) in &self.gaps {
-            let start = (row + y) * frame.stride as usize + (left + x) * 4;
-            let end = (row + y) * frame.stride as usize + (right + x) * 4;
-            frame.bgra[start..end].fill(0);
+            let start = row * frame.stride as usize;
+            frame.bgra[start + left * 4..start + right * 4].fill(0);
         }
     }
 }
@@ -92,7 +93,7 @@ mod tests {
         }
     }
     #[test]
-    fn atlas_mask_respects_offset_stride_and_neighboring_tiles() {
+    fn mask_respects_stride_and_leaves_the_rest_of_a_larger_frame() {
         let mut f = frame(12, 6);
         DesktopMask::new(
             rect(0, 0, 12, 4),
@@ -100,16 +101,12 @@ mod tests {
             2,
             &[rect(0, 0, 4, 4), rect(8, 0, 4, 4)],
         )
-        .apply_at(&mut f, 3, 2);
+        .apply(&mut f);
         for y in 0..6 {
             for x in 0..12 {
                 assert_eq!(
                     f.bgra[y * f.stride as usize + x * 4],
-                    if (2..4).contains(&y) && (5..7).contains(&x) {
-                        0
-                    } else {
-                        127
-                    }
+                    if y < 2 && (2..4).contains(&x) { 0 } else { 127 }
                 );
             }
         }

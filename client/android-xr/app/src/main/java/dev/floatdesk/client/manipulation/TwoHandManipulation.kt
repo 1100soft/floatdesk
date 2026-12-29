@@ -1,5 +1,6 @@
 package dev.floatdesk.client.manipulation
 
+import android.util.Log
 import androidx.xr.compose.subspace.layout.SpatialInputEvent
 import androidx.xr.scenecore.InputEvent
 import androidx.xr.scenecore.PixelDensity
@@ -22,14 +23,20 @@ internal data class TwoHandTargetFrame(
     val origin: Pose? = null,
 )
 
+/**
+ * The sphere around the layout origin on which a held surface stays. [fallbackDirection] is used
+ * when the surface comes to lie in its center.
+ */
 private data class TwoHandDepthLock(
     val origin: Pose,
     val radius: Float,
     val fallbackDirection: FloatArray,
 )
 
+/** A contact of one hand on the surface [targetKey], in the space of that surface. */
 internal data class TwoHandContact(val targetKey: String, val side: String, val local: FloatArray)
 
+/** The state before and after one step, and the new placement if there is one. */
 internal data class TwoHandUpdate(
     val wasBusy: Boolean,
     val busy: Boolean,
@@ -42,6 +49,7 @@ internal data class TwoHandUpdate(
 internal fun committedTwoHandPlacement(placement: MonitorPlacement) =
     placement.copy(freePose = true)
 
+/** [source] with the pose and size that both hands have given it. */
 internal fun applyTwoHandPlacement(
     source: MagnifiedWindow,
     placement: MonitorPlacement,
@@ -80,9 +88,11 @@ internal class TwoHandManipulation {
     val frozenMesh
         get() = state.frozenMesh
 
+    /** See [TwoHandState.traceAcquisition]. */
     fun traceAcquisition(monitor: Int, now: Long, state: String, details: String) =
         this.state.traceAcquisition(monitor, now, state, details)
 
+    /** End the grab without a placement. */
     fun cancel(reason: String = "external") {
         state.cancel(reason)
         targetKey = null
@@ -121,6 +131,7 @@ internal class TwoHandManipulation {
         return TwoHandUpdate(wasBusy, state.busy, wasEngaged, state.engaged, null)
     }
 
+    /** Handle one native input event on [frame]. See [TwoHandState.onEvent]. */
     fun onEvent(
         frame: TwoHandTargetFrame,
         event: SpatialInputEvent,
@@ -157,6 +168,7 @@ internal class TwoHandManipulation {
         return TwoHandUpdate(wasBusy, state.busy, wasEngaged, state.engaged, result)
     }
 
+    /** Move the held surface with the hands of this frame. See [TwoHandState.advance]. */
     fun advance(
         frame: TwoHandTargetFrame,
         tracking: GrabTracking,
@@ -198,6 +210,7 @@ internal class TwoHandManipulation {
         )
     }
 
+    /** The guide for the shape that is on display. */
     fun displayGuide(frame: TwoHandTargetFrame): GrabGuide? =
         state.displayGuide(frame.placement, frame.mesh)
 
@@ -207,7 +220,7 @@ internal class TwoHandManipulation {
         val radius = distance(frame.placement.pose.position, origin.position)
         if (!radius.isFinite() || radius < .0001f) return
         depthLock = TwoHandDepthLock(origin, radius, FloatArray(3) { radial[it] / radius })
-        android.util.Log.i(
+        Log.i(
             "FloatdeskGrab",
             "depth lock started key=${frame.key} radius=$radius " +
                 "depthMm=${radius/tracking.unitsPerMeter.coerceAtLeast(.0001f)*1000f} origin=${origin.position.contentToString()} sampleAt=${tracking.nowMs}",
@@ -241,7 +254,7 @@ internal class TwoHandManipulation {
             distance(result.pose.position, it) / tracking.unitsPerMeter.coerceAtLeast(.0001f) *
                 1000f
         }
-        android.util.Log.i(
+        Log.i(
             "FloatdeskGrab",
             "depth commit kind=$kind key=$key depthMm=$depth " +
                 "rawPosition=${raw.pose.position.contentToString()} finalPosition=${result.pose.position.contentToString()} " +

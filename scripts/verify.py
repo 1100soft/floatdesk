@@ -16,7 +16,7 @@ CLIENT = ROOT / "client/android-xr"
 PYTHON_SOURCES = ["scripts", "client/android-xr/checks"]
 # Modules in checks/ that are not standalone JVM checks: the shared harness, and the
 # compositor smoke test that needs a connected headset.
-NOT_JVM_CHECKS = {"kotlin_harness", "video_compositor_device"}
+NOT_JVM_CHECKS = {"fake_gl", "kotlin_harness", "video_compositor_device"}
 
 
 def kotlin_lib(explicit: str | None) -> Path:
@@ -95,6 +95,15 @@ def checks(groups: list[str], lib: str | None):
                 ":app:lintDebug",
             ],
         )
+        # Without a headset this only compiles them, against the classes that were just built.
+        yield (
+            "android-smokes",
+            [
+                sys.executable,
+                str(CLIENT / "checks/video_compositor_device.py"),
+                "--compile-only",
+            ],
+        )
     if "integration" in groups:
         yield (
             "host-release",
@@ -102,6 +111,7 @@ def checks(groups: list[str], lib: str | None):
         )
         for name in (
             "check-gaze-focus",
+            "check-x11-private",
             "check-display-worker",
             "check-render-pause",
             "check-tray-polling",

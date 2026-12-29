@@ -20,6 +20,7 @@ internal data class LayoutRecord(
     }
 }
 
+/** A place relative to the layout origin instead of the workspace root, in meters. */
 internal data class LocalLayoutPlacement(val pose: Pose, val widthM: Float, val heightM: Float) {
     fun record(
         id: String,
@@ -41,6 +42,10 @@ internal data class LocalLayoutPlacement(val pose: Pose, val widthM: Float, val 
     }
 }
 
+/**
+ * A whole layout in a form that does not depend on where it stands or on the viewing distances.
+ * Files and the layout history hold this.
+ */
 internal data class LayoutRecords(
     val seat: LayoutSeat,
     val desktops: Map<String, List<LayoutRecord>>,

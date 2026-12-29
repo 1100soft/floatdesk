@@ -4,6 +4,7 @@ import android.os.SystemClock;
 import dev.floatdesk.client.*;
 import dev.floatdesk.client.media.*;
 import dev.floatdesk.client.net.*;
+import dev.floatdesk.client.geometry.FocusRect;
 import java.net.*;
 import java.io.*;
 import java.util.concurrent.atomic.*;

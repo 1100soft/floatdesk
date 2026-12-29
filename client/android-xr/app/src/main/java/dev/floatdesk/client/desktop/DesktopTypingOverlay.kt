@@ -5,6 +5,7 @@ import dev.floatdesk.client.media.ScreenPresentation
 import dev.floatdesk.client.media.VideoKeyLabel
 import dev.floatdesk.client.net.DesktopWindow
 
+/** The [label] for keys typed into [window], on the largest part of it that the frame shows. */
 internal fun desktopTypingLabel(
     label: String,
     window: DesktopWindow,

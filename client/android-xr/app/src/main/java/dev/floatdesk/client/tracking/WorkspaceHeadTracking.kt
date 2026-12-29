@@ -8,8 +8,8 @@ import kotlin.math.abs
 /** Owns tracking resources for one session. Viewpoint poses are in perception space. */
 internal class WorkspaceHeadTracking(private val session: Session) {
     private var left = openViewpoint(session)
-    private var right = runCatching { RenderViewpoint.right(session) }.getOrNull()
-    private var device = runCatching { ArDevice.getInstance(session) }.getOrNull()
+    private var right = trackingResult { RenderViewpoint.right(session) }.getOrNull()
+    private var device = trackingResult { ArDevice.getInstance(session) }.getOrNull()
 
     val hasViewpoint
         get() = left != null
@@ -28,13 +28,13 @@ internal class WorkspaceHeadTracking(private val session: Session) {
 
     fun reacquire() {
         left = openViewpoint(session)
-        right = runCatching { RenderViewpoint.right(session) }.getOrNull()
-        device = runCatching { ArDevice.getInstance(session) }.getOrNull()
+        right = trackingResult { RenderViewpoint.right(session) }.getOrNull()
+        device = trackingResult { ArDevice.getInstance(session) }.getOrNull()
     }
 
     fun retryMissing() {
         if (left == null) left = openViewpoint(session)
-        if (device == null) device = runCatching { ArDevice.getInstance(session) }.getOrNull()
+        if (device == null) device = trackingResult { ArDevice.getInstance(session) }.getOrNull()
     }
 
     fun viewHalfAngles(): FloatArray? {
@@ -55,7 +55,7 @@ internal class WorkspaceHeadTracking(private val session: Session) {
 }
 
 private fun openViewpoint(session: androidx.xr.runtime.Session): RenderViewpoint? {
-    return runCatching { RenderViewpoint.left(session) }.getOrNull()
-        ?: runCatching { RenderViewpoint.mono(session) }.getOrNull()
-        ?: runCatching { RenderViewpoint.right(session) }.getOrNull()
+    return trackingResult { RenderViewpoint.left(session) }.getOrNull()
+        ?: trackingResult { RenderViewpoint.mono(session) }.getOrNull()
+        ?: trackingResult { RenderViewpoint.right(session) }.getOrNull()
 }

@@ -7,11 +7,12 @@ from kotlin_harness import production, run_check
 code = (
     production(
         "MonitorMesh.kt",
+        "VectorMath.kt",
+        "ViewProjection.kt",
         "PointerControl.kt",
         "GrabGuide.kt",
     )
     + """
-fun distance(a:FloatArray,b:FloatArray)=kotlin.math.sqrt((0..2).sumOf {val d=a[it]-b[it];(d*d).toDouble()}).toFloat()
 fun main() {
  val eye=floatArrayOf(0f,0f,1.4f)
  for(width in listOf(.8f,2.4f,3.328259f,6.656518f,16f)) for(f in listOf(-.5f,0f,.5f)) {

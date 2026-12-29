@@ -23,6 +23,16 @@ internal class PointerDispatch(
     private val pointerSeq = AtomicInteger()
     private val clickSeq = AtomicInteger()
     private var pointerDragging = false
+
+    private data class DragPoint(
+        val monitor: Int,
+        val u: Float,
+        val v: Float,
+        val key: String?,
+        val epoch: Int,
+    )
+
+    private var lastDragPoint: DragPoint? = null
     private val padSeq = AtomicInteger()
     private val pendingPad = AtomicReference<ByteArray?>(null)
     private val padFlushPosted = AtomicBoolean(false)
@@ -43,6 +53,7 @@ internal class PointerDispatch(
 
     fun resetEdges() {
         pointerDragging = false
+        lastDragPoint = null
         padFingers = 0
     }
 
@@ -57,7 +68,23 @@ internal class PointerDispatch(
         dragging: Boolean = false,
         spaceKey: String? = null,
     ) {
-        if (!connected() || !hasMonitor(monitor)) return
+        if (!connected() || !hasMonitor(monitor) || x !in 0f..1f || y !in 0f..1f) {
+            if (!dragging) releasePointer()
+            return
+        }
+        queuePointer(monitor, x, y, dragging, spaceKey)
+    }
+
+    private fun queuePointer(
+        monitor: Int,
+        x: Float,
+        y: Float,
+        dragging: Boolean,
+        spaceKey: String?,
+        epoch: Int = inputEpoch.get(),
+    ) {
+        if (dragging) lastDragPoint = DragPoint(monitor, x, y, spaceKey, epoch)
+        else lastDragPoint = null
         val sequence = pointerSeq.incrementAndGet()
         val packet =
             if (spaceKey == null) Protocol.pointerMove(monitor, x, y, sequence, dragging)
@@ -78,12 +105,20 @@ internal class PointerDispatch(
             pointerDragging = dragging
             pendingPointer.set(null)
             // Button edges must not disappear into a newer coalesced motion frame.
-            val epoch = inputEpoch.get()
             outgoing()?.post { if (inputEpoch.get() == epoch) send(packet) }
         } else {
             pendingPointer.set(packet)
             schedulePointerFlush()
         }
+    }
+
+    /** Release using the last queued drag coordinates when its presentation no longer maps. */
+    fun releasePointer() {
+        val point = lastDragPoint ?: return
+        if (!pointerDragging || !connected() || point.epoch != inputEpoch.get()) return
+        // If the monitor catalogue was cleared, the host may still accept the last index.
+        val monitor = if (!hasMonitor(point.monitor) && hasMonitor(0)) 0 else point.monitor
+        queuePointer(monitor, point.u, point.v, false, point.key, point.epoch)
     }
 
     fun clickPointer(

@@ -1,5 +1,6 @@
 package dev.floatdesk.client.input
 
+/** A button on a panel, from 0 to 1 across the panel. */
 internal data class PanelButtonArea(
     val id: Int,
     val x: Float,

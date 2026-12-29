@@ -13,6 +13,12 @@ import dev.floatdesk.client.surface.distance
 import dev.floatdesk.client.surface.dot
 import dev.floatdesk.client.workspace.Pose
 
+/**
+ * Where the marker of the layout origin and its axes are drawn, in the space of the workspace root.
+ *
+ * [near] and [far] lie on the line from the [viewer] to the origin, on the nearest and the farthest
+ * layer of the workspace. [nearRange] and [farRange] are their distances from the viewer.
+ */
 internal data class LayoutOriginGuide(
     val viewer: Pose,
     val rotation: FloatArray,
@@ -42,6 +48,10 @@ internal data class LayoutOriginGuide(
     }
 }
 
+/**
+ * The guide for [origin] with layers at the distances [near] and [far] from the [viewer]. Null when
+ * the origin is at the viewer or, for flat layers, too far to the side to meet them.
+ */
 internal fun layoutOriginGuide(
     origin: Pose,
     viewer: Pose,
@@ -94,6 +104,9 @@ internal class LayoutOriginGrab {
     val viewer
         get() = hold?.viewer
 
+    /**
+     * Hold the origin with one hand. [hand] and the poses are in scene units, [units] per meter.
+     */
     fun begin(side: String, now: Long, origin: Pose, viewer: Pose, hand: FloatArray, units: Float) {
         if (active) return
         val range = distance(hand, viewer.position)
@@ -111,6 +124,10 @@ internal class LayoutOriginGrab {
             )
     }
 
+    /**
+     * The origin moved by the hand at its original distance from the viewer, or null when it does
+     * not move. An open hand ends the grab.
+     */
     fun advance(hands: Map<String, FloatArray>, pinched: Set<String>, now: Long): Pose? {
         val start = hold ?: return null
         if (now - start.time >= 120 && start.side !in pinched) {
@@ -131,10 +148,12 @@ internal class LayoutOriginGrab {
         return Pose(target, multiplyQuaternion(sweep, start.origin.rotation))
     }
 
+    /** End the grab if this side holds it. */
     fun end(side: String) {
         if (hold?.side == side) clear()
     }
 
+    /** End the grab. */
     fun clear() {
         hold = null
     }

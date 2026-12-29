@@ -13,11 +13,16 @@ import dev.floatdesk.client.net.DesktopWindow
 import dev.floatdesk.client.net.WorkspaceInfo
 import dev.floatdesk.client.pane.MagnifiedWindow
 import dev.floatdesk.client.pane.MagnifierContacts
+import dev.floatdesk.client.pane.PaneKeys
 import dev.floatdesk.client.surface.SubmittedSurfaces
 import dev.floatdesk.client.surface.distance
 import dev.floatdesk.client.workspace.Pose
 import dev.floatdesk.client.workspace.WorkspaceFile
 
+/**
+ * The place of the toolbar for [target], in front of everything it would overlap and facing
+ * [viewer]. It has the same apparent size at every distance. [unit] is scene units per metre.
+ */
 internal fun workspaceToolbarStrip(
     target: ToolbarTarget?,
     unit: Float,
@@ -51,10 +56,15 @@ internal fun workspaceToolbarStrip(
         .inFrontOfPanes(viewer, occluders(), unit, desktopRange)
 }
 
+/** Whether the eyes are on a shown toolbar panel. */
 internal fun WorkspaceToolbarUi.gazeOver(rays: List<Pair<FloatArray, FloatArray>>): Boolean =
     target != null &&
         rays.any { (origin, direction) -> panels.get().any { it.contains(origin, direction) } }
 
+/**
+ * Close the snap grid when nothing has pointed at it for a while. Returns whether the toolbar is in
+ * use, which keeps other hover targets away. [grips] are hand positions by side.
+ */
 internal fun WorkspaceToolbarUi.updatePresence(
     now: Long,
     rays: List<Pair<FloatArray, FloatArray>>,
@@ -80,6 +90,10 @@ internal fun WorkspaceToolbarUi.updatePresence(
     return target != null && (hovered || gridHovered || gridDragging || expanded || toolbarGaze)
 }
 
+/**
+ * Advance the highlight and the open toolbar by one frame, from what the hands, the pointer and the
+ * eyes are on. [blocked] closes the toolbar unless it is in use.
+ */
 internal fun WorkspaceToolbarUi.updateHover(
     now: Long,
     workspace: WorkspaceFile,
@@ -113,7 +127,7 @@ internal fun WorkspaceToolbarUi.updateHover(
             systemGaze,
             rawDesktopGazeTarget,
             isMagnifier = { key ->
-                key == "reference" || workspace.fixedMagnifiers.any { it.id == key }
+                key == PaneKeys.Reference || workspace.fixedMagnifiers.any { it.id == key }
             },
             isDesktopHand = { it !in magnifierHands },
             isWindow = { id -> info?.windows?.any { it.id == id } == true },

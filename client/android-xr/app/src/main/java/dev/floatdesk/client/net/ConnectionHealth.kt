@@ -1,5 +1,6 @@
 package dev.floatdesk.client.net
 
+/** The network that the headset uses now. */
 internal enum class HeadsetNetwork {
     NONE,
     OTHER,

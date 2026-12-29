@@ -23,8 +23,9 @@ x = subprocess.Popen(
     stderr=subprocess.DEVNULL,
 )
 os.close(w)
-d = os.read(r, 20).decode().strip()
-os.close(r)
+# Read the whole line. The server writes the line break separately, and dies if the pipe is closed.
+with os.fdopen(r) as reader:
+    d = reader.readline().strip()
 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 s.bind(("127.0.0.1", 0))
 s.settimeout(0.2)

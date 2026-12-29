@@ -17,6 +17,8 @@ python3 client/android-xr/checks/gestures.py /path/to/gradle/lib # directly, wit
 ```
 
 `verify.py` finds the Kotlin compiler in the Gradle cache. Build the client once first, or pass `--gradle-lib`.
+The `workspace_store`, `decoder_recovery`, `capture_rebuild`, `window_frames` and `host_requests` checks require Android SDK Sources (the SDK directory from environment or local.properties),
+using the actual Android JSON implementation compiled with javac after removing platform annotations.
 
 ## Write or change a check
 
@@ -26,6 +28,7 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 - Everything is joined into one file without packages, so app imports disappear and top-level names must be unique.
 - Keep logic worth testing in files without Android types. Otherwise the check needs a substitute for each type.
 - When you move a declaration to another file, add that file to every check that needs it.
+- `fake_gl.py` has recording stand-ins for EGL, GL, `Handler` and `SurfaceTexture`, for checks that run the compositor.
 - Never copy production code into a check. Test the file itself.
 
 ## JVM checks
@@ -33,8 +36,8 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 | Area | Check | What it covers |
 | --- | --- | --- |
 | Input | `gestures` | Two-point manipulation, grab guides, palm alignment and touches, spherical projection of contacts |
-| | `mouse_gestures` | Click, double click, right click, scroll and drag recognition, gaze filtering, cancellation |
-| | `focus_interaction` | Focus and window selection, aim and gaze routing, toolbar targets, pane inclusion, focus framing, overlay ink |
+| | `mouse_gestures` | Click, double click, right click, scroll and drag recognition, buffered pinch frames, gaze filtering, cancellation |
+| | `focus_interaction` | Focus and window selection, window snapping and grab/ray routing, aim and gaze routing, toolbar targets, pane inclusion, focus framing, overlay ink, live palm editor input gating, failed frame conversion and held-input release |
 | | `panel_input` | Palm panel gaze activation and the eye tracking lifecycle |
 | | `hand_quality`, `hand_snapshot` | Rejection of pose jumps and duplicate hands; which joints are read |
 | | `surface_input`, `resize_beam` | Contacts on large curved colliders; aiming beams after a resize |
@@ -43,15 +46,24 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 | | `diagnostics_geometry` | Placement of the diagnostics overlay and screen spacing |
 | | `frozen_frame` | The frozen image written as GLB |
 | Native lifetime | `monitor_warp` | Flat and curved desktop surfaces, ownership and mode switches |
+| | `desktop_surface_ticket` | The turn of a desktop to create a canvas: held until its first frame, returned after every outcome |
 | | `magnifier_transition` | Reuse of pane canvases, child slots and colliders |
 | | `native_surface_lifecycle` | The enforced order of allocation, attachment and retirement |
 | | `native_journal`, `native_updates` | Journal lines before native calls; suppression of repeated updates |
+| | `guide_renderer` | Grab guides, layout marker and axes: gated allocation, visibility, journal lines, teardown |
 | | `gltf_lifecycle` | Teardown of collider models |
-| Workspace | `workspace_regressions` | Reset, the origin, saved layouts, cutouts and tracking recovery |
+| Workspace | `workspace_store` | JSON recovery, legacy migration, archive contents, history and slot isolation, failed writes and retries |
+| | `workspace_regressions` | Desktop framing, depth policy, origin transforms, saved layouts, cutouts and tracking recovery |
 | | `screen_arrangement`, `monitor_management` | Snapping in the arrangement editor; display messages and layout reconciliation |
 | Network and video | `rtp`, `annex_b` | Packet reordering and reassembly; keyframe detection |
-| | `pointer_protocol`, `pointer_dispatch` | Pointer packets against the Rust fixture; outgoing queue over real UDP |
+| | `decoder_recovery` | Release and delayed replacement of failed codecs, over loopback; the end of a failed window stream |
+| | `compositor_startup` | Release of the compositor's thread and EGL objects after a failed, late or interrupted start |
+| | `pointer_protocol`, `pointer_dispatch` | Pointer packets against the Rust fixture; outgoing queue and unmappable drag-release fallback over real UDP |
 | | `host_discovery`, `connection_health` | Hosts with two network interfaces; problem messages and the thermal gate |
+| | `capture_rebuild` | Replacing the compositor of a window capture: order, no waiting on main, panes leaving during it, failure |
+| | `window_frames` | Which part of a captured frame a pane shows, what older hosts leave out, covered areas on the desktop, first picture |
+| | `control_ownership` | No step of an ended control loop after a disconnect or quick restart; video ports opened all or none |
+| | `host_requests` | Focus, window and typing requests, telemetry text, cursor images, repeats of the cursor map, pacing of native submissions |
 | | `display_requests` | Retries and reconciliation of display changes |
 | | `frame_coalescing`, `soak_metrics` | One redraw for several producers; resource sample rates |
 
@@ -65,6 +77,8 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 | `python3 scripts/headset-matrix.py --soak-since "1 hour ago"` | Summarizes the minute samples of CPU, memory, frame rates and native surfaces from the host's journal. |
 
 Build the debug APK and install that same build before running the smokes. They link against its classes.
+With `--compile-only` the first command needs no headset. `verify.py --group android` runs it that way, so a change that
+breaks a smoke, or a private name that it looks up, is noticed at once.
 
 ## Host checks
 
@@ -75,7 +89,8 @@ and PySide6. Do not run this group in a checkout whose `target/release/floatdesk
 `check-mouse-x11.py` (XTest buttons) and `check-static-stream.py` (RTP output of an idle desktop) are run by hand.
 
 Some Rust tests are ignored by default. Those that draw or send input require `FLOATDESK_SYNTHETIC_DISPLAY=1` and a private
-Xvfb. Never set that variable on the real desktop.
+Xvfb. Never set that variable on the real desktop. `check-x11-private.py` runs them on its own servers, once more without
+the DAMAGE extension, and `check-gaze-focus.py` runs those that need a window manager.
 
 ## Accepted baseline for native coordinates
 

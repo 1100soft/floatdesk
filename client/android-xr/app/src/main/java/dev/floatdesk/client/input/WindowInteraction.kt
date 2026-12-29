@@ -1,18 +1,14 @@
 package dev.floatdesk.client.input
 
-import dev.floatdesk.client.geometry.MonitorMesh
-import dev.floatdesk.client.geometry.transformPoint
-import dev.floatdesk.client.geometry.viewerInMonitor
 import dev.floatdesk.client.net.DesktopOutput
 import dev.floatdesk.client.net.DesktopWindow
 import dev.floatdesk.client.net.WorkspaceInfo
-import dev.floatdesk.client.pane.MagnifiedWindow
-import dev.floatdesk.client.pane.MagnifierRayDrag
-import dev.floatdesk.client.workspace.MonitorPlacement
-import dev.floatdesk.client.workspace.Pose
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
+/**
+ * Limits for dragging host windows. Fractions relate to the shorter side of the desktop, of the
+ * window when snapping, and of the screen at its edges. Times are in milliseconds.
+ */
 internal object WindowInteractionPolicy {
     const val SlopFraction = .025f
     const val MotionConfirmMs = 100L
@@ -21,6 +17,7 @@ internal object WindowInteractionPolicy {
     const val GridEdgeFraction = .12f
 }
 
+/** A new place for a host window in host pixels. Without [width] and [height] it keeps its size. */
 internal data class WindowMove(
     val id: Long,
     val x: Int,
@@ -29,6 +26,11 @@ internal data class WindowMove(
     val height: Int? = null,
 )
 
+/**
+ * What one step of a window drag asks for: [preview] while it is held and [move] when it is
+ * dropped. [suppressFocus] means that the pinch has moved too far to count as a tap, and
+ * [raiseWindowId] is set once, when the window starts to move.
+ */
 internal data class WindowGrabUpdate(
     val move: WindowMove? = null,
     val preview: WindowMove? = null,
@@ -98,6 +100,10 @@ internal fun constrainWindowMove(
     return move.copy(x = target.first, y = target.second)
 }
 
+/**
+ * Align a window with the edges and centers of screens and with the edges of other windows, if one
+ * is near.
+ */
 internal fun snapWindowMove(
     window: DesktopWindow,
     x: Int,
@@ -120,133 +126,6 @@ internal fun snapWindowMove(
         return if (abs(change) <= tolerance) value + change else value
     }
     return WindowMove(window.id, snap(x, window.width, xs), snap(y, window.height, ys))
-}
-
-/**
- * Shared saved pinch policy for dragging desktop windows; menus open on hover, not on a held pinch.
- */
-internal class WindowGrabController(private val thresholds: () -> PinchThresholds) {
-    private data class Hold(
-        val side: String,
-        val aimSide: String,
-        val window: DesktopWindow,
-        val u: Float,
-        val v: Float,
-        val at: Long,
-        val layout: WorkspaceInfo,
-        var outsideAt: Long? = null,
-        var leftTapSlop: Boolean = false,
-        var moved: Boolean = false,
-        var candidate: WindowMove? = null,
-    )
-
-    private var hold: Hold? = null
-    private val closed = mutableMapOf<String, Boolean>()
-    private val pending = mutableMapOf<String, Long>()
-
-    fun cancel() {
-        hold = null
-        pending.clear()
-    }
-
-    val engaged
-        get() = hold != null
-
-    val source
-        get() = hold?.window
-
-    val aimSide
-        get() = hold?.aimSide
-
-    val handSide
-        get() = hold?.side
-
-    val preview
-        get() = hold?.candidate
-
-    fun update(
-        now: Long,
-        enabled: Boolean,
-        blocked: Boolean,
-        samples: Map<String, FingerPinch>,
-        hover: Map<String, FocusHover>,
-        info: WorkspaceInfo?,
-        dragPoint: Pair<Float, Float>? = null,
-        grid: Pair<Int, Int> = 0 to 0,
-    ): WindowGrabUpdate {
-        closed.keys.retainAll(samples.keys)
-        val presses = samples.mapValues { (side, sample) ->
-            val down = thresholds().indexClosed(side, sample.indexMetres)
-            val before = closed.put(side, down) ?: down
-            down && !before
-        }
-        if (!enabled || blocked || info == null) {
-            hold = null
-            pending.clear()
-            return WindowGrabUpdate()
-        }
-        pending.keys.removeAll {
-            closed[it] != true || now - (pending[it] ?: 0) > WindowInteractionPolicy.AimAcquireMs
-        }
-        presses.filterValues { it }.keys.forEach { pending[it] = now }
-        val bounds = info.bounds() ?: return WindowGrabUpdate()
-        hold?.let { h ->
-            if (h.side !in samples) {
-                hold = null
-                return WindowGrabUpdate()
-            }
-            val wasMoving = h.moved
-            val contact = dragPoint
-            val released = closed[h.side] != true
-            if (contact != null && !released) {
-                val dx = ((contact.first - h.u) * bounds[2]).roundToInt()
-                val dy = ((contact.second - h.v) * bounds[3]).roundToInt()
-                val slop = minOf(bounds[2], bounds[3]) * WindowInteractionPolicy.SlopFraction
-                if (abs(dx) > slop || abs(dy) > slop) {
-                    h.leftTapSlop = true
-                    if (h.outsideAt == null) h.outsideAt = now
-                    if (now - h.outsideAt!! >= WindowInteractionPolicy.MotionConfirmMs)
-                        h.moved = true
-                } else h.outsideAt = null
-                if (h.moved)
-                    h.candidate =
-                        constrainWindowMove(
-                            snapWindowDrop(
-                                h.window,
-                                h.window.x + dx,
-                                h.window.y + dy,
-                                contact.first,
-                                contact.second,
-                                h.layout,
-                                grid,
-                            ),
-                            h.window,
-                            h.layout.screens,
-                        )
-            }
-            if (released) {
-                hold = null
-                return WindowGrabUpdate(move = h.candidate, suppressFocus = h.leftTapSlop)
-            }
-            return WindowGrabUpdate(
-                preview = h.candidate,
-                suppressFocus = h.leftTapSlop,
-                raiseWindowId = h.window.id.takeIf { h.moved && !wasMoving },
-            )
-        }
-        for (side in pending.keys.toList()) {
-            val aiming =
-                hover[side]?.let { side to it }
-                    ?: hover.entries.singleOrNull()?.let { it.key to it.value }
-                    ?: continue
-            val target = aiming.second.window ?: continue
-            val window = info.windows.firstOrNull { it.id == target.windowId } ?: continue
-            hold = Hold(side, aiming.first, window, target.contactU, target.contactV, now, info)
-            pending.clear()
-            break
-        }
-        return WindowGrabUpdate()
-    }
 }
 
 /** Reserve the X11 panel on the edge it occupies, in desktop pixels. */
@@ -338,6 +217,10 @@ internal fun snapWindowDrop(
     )
 }
 
+/**
+ * The place of a window that fills the cells from [col], [row] to [endCol], [endRow] of a grid over
+ * an area. Neighboring cells meet without a gap.
+ */
 internal fun windowGridCell(
     id: Long,
     x: Int,
@@ -360,190 +243,4 @@ internal fun windowGridCell(
         x + width * (endCol + 1) / columns - left,
         y + height * (endRow + 1) / rows - top,
     )
-}
-
-/** A temporary window pane uses the same distance-scaled drag as magnifiers. */
-internal class WindowDragRay {
-    private data class Anchor(
-        val side: String,
-        val aimSide: String,
-        val desktop: MonitorPlacement,
-        val viewer: Pose,
-        val u: Float,
-        val v: Float,
-        val initial: FloatArray,
-        val pane: MagnifiedWindow,
-        val spaceKey: String,
-    )
-
-    private var anchor: Anchor? = null
-    private val drag = MagnifierRayDrag()
-    var pane: MagnifiedWindow? = null
-        private set
-
-    private var pointAt: Long? = null
-    private var acceptedContact: PointerTarget? = null
-
-    private data class Release(val side: String, val aimSide: String, val target: PointerTarget)
-
-    private var release: Release? = null
-    private var releaseAt = 0L
-
-    fun clear() {
-        anchor = null
-        pane = null
-        drag.clear()
-        pointAt = null
-        release = null
-        acceptedContact = null
-    }
-
-    fun begin(
-        side: String,
-        hand: HandAimPose,
-        hit: PointerTarget,
-        desktop: MonitorPlacement,
-        mesh: MonitorMesh?,
-        viewer: Pose,
-        source: DesktopWindow,
-        bounds: IntArray,
-        units: Float,
-        aimSide: String = side,
-    ) {
-        if (anchor != null) return
-        release = null
-        pointAt = null
-        val u = (source.x + source.width * .5f - bounds[0]) / bounds[2]
-        val v = (source.y + source.height * .5f - bounds[1]) / bounds[3]
-        val center =
-            transformPoint(
-                desktop.pose,
-                floatArrayOf(
-                    (u - .5f) * desktop.physicalWidthM,
-                    (.5f - v) * desktop.physicalHeightM,
-                    .02f * units,
-                ),
-            )
-        val width = source.width.toFloat() / bounds[2] * desktop.physicalWidthM
-        val height = source.height.toFloat() / bounds[3] * desktop.physicalHeightM
-        val pane =
-            MagnifiedWindow(
-                source.id,
-                desktop.pose.copy(position = center),
-                width,
-                height,
-                source.width,
-                source.height,
-                false,
-                units = units,
-                fixed = true,
-                requestedPosition = center,
-            )
-        val contact =
-            transformPoint(
-                desktop.pose,
-                pointerSurfacePoint(hit, desktop.physicalWidthM, desktop.physicalHeightM, mesh),
-            )
-        val direction = FloatArray(3) { contact[it] - hand.position[it] }
-        drag.begin(pane, viewer, hand.position, direction, contact, hand.position)
-        anchor =
-            Anchor(
-                side,
-                aimSide,
-                desktop,
-                viewer,
-                hit.u,
-                hit.v,
-                project(center, desktop, viewer),
-                pane,
-                hit.spaceKey,
-            )
-        this.pane = pane
-    }
-
-    private fun project(point: FloatArray, desktop: MonitorPlacement, viewer: Pose): FloatArray {
-        val p = viewerInMonitor(point, desktop.pose.position, desktop.pose.rotation)
-        val eye = viewerInMonitor(viewer.position, desktop.pose.position, desktop.pose.rotation)
-        val denominator = p[2] - eye[2]
-        val t = if (kotlin.math.abs(denominator) > .00001f) -eye[2] / denominator else 1f
-        return floatArrayOf(eye[0] + (p[0] - eye[0]) * t, eye[1] + (p[1] - eye[1]) * t, 0f)
-    }
-
-    fun point(poses: Map<String, HandAimPose>, now: Long? = null): Pair<String, PointerTarget>? {
-        val a = anchor ?: return null
-        val hand = poses[a.side] ?: return null
-        val requested = drag.moveHand(a.viewer, hand.position) ?: a.pane.pose.position
-        val previous = pane?.pose?.position ?: a.pane.pose.position
-        fun uv(position: FloatArray): Pair<Float, Float> {
-            val p = project(position, a.desktop, a.viewer)
-            return (a.u + (p[0] - a.initial[0]) / a.desktop.physicalWidthM) to
-                (a.v - (p[1] - a.initial[1]) / a.desktop.physicalHeightM)
-        }
-        val fraction =
-            if (now == null) 1f
-            else dragStepFraction(uv(previous), uv(requested), now - (pointAt ?: now))
-        pointAt = now
-        val moved = FloatArray(3) { previous[it] + (requested[it] - previous[it]) * fraction }
-        pane = a.pane.copy(pose = a.pane.pose.copy(position = moved), requestedPosition = moved)
-        val (u, v) = uv(moved)
-        return a.aimSide to
-            PointerTarget(
-                0,
-                u,
-                v,
-                floatArrayOf(
-                    (u - .5f) * a.desktop.physicalWidthM,
-                    (.5f - v) * a.desktop.physicalHeightM,
-                    0f,
-                ),
-                a.spaceKey,
-            )
-    }
-
-    fun acceptContact(contact: PointerTarget?) {
-        if (contact != null) acceptedContact = contact
-    }
-
-    fun beamContact() = acceptedContact
-
-    fun finish(now: Long) {
-        val held = anchor
-        val contact = acceptedContact
-        clear()
-        if (held != null && contact != null) {
-            release =
-                Release(
-                    held.side,
-                    held.aimSide,
-                    contact.copy(u = contact.u.coerceIn(0f, 1f), v = contact.v.coerceIn(0f, 1f)),
-                )
-            releaseAt = now
-        }
-    }
-
-    fun releasePoint(
-        contacts: Map<String, PointerTarget>,
-        now: Long,
-    ): Pair<String, PointerTarget>? {
-        val current = release ?: return null
-        val last = current.target
-        val next = contacts[current.aimSide]?.takeIf { it.spaceKey == last.spaceKey }
-        if (next == null) {
-            release = null
-            return null
-        }
-        val fraction = dragStepFraction(last.u to last.v, next.u to next.v, now - releaseAt)
-        if (fraction >= 1f) {
-            release = null
-            return null
-        }
-        val point =
-            last.copy(
-                u = last.u + (next.u - last.u) * fraction,
-                v = last.v + (next.v - last.v) * fraction,
-            )
-        release = current.copy(target = point)
-        releaseAt = now
-        return current.side to point
-    }
 }

@@ -2,7 +2,14 @@ package dev.floatdesk.client.pane
 
 import android.os.SystemClock
 import android.util.Log
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.xr.runtime.Session
 import androidx.xr.scenecore.Entity
 import dev.floatdesk.client.geometry.transformPoint
@@ -20,6 +27,13 @@ import dev.floatdesk.client.workspace.WorkspaceFile
 import dev.floatdesk.client.workspace.workspaceSeat
 import java.util.concurrent.atomic.AtomicReference
 
+/**
+ * The panes for Plasma's panels and popups. Returns the requested panes.
+ *
+ * Panes belong to slots, which are positions in the list of shell windows, and a slot keeps its
+ * surface when its window goes away. Placements belong to the output edge of a panel and not to its
+ * window.
+ */
 @Composable
 internal fun WorkspaceShellPanels(
     session: Session,
@@ -44,11 +58,10 @@ internal fun WorkspaceShellPanels(
     savePlacement: (FixedMagnifierPlacement, Boolean) -> Unit,
 ): List<MagnifiedWindow> {
     val renderedSystem = mutableListOf<MagnifiedWindow>()
-    val shellRows =
-        systemInfo
-            ?.systemWindows
-            .orEmpty()
-            .sortedWith(compareBy<DesktopWindow> { !it.panel }.thenBy { it.id })
+    val shellRows = shellPaneRows(systemInfo?.systemWindows.orEmpty())
+    // The capture reports its own extent, which can be missing until its first frame.
+    fun capturedExtent(row: DesktopWindow) =
+        connection.windowCaptures.source(row.id)?.takeIf { it.drawable } ?: row
     var shellSlots by remember { mutableIntStateOf(0) }
     if (shellRows.size > shellSlots) shellSlots = shellRows.size
     repeat(shellSlots) { slot ->
@@ -59,7 +72,7 @@ internal fun WorkspaceShellPanels(
             val live = row ?: requireNotNull(retainedRow)
             // Plasma reuses its preview X11 window ID across icons. The live catalogue
             // has the current extent before the retained capture reports another frame.
-            val source = if (live.panel) connection.windowCaptures.source(live.id) ?: live else live
+            val source = if (live.panel) capturedExtent(live) else live
             val output = panelOutput(source, systemInfo)
             val placementKey = panelPlacementKey(source, output)
             val record =
@@ -109,7 +122,7 @@ internal fun WorkspaceShellPanels(
             val panels = renderedSystem.mapNotNull { pane ->
                 shellRows
                     .firstOrNull { it.id == pane.id && it.panel }
-                    ?.let { pane to (connection.windowCaptures.source(it.id) ?: it) }
+                    ?.let { pane to capturedExtent(it) }
             }
             val entry =
                 remember(row, panels.map { it.first.id }) {
@@ -153,7 +166,18 @@ internal fun WorkspaceShellPanels(
                     )
             val enabled = row != null && magnifierSurfacesAllowed(true, sceneReady(), displaysOpen)
             if (enabled) renderedSystem.add(pane)
-            DisposableEffect(live.id) { onDispose { systemRuntime.remove(live.id) } }
+            // Keyed by the window shown here, not by the one retained while the slot is empty: that
+            // window may already be live in another slot. The panel's own cleanup reaches only the
+            // callbacks of the window that replaced it.
+            DisposableEffect(row?.id) {
+                onDispose {
+                    row?.id?.let { id ->
+                        systemRuntime.remove(id)
+                        magnifierHands.release(PaneKeys.system(id))
+                        onMoving(id, false)
+                    }
+                }
+            }
             WindowMagnifierPanel(
                 session,
                 magnifierRoot,
@@ -166,7 +190,7 @@ internal fun WorkspaceShellPanels(
                 submittedSurfaces,
                 {
                     if (live.panel) {
-                        val actual = submittedSurfaces.pane("shell:${live.id}")?.geometry
+                        val actual = submittedSurfaces.pane(PaneKeys.shell(live.id))?.geometry
                         Log.i(
                             "FloatdeskLayout",
                             "op=presented_panel pane=$placementKey revision=$layoutPlacementRevision requested=${pane.width}x${pane.height} presented=${actual?.width}x${actual?.height} source=${source.width}x${source.height}",
@@ -176,7 +200,7 @@ internal fun WorkspaceShellPanels(
                 { message -> Log.w("Floatdesk", message) },
                 { side, uv, contact ->
                     magnifierHands.update(
-                        "system:${live.id}",
+                        PaneKeys.system(live.id),
                         side,
                         uv,
                         pane.id,
@@ -201,7 +225,7 @@ internal fun WorkspaceShellPanels(
                 { moving -> onMoving(live.id, moving) },
                 allowManipulation = workspace().layoutModeActive && live.panel,
                 freeManipulation = workspace().layoutModeActive && live.panel,
-                topologyKey = "shell:${live.id}",
+                topologyKey = PaneKeys.shell(live.id),
                 projectionMode = workspace().sphericalWarp,
                 transientSurface = !live.panel,
                 previewBounds = row?.takeUnless { it.panel },
@@ -213,8 +237,8 @@ internal fun WorkspaceShellPanels(
                     if (live.panel) emptySet()
                     else
                         workspace().fixedMagnifiers.map { it.id }.toSet() +
-                            "reference" +
-                            shellRows.filter { it.panel }.map { "shell:${it.id}" },
+                            PaneKeys.Reference +
+                            shellRows.filter { it.panel }.map { PaneKeys.shell(it.id) },
             )
         }
     }

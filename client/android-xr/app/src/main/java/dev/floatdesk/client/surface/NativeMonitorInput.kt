@@ -19,6 +19,7 @@ internal object NativeMonitorInput {
     private var received = 0
     private var maxQueueMs = 0L
 
+    /** A component that passes the events of its entity to [listener] on the main thread. */
     fun create(session: Session, listener: (InputEvent) -> Unit): InteractableComponent =
         InteractableComponent.create(session, worker) { event ->
             val at = SystemClock.uptimeMillis()

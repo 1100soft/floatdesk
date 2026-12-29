@@ -68,6 +68,10 @@ internal fun usesRetainedPaneAperture(
     customMeshes: Boolean,
 ): Boolean = eligible && spherical && hasMesh && customMeshes
 
+/**
+ * The side of the square canvas for a pane, in scene units. A child pane gets spare room, because
+ * its size changes with its content.
+ */
 internal fun retainedPaneCanvasExtent(
     width: Float,
     height: Float,
@@ -97,6 +101,10 @@ internal fun retainedResizablePaneCanvasExtent(
     return minOf(spare, safe)
 }
 
+/**
+ * Where the producer draws. [aperture] is the drawn part of the canvas, and with [transparentFit]
+ * the rest stays transparent.
+ */
 internal data class PaneCaptureAperture(
     val transparentFit: Boolean,
     val aperture: Pair<Float, Float>?,

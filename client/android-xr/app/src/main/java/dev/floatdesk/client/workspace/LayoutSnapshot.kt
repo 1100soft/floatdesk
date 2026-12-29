@@ -3,6 +3,7 @@ package dev.floatdesk.client.workspace
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** The layout as an entry of the layout history. */
 internal fun encodeLayoutSnapshot(state: WorkspaceFile): JSONObject {
     val workspace = state.withoutDesktopFocus()
     val records = workspace.toLayoutRecords()
@@ -37,6 +38,10 @@ internal fun encodeLayoutSnapshot(state: WorkspaceFile): JSONObject {
         .put("free_support", JSONArray(freeSupport))
 }
 
+/**
+ * Put the layout of a history entry into the current workspace. Settings that are not part of a
+ * layout stay.
+ */
 internal fun decodeLayoutSnapshot(snapshot: JSONObject, workspace: WorkspaceFile): WorkspaceFile? =
     runCatching {
         val active = snapshot.getString("active_layout")

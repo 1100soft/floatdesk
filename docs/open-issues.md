@@ -15,6 +15,7 @@ or repeated stress runs.
 | Command-stream overflow | Filament runs out of command buffer around surface and collider creation and during long desktop resizes with repeated curved meshes. | Same. Do not change pacing or buffer size without a trace that isolates the cause. |
 | Missing renderable after full standby | Aborts 40 to 600 ms after the scene becomes ready, before the app creates anything. | Find which retained entity is stale. |
 | Gray screen after wake | The activity resumes but Android XR withholds the spatial capabilities. Restarting the task recovers it. A duplicate task was present once. | Decide on one bounded automatic task restart. It must not be able to loop. |
+| Crashes during window focus without magnifiers | The wearer reports many crashes. PID 28975 had a custom-mesh setter SIGSEGV after repeated focus-changed desktop shape submissions and no magnifier pane key; that is a matching lead, not proof that all reported crashes share this cause. | Preserve ordinary-use captures and compare each new fatal report before assigning it to this route. |
 | Retired native surfaces | They are unparented and never disposed, so they accumulate: 283 in one hour of heavy use. Disposing at once crashed. | Choose a reuse pool or a delayed release from soak data. |
 
 ## Waiting for a headset check
@@ -26,6 +27,11 @@ or repeated stress runs.
 - The first Reset support press sizing a vertical panel correctly.
 - Hands off ending a fist-driven Follow, and rearming afterwards.
 - One hour of soak samples with active rendering.
+- Gesture-loop recovery: confirm in ordinary use that a tracking-coordinate failure or missing root ends held input and
+  subsequent valid frames resume interaction. JVM checks exercise conversion failure, cancellation and release dispatch.
+- Palm editor: entering and leaving Edit with the palm turned away, preserving the draft through ordinary resume, and
+  keeping focus blocked while the edited panel is absent.
+- Child windows of shell panels: confirm that they appear once the parent has presented.
 - Everything the December 2026 restructuring touched in composition, depth, hit areas, native lifetime and wake. It was
   verified by builds and JVM checks only.
 
@@ -54,6 +60,22 @@ or repeated stress runs.
   stage.
 - With two network interfaces on one subnet, the host may reply from the address that the client did not contact. The
   client rejects those replies and shows a connection warning although video continues.
+
+## Suspected from reading the code
+
+Found during the December 2026 restructuring and left unchanged. None has been seen to cause a problem.
+
+| Where | Suspicion |
+| --- | --- |
+| Shell slots | They are assigned by list position, so adding or removing a panel can replace several canvases at once. A known crash risk. |
+| Companion depth | The depth scale is always 1. A reused child canvas may sit at the wrong depth. Needs a look on the headset. |
+| Desktop decoder shutdown | `MonitorDecoder.stop()` waits only 500 ms for each thread. Codec shutdown itself may take longer. |
+| Main thread of the client | `windowDestination` can wait 5 s, and the first capture waits for its compositor. |
+| Disconnecting | The last, empty cursor map is probably dropped because the epoch has already changed. |
+| Typing observer | Its thread ends on a connection error while `start()` has already returned true. It negotiates XInput 2.0. With 2.2 it could also see keys typed into a screen locker. |
+| Window catalogue | One failed read publishes an empty list. |
+| `window_action` | Can block the control thread for several `gdbus` calls of up to 1 s each. |
+| Virtual screens | Resizing a virtual screen that this host did not add makes the host its owner, so it is switched off at exit. |
 
 ## Known gaps in the code
 

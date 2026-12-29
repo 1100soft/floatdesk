@@ -3,6 +3,13 @@ package dev.floatdesk.client.manipulation
 import dev.floatdesk.client.geometry.distance
 import dev.floatdesk.client.surface.distance
 
+/**
+ * What the guides of a two-handed grab show, in the space of the workspace root.
+ *
+ * [contacts] are the held points on the surface and [pinches] the same points in the miniature
+ * between the hands, both in the order left, right. [corners] and [outline] draw the miniature; the
+ * outline follows the curve. [eye] is the viewer, if known.
+ */
 internal data class GrabGuide(
     val corners: List<FloatArray>,
     val contacts: List<FloatArray>,

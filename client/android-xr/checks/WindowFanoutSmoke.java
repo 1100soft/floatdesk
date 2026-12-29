@@ -25,7 +25,7 @@ public final class WindowFanoutSmoke {
  }
  public static void main(String[] args)throws Exception{
   var connection=new DeskConnection(null);
-  Class.forName("androidx.compose.runtime.MutableState").getMethod("setValue",Object.class).invoke(DeskConnection.class.getMethod("getWorkspaceInfo").invoke(connection),WorkspaceInfo.Companion.parse("{\"type\":\"status\",\"available\":0,\"availableMemoryBytes\":8000000000,\"cpuThreads\":8,\"recommendedPixels\":8000000,\"targetFps\":60,\"estimate\":\"test\",\"setupRequired\":false,\"screens\":[{\"name\":\"screen\",\"width\":1024,\"height\":768,\"x\":0,\"y\":0,\"managed\":false,\"role\":0,\"primary\":true,\"modes\":[]}],\"windows\":[{\"id\":42,\"x\":256,\"y\":192,\"width\":400,\"height\":300}],\"systemWindows\":[{\"id\":43,\"x\":0,\"y\":730,\"width\":1024,\"height\":38}]}"));
+  Class.forName("androidx.compose.runtime.MutableState").getMethod("setValue",Object.class).invoke(DeskConnection.class.getMethod("getWorkspaceInfo").invoke(connection),WorkspaceInfoJsonKt.parseWorkspaceInfo("{\"type\":\"status\",\"available\":0,\"availableMemoryBytes\":8000000000,\"cpuThreads\":8,\"recommendedPixels\":8000000,\"targetFps\":60,\"estimate\":\"test\",\"setupRequired\":false,\"screens\":[{\"name\":\"screen\",\"width\":1024,\"height\":768,\"x\":0,\"y\":0,\"managed\":false,\"role\":0,\"primary\":true,\"modes\":[]}],\"windows\":[{\"id\":42,\"x\":256,\"y\":192,\"width\":400,\"height\":300}],\"systemWindows\":[{\"id\":43,\"x\":0,\"y\":730,\"width\":1024,\"height\":38}]}"));
   var server=new ServerSocket(0,1,InetAddress.getByName("127.0.0.1"));var done=new AtomicBoolean();var error=new AtomicReference<Throwable>();var count=new AtomicInteger();
   var serving=new Thread(()->{try(var socket=server.accept()){
    var input=new DataInputStream(socket.getInputStream());var output=new DataOutputStream(socket.getOutputStream());
@@ -41,7 +41,7 @@ public final class WindowFanoutSmoke {
   var canvas=root.getInput().lockCanvas(null);canvas.drawColor(Color.GREEN);var paint=new Paint();paint.setColor(Color.BLUE);canvas.drawRect(25,18,38,29,paint);root.getInput().unlockCanvasAndPost(canvas);
   var pool=new WindowCapturePool(connection,(id,video,failed,frame)->{count.incrementAndGet();return new WindowVideo(new InetSocketAddress("127.0.0.1",server.getLocalPort()),123,id,30,video,failed,video.getInput(),frame,false);});
   var a=pool.attach(42,plain.getSurface(),()->Unit.INSTANCE,message->{error.set(new AssertionError(message));return Unit.INSTANCE;},null);
-  var b=pool.attach(42,pinned.getSurface(),()->Unit.INSTANCE,message->{error.set(new AssertionError(message));return Unit.INSTANCE;},null);b.update(.1f,.1f,true,4f/3f);
+  var b=pool.attach(42,pinned.getSurface(),()->Unit.INSTANCE,message->{error.set(new AssertionError(message));return Unit.INSTANCE;},null);b.update(.1f,.1f,true,4f/3f,null);
   var output=root.windowDestination(()->Unit.INSTANCE);
   var c=pool.attach(42,output.getSurface(),()->Unit.INSTANCE,message->{error.set(new AssertionError(message));return Unit.INSTANCE;},output);
   try{

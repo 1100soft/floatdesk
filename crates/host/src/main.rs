@@ -1,3 +1,8 @@
+//! Command line of the host. Each command calls one entry point of `session`, `platform` or
+//! `media`.
+//!
+//! Doc comments on the commands and options are their help texts.
+
 mod core;
 mod error;
 mod media;
@@ -104,11 +109,8 @@ fn run(cli: Cli) -> Result<()> {
             platform::x11::monitor_pool::set_virtual_screens_disabled(action == "disable")?
         }
         Command::Tray => {
-            let root = std::env::var_os("FLOATDESK_DATA_DIR")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."));
             let status = std::process::Command::new("python3")
-                .arg(root.join("scripts/floatdesk-tray.py"))
+                .arg(core::data_dir().join("scripts/floatdesk-tray.py"))
                 .status()?;
             if !status.success() {
                 return Err(crate::error::Error::Msg(

@@ -8,7 +8,9 @@ import tempfile
 from kotlin_harness import production, run_check
 
 code = (
-    production("Protocol.kt")
+    production(
+        "Protocol.kt", "Packet.kt", "MonitorStatusDecoder.kt", "CursorAssembler.kt"
+    )
     + """
 fun main(args: Array<String>) {
     java.io.File(args[0]).writeBytes(Protocol.pointerMove(2,.25f,1f,-1))

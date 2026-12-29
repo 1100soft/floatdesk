@@ -3,6 +3,7 @@ package dev.floatdesk.client.layout
 import android.util.Log
 import dev.floatdesk.client.net.DeskConnection
 import dev.floatdesk.client.palm.PalmAction
+import dev.floatdesk.client.pane.PaneKeys
 import dev.floatdesk.client.pane.magnifierContentRect
 import dev.floatdesk.client.surface.SubmittedSurfaces
 import dev.floatdesk.client.workspace.Pose
@@ -48,7 +49,7 @@ internal fun executeLayoutCommand(
             val visiblePanes =
                 submissions
                     .visiblePanes()
-                    .filter { !it.key.startsWith("menu:") && includePane(it.key, workspace) }
+                    .filter { !PaneKeys.isMenu(it.key) && includePane(it.key, workspace) }
                     .map { it.geometry }
             val contentSizes =
                 visiblePanes

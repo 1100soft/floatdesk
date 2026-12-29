@@ -6,6 +6,10 @@ import dev.floatdesk.client.surface.SubmittedPane
 import dev.floatdesk.client.workspace.Pose
 import kotlin.math.sqrt
 
+/**
+ * A placed companion window. [far] tells that it is detached or lies away from its parent window,
+ * so it is fitted into the view and not onto the parent.
+ */
 internal data class CompanionPanePlacement(val pane: MagnifiedWindow, val far: Boolean)
 
 /**
@@ -36,6 +40,7 @@ internal fun companionStackPane(
     ) to placedRange
 }
 
+/** Place [popup] relative to its parent as presented. Null while the parent is not shown. */
 internal fun companionPanePlacement(
     ownerKey: String,
     owner: SubmittedPane?,
@@ -58,7 +63,7 @@ internal fun companionPanePlacement(
             (bounds.right - bounds.left).toInt(),
             (bounds.bottom - bounds.top).toInt(),
         )
-    val far = !ownerKey.startsWith("system:") && (popup.detached || popup.farFrom(source))
+    val far = !PaneKeys.isSystem(ownerKey) && (popup.detached || popup.farFrom(source))
     val sticky =
         stickyMagnifier(
             parentPane,

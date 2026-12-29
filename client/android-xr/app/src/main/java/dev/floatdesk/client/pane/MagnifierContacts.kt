@@ -41,13 +41,17 @@ internal class MagnifierContacts(
         }
     }
 
+    /** Drop every contact that [owner] still holds. Contacts of other panes stay. */
+    fun release(owner: String) =
+        owners.filterValues { it == owner }.keys.forEach { update(owner, it, null, null) }
+
     fun owner(side: String) = owners[side]
 
     fun window(side: String) = windows[side]
 
     fun paneKey(side: String): String? =
         owner(side)?.let { owner ->
-            if (owner.startsWith("system:")) "shell:${window(side)}" else owner
+            PaneKeys.presented(owner, window(side))
         }
 
     fun clear() {
@@ -66,6 +70,7 @@ internal fun magnifierSurfacesAllowed(
     workspaceOpen: Boolean,
 ) = enabled && sceneActive && !workspaceOpen
 
+/** Whether the current settings show the pane [key], for the cursor map and for pointer hits. */
 internal fun workspacePaneIncluded(
     key: String,
     workspace: WorkspaceFile,
@@ -73,9 +78,9 @@ internal fun workspacePaneIncluded(
     displaysOpen: Boolean,
 ): Boolean =
     when {
-        key == "reference" -> workspace.desktopReference
-        key.startsWith("menu:") -> sceneActive && !displaysOpen
-        key.startsWith("shell:") ->
+        key == PaneKeys.Reference -> workspace.desktopReference
+        PaneKeys.isMenu(key) -> sceneActive && !displaysOpen
+        PaneKeys.isShell(key) ->
             magnifierSurfacesAllowed(workspace.magnifySystemPanels, sceneActive, displaysOpen)
         else -> workspace.magnifyWindow && workspace.fixedMagnifiers.any { it.id == key }
     }
@@ -101,7 +106,7 @@ internal fun foregroundPaneGaze(
                         direction,
                     ) ?: return@firstNotNullOfOrNull null
                 val behindDesktop =
-                    !key.startsWith("menu:") &&
+                    !PaneKeys.isMenu(key) &&
                         desktopDepth(i)?.let { it + .002f * units < depth } == true
                 if (behindDesktop) null
                 else

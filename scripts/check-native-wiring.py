@@ -12,9 +12,9 @@ ROOT = (
 
 def main():
     # Native canvas replacement must remain under the surface owner and transaction gate.
-    panel = (ROOT / "pane/WindowMagnifierPanel.kt").read_text()
-    if re.search(r"\bentity\s*\.\s*shape\s*=", panel):
-        raise SystemExit("WindowMagnifierPanel directly mutates the native video shape")
+    for path in sorted((ROOT / "pane").glob("*.kt")):
+        if re.search(r"\bentity\s*\.\s*shape\s*=", path.read_text()):
+            raise SystemExit(f"{path.name} directly mutates the native video shape")
 
     # A joint newly used by any native consumer must be included in the scalar snapshot.
     snapshot = ROOT / "tracking/HandJointSnapshot.kt"

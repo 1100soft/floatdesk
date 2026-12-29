@@ -11,10 +11,15 @@ import dev.floatdesk.client.input.WindowMove
 import dev.floatdesk.client.media.ScreenPresentation
 import dev.floatdesk.client.media.VideoAim
 import dev.floatdesk.client.net.DesktopWindow
+import dev.floatdesk.client.pane.PaneKeys
 import dev.floatdesk.client.surface.SubmittedDesktop
 import dev.floatdesk.client.surface.distance
 import dev.floatdesk.client.workspace.Pose
 
+/**
+ * What is drawn into the video of the reference pane: the dragged window with its destination, or
+ * the targets under the hands.
+ */
 internal fun referenceVideoAim(
     enabled: Boolean,
     contacts: Map<String, PointerTarget>,
@@ -27,13 +32,18 @@ internal fun referenceVideoAim(
     if (dragSource != null) return referenceDragOutlines(dragSource, dragTarget, mapping)
     val targets =
         hover
-            .filterKeys { contacts[it]?.spaceKey == "reference" }
+            .filterKeys { contacts[it]?.spaceKey == PaneKeys.Reference }
             .values
             .flatMap { listOfNotNull(it.screen, it.window) }
             .distinct()
     return focusOutlines(targets, mapping)
 }
 
+/**
+ * What is drawn into the video of one desktop: the typed key, the [wires] to other panes and the
+ * cursor glow. Only the first desktop has them. [wires] are line segments in image coordinates from
+ * 0 to 1.
+ */
 internal fun desktopVideoAim(
     index: Int,
     pixelWidth: Int,

@@ -33,8 +33,13 @@ private constructor(
 ) : AutoCloseable {
     private var closed = false
 
+    /** Follow a new mesh. The entity and its material stay. */
     fun update(next: MonitorMesh) = updateGeometry(next, next.width, next.height)
 
+    /**
+     * Follow a new shape: [next], or a flat surface of [width] by [height] scene units if it is
+     * null.
+     */
     fun updateGeometry(next: MonitorMesh?, width: Float, height: Float) {
         if (closed || mesh === next && this.width == width && this.height == height) return
         updateMeshPatches(entity, next, columns, rows, width, height)
@@ -179,7 +184,9 @@ private constructor(
                     }
                 }
                 val pointer = SpatialPointerComponent.create(session)
-                check(created.addComponent(pointer)) { "Could not set curved monitor pointer" }
+                NativeJournal.native(tag, "pointer-attach", "target=collider") {
+                    check(created.addComponent(pointer)) { "Could not set curved monitor pointer" }
+                }
                 pointer.spatialPointerIcon = SpatialPointerIcon.NONE
                 return CurvedMonitorInput(
                     mesh,
@@ -206,6 +213,11 @@ private constructor(
     }
 }
 
+/**
+ * Lay the triangles of [entity] onto [mesh], or onto a flat surface if it is null. Each patch is a
+ * parent node with a child: two rotations and a scale between them can form any triangle, and only
+ * transforms change, not native geometry. [columns] and [rows] must be those of the loaded grid.
+ */
 internal fun updateMeshPatches(
     entity: GltfModelEntity,
     mesh: MonitorMesh?,

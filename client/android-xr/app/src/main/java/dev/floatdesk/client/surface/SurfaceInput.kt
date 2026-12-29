@@ -1,15 +1,27 @@
 package dev.floatdesk.client.surface
 
 import android.util.Log
+import androidx.xr.runtime.Session
+import androidx.xr.runtime.math.Pose
+import androidx.xr.runtime.math.Vector3
+import androidx.xr.scenecore.Entity
+import androidx.xr.scenecore.InputEvent
+import androidx.xr.scenecore.SpatialPointerComponent
+import androidx.xr.scenecore.SpatialPointerIcon
 import androidx.xr.scenecore.SurfaceEntity
 import androidx.xr.scenecore.scene
 import dev.floatdesk.client.geometry.subtract
+import java.lang.reflect.Method
 
 /** SceneCore 1.0 omits the surface collider switch from the public wrapper. */
 internal object SurfaceInput {
     private val runtimeGetter by lazy { SurfaceEntity::class.java.getMethod("getRtEntity") }
-    private val colliderMethods = mutableMapOf<Class<*>, java.lang.reflect.Method>()
+    private val colliderMethods = mutableMapOf<Class<*>, Method>()
 
+    /**
+     * Let input pass through [surface]. Returns false if this SDK version does not allow it, and
+     * then the surface must stay hidden, because it would block what is behind it.
+     */
     fun disableCollider(surface: SurfaceEntity): Boolean = runCatching {
         val runtime = runtimeGetter.invoke(surface) ?: error("Surface runtime unavailable")
         val method =
@@ -27,40 +39,36 @@ internal object SurfaceInput {
 
 /** SceneCore may omit HitInfo after DOWN. The captured event still carries the ray. */
 internal fun surfaceInputRay(
-    session: androidx.xr.runtime.Session,
-    root: androidx.xr.scenecore.Entity,
-    event: androidx.xr.scenecore.InputEvent,
+    session: Session,
+    root: Entity,
+    event: InputEvent,
 ): Pair<FloatArray, FloatArray> {
-    fun point(v: androidx.xr.runtime.math.Vector3): FloatArray {
-        val p =
-            session.scene.activitySpace
-                .transformPoseTo(androidx.xr.runtime.math.Pose(v), root)
-                .translation
+    fun point(v: Vector3): FloatArray {
+        val p = session.scene.activitySpace.transformPoseTo(Pose(v), root).translation
         return floatArrayOf(p.x, p.y, p.z)
     }
     val origin = point(event.origin)
     return origin to subtract(point(event.origin + event.direction), origin)
 }
 
-internal fun updateSurfaceAimingIcon(entity: androidx.xr.scenecore.Entity?, gaze: Boolean) {
-    val icon =
-        if (gaze) androidx.xr.scenecore.SpatialPointerIcon.NONE
-        else androidx.xr.scenecore.SpatialPointerIcon.DEFAULT
-    entity
-        ?.getComponentsOfType(androidx.xr.scenecore.SpatialPointerComponent::class.java)
-        ?.forEach {
-            if (it.spatialPointerIcon != icon) it.spatialPointerIcon = icon
-        }
+/** Hide the system pointer on [entity] while the wearer aims by [gaze], and show it otherwise. */
+internal fun updateSurfaceAimingIcon(entity: Entity?, gaze: Boolean) {
+    val icon = if (gaze) SpatialPointerIcon.NONE else SpatialPointerIcon.DEFAULT
+    entity?.getComponentsOfType(SpatialPointerComponent::class.java)?.forEach {
+        if (it.spatialPointerIcon != icon) it.spatialPointerIcon = icon
+    }
 }
 
-internal fun pointerEventContinues(action: androidx.xr.scenecore.InputEvent.Action) =
+/** Whether the event belongs to a sequence that has already begun. */
+internal fun pointerEventContinues(action: InputEvent.Action) =
     when (action) {
-        androidx.xr.scenecore.InputEvent.Action.MOVE,
-        androidx.xr.scenecore.InputEvent.Action.UP,
-        androidx.xr.scenecore.InputEvent.Action.CANCEL -> true
+        InputEvent.Action.MOVE,
+        InputEvent.Action.UP,
+        InputEvent.Action.CANCEL -> true
         else -> false
     }
 
+/** Log one event of a drag. [u] and [v] are the contact on the image, from 0 to 1. */
 internal fun traceNativeDrag(
     surface: String,
     side: String,

@@ -6,23 +6,27 @@ use x11rb::connection::Connection;
 use x11rb::protocol::randr::{ConnectionExt as _, GetCrtcInfoReply, SetConfig};
 use x11rb::protocol::xproto::ConnectionExt as _;
 
+/// An active CRTC: the part of the graphics hardware that shows an area of the root window.
 struct Crtc {
     id: u32,
+    /// The configuration to return to.
     before: GetCrtcInfoReply,
+    /// The new position in root pixels.
     position: (i16, i16),
+    /// Switch the picture off while the root window changes its size.
     suspend: bool,
 }
-fn set(link: &X11Link, row: &Crtc, off: bool, restore: bool) -> Result<()> {
+
+/// Configure a CRTC at a position, with its mode and outputs as before, or switched off.
+fn set(link: &X11Link, row: &Crtc, (x, y): (i16, i16), on: bool) -> Result<()> {
     let resources = link
         .conn
-        .randr_get_screen_resources_current(link.root)
-        .map_err(Error::x11)?
-        .reply()
-        .map_err(Error::x11)?;
-    let (x, y) = if restore {
-        (row.before.x, row.before.y)
+        .randr_get_screen_resources_current(link.root)?
+        .reply()?;
+    let (mode, outputs) = if on {
+        (row.before.mode, row.before.outputs.as_slice())
     } else {
-        row.position
+        (0, [].as_slice())
     };
     let reply = link
         .conn
@@ -32,13 +36,11 @@ fn set(link: &X11Link, row: &Crtc, off: bool, restore: bool) -> Result<()> {
             resources.config_timestamp,
             x,
             y,
-            if off { 0 } else { row.before.mode },
+            mode,
             row.before.rotation,
-            if off { &[] } else { &row.before.outputs },
-        )
-        .map_err(Error::x11)?
-        .reply()
-        .map_err(Error::x11)?;
+            outputs,
+        )?
+        .reply()?;
     if reply.status != SetConfig::SUCCESS {
         return Err(Error::Msg(format!(
             "RandR position transaction rejected: {:?}",
@@ -47,29 +49,25 @@ fn set(link: &X11Link, row: &Crtc, off: bool, restore: bool) -> Result<()> {
     }
     Ok(())
 }
+
+/// Resize the root window. `mm` is its physical size, which the server requires to be positive.
 fn size(link: &X11Link, width: u16, height: u16, mm: (u32, u32)) -> Result<()> {
     link.conn
-        .randr_set_screen_size(link.root, width, height, mm.0.max(1), mm.1.max(1))
-        .map_err(Error::x11)?
-        .check()
-        .map_err(Error::x11)
+        .randr_set_screen_size(link.root, width, height, mm.0.max(1), mm.1.max(1))?
+        .check()?;
+    Ok(())
 }
-/// Returns false when no virtual scanout is present; retain the desktop backend then.
+
+/// Move all active outputs, given as name, x and y in root pixels, in one step.
+///
+/// Returns false when no virtual scanout is present; retain the desktop backend then. The same
+/// goes for mirrored outputs. After an error the original arrangement is restored if possible.
 pub fn move_positions(positions: &[(String, i32, i32)]) -> Result<bool> {
     let link = X11Link::open()?;
     // A dropped connection also releases the server if collection or rollback fails.
-    link.conn
-        .grab_server()
-        .map_err(Error::x11)?
-        .check()
-        .map_err(Error::x11)?;
+    link.conn.grab_server()?.check()?;
     let result = (|| {
-        let geometry = link
-            .conn
-            .get_geometry(link.root)
-            .map_err(Error::x11)?
-            .reply()
-            .map_err(Error::x11)?;
+        let geometry = link.conn.get_geometry(link.root)?.reply()?;
         let screen = &link.conn.setup().roots[link.screen];
         let mm = (
             u32::from(screen.width_in_millimeters),
@@ -77,10 +75,8 @@ pub fn move_positions(positions: &[(String, i32, i32)]) -> Result<bool> {
         );
         let resources = link
             .conn
-            .randr_get_screen_resources_current(link.root)
-            .map_err(Error::x11)?
-            .reply()
-            .map_err(Error::x11)?;
+            .randr_get_screen_resources_current(link.root)?
+            .reply()?;
         let mut rows = Vec::new();
         let mut width = 0u16;
         let mut height = 0u16;
@@ -88,10 +84,8 @@ pub fn move_positions(positions: &[(String, i32, i32)]) -> Result<bool> {
         for id in &resources.crtcs {
             let before = link
                 .conn
-                .randr_get_crtc_info(*id, resources.config_timestamp)
-                .map_err(Error::x11)?
-                .reply()
-                .map_err(Error::x11)?;
+                .randr_get_crtc_info(*id, resources.config_timestamp)?
+                .reply()?;
             if before.mode == 0 {
                 continue;
             }
@@ -100,10 +94,8 @@ pub fn move_positions(positions: &[(String, i32, i32)]) -> Result<bool> {
             for output in &before.outputs {
                 let info = link
                     .conn
-                    .randr_get_output_info(*output, resources.config_timestamp)
-                    .map_err(Error::x11)?
-                    .reply()
-                    .map_err(Error::x11)?;
+                    .randr_get_output_info(*output, resources.config_timestamp)?
+                    .reply()?;
                 let name = String::from_utf8_lossy(&info.name);
                 virtual_crtc |= super::monitor_pool::virtual_name(&name);
                 let Some((_, x, y)) = positions.iter().find(|(n, _, _)| n == name.as_ref()) else {
@@ -144,19 +136,14 @@ pub fn move_positions(positions: &[(String, i32, i32)]) -> Result<bool> {
         if rows.iter().all(|r| r.position == (r.before.x, r.before.y)) {
             return Ok(true);
         }
-        let range = link
-            .conn
-            .randr_get_screen_size_range(link.root)
-            .map_err(Error::x11)?
-            .reply()
-            .map_err(Error::x11)?;
+        let range = link.conn.randr_get_screen_size_range(link.root)?.reply()?;
         let (width, height) = (width.max(range.min_width), height.max(range.min_height));
         if width > range.max_width || height > range.max_height {
             return Err(Error::Msg("Arrangement exceeds RandR bounds".into()));
         }
         let apply: Result<()> = (|| {
             for row in rows.iter().filter(|r| r.suspend) {
-                set(&link, row, true, false)?;
+                set(&link, row, row.position, false)?;
             }
             size(
                 &link,
@@ -168,19 +155,20 @@ pub fn move_positions(positions: &[(String, i32, i32)]) -> Result<bool> {
                 ),
             )?;
             for row in rows.iter().filter(|r| r.suspend) {
-                set(&link, row, false, false)?;
+                set(&link, row, row.position, true)?;
             }
             Ok(())
         })();
         if let Err(error) = apply {
             // Restore every touched CRTC and the original root, even after partial application.
+            let original = |row: &Crtc| (row.before.x, row.before.y);
             let mut failed = false;
             for row in rows.iter().filter(|r| r.suspend) {
-                failed |= set(&link, row, true, true).is_err();
+                failed |= set(&link, row, original(row), false).is_err();
             }
             failed |= size(&link, geometry.width, geometry.height, mm).is_err();
             for row in rows.iter().filter(|r| r.suspend) {
-                failed |= set(&link, row, false, true).is_err();
+                failed |= set(&link, row, original(row), true).is_err();
             }
             return Err(Error::Msg(format!(
                 "{error}; original arrangement {}",
@@ -193,11 +181,7 @@ pub fn move_positions(positions: &[(String, i32, i32)]) -> Result<bool> {
         }
         Ok(true)
     })();
-    link.conn
-        .ungrab_server()
-        .map_err(Error::x11)?
-        .check()
-        .map_err(Error::x11)?;
+    link.conn.ungrab_server()?.check()?;
     result
 }
 

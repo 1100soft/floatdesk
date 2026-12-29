@@ -2,6 +2,7 @@ package dev.floatdesk.client.settings
 
 import kotlin.math.abs
 
+/** A screen in host pixels. */
 internal data class DesktopScreen(val x: Int, val y: Int, val width: Int, val height: Int)
 
 /** Snap corresponding edges/centres and adjacent edges in desktop pixels. */
@@ -33,6 +34,7 @@ internal fun snapScreen(
     )
 }
 
+/** For each screen, whether the mouse can reach it from the [primary] one across touching edges. */
 internal fun connectedScreens(screens: List<DesktopScreen>, primary: Int): List<Boolean> {
     val reached = MutableList(screens.size) { false }
     if (screens.isEmpty()) return reached
@@ -54,6 +56,11 @@ internal fun connectedScreens(screens: List<DesktopScreen>, primary: Int): List<
     return reached
 }
 
+/**
+ * Whether the screen at [index] may move to [moved]: no overlap, within the [limits] of the
+ * desktop, and all screens reachable. If some are unreachable already, it is enough that their
+ * number falls.
+ */
 internal fun canMoveScreen(
     screens: List<DesktopScreen>,
     index: Int,
@@ -85,6 +92,7 @@ internal fun overlappingScreens(screens: List<DesktopScreen>): List<Boolean> =
         }
     }
 
+/** How host pixels are shown in the editor. */
 internal data class ArrangementViewport(val scale: Float, val offsetX: Float, val offsetY: Float)
 
 /** Fit the logical union with room on all sides; keep this transform fixed during a drag. */

@@ -1,3 +1,5 @@
+//! Encoding with GStreamer, and blanking the parts of the desktop that no screen shows.
+
 mod encoder;
 mod gst;
 

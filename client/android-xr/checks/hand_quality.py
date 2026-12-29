@@ -6,9 +6,12 @@ from kotlin_harness import production, run_check
 sources = production(
     "HandTrackingQuality.kt",
     "MonitorMesh.kt",
+    "VectorMath.kt",
+    "ViewProjection.kt",
     "PointerControl.kt",
     "PinchPolicy.kt",
     "MouseGestures.kt",
+    "PinchFrameBuffer.kt",
     "PalmInputEpoch.kt",
 )
 harness = """

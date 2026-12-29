@@ -18,6 +18,7 @@ Sources are named by file name only, so moving a file between packages does not 
 first argument.
 """
 
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -95,18 +96,21 @@ def run_check(
     *arguments: object,
     extra_sources: dict[str, str] | None = None,
     libraries: tuple[str, ...] = (),
+    classpath: tuple[str, ...] = (),
 ) -> None:
     """Compile `code` as `<name>.kt` and run its `main`, failing if either step fails.
 
     `arguments` are passed to `main`. `extra_sources` maps further file names to their text, for
     substitutes that need a package of their own. `libraries` names additional jars from the
     compiler directory by prefix, such as "kotlinx-coroutines-core-jvm".
+    `classpath` supplies compiled platform implementations needed by a particular check.
     """
     compiler = Path(sys.argv[1])
     jars = [
         str(next(compiler.glob(f"{prefix}-*.jar")))
         for prefix in ("kotlin-stdlib", *libraries)
     ]
+    jars.extend(classpath)
     with tempfile.TemporaryDirectory(prefix="floatdesk-check-") as directory:
         sources = {f"{name}.kt": _imports_first(code), **(extra_sources or {})}
         paths = []
@@ -141,3 +145,46 @@ def run_check(
             ],
             check=True,
         )
+
+
+def android_json(directory: Path) -> Path:
+    """Compile Android's own org.json into `directory` and return it for use as a classpath.
+
+    The SDK's android.jar contains stub methods and cannot exercise JSON behavior.
+    """
+    local = Path(__file__).parents[1] / "local.properties"
+    sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
+    if not sdk and local.exists():
+        sdk = next(
+            (
+                line.split("=", 1)[1]
+                for line in local.read_text().splitlines()
+                if line.startswith("sdk.dir=")
+            ),
+            None,
+        )
+    root = Path(sdk) if sdk else Path.home() / "Android/Sdk"
+    candidates = sorted(
+        root.glob("sources/android-*/org/json"),
+        key=lambda path: tuple(map(int, re.findall(r"\d+", path.parents[1].name))),
+    )
+    if not candidates:
+        raise SystemExit("Install Android SDK Sources to run this check (org/json)")
+    sources = []
+    for original in candidates[-1].glob("*.java"):
+        source = directory / original.name
+        code = re.sub(
+            r"^import (?:static )?(?:android|libcore)\..*;\n",
+            "",
+            original.read_text(),
+            flags=re.M,
+        )
+        code = re.sub(
+            r"@(?:UnsupportedAppUsage|SystemApi|NonNull|Nullable)(?:\([^)]*\))?",
+            "",
+            code,
+        )
+        source.write_text(code)
+        sources.append(str(source))
+    subprocess.run(["javac", "-d", str(directory), *sources], check=True)
+    return directory

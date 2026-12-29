@@ -19,6 +19,7 @@ internal class NativeNodeState(
     private var alpha = Float.NaN
     private var enabled: Boolean? = null
 
+    /** Forget what was submitted, so that the next value of each kind is submitted again. */
     fun invalidate() {
         parentKnown = false
         lastPose = null

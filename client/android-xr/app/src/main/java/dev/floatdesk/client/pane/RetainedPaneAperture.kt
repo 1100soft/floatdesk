@@ -41,6 +41,14 @@ internal fun retainedPaneAperture(
     )
 }
 
+/**
+ * The scale at which a flat canvas shows a pane at its presented size. It must not depend on the
+ * scale of the previous frame, or the pane alternates between two sizes while it differs from its
+ * canvas.
+ */
+internal fun flatPaneScale(presented: MagnifiedWindow, canvas: MagnifiedWindow): Float =
+    (presented.width / canvas.width).takeIf { it.isFinite() && it > 0f } ?: 1f
+
 /** Convert one submitted pane frame into the retained canvas frame used by both video and input. */
 internal fun retainedPaneCanvasFrame(
     pane: MagnifiedWindow,

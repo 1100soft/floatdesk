@@ -31,6 +31,9 @@ internal object Protocol {
     const val KIND_MONITOR_STATUS = 12
     const val KIND_STREAM_STATE = 13
     const val KIND_VIDEO_NACK = 14
+    const val KIND_WORKSPACE = 15
+    private const val MAX_WORKSPACE_BYTES = 60000
+    /** Bytes of a cursor payload before its pixels. */
     private const val CURSOR_FIXED = 38
 
     fun clientHello(name: String, videoPort: Int): ByteArray {
@@ -81,7 +84,7 @@ internal object Protocol {
         return frame(KIND_TOUCHPAD_STATE, payload.array())
     }
 
-    fun workspace(json: String): ByteArray = frame(15, json.toByteArray(Charsets.UTF_8))
+    fun workspace(json: String): ByteArray = frame(KIND_WORKSPACE, json.toByteArray(Charsets.UTF_8))
 
     fun monitorCommand(id: Int, action: Int, index: Int, width: Int, height: Int): ByteArray {
         require(action in 0..4 && index in 0..5)
@@ -107,6 +110,7 @@ internal object Protocol {
         )
     }
 
+    /** Returns null for a datagram that is damaged or from another protocol version. */
     fun decode(bytes: ByteArray): Packet? {
         if (bytes.size < HEADER) return null
         if (
@@ -123,8 +127,9 @@ internal object Protocol {
         if (payloadLen < 0 || bytes.size != HEADER + payloadLen) return null
         val payload = bytes.copyOfRange(HEADER, bytes.size)
         return when (kind) {
-            15 ->
-                if (payload.size <= 60000) Packet.Workspace(String(payload, Charsets.UTF_8))
+            KIND_WORKSPACE ->
+                if (payload.size <= MAX_WORKSPACE_BYTES)
+                    Packet.Workspace(String(payload, Charsets.UTF_8))
                 else null
             KIND_HOST_HELLO -> decodeHostHello(payload)
             KIND_CURSOR -> decodeCursor(payload)
@@ -133,64 +138,7 @@ internal object Protocol {
                 if (payload.isEmpty() || payload[0].toInt() !in 0..1) null
                 else Packet.StreamState(payload[0].toInt() == 1)
             }
-            KIND_MONITOR_STATUS -> {
-                if (payload.size < 8 || payload[4].toInt() !in 0..1) return null
-                val end = 8 + (payload[7].toInt() and 255)
-                if (payload.size < end) return null
-                val screens = mutableListOf<Pair<Int, Int>>()
-                if (payload.size > end) {
-                    val count = payload[end].toInt() and 255
-                    if (count > 6 || payload.size < end + 1 + count * 4) return null
-                    val sizes =
-                        ByteBuffer.wrap(payload, end + 1, count * 4).order(ByteOrder.LITTLE_ENDIAN)
-                    repeat(count) {
-                        val w = sizes.short.toInt() and 65535
-                        val h = sizes.short.toInt() and 65535
-                        if (w < 160 || h < 160) return null
-                        screens.add(w to h)
-                    }
-                }
-                val positions = mutableListOf<Pair<Int, Int>>()
-                if (screens.isNotEmpty() && payload.size >= end + 1 + screens.size * 8) {
-                    val points =
-                        ByteBuffer.wrap(payload, end + 1 + screens.size * 4, screens.size * 4)
-                            .order(ByteOrder.LITTLE_ENDIAN)
-                    repeat(screens.size) {
-                        positions.add(points.short.toInt() to points.short.toInt())
-                    }
-                }
-                val names = mutableListOf<String>()
-                val roles = mutableListOf<Int>()
-                var primary = 0
-                val extension = end + 1 + screens.size * 8
-                if (payload.size > extension && payload[extension].toInt() == 1) {
-                    if (payload.size < extension + 2) return null
-                    primary = payload[extension + 1].toInt() and 255
-                    if (primary and ((1 shl screens.size) - 1).inv() != 0) return null
-                    var cursor = extension + 2
-                    repeat(screens.size) {
-                        if (cursor + 2 > payload.size) return null
-                        val role = payload[cursor++].toInt() and 255
-                        val length = payload[cursor++].toInt() and 255
-                        if (role > 3 || cursor + length > payload.size) return null
-                        roles.add(role)
-                        names.add(String(payload, cursor, length, Charsets.UTF_8))
-                        cursor += length
-                    }
-                }
-                Packet.MonitorStatus(
-                    ByteBuffer.wrap(payload).order(ByteOrder.LITTLE_ENDIAN).int,
-                    payload[4].toInt() != 0,
-                    payload[5].toInt() and 255,
-                    payload[6].toInt() and 255,
-                    String(payload, 8, end - 8, Charsets.UTF_8),
-                    screens,
-                    positions,
-                    names,
-                    roles,
-                    primary,
-                )
-            }
+            KIND_MONITOR_STATUS -> decodeMonitorStatus(payload)
             else -> Packet.Ignored(kind)
         }
     }
@@ -282,94 +230,3 @@ internal object Protocol {
         )
     }
 }
-
-internal data class MonitorHello(
-    val index: Int,
-    val width: Int,
-    val height: Int,
-    val port: Int,
-    val ssrc: Int,
-    val name: String,
-)
-
-internal data class CursorFragment(
-    val monitor: Int,
-    val visible: Boolean,
-    val hotspotX: Int,
-    val hotspotY: Int,
-    val normX: Float,
-    val normY: Float,
-    val shapeId: Long,
-    val timestampNs: Long,
-    val bitmapW: Int,
-    val bitmapH: Int,
-    val fragIndex: Int,
-    val fragCount: Int,
-    val pixels: ByteArray,
-)
-
-internal sealed interface Packet {
-    data class Workspace(val json: String) : Packet
-
-    data class MonitorStatus(
-        val requestId: Int,
-        val ok: Boolean,
-        val available: Int,
-        val owned: Int,
-        val message: String,
-        val screens: List<Pair<Int, Int>> = emptyList(),
-        val positions: List<Pair<Int, Int>> = emptyList(),
-        val names: List<String> = emptyList(),
-        val roles: List<Int> = emptyList(),
-        val primary: Int = 0,
-    ) : Packet
-
-    data class StreamState(val reloading: Boolean) : Packet
-
-    data class HostHello(val sessionId: Long, val monitors: List<MonitorHello>) : Packet
-
-    data class Cursor(val fragment: CursorFragment) : Packet
-
-    data class Beacon(val listenPort: Int, val name: String) : Packet
-
-    data class Ignored(val kind: Int) : Packet
-}
-
-internal class CursorAssembler {
-    private var shapeId = 0L
-    private var parts = arrayOfNulls<ByteArray>(0)
-
-    fun push(fragment: CursorFragment): CursorView {
-        if (fragment.fragCount == 0) {
-            return CursorView(fragment, pixels = null)
-        }
-        if (shapeId != fragment.shapeId || parts.size != fragment.fragCount) {
-            shapeId = fragment.shapeId
-            parts = arrayOfNulls(fragment.fragCount)
-        }
-        if (fragment.fragIndex in parts.indices) {
-            parts[fragment.fragIndex] = fragment.pixels
-        }
-        val complete = parts.all { it != null }
-        val pixels =
-            if (complete) {
-                val out = ByteArray(parts.sumOf { it?.size ?: 0 })
-                var offset = 0
-                for (part in parts) {
-                    val bytes = part ?: continue
-                    bytes.copyInto(out, offset)
-                    offset += bytes.size
-                }
-                out
-            } else {
-                null
-            }
-        return CursorView(fragment, pixels)
-    }
-}
-
-internal data class CursorView(
-    val fragment: CursorFragment,
-    /** Full BGRA bitmap once every fragment has arrived. Null while incomplete or position-only. */
-    val pixels: ByteArray?,
-)

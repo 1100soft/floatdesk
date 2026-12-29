@@ -1,5 +1,10 @@
 package dev.floatdesk.client.workspace
 
+/**
+ * This workspace with a new placement for the screen at [index]. Outside layout mode the screen
+ * keeps its viewing distance, unless it was placed freely. In layout mode the first screen also
+ * gets a new home. [persist] saves the result.
+ */
 internal fun WorkspaceFile.monitorPlaced(
     index: Int,
     placement: MonitorPlacement,

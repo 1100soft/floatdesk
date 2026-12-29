@@ -9,12 +9,17 @@ import dev.floatdesk.client.net.DesktopWindow
 import dev.floatdesk.client.pane.magnifierCursorPoint
 import dev.floatdesk.client.surface.SubmittedSurfaces
 
+/** The middle of a target's upper edge in the scene. [right] points along that edge. */
 internal data class ToolbarAnchor(
     val point: FloatArray,
     val right: FloatArray,
     val magnifier: Boolean,
 )
 
+/**
+ * Find the edge on presented geometry. Null if the target is not presented. A window that spans
+ * several screens is anchored on its topmost and then widest part.
+ */
 internal fun toolbarAnchor(
     target: ToolbarTarget?,
     submittedSurfaces: SubmittedSurfaces,

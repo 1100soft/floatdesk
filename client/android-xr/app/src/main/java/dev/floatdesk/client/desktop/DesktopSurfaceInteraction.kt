@@ -62,6 +62,7 @@ internal fun binocularDesktopTarget(hits: List<PointerTarget>): PointerTarget? {
     )
 }
 
+/** Distance from [origin] to the [hit] on the presented desktop, in scene units. */
 internal fun desktopGazeDepth(
     origin: FloatArray,
     hit: PointerTarget,

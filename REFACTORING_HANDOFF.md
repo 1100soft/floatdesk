@@ -1,5 +1,10 @@
 # Refactoring handoff
 
+**Active implementation queue:** [Sequential modules](.handoff/IMPLEMENTATION_PLAN.md).
+Each module includes a difficulty rating and a copy-ready agent prompt.
+Resume through [progress](.handoff/PROGRESS.md). The investigation and copy states below are
+historical evidence from the interrupted work.
+
 This file records an unfinished repository-wide review and refactor of Floatdesk. Work stopped on
 24 December 2026 at about 23:30 CET, at the owner's request. Nothing in this file claims that the
 refactor is complete.
@@ -843,47 +848,16 @@ Exact stop points, from the area reports:
 
 ## 10. Plan for completing the work
 
-Do this only when the owner asks to continue. Preserve every copy and every uncommitted main-tree
-change. Do not discard a copy because its agent failed. Read the matching report in
-`.handoff/subagents/` before editing that copy.
+The active [sequential implementation plan](.handoff/IMPLEMENTATION_PLAN.md) divides the six
+unfinished areas into independently reviewable modules M00–M31, with a baseline, module-specific
+acceptance criteria, integration gates and a final verification module. Agents take one module
+at a time and record their progress in [the progress ledger](.handoff/PROGRESS.md), including an
+exact restart point if interrupted. Use the latest integrated tree as the working baseline and
+mine the six original copies for reviewed changes without discarding them.
 
-1. **Freeze and snapshot.** Record `git status` in the main tree and in each copy. Do not reset any
-   copy. Remove stray files only after asking, especially `session-checks` and `/tmp/fdplatform`.
-2. **Review before merging.** Read each copy's full diff against `1a8adcd`. Reject a change that
-   alters gesture timing, native call order, wire format, saved keys, or log text that scripts
-   parse, unless it is a confirmed bug fix with a test. Take only the area's source files. Do not
-   copy a whole working tree over the main tree.
-3. **Finish or set aside each copy, in this order:**
-   1. Runtime store fix, because it can destroy the saved workspace. Add `DeskLayout.kt`, make
-      `workspace_store.py` pass, rebuild, rerun related checks, and review the ten store hypotheses
-      in the runtime report. Then fix the palm-edit capture and the gesture-loop exceptions, and
-      only then split `WorkspaceRuntime.kt`.
-   2. Pane fixes for popup depth, stale slot keys, and zero-sized popups, with checks. Leave
-      headset-only suspicions and list-position slots as reports.
-   3. Net and media: `fmt.sh`, full `check.sh`, re-read the decoder diff. Add a decoder recovery
-      check. Then compositor timeout, video port leak, disconnect ownership, and capture rebuild
-      off main. Repair smokes so `javac` succeeds. Do not start a real `DeskConnection` in a check.
-   4. Session split. Review the diff, add the missing regression tests, finish rustdoc and size
-      work, run fmt/clippy/tests and the three JVM checks. Do not rerun `compare.py` unless the
-      brief's no-display rule is overridden. Decide explicitly whether deleting
-      `protocol/src/workspace.rs`, `FrameMeta`, `serde`, and the always-null timing fields is
-      acceptable.
-   5. Platform split. First decide whether to keep or rewrite the unwired files, restoring flushes
-      and the layout-notice test. Re-prove the damage freeze before changing capture. Fix only
-      confirmed bugs. Keep public paths, grouping tests, and `--exact` test paths.
-   6. Desktop and geometry: restore a compiling tree first, from `git show HEAD:path` in the
-      copy or from `/tmp/fdesk/old` if that snapshot is still present. Do not merge the current
-      rewrite. Then finish the geometry split, update every check file list, and only then split
-      `DesktopScene` and `MonitorWarp` by moving whole blocks.
-4. **Merge one copy at a time** into the main tree. Expect conflicts in checks and in call sites.
-   Format, build, and run `python3 scripts/verify.py` after each merge.
-5. **Update the docs** so file names, open issues and the architecture guide match the merged code.
-   Area reports list specific doc corrections. Copy docs are the pre-rewrite set.
-6. **Final verification:** default suite, Android build and lint, `javac` of the Java smokes,
-   integration group in a separate copy, and a check that Cerberus worktrees were not overwritten.
-   Report headset-only items separately. Do not claim composition, depth, hit areas, native lifetime
-   or wake are verified without a headset observation.
-7. **Write the final report** requested in the original task. Do not commit unless asked.
+The area reports remain the source of detailed investigations and owner decisions. Their old
+parallel-copy workflow and original sequence are superseded by the active plan. Current root
+AGENTS.md and product documentation govern all implementation.
 
 ## 11. Limits of this handoff
 

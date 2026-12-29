@@ -20,6 +20,10 @@ import dev.floatdesk.client.surface.dot
 import dev.floatdesk.client.surface.toArray
 import dev.floatdesk.client.surface.toWorkspacePose
 
+/**
+ * The palm menu on this hand, or null when the palm is not shown to the face or the hand is not
+ * open enough. Poses are in tracking space.
+ */
 internal fun palmControls(
     state: Hand.State,
     head: androidx.xr.runtime.math.Pose?,
@@ -77,11 +81,13 @@ internal fun palmControls(
     return PalmPanelState(side, androidx.xr.runtime.math.Pose(position, rotation).toWorkspacePose())
 }
 
+/** The shape of a hand. Both are false for a hand that is half open. */
 internal data class HandRead(
     val fist: Boolean,
     val open: Boolean,
 )
 
+/** The shape of the hand, or null if it is not tracked well enough to tell. */
 internal fun readHand(
     state: Hand.State,
     joints: Map<HandJointType, androidx.xr.runtime.math.Pose> = state.handJoints,

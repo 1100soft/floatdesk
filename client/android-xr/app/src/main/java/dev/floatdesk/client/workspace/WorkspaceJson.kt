@@ -4,6 +4,10 @@ import dev.floatdesk.client.input.PinchThresholds
 import org.json.JSONArray
 import org.json.JSONObject
 
+/**
+ * The workspace as it is saved, without a temporary framing. The layout records hold the placement.
+ * The poses beside them, in meters from the layout origin, serve if a record is missing.
+ */
 internal fun encodeWorkspace(workspace: WorkspaceFile): JSONObject {
     val authored = workspace.withoutDesktopFocus()
     val records = authored.toLayoutRecords()
@@ -98,6 +102,10 @@ private fun encodeMonitor(monitor: MonitorPlacement): JSONObject {
         .put("free_pose", monitor.freePose)
 }
 
+/**
+ * Read a saved workspace. Missing or damaged fields get their defaults, so that one bad value does
+ * not lose the rest.
+ */
 internal fun decodeWorkspace(json: JSONObject): WorkspaceFile {
     val layoutsJson = json.optJSONObject("layouts") ?: JSONObject()
     val layouts = mutableMapOf<String, MutableList<MonitorPlacement>>()
@@ -105,13 +113,13 @@ internal fun decodeWorkspace(json: JSONObject): WorkspaceFile {
         val array = layoutsJson.optJSONArray(name) ?: continue
         val monitors = mutableListOf<MonitorPlacement>()
         for (i in 0 until array.length()) {
-            monitors += decodeMonitor(array.getJSONObject(i))
+            array.optJSONObject(i)?.let { monitors += decodeMonitor(it) }
         }
         layouts[name] = monitors
     }
     return WorkspaceFile(
             schemaVersion = json.optInt("schema_version", 1),
-            activeLayout = json.optString("active_layout", "Desk"),
+            activeLayout = json.stringOrDefault("active_layout", "Desk"),
             layouts = layouts,
             control = json.optJSONObject("control")?.let { decodePanel(it) } ?: PanelPlacement(),
             sphericalWarp = json.optBoolean("spherical_warp", false),
@@ -131,18 +139,8 @@ internal fun decodeWorkspace(json: JSONObject): WorkspaceFile {
             typingQuietMs = json.optLong("typing_quiet_ms", 1000).coerceIn(0, 10000),
             viewDetailDebug = json.optBoolean("view_detail_debug", true),
             encoderQuality = json.optInt("encoder_quality", 0).coerceIn(0, 2),
-            encoderMbps =
-                json
-                    .optDouble("encoder_mbps", 0.0)
-                    .toFloat()
-                    .takeIf { it.isFinite() }
-                    ?.coerceIn(0f, 200f) ?: 0f,
-            sharpening =
-                json
-                    .optDouble("sharpening", 0.0)
-                    .toFloat()
-                    .takeIf { it.isFinite() }
-                    ?.coerceIn(0f, 1.5f) ?: 0f,
+            encoderMbps = json.finiteFloat("encoder_mbps", 0f).coerceIn(0f, 200f),
+            sharpening = json.finiteFloat("sharpening", 0f).coerceIn(0f, 1.5f),
             detailTargetFps = json.optInt("detail_target_fps", 30).coerceIn(5, 120),
             showResources = json.optBoolean("show_resources", true),
             pinchThresholds =
@@ -159,7 +157,7 @@ internal fun decodeWorkspace(json: JSONObject): WorkspaceFile {
                             .takeIf { it.valid() }
                     } ?: PinchThresholds.Default,
             reverseHandScroll = json.optBoolean("reverse_hand_scroll", true),
-            wakeMac = json.optString("wake_mac", ""),
+            wakeMac = json.stringOrDefault("wake_mac", ""),
             handMouse =
                 json.optBoolean(
                     "hand_mouse",
@@ -186,12 +184,9 @@ internal fun decodeWorkspace(json: JSONObject): WorkspaceFile {
                     it.isFinite() && it > 0f
                 },
             screenSpacing =
-                json
-                    .optDouble("screen_spacing", 0.0)
-                    .toFloat()
-                    .takeIf { it.isFinite() }
-                    ?.coerceIn(0f, .15f)
-                    ?.let { kotlin.math.round(it * 1000) / 1000f } ?: 0f,
+                json.finiteFloat("screen_spacing", 0f).coerceIn(0f, .15f).let {
+                    kotlin.math.round(it * 1000) / 1000f
+                },
         )
         .let { decoded ->
             val legacy = !json.has("farthest_distance_m") && layouts.values.any { it.isNotEmpty() }
@@ -231,33 +226,41 @@ private fun decodePanel(json: JSONObject): PanelPlacement {
     val pose = json.optJSONObject("pose_in_workspace") ?: JSONObject()
     return PanelPlacement(
         pose = Pose(floatArray(pose, "position", 3), floatArray(pose, "rotation", 4)),
-        widthM = json.optDouble("physical_width_m", 0.8).toFloat(),
-        heightM = json.optDouble("physical_height_m", 0.48).toFloat(),
+        widthM = json.positiveFloat("physical_width_m", 0.8f),
+        heightM = json.positiveFloat("physical_height_m", 0.48f),
     )
 }
 
 private fun decodeMonitor(json: JSONObject): MonitorPlacement {
     val pose = json.optJSONObject("pose_in_workspace") ?: JSONObject()
     return MonitorPlacement(
-        logicalMonitorUuid = json.optString("logical_monitor_uuid"),
-        hostSourceId = json.optString("host_source_id"),
+        logicalMonitorUuid = json.stringOrDefault("logical_monitor_uuid", ""),
+        hostSourceId = json.stringOrDefault("host_source_id", ""),
         pose = Pose(floatArray(pose, "position", 3), floatArray(pose, "rotation", 4)),
-        physicalWidthM = json.optDouble("physical_width_m", 0.6).toFloat(),
-        physicalHeightM = json.optDouble("physical_height_m", 0.34).toFloat(),
-        curvature = json.optDouble("curvature", 0.0).toFloat(),
+        physicalWidthM = json.positiveFloat("physical_width_m", 0.6f),
+        physicalHeightM = json.positiveFloat("physical_height_m", 0.34f),
+        curvature = json.finiteFloat("curvature", 0f),
         pixelWidth = json.optInt("pixel_width"),
         pixelHeight = json.optInt("pixel_height"),
         preferredRefreshHz = json.optInt("preferred_refresh_hz", 60),
-        viewCenterU =
-            json.optDouble("view_center_u", .5).toFloat().takeIf { it.isFinite() }?.coerceIn(0f, 1f)
-                ?: .5f,
+        viewCenterU = json.finiteFloat("view_center_u", .5f).coerceIn(0f, 1f),
         freePose = json.optBoolean("free_pose", false),
-        viewCenterV =
-            json.optDouble("view_center_v", .5).toFloat().takeIf { it.isFinite() }?.coerceIn(0f, 1f)
-                ?: .5f,
+        viewCenterV = json.finiteFloat("view_center_v", .5f).coerceIn(0f, 1f),
     )
 }
 
+/** A string field, defaulting JSON null or a value of the wrong type. */
+private fun JSONObject.stringOrDefault(name: String, default: String): String =
+    opt(name) as? String ?: default
+
+/** The number at [name], or [default] when missing, nonnumeric or nonfinite. */
+private fun JSONObject.finiteFloat(name: String, default: Float): Float =
+    optDouble(name).toFloat().takeIf { it.isFinite() } ?: default
+
+private fun JSONObject.positiveFloat(name: String, default: Float): Float =
+    finiteFloat(name, default).takeIf { it > 0f } ?: default
+
+/** A position of 3 or quaternion of 4, defaulting individual invalid components. */
 private fun floatArray(json: JSONObject, name: String, size: Int): FloatArray {
     val array = json.optJSONArray(name)
     val out = FloatArray(size)
@@ -265,8 +268,10 @@ private fun floatArray(json: JSONObject, name: String, size: Int): FloatArray {
         if (size == 4) out[3] = 1f
         return out
     }
-    for (i in 0 until minOf(size, array.length())) out[i] = array.optDouble(i).toFloat()
+    for (i in 0 until minOf(size, array.length())) out[i] =
+        array.optDouble(i).toFloat().takeIf { it.isFinite() } ?: if (size == 4 && i == 3) 1f else 0f
     if (size == 4 && array.length() < 4) out[3] = 1f
+    if (size == 4 && out.all { it == 0f }) out[3] = 1f
     return out
 }
 

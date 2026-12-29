@@ -2,7 +2,15 @@ package dev.floatdesk.client.pane
 
 import android.os.SystemClock
 import android.util.Log
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.xr.runtime.Session
 import androidx.xr.scenecore.Entity
 import dev.floatdesk.client.manipulation.GrabTracking
@@ -12,6 +20,10 @@ import dev.floatdesk.client.surface.SubmittedSurfaces
 import dev.floatdesk.client.workspace.Pose
 import java.util.concurrent.atomic.AtomicReference
 
+/**
+ * A pane whose child windows are to be shown. [rootKey] is the magnifier or shell pane that it goes
+ * back to, and [assigned] the windows that already have a pane below that root.
+ */
 private data class PopupOwner(
     val key: String,
     val pane: MagnifiedWindow,
@@ -19,6 +31,13 @@ private data class PopupOwner(
     val assigned: MutableSet<Long>,
 )
 
+/**
+ * The menus, popups and dialogs that belong to a shown pane, each in its own pane next to its
+ * parent.
+ *
+ * A detached child becomes an owner itself, so the list grows while it is worked through. Children
+ * are placed from the submitted geometry of the parent, and wait until it has been shown.
+ */
 @Composable
 internal fun WorkspaceCompanionPanes(
     session: Session,
@@ -41,7 +60,7 @@ internal fun WorkspaceCompanionPanes(
             submittedSurfaces.visiblePanes().associateBy { it.key }
         }
     val owners =
-        (renderedFixed + renderedSystem.map { "system:${it.id}" to it })
+        (renderedFixed + renderedSystem.map { PaneKeys.system(it.id) to it })
             .sortedBy { (_, pane) -> pane.layerDistanceM }
             .map { (key, pane) -> PopupOwner(key, pane, key, mutableSetOf(pane.id)) }
             .toMutableList()
@@ -50,7 +69,7 @@ internal fun WorkspaceCompanionPanes(
         val (ownerKey, requestedOwner, rootKey, assignedPopups) = owners[ownerIndex++]
         key("popup-owner", ownerKey) {
             val submittedOwner =
-                submissions[ownerKey.removePrefix("detached:")]?.takeIf {
+                submissions[PaneKeys.submitted(ownerKey, requestedOwner.id)]?.takeIf {
                     it.geometry.id == requestedOwner.id
                 }
             val ownerId = requestedOwner.id
@@ -118,16 +137,10 @@ internal fun WorkspaceCompanionPanes(
                             "child pane owner=$ownerId child=${popup.id} parent=$parentId far=$far detached=${popup.detached} slot=$slot",
                         )
                 }
-                val name = "popup:$ownerKey:$slot"
-                val topologyKey = popup?.let { "menu:${it.id}:$rootKey" }
+                val name = PaneKeys.emptySlot(ownerKey, slot)
+                val topologyKey = popup?.let { PaneKeys.menu(it.id, rootKey) }
                 DisposableEffect(name, topologyKey) {
-                    onDispose {
-                        topologyKey?.let { key ->
-                            listOf("LEFT", "RIGHT").forEach { side ->
-                                magnifierHands.update(key, side, null, null)
-                            }
-                        }
-                    }
+                    onDispose { topologyKey?.let(magnifierHands::release) }
                 }
                 val actual =
                     topologyKey?.let(submissions::get)?.takeIf { it.geometry.id == pane?.id }
@@ -136,7 +149,7 @@ internal fun WorkspaceCompanionPanes(
                     if (popup?.detached == true)
                         owners.add(
                             PopupOwner(
-                                "detached:$topologyKey",
+                                PaneKeys.detached(topologyKey),
                                 actual.geometry,
                                 rootKey,
                                 assignedPopups,

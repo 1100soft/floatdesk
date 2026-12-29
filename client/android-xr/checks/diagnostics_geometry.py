@@ -8,6 +8,9 @@ code = (
     "import kotlin.math.*\n"
     + production(
         "MonitorMesh.kt",
+        "VectorMath.kt",
+        "ViewProjection.kt",
+        "ViewerGeometry.kt",
         "VideoGeometry.kt",
         "FocusRect.kt",
         "PointerControl.kt",

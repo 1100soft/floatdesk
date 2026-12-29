@@ -7,6 +7,9 @@ from kotlin_harness import production, run_check
 code = (
     production(
         "Protocol.kt",
+        "Packet.kt",
+        "MonitorStatusDecoder.kt",
+        "CursorAssembler.kt",
         "DisplayRequests.kt",
     )
     + """

@@ -30,7 +30,9 @@ with tempfile.TemporaryDirectory(prefix="floatdesk-snapshot-") as directory:
     folder = Path(directory)
     (folder / "frame.png").write_bytes(png)
     harness = (
-        production("MonitorMesh.kt", "FrozenFrameGlb.kt")
+        production(
+            "MonitorMesh.kt", "VectorMath.kt", "ViewProjection.kt", "FrozenFrameGlb.kt"
+        )
         + "fun main(args: Array<String>) { val png = java.io.File(args[0]).readBytes(); java.io.File(args[1]).writeBytes(frozenFrameGlb(png)); java.io.File(args[2]).writeBytes(frozenFrameGlb(png, MonitorMesh(1.8f,1.1f,floatArrayOf(.3f,-.2f,1.2f),focus=floatArrayOf(.8f,.2f)))); java.io.File(args[4]).writeBytes(frozenFrameGlb(png,transparent=true)); java.io.File(args[3]).writeBytes(frozenFrameGlb(png, MonitorMesh(1.8f,1.1f,floatArrayOf(.3f,-.2f,1.2f),focus=floatArrayOf(.8f,.2f)),true)); java.io.File(args[5]).writeBytes(interactionGridGlb(png)); java.io.File(args[6]).writeBytes(snapshotGridGlb(png)) }\n"
     )
     run_check(

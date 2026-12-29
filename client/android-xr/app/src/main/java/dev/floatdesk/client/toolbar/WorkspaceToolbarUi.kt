@@ -1,23 +1,36 @@
 package dev.floatdesk.client.toolbar
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.runtime.*
+import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.xr.compose.spatial.Subspace
 import androidx.xr.compose.subspace.SpatialPanel
+import androidx.xr.compose.subspace.layout.SpatialRoundedCornerShape
 import androidx.xr.scenecore.PixelDensity
 import dev.floatdesk.client.desktop.placedPanel
-import dev.floatdesk.client.geometry.transformPoint
 import dev.floatdesk.client.input.FocusTarget
 import dev.floatdesk.client.net.DeskConnection
 import dev.floatdesk.client.net.WorkspaceInfo
 import dev.floatdesk.client.pane.MagnifiedWindow
+import dev.floatdesk.client.pane.PaneKeys
 import dev.floatdesk.client.surface.SubmittedSurfaces
 import dev.floatdesk.client.surface.meters
 import dev.floatdesk.client.workspace.Pose
@@ -25,6 +38,14 @@ import dev.floatdesk.client.workspace.WorkspaceFile
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.delay
 
+/**
+ * The state of the one window toolbar. [target] is its owner and [strip] its place, fixed when it
+ * opened. [window] is the host window it acts on, and [expanded] tells whether the snap grid is
+ * open.
+ *
+ * [panels] and [gridSurface] are what is shown. The frame loop reads them for gaze and aim, so they
+ * are set only after a composition is applied.
+ */
 internal class WorkspaceToolbarUi {
     val selection = HoverToolbarState()
     var target by mutableStateOf<ToolbarTarget?>(null)
@@ -71,7 +92,7 @@ internal fun WorkspaceWindowToolbar(
     val toolbarWindow = toolbarUi.window
     val toolbarSource = info?.windows?.firstOrNull { it.id == toolbarWindow }
     val toolbarMagnifier = (toolbarUi.target as? ToolbarTarget.Magnifier)?.key
-    val reference = toolbarMagnifier == "reference"
+    val reference = toolbarMagnifier == PaneKeys.Reference
     WorkspaceToolbarPanels(
         toolbarUi,
         workspace.layoutModeActive,
@@ -123,6 +144,11 @@ internal fun WorkspaceWindowToolbar(
     )
 }
 
+/**
+ * The toolbar with its snap grid and tooltip. [desktopRadius] is the viewing distance of the
+ * desktop in scene units. [owner] is the pane that the toolbar belongs to, and [occluders] are
+ * panes that must not cover the menu.
+ */
 @Composable
 internal fun WorkspaceToolbarPanels(
     toolbarUi: WorkspaceToolbarUi,
@@ -183,10 +209,7 @@ internal fun WorkspaceToolbarPanels(
         val cell = cellW.meters(density, pixelDensity)
         val gap = gapW.meters(density, pixelDensity)
         val currentSnap = snap()
-        val square =
-            androidx.xr.compose.subspace.layout.SpatialRoundedCornerShape(
-                androidx.compose.foundation.shape.CornerSize(0.dp)
-            )
+        val square = SpatialRoundedCornerShape(CornerSize(0.dp))
         shownPanels += toolbarStrip.copy(width = barW)
         Subspace {
             SpatialPanel(
@@ -215,33 +238,18 @@ internal fun WorkspaceToolbarPanels(
             }
         }
         if (toolbarUi.expanded) {
-            val gridW = WindowMenuLayout.gridWidth(gapRatio) * cellW
-            val gridH = WindowMenuLayout.gridHeight(gapRatio) * cellW
-            val snapOffset = if (magnifierBar) cellW + 2 * gapW else 0f
-            val nominal =
-                toolbarStrip.copy(
-                    pose =
-                        Pose(
-                            transformPoint(
-                                barPose,
-                                floatArrayOf(snapOffset, -(barH + gridH) * .5f, .002f * unit),
-                            ),
-                            barPose.rotation,
-                        ),
-                    width = gridW,
-                    height = gridH,
-                )
-            val viewer = viewerPose()
-            val radius = desktopRadius()
             val grid =
-                if (viewer == null) nominal
-                else
-                    nominal
-                        .gridInFrontOf(viewer, radius, owner(), unit)
-                        .inFrontOfPanes(viewer, occluders(), unit)
+                toolbarStrip.snapGrid(
+                    magnifierBar,
+                    viewerPose(),
+                    desktopRadius(),
+                    owner,
+                    occluders,
+                    unit,
+                )
             shownGrid = grid
             shownPanels += grid
-            val ratio = grid.width / gridW
+            val ratio = grid.cell / cellW
             Subspace {
                 SpatialPanel(
                     modifier =
@@ -265,47 +273,51 @@ internal fun WorkspaceToolbarPanels(
             }
         }
         toolbarTooltip?.let { tip ->
-            val tipW = maxOf(cellW * 2.2f, cellW * tip.label.length * .11f)
-            val tipH = cellW * .40f
-            val x = WindowMenuLayout.buttonCenter(tip.index, magnifierBar, gapRatio) * cellW
-            val tipPose =
-                Pose(
-                    transformPoint(
-                        barPose,
-                        floatArrayOf(x, cellW * .5f + tipH * .42f, .003f * unit),
-                    ),
-                    barPose.rotation,
-                )
-            shownPanels += toolbarStrip.copy(pose = tipPose, width = tipW, height = tipH)
-            Subspace {
-                SpatialPanel(modifier = placedPanel(tipPose, tipW, tipH, density, pixelDensity)) {
-                    androidx.compose.foundation.layout.Box(
-                        Modifier.fillMaxSize().background(Color(0xFF18232E)).trackMenuHover {
-                            tooltipPanelHovered = it != null
-                        },
-                        contentAlignment = androidx.compose.ui.Alignment.Center,
-                    ) {
-                        androidx.compose.foundation.text.BasicText(
-                            tip.label,
-                            Modifier.padding(horizontal = 6.dp),
-                            style = androidx.compose.ui.text.TextStyle(color = Color.White),
-                            maxLines = 1,
-                            softWrap = false,
-                            autoSize =
-                                androidx.compose.foundation.text.TextAutoSize.StepBased(
-                                    minFontSize = 6.sp,
-                                    maxFontSize = 48.sp,
-                                    stepSize = .5f.sp,
-                                ),
-                        )
-                    }
-                }
-            }
+            val place = toolbarStrip.tooltip(tip.label, tip.index, magnifierBar, unit)
+            shownPanels += place
+            ToolbarTooltip(tip.label, place, density, pixelDensity) { tooltipPanelHovered = it }
         }
     }
 
     SideEffect {
         toolbarUi.panels.set(shownPanels.toList())
         toolbarUi.gridSurface.set(shownGrid)
+    }
+}
+
+/** The name of a menu button on a panel of its own. */
+@Composable
+private fun ToolbarTooltip(
+    label: String,
+    place: ToolbarStrip,
+    density: Density,
+    pixelDensity: PixelDensity,
+    onHover: (Boolean) -> Unit,
+) {
+    Subspace {
+        SpatialPanel(
+            modifier = placedPanel(place.pose, place.width, place.height, density, pixelDensity)
+        ) {
+            Box(
+                Modifier.fillMaxSize().background(Color(0xFF18232E)).trackMenuHover {
+                    onHover(it != null)
+                },
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText(
+                    label,
+                    Modifier.padding(horizontal = 6.dp),
+                    style = TextStyle(color = Color.White),
+                    maxLines = 1,
+                    softWrap = false,
+                    autoSize =
+                        TextAutoSize.StepBased(
+                            minFontSize = 6.sp,
+                            maxFontSize = 48.sp,
+                            stepSize = .5f.sp,
+                        ),
+                )
+            }
+        }
     }
 }

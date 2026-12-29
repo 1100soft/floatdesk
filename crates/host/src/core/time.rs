@@ -1,7 +1,10 @@
+//! The monotonic clock. Captures and RTP timestamps use it, because it never jumps.
+
 use std::sync::OnceLock;
 
 static EPOCH_NS: OnceLock<u64> = OnceLock::new();
 
+/// Nanoseconds of `CLOCK_MONOTONIC`.
 pub fn monotonic_ns() -> u64 {
     let mut ts = libc::timespec {
         tv_sec: 0,

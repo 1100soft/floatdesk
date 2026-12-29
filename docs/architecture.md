@@ -45,11 +45,21 @@ docs/                     This guide, requirements, open issues, crash routes; h
 ### Startup
 
 1. `floatdesk serve --existing` opens the X11 display, reads the active outputs, binds the control socket and starts the
-   stream, cursor, topology and window-capture threads (`session.rs`).
+   stream, cursor, topology and window-capture threads (`session/control.rs`).
 2. `MainActivity` creates the `WorkspaceStore` and shows `FloatdeskApp` in `WorkspaceRuntime.kt`. `DeskConnection.start`
    opens the sockets.
 3. The host broadcasts a beacon. The client answers with a hello, and the host replies with its monitors and a session ID.
 4. The client waits for stable tracking, places the saved layout in front of the wearer and presents the first frame.
+
+The control loop runs on its own thread and may still be busy when the wearer disconnects. It makes every change in a
+step of `ControlLoopOwnership`. `disconnect` ends the ownership first, which waits for a running step and refuses later
+ones, so a late hello cannot reopen ports or decoders and a quick restart has one loop. `VideoSockets` opens the video
+ports all or none.
+
+`DeskConnection` keeps the sockets, epochs, control loop and desktop decoders, and is the only class of this package that
+the rest of the app calls. It delegates to one class for each other task: `FocusRequests`, `WindowActionRequests`,
+`DisplayRequests`, `TypingActivity`, `CursorMapPublisher`, `HostCursorImages`, and `NativeSubmissionGate` in `surface`.
+`HostCommands` and `HostTelemetry` hold the JSON.
 
 ### Video
 
@@ -64,20 +74,28 @@ connection per captured window, asks for each frame, and gets it with metadata t
 children's rectangles in that frame. `WindowCapturePool` shares one capture and one decoder between every pane that shows
 the same window. The desktop can also use a window capture as a sharper patch.
 
+`MonitorDecoder.kt` receives and queues the desktop stream, and `DesktopCodec.kt` owns its codec. A codec that throws or cannot accept input for 500 ms is
+released and replaced after a delay of 0.5 to 5 s, starting at a new keyframe. A window stream ends on the first error
+instead, and the panes that show it decide when to try again.
+
 The compositor draws crops, cutouts, the cursor marker, outlines and typing ink into the video. Several producers may ask
 for a redraw, and one frame is drawn per display refresh.
 
 ### Input
 
-The frame loop in `WorkspaceRuntime.kt` runs about every 10 ms, and every 50 ms during a cooling pause:
+The frame loop in `WorkspaceFrameLoop.kt` runs about every 10 ms, and every 50 ms during a cooling pause:
 
 1. Read head, eyes and hands. Stop here while tracking is unreliable.
 2. Find what each hand and the gaze point at, using the surfaces that are really presented.
 3. Decide who owns the contact: palm menu, toolbar, layout edit, window drag, focus or Hand Mouse.
 4. Recognize the gesture and send it. `PointerDispatch` merges moves and keeps every press and release.
 
-Pinch samples are collected separately (`WorkspacePinchCapture`), so a quick pinch between two ticks is not lost. The host
-moves the real cursor through XTest and keeps its logical position in `session/cursor_map.rs`.
+Pinch samples are collected separately (`WorkspacePinchCapture`), so a quick pinch between two ticks is not lost. If
+the root is missing, its scale is unusable, or an SDK coordinate conversion fails, the runtime discards the frame and
+its buffered pinch samples, cancels held gesture ownership and releases host input. `GestureFrameConversion.kt`
+isolates conversion exceptions and propagates cancellation. `PointerDispatch` retains the last queued drag point so a
+release can still be sent when the current presentation has no host mapping. The host moves the real cursor through XTest
+and keeps its logical position in `session/cursor_map.rs`.
 
 ### Sleep and wake
 
@@ -91,40 +109,164 @@ All under `dev.floatdesk.client`.
 
 | Package | Responsibility | Start reading at |
 | --- | --- | --- |
-| (root) | Activity, session and wake, and the runtime that wires everything together | `WorkspaceRuntime.kt` |
+| (root) | Activity, session and wake, and the [runtime](#runtime) that wires everything together | `WorkspaceRuntime.kt` |
 | `workspace` | The saved model: layout records, seat, reset, depth layers, JSON | `WorkspaceModel.kt`, `WorkspacePlacement.kt` |
-| `geometry` | Pure math: poses, curved meshes, clipping, hit tests | `MonitorMesh.kt`, `PoseMath.kt` |
+| `geometry` | Pure math: vectors and poses, curved meshes, clipping, hit tests | `MonitorMesh.kt`, `MonitorRayHit.kt`, `VideoGeometry.kt`, `VectorMath.kt` |
 | `surface` | Lifetime of native surfaces, colliders and models; the registry of presented surfaces | `NativeVideoSurface.kt`, `SubmittedSurfaces.kt` |
-| `desktop` | The main desktop: flat and curved surface, resize handles, focus framing, overlay ink | `DesktopScene.kt`, `MonitorWarp.kt` |
-| `pane` | Magnifiers, the desktop reference, companion windows, panels and popups | `WindowMagnifierPanel.kt` |
+| `desktop` | The main desktop: flat and curved surface, resize handles, focus framing, overlay ink ([desktop](#desktop)) | `DesktopScene.kt`, `MonitorWarp.kt` |
+| `pane` | Magnifiers, the desktop reference, companion windows, panels and popups ([panes](#panes)) | `WindowMagnifierPanel.kt` |
 | `media` | RTP reassembly, decoding, the compositor | `VideoCompositor.kt` |
 | `net` | Connection, protocol, window captures, outgoing input, resource samples | `DeskConnection.kt`, `Protocol.kt` |
 | `tracking` | Head, eye and hand handles, tracking quality, recovery | `WorkspaceTrackingPlacement.kt` |
 | `input` | Pinch recognition, gaze, Hand Mouse, window dragging, aiming beams | `WorkspaceGestureDispatch.kt` |
-| `manipulation` | Moving and resizing objects and the origin, guides | `GrabInteraction.kt` |
-| `layout` | Layout commands: align, snap, face, auto adjust, reset support, history | `WorkspaceLayoutCommands.kt` |
-| `cursor` | The 2D map the mouse moves in, and publishing it to the host | `CursorTopology.kt` |
+| `manipulation` | Moving and resizing objects and the origin, guides | `TwoHandState.kt` |
+| `layout` | Layout commands: align, snap, face, auto adjust, reset support, history | `WorkspaceLayoutCommands.kt`, `LayoutAdjustment.kt`, `SupportSeats.kt` |
+| `cursor` | The 2D map the mouse moves in, and publishing it to the host | `CursorTopology.kt`, `WorkspaceCursorPublication.kt` |
 | `toolbar` | The menu above a window and the snap grid | `WorkspaceToolbarInteraction.kt` |
 | `palm` | The palm menu and its editor | `WorkspacePalmInteraction.kt` |
 | `settings` | Settings, screen arrangement and connection status panels | `WorkspaceSettingsPanel.kt` |
 | `diagnostics` | The diagnostics overlay | `DiagnosticsOverlay.kt` |
 
-`geometry` and the model in `workspace` are the bottom layer and contain no Android types. `WorkspaceRuntime` is the only
+`geometry` and the model in `workspace` are the bottom layer and contain no Android types. The runtime is the only
 place that knows every package. A `Workspace*` class owns one job of the runtime, and the runtime passes it state and
 callbacks.
+
+### Runtime
+
+`FloatdeskApp` in `WorkspaceRuntime.kt` creates the state, registers the effects and composes the scene.
+
+| File | Owns |
+| --- | --- |
+| `WorkspaceRuntimeState.kt` | All remembered state, grouped into panes, input, follow, palm and focus requests, and the edits that several parts share, such as Reset desktop |
+| `WorkspaceRuntimeEffects.kt` | Connection and stream settings, permissions, focus replies, guide models, screen changes |
+| `WorkspaceFrameLoop.kt` | The order of one frame, pause and resume, and the release of held input on a dropped frame |
+| `WorkspaceFrameTracking.kt` | Head, eyes and hands in desk space, and seating the origin |
+| `WorkspaceFramePointers.kt` | What hands and gaze point at, window selection, contacts on the desktop reference |
+| `WorkspaceFrameOverlays.kt` | Ink in the video, two-hand guides, aiming beams |
+| `WorkspaceFrameFollow.kt` | Fist recognition and the lock between head and layout |
+| `WorkspacePalmActions.kt` | What each palm button does, and the saved palm layouts |
+| `WorkspaceRuntimePanes.kt` | Composition of magnifiers, the reference, panels, companions and the toolbar |
+
+Three rules keep this working:
+
+- Effects and the frame loop outlive recomposition. They read `WorkspaceRuntimeState` at each use and never keep a value
+  taken from a composition.
+- The composables in these files have no restart scope of their own. They pass on values that are not Compose state, such
+  as the latest viewer pose, and only a recomposition of `FloatdeskApp` refreshes those.
+- The steps of a frame run in a fixed order without suspending. Later steps read what earlier ones wrote.
+
+`WorkspaceStore.viewerReference` is the last reliable head pose. It is never saved. Reset desktop falls back to it, focus
+framing uses it, and `monitorPlaced` keeps the desktop's viewing distance with it.
+
+### Panes
+
+A magnifier, the desktop reference, a companion, a panel, a popup and the drag preview are all one `WindowMagnifierPanel`
+with its own native surface. The `Workspace*Panes.kt` files decide which panes exist and where they are.
+
+| File | Owns |
+| --- | --- |
+| `WindowMagnifierPanel.kt` | The effects of a pane, and the order of one run: ticket, canvas, surface, input, producer, frames |
+| `PaneRequest.kt` | What a run was started with, and separately the values that follow the composition |
+| `PaneFit.kt` | Whether a pane keeps its depth, and whether the existing canvas can stay |
+| `PaneCanvas.kt` | The native canvas, the retained canvas of a curved pane, and the first frame |
+| `PanePresentationLease.kt` | The shared ticket for replacing a surface |
+| `PaneSurface.kt` | Creating the surface, its first placement and its collider |
+| `PaneInputListener.kt` | Native pointer events: hover, grab contacts, the one-hand move |
+| `PanePresentation.kt` | The producer, its first frame, publishing submitted geometry, and the frame loop |
+| `PaneFrame.kt`, `PaneGrab.kt`, `PaneInk.kt` | One frame: placement and scale, hands that hold the pane, and what is drawn over the image |
+
+The calculations have no Android types. `MagnifiedWindow.kt` describes a pane with its units and spaces,
+`MagnifierGeometry.kt` builds its mesh, `PaneClearance.kt` holds the depth rules, `PaneHitMapping.kt` converts between
+rays, pane and image, `SavedPanePlacement.kt` converts saved panes, `CompanionPaneGeometry.kt` places children, and
+`MagnifierDrag.kt` moves panes. `PaneKeys.kt` is the only place that builds or reads a pane key.
+
+A run is cancelled and started again when one of the effect's keys changes. The surface and its input listener survive
+that, so the listener keeps the request that created it.
+
+### Desktop
+
+`DeskContent` in `DesktopScene.kt` composes the desktops of the active layout and the panels of the workspace itself:
+diagnostics, Settings, status messages and the palm menu. Its parts are not restartable, so they recompose together.
+Compose owns the flat surface of a desktop, and everything else follows it once per frame.
+
+| File | Owns |
+| --- | --- |
+| `DesktopMonitor.kt` | One desktop: what is remembered, its effects, and creating and releasing its surface |
+| `DesktopFrameLoop.kt` | One frame: resolution, shape, one-hand drag, corner handles, output, publishing submitted geometry |
+| `DesktopInputPolicy.kt` | Native events in layout mode: handing them to the two-hand grab, starting a one-hand drag |
+| `DesktopScope.kt` | What all desktops share, and the state that the loop, the input and the surface callbacks share |
+| `DesktopSurfaceTicket.kt` | The turn to create the curved canvas, from the first shape to the first frame |
+| `DesktopCutouts.kt` | The holes in a curved desktop under the panes in front |
+| `MonitorWarp.kt` | The flat and the curved native surface; `CurveFocus.kt`, `DesktopVideoShape.kt` and `MonitorInputListener.kt` belong to it |
+| `FrozenMonitor.kt` | The still image that is shown during a two-hand grab |
+
+A grab with both hands is the same for desktops and panes. `TwoHandManipulation.kt` owns it, `TwoHandState.kt` decides
+when it starts and ends, and `GrabPlacement.kt` is the math of the held surface. `GrabTracking.kt` carries the hands of
+the current frame. It stays a plain class without Compose state or submitted surfaces.
+
+### Workspace, input and tracking helpers
+
+The workspace package keeps authored state in `WorkspaceModel.kt`. `DeskLayout.kt` reconciles monitor
+arrangements, `WorkspaceEdits.kt` applies edits, and `LayoutRecords.kt` and `LayoutSnapshot.kt` represent
+origin-relative records and history snapshots. `WorkspaceStore.kt` owns persistence, using `WorkspaceJson.kt`,
+`LayoutRecordJson.kt` and `WorkspaceMigration.kt` for encoding, decoding and migration.
+
+- `ViewLayers.kt` owns viewing distances, diopter spacing, desktop depth and redistribution over a changed range.
+  `OriginTransforms.kt` converts poses, seats or recovers the origin, and rebases supporting records.
+  `WorkspacePlacement.kt` fits, focuses, restores and validates the desktop framing.
+- `PinchPolicy.kt` provides shared contact thresholds. `PinchFrameBuffer.kt` preserves sampled edges across UI
+  ticks, and `MouseGestures.kt` processes contacts, blocked input, held gestures, scroll and release in order.
+  `WorkspacePinchCapture.kt` collects samples and `WorkspaceGestureDispatch.kt` dispatches their results.
+- `WindowInteraction.kt` owns host-pixel snapping and work areas, `WindowGrabController.kt` owns the
+  held-window selection and drop state, and `WindowDragRay.kt` projects and bounds the drag contact.
+  `FocusInteraction.kt` recognizes focus gestures.
+- `WorkspaceInputGate.kt` arbitrates access to gesture paths. `WorkspaceAimRays.kt`, `HandMouseAim.kt`,
+  `PointerControl.kt`, `WorkspacePointerRouting.kt` and `MouseDragBeam.kt` resolve and display pointer contacts.
+  `GazeStabilizer.kt` filters gaze and `PanelGazeInput.kt` handles gaze on panels.
+- `WorkspaceHeadTracking.kt`, `WorkspaceEyeTracking.kt` and `WorkspaceHandTracking.kt` acquire SDK tracking.
+  `HandJointSnapshot.kt` samples joints, `HandPoses.kt` derives controls, and `HandTrackingQuality.kt` filters
+  unreliable samples. `EyeTrackingLifecycle.kt` owns eye acquisition policy.
+  `TrackingGuard.kt` and `GestureFrameConversion.kt` guard tracked frames, and
+  `WorkspaceTrackingPlacement.kt` updates the live tracking placement.
+
+### Settings and diagnostics helpers
+
+`MonitorManagerPanel.kt` owns page navigation and the fixed header and scroll container. Its settings pages live
+in `FocusMagnificationSettings.kt`, `ViewingDistanceSettings.kt`, `StreamingSettings.kt`, `PinchSettings.kt`
+and `ConnectionSettings.kt`. `WorkspaceSettingsPanel.kt` owns display management, with
+`ScreenArrangementEditor.kt` presenting the arrangement and `ScreenArrangement.kt` handling its geometry.
+`ViewStatusPanel.kt` presents connection and view status.
+
+`DiagnosticsOverlay.kt` composes the foreground patches and samples telemetry.
+`DiagnosticsGeometry.kt` describes their placement, `HudGlyphTexture.kt` owns the retained bitmap and draws
+its mesh and topology, and `DiagnosticsCanvas.kt` draws the text and screen map into a canvas. The Java smoke
+entry points use these same rendering types.
 
 ## Host modules
 
 | Module | Responsibility |
 | --- | --- |
-| `session.rs` | Accepts the client, handles control packets, restarts streams when outputs change |
-| `session/streaming.rs`, `transport.rs` | Desktop stream: capture, encode, packetize, pace, resend |
-| `session/window.rs` | Window streams over TCP, with children composed into the owner's frame |
+| `session.rs`, `session/control.rs` | Start, the control loop that owns the socket, input devices and displays, and shutdown |
+| `session/shared.rs` | State shared with the workers, the current client and the lock order |
+| `session/datagrams.rs`, `pointer.rs` | Binary packets: hello, goodbye, pointer, touchpad, resends |
+| `session/messages.rs` | JSON messages, and the replies kept for retried requests |
+| `session/display.rs`, `topology.rs` | Display changes by the client and by others, and the stream restart after them |
+| `session/streaming.rs`, `transport.rs` | Desktop stream: capture, encode, packetize, pace; outgoing control packets and the beacon |
+| `session/window.rs`, `window/stream.rs` | Window streams over TCP: connections and framing; capture with children composed into the owner's frame |
 | `session/cursor.rs`, `cursor_map.rs` | Cursor image, and the logical map that decides where the real cursor goes |
 | `session/receiver.rs` | Test receiver behind `floatdesk recv` |
-| `platform/x11/capture.rs` | Screen capture through shared memory, driven by damage events |
-| `platform/x11/windows.rs` | Window catalogue, grouping rules, window actions |
-| `platform/x11/monitor_pool.rs` | Adds, resizes and removes virtual screens through XRandR |
+| `platform/x11/link.rs`, `mouse.rs`, `layout_notice.rs` | The X connection and its shared requests; pointer buttons with a lease; telling Qt about a new layout |
+| `platform/x11/capture.rs` | Screen capture through shared memory, driven by damage events for the whole desktop |
+| `capture/render_target.rs`, `atlas.rs`, `window.rs` | Scaling on the X server; several rectangles in one image; the backing pixmap of one window |
+| `platform/x11/windows.rs` | The window row sent to the headset, and the entry points of `windows/` |
+| `windows/catalogue.rs`, `shell.rs` | Application windows; panels and Plasma surfaces |
+| `windows/grouping.rs`, `companions.rs` | Owners that applications do not name; the menus and dialogs shown with a window |
+| `windows/bounds.rs`, `occluders.rs` | Rectangles with and without the frame; what covers a window |
+| `windows/actions.rs`, `kwin.rs` | Focus, raise, move, resize and close; leaving KWin's quick tiling |
+| `platform/x11/monitor_pool.rs`, `monitor_pool/change.rs` | Moves screens; adds, resizes and removes virtual ones through Plasma or XRandR |
+| `monitor_pool/outputs.rs`, `plasma.rs`, `layout.rs` | What XRandR reports; `kscreen-doctor`; the rules for a connected arrangement |
+| `monitor_pool/power.rs`, `status.rs` | Disabling and restoring all virtual screens; the status message for the client |
+| `platform/x11/arrange.rs` | Moves all outputs in one RandR step |
 | `platform/x11/monitor_watch.rs` | Notices layout changes made elsewhere |
 | `platform/x11/typing.rs` | When and which keys were typed, for the quiet period and key labels |
 | `media/encoder.rs`, `gst.rs` | Encoder choice, and GStreamer loaded at run time |
@@ -141,7 +283,7 @@ Everything is unencrypted and meant for a trusted local network.
 | Desktop video | UDP 48000 and up on the client | RTP, payload type 96 |
 | Window video | TCP, control port + 2 | One request and one framed reply per frame, checked against the session ID |
 
-`crates/protocol/src/control.rs` and `net/Protocol.kt` implement the same packets. To add a field, append it after the
+`crates/protocol/src/control.rs` and `net/Protocol.kt` implement the same packets, which `net/Packet.kt` describes. To add a field, append it after the
 existing ones. Both decoders check the fields they know and ignore what follows. `MonitorStatus` extensions carry a tag,
 and unknown tags are skipped. `Cursor` ends in pixel data and cannot be extended this way. `Workspace` packets carry JSON.
 Add a case to `compatibility_tests` in `control.rs` and to `checks/monitor_management.py`.
@@ -181,8 +323,18 @@ Rules for saved data:
 - A layout record holds a pose and a size relative to the origin. Depth is a fraction of the viewing-distance range.
 - Only layout edits write records. The origin's place in the world, facing, focus framing, fitting and follow are computed
   and never saved.
-- Read every field with a default, write to a temporary file and rename it, and never rename a key. The key
-  `gaze_to_focus` belongs to the setting shown as Gaze to magnify.
+- `WorkspaceJson.kt` decodes settings and legacy placement fields. `WorkspaceMigration.kt` resolves schema 1 into
+  origin coordinates and schema 2 from layout records, including the legacy first-screen origin when records are absent.
+  A damaged monitor row is dropped, invalid numeric fields take their defaults, and damaged layout records recover
+  individual fields from the corresponding saved poses. Snapshot decoding for undo and slots remains strict.
+- `WorkspaceStore.kt` isolates history and slot damage from workspace loading. Invalid history entries are skipped and
+  the selected index is remapped. A wholly unreadable workspace is copied to the first unused `workspace.v1.json`,
+  `workspace.v1.1.json`, and so on before replacement. Unusable history and slot files are archived on read.
+- Writes serialize first and use a temporary file and atomic rename. I/O and JSON errors are logged. A failed workspace
+  write leaves its prior file intact, and a failed history append still preserves the authored workspace edit.
+  The in-memory history and slots are updated after successful writes.
+- Keep existing keys. The key `gaze_to_focus` belongs to the setting shown as Gaze to magnify.
+  The live viewer reference and units are session-only.
 
 ## Design decisions
 
@@ -212,6 +364,10 @@ the same direction and apparent size.
 
 Objects keep their radial layer. The order is desktop, magnifiers, panels and menus, diagnostics (`ViewLayers`), spaced in
 diopters. Only the viewing-distance setting redistributes them.
+
+Shell popups and the preview of a dragged window are the exception. They name the surfaces they must cover, and
+`keepsAuthoredPaneDepth` lets those panes be fitted in front of them. Being `fixed` does not decide this, because every
+pane is `fixed`. Use that function in each new fit or scale path.
 
 ### Native surfaces are reused and serialized
 
@@ -256,14 +412,14 @@ for a moment, a still cursor keeps its position.
 | Task | Place |
 | --- | --- |
 | Add a setting | Field in `WorkspaceModel.kt`, key with a default in `WorkspaceJson.kt`, control in `settings/` |
-| Add a palm menu button | `PalmAction` in `palm/`, its handling in `WorkspaceRuntime.kt` |
+| Add a palm menu button | `PalmAction` in `palm/`, its handling in `WorkspacePalmActions.kt` |
 | Add a layout command | `layout/WorkspaceLayoutCommands.kt` |
 | Change pinch recognition | `input/MouseGestures.kt`; distances are in `input/PinchPolicy.kt` |
 | Change what a hand or gaze targets | `input/WorkspacePointerRouting.kt` |
-| Change the curve or its input | `geometry/MonitorMesh.kt`. Run the geometry, gesture and warp checks. |
-| Change what is drawn into the video | `desktop/WorkspaceVideoOverlays.kt` and `media/VideoCompositor.kt` |
-| Change the depth order or distances | `ViewLayers` in `workspace/WorkspacePlacement.kt` |
-| Group another application's windows | A link function and a test in the host's `platform/x11/windows.rs` |
+| Change the curve or its input | `geometry/MonitorMesh.kt` for the shape, `MonitorRayHit.kt` for contacts, `InteractionPatches.kt` for the collider. Run the geometry, gesture and warp checks. |
+| Change what is drawn into the video | `desktop/WorkspaceVideoOverlays.kt` for the content, `media/VideoPass.kt`, `InkPass.kt` and `KeyLabelPass.kt` for the drawing |
+| Change the depth order or distances | `ViewLayers` in `workspace/ViewLayers.kt` |
+| Group another application's windows | A link function in the host's `platform/x11/windows/grouping.rs` and a test in `windows/tests.rs` |
 | Add a control packet field | [Network protocol](#network-protocol) |
 | Support another encoder | `crates/host/src/media/encoder.rs` |
 | Support another platform | Implement the traits in `crates/host/src/core/` |

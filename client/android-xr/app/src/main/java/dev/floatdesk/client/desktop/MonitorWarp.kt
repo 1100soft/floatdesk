@@ -5,7 +5,6 @@ import android.util.Log
 import android.view.Surface
 import androidx.xr.compose.subspace.layout.SpatialInputEvent
 import androidx.xr.runtime.Session
-import androidx.xr.runtime.math.FloatSize2d
 import androidx.xr.runtime.math.Pose
 import androidx.xr.runtime.math.Vector3
 import androidx.xr.scenecore.Entity
@@ -19,13 +18,8 @@ import androidx.xr.scenecore.SurfaceEntity
 import androidx.xr.scenecore.scene
 import dev.floatdesk.client.geometry.MonitorMesh
 import dev.floatdesk.client.geometry.VideoCutout
-import dev.floatdesk.client.geometry.clippedVideoGeometry
 import dev.floatdesk.client.geometry.desktopSphericalMesh
-import dev.floatdesk.client.geometry.eventMatrixHit
 import dev.floatdesk.client.geometry.monitorProjectionCenter
-import dev.floatdesk.client.geometry.sphericalViewFocus
-import dev.floatdesk.client.geometry.surfaceInputHit
-import dev.floatdesk.client.geometry.videoCoverageIsFull
 import dev.floatdesk.client.geometry.viewerInMonitor
 import dev.floatdesk.client.surface.CurvedMonitorInput
 import dev.floatdesk.client.surface.NativeJournal
@@ -35,30 +29,47 @@ import dev.floatdesk.client.surface.NativeSurfaceLifecycle
 import dev.floatdesk.client.surface.NativeSurfaceState
 import dev.floatdesk.client.surface.NativeTag
 import dev.floatdesk.client.surface.NativeVideoPort
-import dev.floatdesk.client.surface.RenderPolicy
 import dev.floatdesk.client.surface.RetainedSurfaceShapes
 import dev.floatdesk.client.surface.SubmittedDesktop
 import dev.floatdesk.client.surface.journalShape
 import dev.floatdesk.client.surface.liveOrNull
 import dev.floatdesk.client.surface.nativeShapeUploadBytes
-import dev.floatdesk.client.surface.nativeVideoMesh
-import dev.floatdesk.client.surface.pointerEventContinues
-import dev.floatdesk.client.surface.surfaceInputRay
 import dev.floatdesk.client.surface.toWorkspacePose
-import dev.floatdesk.client.surface.traceNativeDrag
-import dev.floatdesk.client.surface.updateSurfaceAimingIcon
 import dev.floatdesk.client.workspace.MonitorPlacement
 
-/** Keep Compose's flat surface/handles; give curved video an independently owned native canvas. */
+/**
+ * Runs a native shape update of the given size in bytes, now or never, and tells whether it ran.
+ */
+internal typealias ShapeSubmission = (Long, () -> Unit) -> Boolean
+
+/**
+ * The native surfaces of one desktop: the flat one from Compose and the curved one made here.
+ *
+ * Compose keeps owning the flat surface and its input. Curved video gets a canvas of its own, which
+ * is created at the first curve and then reused; switching modes only changes which of the two is
+ * visible and receives video ([outputSurface]). Curved input needs a separate collider, because the
+ * flat one would hide parts that bend behind it.
+ *
+ * [update] makes the shape follow the placement and the viewer. [mesh] and [submittedGeometry]
+ * always describe the shape native code has accepted, not the one that is wanted. [syncCurvedInput]
+ * then moves the input. Replacing and retiring surfaces follows the rules in
+ * `docs/xr-crash-routes.md`: every native call has a journal line before it, and the order is
+ * fixed.
+ *
+ * Call everything on the main thread. [detachOutput] must stop the video producer of a surface.
+ * [retireSurface] runs the final step of a retirement when no other surface is in transition.
+ */
 @OptIn(androidx.xr.scenecore.ExperimentalSurfaceEntityPixelDimensionsApi::class)
 internal class MonitorWarp(
     private val journalKey: String = "desktop",
     private val detachOutput: (Surface) -> Unit = {},
     private val retireSurface: (NativeTag, () -> Unit) -> Unit = { _, retire -> retire() },
 ) : AutoCloseable {
+    /** The curved shape on display, or null while the desktop is flat. */
     var mesh: MonitorMesh? = null
         private set
 
+    /** Whether the next curve has to create the native canvas. */
     val needsCurvedSurface
         get() = retainedCurved == null
 
@@ -76,6 +87,10 @@ internal class MonitorWarp(
     private var pixelTarget: SurfaceEntity? = null
     private var pixelSize: Pair<Int, Int>? = null
 
+    /**
+     * Set the video texture's size in pixels, or null for the desktop's own. It takes effect at the
+     * next [update]. Returns whether it changed.
+     */
     fun qualityResolution(size: Pair<Int, Int>?): Boolean {
         if (qualitySize == size) return false
         qualitySize = size
@@ -100,6 +115,8 @@ internal class MonitorWarp(
     }
 
     private var input: SurfaceEntity? = null
+
+    /** The entity whose space the desktop's pose is given in. */
     val coordinateParent: Entity?
         get() = input?.parent
 
@@ -108,6 +125,7 @@ internal class MonitorWarp(
     private var countRetiredCurved: ((Boolean) -> Unit)? = null
     private var curvedState: NativeNodeState? = null
 
+    /** Monitor-local origin of the curved canvas; see [submitCurve]. */
     private var videoOrigin = Vector3.Zero
     private var appliedCutouts: List<VideoCutout> = emptyList()
 
@@ -125,7 +143,6 @@ internal class MonitorWarp(
     // Native rendering may consume direct mesh buffers after the Java setter returns.
     private val recentShapes = RetainedSurfaceShapes()
     private var interaction: InteractableComponent? = null
-    private val sequences = mutableSetOf<String>()
     private var curvedInput: CurvedMonitorInput? = null
     private var curvedInputPlacement: NativeNodeState? = null
     private var inputPointer: SpatialPointerComponent? = null
@@ -133,6 +150,7 @@ internal class MonitorWarp(
     private var inputListener: ((InputEvent) -> Unit)? = null
     private var shown = true
 
+    /** Show or hide the desktop, keeping its surfaces. */
     fun setVisible(visible: Boolean) {
         if (shown == visible) return
         shown = visible
@@ -151,16 +169,20 @@ internal class MonitorWarp(
     private var screenRects = floatArrayOf(0f, 0f, 1f, 1f)
     private var spacing = 0f
     private var presentationDirty = true
-    private var focus: FloatArray? = null
-    private var referenceMesh: MonitorMesh? = null
-    val gazeReference: MonitorMesh?
-        get() = if (mesh == null) null else referenceMesh ?: mesh
+    private val focus = CurveFocus()
 
-    private var projectionUpdatedAt = 0L
+    /** The sphere on which gaze at a curved desktop is measured. It does not depend on the gaze. */
+    val gazeReference: MonitorMesh?
+        get() = if (mesh == null) null else focus.reference ?: mesh
+
     private var geometryUpdatedAt = 0L
     private var geometryLoggedAt: Long? = null
     private var appliedMinimumRadius = 0f
 
+    /**
+     * Set the areas of the image that hold a screen, as left, top, right and bottom in image
+     * coordinates, and the fraction [inset] by which each one is shrunk.
+     */
     fun presentation(rects: FloatArray, inset: Float) {
         if (!screenRects.contentEquals(rects) || spacing != inset) {
             screenRects = rects.copyOf()
@@ -169,54 +191,17 @@ internal class MonitorWarp(
         }
     }
 
-    @SuppressLint("RestrictedApi")
-    private fun videoShape(
-        width: Float,
-        height: Float,
-        sphere: MonitorMesh?,
-        origin: Vector3 = Vector3.Zero,
-        cutouts: List<VideoCutout> = emptyList(),
-    ): SurfaceEntity.Shape {
-        if (
-            sphere == null &&
-                cutouts.isEmpty() &&
-                (!RenderPolicy.CustomMeshes || videoCoverageIsFull(screenRects, spacing))
-        )
-            return SurfaceEntity.Shape.Quad(FloatSize2d(width, height))
-        val masked = clippedVideoGeometry(width, height, sphere, screenRects, spacing, cutouts)
-        val geometry =
-            if (masked.indices.isEmpty() && cutouts.isNotEmpty())
-                clippedVideoGeometry(width, height, sphere, screenRects, spacing)
-            else masked
-        val valid =
-            geometry.indices.isNotEmpty() &&
-                geometry.positions.size % 3 == 0 &&
-                geometry.texCoords.size * 3 == geometry.positions.size * 2 &&
-                geometry.indices.size % 3 == 0 &&
-                geometry.positions.all { it.isFinite() } &&
-                geometry.texCoords.all { it.isFinite() } &&
-                geometry.indices.all { it >= 0 && it < geometry.positions.size / 3 }
-        if (!valid) return SurfaceEntity.Shape.Quad(FloatSize2d(.00001f, .00001f))
-        if (origin != Vector3.Zero) {
-            val offset = floatArrayOf(origin.x, origin.y, origin.z)
-            val shifted =
-                FloatArray(geometry.positions.size) { i -> geometry.positions[i] - offset[i % 3] }
-            return nativeVideoMesh(geometry.copy(positions = shifted))
-        }
-        return nativeVideoMesh(geometry)
-    }
+    private val hoverStatistics = HoverStatistics()
 
-    private var hoverWindow = 0L
-    private val hoverActions = mutableMapOf<String, Int>()
-    private val hoverCounts = mutableMapOf<String, Int>()
-    private val hoverLast = mutableMapOf<String, Long>()
-    private var hoverGap = 0L
+    /** Where the decoder must draw: the curved canvas or the flat surface. */
     val outputSurface: Surface?
         get() = live?.getSurface()
 
+    /** The flat surface, which defines the desktop's pose in both modes. */
     val displayEntity: SurfaceEntity?
         get() = input
 
+    /** The video producer now draws on [surface]. */
     fun noteOutputBound(surface: Surface) {
         if (mesh != null && outputSurface === surface) {
             check(curvedLifecycle.attachProducer())
@@ -228,6 +213,7 @@ internal class MonitorWarp(
         }
     }
 
+    /** The video producer no longer draws on [surface]. */
     fun noteOutputDetached(surface: Surface) {
         if (curvedOutput === surface) {
             curvedLifecycle.producerDetached()
@@ -235,18 +221,21 @@ internal class MonitorWarp(
         }
     }
 
+    /** The first frame has appeared on [surface]. */
     fun notePresented(surface: Surface) {
         if (outputSurface !== surface) return
         if (curvedOutput === surface && shown) check(curvedLifecycle.present())
         NativeJournal.record(tag(), "presented", "surface=${System.identityHashCode(surface)}")
     }
 
+    /** What native code shows now, or null while nothing is visible. */
     fun submittedGeometry(): SubmittedDesktop? {
         val pose = input?.liveOrNull()?.getPose()?.toWorkspacePose() ?: return null
         if (!shown || flatWidth <= 0f || flatHeight <= 0f) return null
         return SubmittedDesktop(pose, flatWidth, flatHeight, mesh)
     }
 
+    /** Whether the shape on display has the size and view center of [placement]. */
     fun matchesSize(placement: MonitorPlacement) =
         flatWidth == placement.physicalWidthM &&
             flatHeight == placement.physicalHeightM &&
@@ -260,6 +249,10 @@ internal class MonitorWarp(
             placement.viewCenterV,
         )
 
+    /**
+     * Put the input on the surface that is visible: the flat one's own collider, or a curved one
+     * with the current mesh. The curved collider is created once, which suspends.
+     */
     @SuppressLint("RestrictedApi")
     suspend fun syncCurvedInput(session: Session) {
         val sphere = mesh
@@ -329,6 +322,7 @@ internal class MonitorWarp(
         input?.show("flat", false)
     }
 
+    /** The only place that replaces a native shape. The gate must have admitted it. */
     @SuppressLint("RestrictedApi")
     private fun applyShape(
         target: SurfaceEntity,
@@ -343,6 +337,12 @@ internal class MonitorWarp(
         appliedShape = shape
     }
 
+    /**
+     * Take over the flat surface that Compose has created. The previous one is released first.
+     *
+     * With [density] and [onEvent] the desktop also receives input; see [MonitorInputListener].
+     * Returns the surface to draw on.
+     */
     @SuppressLint("RestrictedApi")
     fun attach(
         session: Session,
@@ -350,7 +350,7 @@ internal class MonitorWarp(
         placement: MonitorPlacement,
         density: PixelDensity? = null,
         onEvent: ((SpatialInputEvent) -> Unit)? = null,
-        onHover: ((String, FloatArray?, FloatArray?, Float, Float) -> Unit)? = null,
+        onHover: MonitorHover? = null,
         forwardGaze: () -> Boolean = { false },
         hideHandMarker: () -> Boolean = { false },
     ): Surface {
@@ -370,248 +370,83 @@ internal class MonitorWarp(
         )
         // onSurfaceCreated can run while the system renderer is transitioning.
         // Size the texture from the resumed frame loop, never synchronously here.
-        target.mediaBlendingMode = SurfaceEntity.MediaBlendingMode.OPAQUE
+        NativeJournal.native(NativeTag(journalKey), "blending", "target=flat mode=opaque") {
+            target.mediaBlendingMode = SurfaceEntity.MediaBlendingMode.OPAQUE
+        }
         input = target
         ownerEnabled = target.isEnabled(false)
         live = target
         flatWidth = placement.physicalWidthM
         flatHeight = placement.physicalHeightM
         if (density != null && onEvent != null) {
-            val listener: (InputEvent) -> Unit = listener@{ event ->
-                if (input !== target)
-                    return@listener // Ignore callbacks queued before detach/reconnect.
-                val expected = if (mesh != null) curvedInput?.entity else target
-                // Decorative surfaces can appear before the actual monitor in the hit stack.
-                // Keep the native monitor hit and its matrix together instead of using the front
-                // hit.
-                val info =
-                    event.hitInfoList.firstOrNull { it.inputEntity === expected }
-                        ?: event.hitInfoList.firstOrNull()
-                val gazeSource = event.source == InputEvent.Source.GAZE_AND_GESTURE
-                if (info?.inputEntity === expected)
-                    updateSurfaceAimingIcon(
-                        expected,
-                        gazeSource || hideHandMarker() && event.source == InputEvent.Source.HANDS,
-                    )
-                val pointerSide = event.pointerType.toString()
-                val side =
-                    when {
-                        gazeSource -> "GAZE"
-                        pointerSide == "DEFAULT" && pointerEventContinues(event.action) ->
-                            sequences.singleOrNull() ?: pointerSide
-                        else -> pointerSide
-                    }
-                if (gazeSource && event.action == InputEvent.Action.CANCEL) {
-                    onHover?.invoke(side, null, null, flatWidth, flatHeight)
-                    sequences.remove(side)
-                    return@listener
-                }
-                if (
-                    event.action == InputEvent.Action.HOVER_ENTER ||
-                        event.action == InputEvent.Action.HOVER_MOVE ||
-                        event.action == InputEvent.Action.HOVER_EXIT
-                ) {
-                    if (event.source == InputEvent.Source.HANDS || gazeSource) {
-                        val now = android.os.SystemClock.uptimeMillis()
-                        if (hoverWindow == 0L) hoverWindow = now
-                        hoverLast.put(side, now)?.let { hoverGap = maxOf(hoverGap, now - it) }
-                        hoverCounts[side] = (hoverCounts[side] ?: 0) + 1
-                        val action = event.action.toString()
-                        hoverActions[action] = (hoverActions[action] ?: 0) + 1
-                        if (now - hoverWindow >= 5000) {
-                            Log.i(
-                                "Floatdesk",
-                                "native hover counts=$hoverCounts windowMs=${now-hoverWindow} maxGapMs=$hoverGap actions=$hoverActions curved=${mesh!=null}",
-                            )
-                            hoverWindow = now
-                            hoverCounts.clear()
-                            hoverActions.clear()
-                            hoverGap = 0
-                        }
-                        if (
-                            event.action == InputEvent.Action.HOVER_EXIT &&
-                                info != null &&
-                                info.inputEntity !== expected
-                        )
-                            return@listener
-                        val hoverHit = info?.hitPosition
-                        val point =
-                            if (
-                                event.action != InputEvent.Action.HOVER_EXIT &&
-                                    info?.inputEntity === expected &&
-                                    hoverHit != null
-                            )
-                                eventMatrixHit(
-                                    floatArrayOf(hoverHit.x, hoverHit.y, hoverHit.z),
-                                    info.transform.data,
-                                    flatWidth,
-                                    flatHeight,
-                                    mesh,
-                                    target.getScale(Space.ACTIVITY),
-                                    rayDirection =
-                                        if (mesh != null)
-                                            floatArrayOf(
-                                                event.direction.x,
-                                                event.direction.y,
-                                                event.direction.z,
-                                            )
-                                        else null,
-                                    rayOrigin =
-                                        floatArrayOf(
-                                            event.origin.x,
-                                            event.origin.y,
-                                            event.origin.z,
-                                        ),
-                                )
-                            else null
-                        if (event.action != InputEvent.Action.HOVER_EXIT) {
-                            val result =
-                                if (point != null) "RESOLVED"
-                                else if (info?.inputEntity === expected) "UNRESOLVED"
-                                else "OTHER_TARGET"
-                            hoverActions[result] = (hoverActions[result] ?: 0) + 1
-                        }
-                        val flat = point?.let { mesh?.unproject(it) ?: it }
-                        onHover?.invoke(side, point, flat, flatWidth, flatHeight)
-                    }
-                    return@listener
-                }
-                if (event.action == InputEvent.Action.DOWN) {
-                    if (info?.inputEntity !== expected || expected == null) {
-                        Log.i(
-                            "Floatdesk",
-                            "monitor rejected DOWN side=$side hits=${event.hitInfoList.size} expected=${expected?.javaClass?.simpleName} entities=${event.hitInfoList.map { it.inputEntity.javaClass.simpleName }}",
-                        )
-                        return@listener
-                    }
-                    sequences.add(side)
-                }
-                if (side !in sequences && (side != "DEFAULT" || sequences.isEmpty()))
-                    return@listener
-                val hit = info?.hitPosition
-                val inputScale = target.getScale(Space.ACTIVITY)
-                // Hit position includes the activity root's scale; HitInfo.transform does not.
-                val local =
-                    (if (info != null && hit != null)
-                        eventMatrixHit(
-                            floatArrayOf(hit.x, hit.y, hit.z),
-                            info.transform.data,
-                            flatWidth,
-                            flatHeight,
-                            mesh,
-                            inputScale,
-                            rayDirection =
-                                if (mesh != null)
-                                    floatArrayOf(
-                                        event.direction.x,
-                                        event.direction.y,
-                                        event.direction.z,
-                                    )
-                                else null,
-                            rayOrigin =
-                                floatArrayOf(event.origin.x, event.origin.y, event.origin.z),
-                        )
-                    else null)
-                        ?: if (
-                            event.action == InputEvent.Action.MOVE ||
-                                event.action == InputEvent.Action.UP
-                        )
-                            target.parent?.let { parent ->
-                                surfaceInputHit(
-                                    surfaceInputRay(session, parent, event),
-                                    target.getPose().toWorkspacePose(),
-                                    flatWidth,
-                                    flatHeight,
-                                    mesh,
-                                )
-                            }
-                        else null
-                if (event.action == InputEvent.Action.DOWN) {
-                    Log.i(
-                        "Floatdesk",
-                        "native event contact=${local?.contentToString()} inputScale=$inputScale hit=$hit matrix=${info?.transform?.data?.contentToString()}",
-                    )
-                }
-                if (event.source == InputEvent.Source.HANDS || gazeSource) {
-                    val point = if (event.action == InputEvent.Action.CANCEL) null else local
-                    // A release can omit HitInfo; keep a still-hovered gaze target for repeated
-                    // taps.
-                    val flat = point?.let { mesh?.unproject(it) ?: it }
-                    if (
-                        event.source == InputEvent.Source.HANDS &&
-                            (event.action == InputEvent.Action.DOWN ||
-                                pointerEventContinues(event.action))
-                    ) {
-                        traceNativeDrag(
-                            journalKey,
-                            side,
-                            event.action.toString(),
-                            event.timestamp.toString(),
-                            info != null,
-                            hit != null,
-                            flat?.let { it[0] / flatWidth + .5f },
-                            flat?.let { .5f - it[1] / flatHeight },
-                        )
-                    }
-                    if (!gazeSource || point != null)
-                        onHover?.invoke(side, point, flat, flatWidth, flatHeight)
-                }
-                if (gazeSource && !forwardGaze()) {
-                    if (
-                        event.action == InputEvent.Action.UP ||
-                            event.action == InputEvent.Action.CANCEL
-                    )
-                        sequences.remove(side)
-                    return@listener
-                }
-                fun pixels(v: Vector3) =
-                    Vector3(
-                        density.convertMetersToPixels(v.x),
-                        density.convertMetersToPixels(v.y),
-                        density.convertMetersToPixels(v.z),
-                    )
-                onEvent(
-                    SpatialInputEvent(
-                        source = event.source,
-                        pointerType = event.pointerType,
-                        action = event.action,
-                        timestamp = event.timestamp,
-                        hitPosition = local?.let { pixels(Vector3(it[0], it[1], it[2])) },
-                        origin = pixels(event.origin),
-                        direction = pixels(event.direction),
-                    )
+            val listener =
+                MonitorInputListener(
+                    session,
+                    target,
+                    journalKey,
+                    density,
+                    hoverStatistics,
+                    image = { if (input === target) inputImage(target) else null },
+                    onEvent,
+                    onHover,
+                    forwardGaze,
+                    hideHandMarker,
                 )
-                if (
-                    event.action == InputEvent.Action.UP || event.action == InputEvent.Action.CANCEL
-                ) {
-                    if (side == "DEFAULT") sequences.clear() else sequences.remove(side)
-                }
-            }
-            inputListener = listener
-            val component = NativeMonitorInput.create(session, listener)
-            NativeJournal.native(tag(false), "collider-attach", "target=flat") {
-                check(target.addComponent(component)) { "Could not attach native monitor input" }
-            }
-            interaction = component
-            val existingPointer =
-                target.getComponentsOfType(SpatialPointerComponent::class.java).firstOrNull()
-            val pointer =
-                existingPointer
-                    ?: SpatialPointerComponent.create(session).also {
-                        NativeJournal.native(tag(false), "pointer-attach", "target=flat") {
-                            check(target.addComponent(it))
-                        }
-                    }
-            pointer.spatialPointerIcon = SpatialPointerIcon.NONE
-            inputPointer = pointer
-            ownsInputPointer = existingPointer == null
-            directInteraction = true
+            attachInput(session, target, listener)
         }
         applyVisibility()
         return inputSurface
     }
 
-    @SuppressLint("RestrictedApi") // CustomMesh is available in the pinned SceneCore 1.0 runtime.
+    private fun inputImage(target: SurfaceEntity) =
+        MonitorInputImage(
+            if (mesh != null) curvedInput?.entity else target,
+            flatWidth,
+            flatHeight,
+            mesh,
+        )
+
+    /** Give the flat surface a collider, and hide the system's pointer icon on it. */
+    @SuppressLint("RestrictedApi")
+    private fun attachInput(
+        session: Session,
+        target: SurfaceEntity,
+        listener: (InputEvent) -> Unit,
+    ) {
+        inputListener = listener
+        val component = NativeMonitorInput.create(session, listener)
+        NativeJournal.native(tag(false), "collider-attach", "target=flat") {
+            check(target.addComponent(component)) { "Could not attach native monitor input" }
+        }
+        interaction = component
+        val existingPointer =
+            target.getComponentsOfType(SpatialPointerComponent::class.java).firstOrNull()
+        val pointer =
+            existingPointer
+                ?: SpatialPointerComponent.create(session).also {
+                    NativeJournal.native(tag(false), "pointer-attach", "target=flat") {
+                        check(target.addComponent(it))
+                    }
+                }
+        pointer.spatialPointerIcon = SpatialPointerIcon.NONE
+        inputPointer = pointer
+        ownsInputPointer = existingPointer == null
+        directInteraction = true
+    }
+
+    /**
+     * Make the native surfaces follow [placement] and the viewer. Called once per frame.
+     *
+     * [eye] and [viewDirection] are in desk space, in scene units; [viewFocus] is a gaze target in
+     * image coordinates. [enabled] selects the curved mode. While [held] the shape stays rigid,
+     * unless [forceUpdate] asks for the new size or the mode changes. [freezeProjection] keeps the
+     * curve's focus. [root] is only used for the log.
+     *
+     * [submitShape] decides whether native code may take a new shape now. After a refusal nothing
+     * changes, and the next call tries again. Curves are at least [minGeometryIntervalMs] apart.
+     * [minimumGeometryRadius] is the smallest distance of the curve from the eye, and [cutouts] are
+     * the regions left open for things in front.
+     */
     fun update(
         session: Session,
         root: Entity,
@@ -623,73 +458,25 @@ internal class MonitorWarp(
         viewDirection: FloatArray? = null,
         freezeProjection: Boolean = held,
         viewFocus: FloatArray? = null,
-        submitShape: ((Long, () -> Unit) -> Boolean)? = null,
+        submitShape: ShapeSubmission? = null,
         minGeometryIntervalMs: Long = 80,
         minimumGeometryRadius: Float = 0f,
         cutouts: List<VideoCutout> = emptyList(),
     ) {
         val original = input ?: return
-        if (enabled == (mesh != null)) live?.let { applyPixels(it, placement) }
+        val modeChanged = enabled != (mesh != null)
+        if (!modeChanged) live?.let { applyPixels(it, placement) }
         if (live !== original) syncCurvedPose(original)
         // A captured shape must remain rigid while either contact is held.
-        val modeChanged = enabled != (mesh != null)
         if (held && !forceUpdate && !modeChanged) return
-        val candidateViewer = eye?.let {
-            viewerInMonitor(it, placement.pose.position, placement.pose.rotation)
-        }
-        val referenceCenter = projectionCenter(placement)
-        val viewer =
-            candidateViewer?.takeIf { p ->
-                p.all { it.isFinite() } &&
-                    (0..2).sumOf {
-                        val d = p[it] - referenceCenter[it]
-                        (d * d).toDouble()
-                    } > 1e-8
-            } ?: mesh?.eye?.takeIf { forceUpdate }
-        // A sphere is valid beside/behind its reference plane. A planar z threshold
-        // froze it at an old eye position after off-center enlargement or rotation.
-        if (enabled && viewer == null) return
-        val usable = enabled
-        if (!usable) {
-            if (
-                presentationDirty ||
-                    mesh != null ||
-                    flatWidth != placement.physicalWidthM ||
-                    flatHeight != placement.physicalHeightM ||
-                    cutouts != appliedCutouts
-            ) {
-                val shape =
-                    videoShape(
-                        placement.physicalWidthM,
-                        placement.physicalHeightM,
-                        null,
-                        cutouts = cutouts,
-                    )
-                if (
-                    submitShape != null &&
-                        !submitShape(nativeShapeUploadBytes(shape)) { applyShape(original, shape) }
-                )
-                    return
-                if (submitShape == null) applyShape(original, shape)
-                appliedCutouts = cutouts
-                flatWidth = placement.physicalWidthM
-                flatHeight = placement.physicalHeightM
-                mesh = null
-                focus = null
-                presentationDirty = false
-            }
-            if (live !== original) {
-                curvedInputPlacement?.enabled(false)
-                curvedState?.enabled(false)
-                curvedState?.parent(null)
-                live = original
-            }
-            applyVisibility()
-            applyPixels(original, placement)
+        if (!enabled) {
+            showFlat(original, placement, cutouts, submitShape)
             return
         }
+        // A sphere is valid beside/behind its reference plane. A planar z threshold
+        // froze it at an old eye position after off-center enlargement or rotation.
+        val viewer = usableViewer(eye, placement) ?: mesh?.eye?.takeIf { forceUpdate } ?: return
         if (live !== original) live?.let { applyPixels(it, placement) }
-        if (viewer == null) return
         val previous = mesh
         val now = android.os.SystemClock.uptimeMillis()
         // Coalesce size/focus updates before allocating another native shape.
@@ -704,206 +491,262 @@ internal class MonitorWarp(
         )
             return
         val center = projectionCenter(placement)
-        var reference = referenceMesh
-        if (
-            reference == null ||
-                reference.width != placement.physicalWidthM ||
-                reference.height != placement.physicalHeightM ||
-                !reference.center.contentEquals(center) ||
-                viewer.indices.any { kotlin.math.abs(viewer[it] - reference!!.eye[it]) > .01f }
-        ) {
-            val prior = reference
-            val sameAnchor =
-                prior != null &&
-                    kotlin.math.abs(
-                        prior.center[0] / prior.width - center[0] / placement.physicalWidthM
-                    ) < .000001f &&
-                    kotlin.math.abs(
-                        prior.center[1] / prior.height - center[1] / placement.physicalHeightM
-                    ) < .000001f
-            focus =
-                if (sameAnchor)
-                    focus?.let {
-                        floatArrayOf(
-                            it[0] * placement.physicalWidthM / prior!!.width,
-                            it[1] * placement.physicalHeightM / prior.height,
-                        )
-                    } ?: center.copyOf(2)
-                else center.copyOf(2)
-            reference =
-                MonitorMesh(
-                    placement.physicalWidthM,
-                    placement.physicalHeightM,
-                    viewer,
-                    focus = center.copyOf(2),
-                    center = center,
-                )
-            referenceMesh = reference
+        focus.follow(placement, viewer, center)
+        val gaze = DesktopGaze(eye, viewDirection, viewFocus)
+        if (!freezeProjection && gaze.known && (previous == null || focus.mayMove(now)))
+            focus.move(gaze, placement, viewer, now)
+        val selected = focus.selected(center)
+        val change =
+            curveChange(
+                previous,
+                placement,
+                viewer,
+                center,
+                selected,
+                cutouts,
+                minimumGeometryRadius,
+            ) ?: return
+        val next =
+            desktopSphericalMesh(
+                placement.physicalWidthM,
+                placement.physicalHeightM,
+                viewer,
+                center,
+                minimumGeometryRadius,
+                selected[0],
+                selected[1],
+            )
+        logCurve(previous, next, original, root, eye, placement, now)
+        if (!submitCurve(session, original, next, placement, cutouts, change, submitShape)) return
+        appliedMinimumRadius = minimumGeometryRadius
+    }
+
+    /**
+     * The eye in monitor-local space, unless it is unknown or lies on the desktop's view center.
+     */
+    private fun usableViewer(eye: FloatArray?, placement: MonitorPlacement): FloatArray? {
+        if (eye == null) return null
+        val center = projectionCenter(placement)
+        return viewerInMonitor(eye, placement.pose.position, placement.pose.rotation).takeIf { p ->
+            p.all { it.isFinite() } &&
+                (0..2).sumOf {
+                    val d = p[it] - center[it]
+                    (d * d).toDouble()
+                } > 1e-8
         }
+    }
+
+    /** Offer a [shape] to the gate, and tell whether [apply] has run. */
+    private fun submit(
+        shape: SurfaceEntity.Shape,
+        submitShape: ShapeSubmission?,
+        apply: () -> Unit,
+    ): Boolean {
+        if (submitShape != null) return submitShape(nativeShapeUploadBytes(shape), apply)
+        apply()
+        return true
+    }
+
+    /** Update the flat surface if necessary, then hide the curved canvas without releasing it. */
+    private fun showFlat(
+        original: SurfaceEntity,
+        placement: MonitorPlacement,
+        cutouts: List<VideoCutout>,
+        submitShape: ShapeSubmission?,
+    ) {
+        val width = placement.physicalWidthM
+        val height = placement.physicalHeightM
         if (
-            !freezeProjection &&
-                (viewFocus != null || eye != null && viewDirection != null) &&
-                (previous == null || now - projectionUpdatedAt >= 50)
+            presentationDirty ||
+                mesh != null ||
+                flatWidth != width ||
+                flatHeight != height ||
+                cutouts != appliedCutouts
         ) {
-            if (viewFocus != null && viewFocus.size == 2 && viewFocus.all { it.isFinite() }) {
-                // The shared gaze target was already filtered against the stable reference sphere.
-                focus =
-                    floatArrayOf(
-                        ((viewFocus[0] - .5f) * placement.physicalWidthM).coerceIn(
-                            -reference!!.width * .5f,
-                            reference.width * .5f,
-                        ),
-                        ((.5f - viewFocus[1]) * placement.physicalHeightM).coerceIn(
-                            -reference.height * .5f,
-                            reference.height * .5f,
-                        ),
-                    )
-            } else if (eye != null && viewDirection != null) {
-                val endpoint =
-                    viewerInMonitor(
-                        FloatArray(3) { eye[it] + viewDirection[it] },
-                        placement.pose.position,
-                        placement.pose.rotation,
-                    )
-                sphericalViewFocus(reference!!, FloatArray(3) { endpoint[it] - viewer[it] })?.let {
-                    desired ->
-                    val next =
-                        floatArrayOf(
-                            desired[0].coerceIn(-reference.width * .5f, reference.width * .5f),
-                            desired[1].coerceIn(-reference.height * .5f, reference.height * .5f),
-                        )
-                    val old = focus
-                    focus =
-                        if (old == null) next
-                        else FloatArray(2) { old[it] + .35f * (next[it] - old[it]) }
-                }
-            }
-            projectionUpdatedAt = now
+            val shape =
+                desktopVideoShape(width, height, null, screenRects, spacing, cutouts = cutouts)
+            if (!submit(shape, submitShape) { applyShape(original, shape) }) return
+            appliedCutouts = cutouts
+            flatWidth = width
+            flatHeight = height
+            mesh = null
+            focus.clear()
+            presentationDirty = false
         }
-        val selectedFocus =
-            focus?.let {
-                floatArrayOf(
-                    it[0].coerceIn(-reference!!.width * .5f, reference.width * .5f),
-                    it[1].coerceIn(-reference.height * .5f, reference.height * .5f),
-                )
-            } ?: center.copyOf(2)
+        if (live !== original) {
+            curvedInputPlacement?.enabled(false)
+            curvedState?.enabled(false)
+            curvedState?.parent(null)
+            live = original
+        }
+        applyVisibility()
+        applyPixels(original, placement)
+    }
+
+    /** Why the curve has to be rebuilt, for the journal, or null when it can stay. */
+    private fun curveChange(
+        previous: MonitorMesh?,
+        placement: MonitorPlacement,
+        viewer: FloatArray,
+        center: FloatArray,
+        selected: FloatArray,
+        cutouts: List<VideoCutout>,
+        minimumRadius: Float,
+    ): String? {
+        val shownFocus = previous?.focus
         val focusChanged =
-            (previous?.focus == null ||
-                (0..1).any { kotlin.math.abs(selectedFocus[it] - previous.focus!![it]) > .001f })
+            shownFocus == null ||
+                (0..1).any { kotlin.math.abs(selected[it] - shownFocus[it]) > .001f }
         val foregroundIntrusion =
             previous != null &&
-                minimumGeometryRadius > appliedMinimumRadius + .001f &&
-                previous.innerRadius + .001f < minimumGeometryRadius
+                minimumRadius > appliedMinimumRadius + .001f &&
+                previous.innerRadius + .001f < minimumRadius
         val changed =
-            cutouts != appliedCutouts ||
+            previous == null ||
+                cutouts != appliedCutouts ||
                 foregroundIntrusion ||
                 focusChanged ||
-                previous?.center?.contentEquals(center) != true ||
                 presentationDirty ||
-                previous == null ||
+                !previous.center.contentEquals(center) ||
                 previous.width != placement.physicalWidthM ||
                 previous.height != placement.physicalHeightM ||
                 viewer.indices.any { kotlin.math.abs(viewer[it] - previous.eye[it]) > 0.01f }
-        if (changed) {
-            val next =
-                desktopSphericalMesh(
-                    placement.physicalWidthM,
-                    placement.physicalHeightM,
-                    viewer,
-                    center,
-                    minimumGeometryRadius,
-                    selectedFocus[0],
-                    selectedFocus[1],
-                )
-            val lastGeometryLog = geometryLoggedAt
-            if (
-                (previous == null ||
-                    previous.width != next.width ||
-                    previous.height != next.height) &&
-                    (lastGeometryLog == null || now - lastGeometryLog >= 1000L)
-            ) {
-                geometryLoggedAt = now
-                val sdkEye = eye?.let {
-                    root.transformPoseTo(Pose(Vector3(it[0], it[1], it[2])), original).translation
-                }
-                val h = next.project(floatArrayOf(next.width * .5f, 0f, 0f))
-                val v = next.project(floatArrayOf(0f, next.height * .5f, 0f))
-                fun sag(point: FloatArray) =
-                    (0..2).sumOf { (point[it] * viewer[it] / next.radius).toDouble() }.toFloat()
-                Log.i(
-                    "Floatdesk",
-                    "warp geometry map=geodesic viewer=${viewer.contentToString()} sdkViewer=$sdkEye radius=${next.radius} radiusActivity=${next.radius*original.getScale(Space.ACTIVITY)} image=${placement.pixelWidth}x${placement.pixelHeight} extent=${next.width}x${next.height} horizontalSag=${sag(h)} verticalSag=${sag(v)}",
-                )
-            }
-            // The native surface's ordering origin must sit at the rendered sphere,
-            // while interaction keeps the desktop's authored coordinate system.
-            val origin =
-                Vector3(
-                    next.eye[0] - next.normal[0] * next.geometryRadius,
-                    next.eye[1] - next.normal[1] * next.geometryRadius,
-                    next.eye[2] - next.normal[2] * next.geometryRadius,
-                )
-            val shape = videoShape(next.width, next.height, next, origin, cutouts)
-            val submit: () -> Unit = {
+        if (!changed) return null
+        return "focus_changed=$focusChanged foreground_intrusion=$foregroundIntrusion placement_dirty=$presentationDirty"
+    }
+
+    /**
+     * Show [next] on the curved canvas, creating the canvas for the first one. Returns false, with
+     * nothing changed, when the gate refuses.
+     */
+    private fun submitCurve(
+        session: Session,
+        original: SurfaceEntity,
+        next: MonitorMesh,
+        placement: MonitorPlacement,
+        cutouts: List<VideoCutout>,
+        change: String,
+        submitShape: ShapeSubmission?,
+    ): Boolean {
+        // The native surface's ordering origin must sit at the rendered sphere,
+        // while interaction keeps the desktop's authored coordinate system.
+        val origin =
+            Vector3(
+                next.eye[0] - next.normal[0] * next.geometryRadius,
+                next.eye[1] - next.normal[1] * next.geometryRadius,
+                next.eye[2] - next.normal[2] * next.geometryRadius,
+            )
+        val shape =
+            desktopVideoShape(
+                next.width,
+                next.height,
+                next,
+                screenRects,
+                spacing,
+                origin,
+                cutouts,
+            )
+        val submitted =
+            submit(shape, submitShape) {
                 val existing = retainedCurved
-                if (existing != null) {
+                if (existing == null) createCurve(session, original, shape)
+                else
                     applyShape(existing, shape) {
                         "entity=${System.identityHashCode(existing)} shape=${System.identityHashCode(shape)} " +
                             "cutouts=${appliedCutouts.size}->${cutouts.size} cutout_changed=${cutouts!=appliedCutouts} " +
                             "cutout_hash=${appliedCutouts.hashCode()}->${cutouts.hashCode()} " +
-                            "focus_changed=$focusChanged foreground_intrusion=$foregroundIntrusion placement_dirty=$presentationDirty"
+                            change
                     }
-                } else {
-                    // Creation already submits the initial mesh. Do not immediately replace it.
-                    recentShapes.retain(shape)
-                    curvedGeneration++
-                    val created = curvedLifecycle.allocate {
-                        journalShape(tag(true), shape)
-                        NativeJournal.native(tag(true), "create", "target=curved") {
-                            SurfaceEntity.create(
-                                session,
-                                shape = shape,
-                                pose = original.getPose(),
-                                parent = null,
-                                superSampling = SurfaceEntity.SuperSampling.NONE,
-                                mediaBlendingMode = SurfaceEntity.MediaBlendingMode.OPAQUE,
-                            )
-                        }
-                    }
-                    retainedCurved = created
-                    countRetiredCurved = NativeJournal.videoAllocated(tag(true))
-                    created.show("curved", false)
-                    created.setScale(original.getScale())
-                    val pointer = SpatialPointerComponent.create(session)
-                    NativeJournal.native(tag(true), "pointer-attach", "target=curved") {
-                        check(created.addComponent(pointer))
-                    }
-                    pointer.spatialPointerIcon = SpatialPointerIcon.NONE
-                    curvedState = NativeNodeState(created, tag(true), "curved")
-                    appliedShape = shape
-                }
             }
-            if (submitShape != null) {
-                if (!submitShape(nativeShapeUploadBytes(shape), submit)) return
-            } else submit()
-            val target = checkNotNull(retainedCurved)
-            applyPixels(target, placement)
-            if (curvedLifecycle.state == NativeSurfaceState.TextureInit)
-                check(curvedLifecycle.textureSettled())
-            appliedCutouts = cutouts
-            videoOrigin = origin
-            live = target
-            syncCurvedPose(original)
-            curvedState?.enabled(shown)
-            flatWidth = next.width
-            flatHeight = next.height
-            appliedMinimumRadius = minimumGeometryRadius
-            mesh = next
-            presentationDirty = false
-            geometryUpdatedAt = android.os.SystemClock.uptimeMillis()
-        }
+        if (!submitted) return false
+        val target = checkNotNull(retainedCurved)
+        applyPixels(target, placement)
+        if (curvedLifecycle.state == NativeSurfaceState.TextureInit)
+            check(curvedLifecycle.textureSettled())
+        appliedCutouts = cutouts
+        videoOrigin = origin
+        live = target
+        syncCurvedPose(original)
+        curvedState?.enabled(shown)
+        flatWidth = next.width
+        flatHeight = next.height
+        mesh = next
+        presentationDirty = false
+        geometryUpdatedAt = android.os.SystemClock.uptimeMillis()
+        return true
     }
 
+    /** Create the curved canvas with its first [shape], hidden and without a parent. */
+    @SuppressLint("RestrictedApi")
+    private fun createCurve(
+        session: Session,
+        original: SurfaceEntity,
+        shape: SurfaceEntity.Shape,
+    ) {
+        // Creation already submits the initial mesh. Do not immediately replace it.
+        recentShapes.retain(shape)
+        curvedGeneration++
+        val created = curvedLifecycle.allocate {
+            journalShape(tag(true), shape)
+            NativeJournal.native(tag(true), "create", "target=curved") {
+                SurfaceEntity.create(
+                    session,
+                    shape = shape,
+                    pose = original.getPose(),
+                    parent = null,
+                    superSampling = SurfaceEntity.SuperSampling.NONE,
+                    mediaBlendingMode = SurfaceEntity.MediaBlendingMode.OPAQUE,
+                )
+            }
+        }
+        retainedCurved = created
+        countRetiredCurved = NativeJournal.videoAllocated(tag(true))
+        created.show("curved", false)
+        NativeJournal.native(tag(true), "scale", "target=curved") {
+            created.setScale(original.getScale())
+        }
+        val pointer = SpatialPointerComponent.create(session)
+        NativeJournal.native(tag(true), "pointer-attach", "target=curved") {
+            check(created.addComponent(pointer))
+        }
+        pointer.spatialPointerIcon = SpatialPointerIcon.NONE
+        curvedState = NativeNodeState(created, tag(true), "curved")
+        appliedShape = shape
+    }
+
+    /** Log a curve of a new size, at most once per second. */
+    private fun logCurve(
+        previous: MonitorMesh?,
+        next: MonitorMesh,
+        original: SurfaceEntity,
+        root: Entity,
+        eye: FloatArray?,
+        placement: MonitorPlacement,
+        now: Long,
+    ) {
+        if (previous != null && previous.width == next.width && previous.height == next.height)
+            return
+        val last = geometryLoggedAt
+        if (last != null && now - last < 1000L) return
+        geometryLoggedAt = now
+        val viewer = next.eye
+        val sdkEye = eye?.let {
+            root.transformPoseTo(Pose(Vector3(it[0], it[1], it[2])), original).translation
+        }
+        val h = next.project(floatArrayOf(next.width * .5f, 0f, 0f))
+        val v = next.project(floatArrayOf(0f, next.height * .5f, 0f))
+        fun sag(point: FloatArray) =
+            (0..2).sumOf { (point[it] * viewer[it] / next.radius).toDouble() }.toFloat()
+        Log.i(
+            "Floatdesk",
+            "warp geometry map=geodesic viewer=${viewer.contentToString()} sdkViewer=$sdkEye radius=${next.radius} radiusActivity=${next.radius*original.getScale(Space.ACTIVITY)} image=${placement.pixelWidth}x${placement.pixelHeight} extent=${next.width}x${next.height} horizontalSag=${sag(h)} verticalSag=${sag(v)}",
+        )
+    }
+
+    /**
+     * Release everything. The curved canvas is retired but never disposed, because SceneCore may
+     * still hold its material. The flat surface goes back to Compose as it was.
+     */
     @SuppressLint("RestrictedApi")
     override fun close() {
         retainedCurved?.let { surface ->
@@ -956,7 +799,6 @@ internal class MonitorWarp(
             }
         }
         interaction = null
-        sequences.clear()
         if (ownsInputPointer)
             inputPointer?.let {
                 NativeJournal.native(tag(false), "pointer-detach", "target=flat") {
@@ -969,9 +811,7 @@ internal class MonitorWarp(
         live = null
         input = null
         mesh = null
-        focus = null
-        referenceMesh = null
-        projectionUpdatedAt = 0L
+        focus.reset()
         geometryUpdatedAt = 0L
         appliedMinimumRadius = 0f
         appliedShape = null

@@ -24,6 +24,17 @@ internal class WorkspaceGestureDispatch(
     private val lastMouseContact = mutableMapOf<String, String>()
     private var lastFocusGate = "<initial>"
 
+    /** Cancel buffered gesture ownership and end host input even without a current mapping. */
+    fun releaseHeldInput(nowMs: Long, handTracking: GrabTracking) {
+        focusGestures.update(false, true, emptyMap(), emptyMap())
+        val release = mouseGestures.update(nowMs, false, true, emptyMap(), null)
+        beam.beginFrame()
+        beam.sample(release, null, null)
+        sendMousePointer(release, release.target?.hostPoint(connection::desktopPoint))
+        release.scroll?.let { connection.touchpad(it.fingers, it.x, it.y) }
+        handTracking.pointerHeld = false
+    }
+
     fun dispatch(
         pinchFrames: PinchFrameBuffer,
         handTracking: GrabTracking,
@@ -246,15 +257,7 @@ internal class WorkspaceGestureDispatch(
                     dragReleasedTarget = null
                 }
             }
-            if (target != null && hostPoint != null) {
-                connection.movePointer(
-                    target.monitor,
-                    hostPoint.first,
-                    hostPoint.second,
-                    mouse.dragging,
-                    target.spaceKey,
-                )
-            }
+            sendMousePointer(mouse, hostPoint)
             mouse.click?.let {
                 if (it.button == 3) onScrollContact()
                 Log.i(
@@ -280,5 +283,19 @@ internal class WorkspaceGestureDispatch(
             }
         }
         handTracking.pointerHeld = mouseGestures.engaged || windowGrab.engaged
+    }
+
+    /** A released button must reach the host even when the current surface no longer maps. */
+    private fun sendMousePointer(mouse: MouseGestureOutput, hostPoint: Pair<Float, Float>?) {
+        val target = mouse.target
+        if (target != null && hostPoint != null)
+            connection.movePointer(
+                target.monitor,
+                hostPoint.first,
+                hostPoint.second,
+                mouse.dragging,
+                target.spaceKey,
+            )
+        else if (!mouse.dragging) connection.releasePointer()
     }
 }

@@ -12,6 +12,7 @@ use x11rb::{
     },
 };
 
+/// Active outputs, read again only after RandR reported a change.
 pub struct MonitorWatch {
     link: X11Link,
     cached: Vec<(String, MonitorRect)>,
@@ -20,13 +21,11 @@ pub struct MonitorWatch {
     queries: usize,
 }
 impl MonitorWatch {
+    /// Subscribe to RandR changes. Fails if RandR lists other outputs than `initial`, which the
+    /// caller read through the command line tools.
     pub fn open(initial: &[(String, MonitorRect)]) -> Result<Self> {
         let link = X11Link::open()?;
-        link.conn
-            .randr_query_version(1, 3)
-            .map_err(Error::x11)?
-            .reply()
-            .map_err(Error::x11)?;
+        link.conn.randr_query_version(1, 3)?.reply()?;
         link.conn
             .randr_select_input(
                 link.root,
@@ -34,10 +33,8 @@ impl MonitorWatch {
                     | NotifyMask::CRTC_CHANGE
                     | NotifyMask::OUTPUT_CHANGE
                     | NotifyMask::RESOURCE_CHANGE,
-            )
-            .map_err(Error::x11)?
-            .check()
-            .map_err(Error::x11)?;
+            )?
+            .check()?;
         let mut watch = Self {
             link,
             cached: Vec::new(),
@@ -54,8 +51,10 @@ impl MonitorWatch {
         }
         Ok(watch)
     }
+
+    /// The active outputs, virtual ones last and then by name, with their desktop rectangles in pixels.
     pub fn sources(&mut self) -> Result<Vec<(String, MonitorRect)>> {
-        while let Some(event) = self.link.conn.poll_for_event().map_err(Error::x11)? {
+        while let Some(event) = self.link.conn.poll_for_event()? {
             if matches!(
                 event,
                 Event::RandrNotify(_) | Event::RandrScreenChangeNotify(_)
@@ -71,29 +70,23 @@ impl MonitorWatch {
             let resources = self
                 .link
                 .conn
-                .randr_get_screen_resources_current(self.link.root)
-                .map_err(Error::x11)?
-                .reply()
-                .map_err(Error::x11)?;
+                .randr_get_screen_resources_current(self.link.root)?
+                .reply()?;
             let mut outputs = Vec::new();
             for id in resources.outputs {
                 let output = self
                     .link
                     .conn
-                    .randr_get_output_info(id, resources.config_timestamp)
-                    .map_err(Error::x11)?
-                    .reply()
-                    .map_err(Error::x11)?;
+                    .randr_get_output_info(id, resources.config_timestamp)?
+                    .reply()?;
                 if output.connection != OutputConnection::CONNECTED || output.crtc == 0 {
                     continue;
                 }
                 let crtc = self
                     .link
                     .conn
-                    .randr_get_crtc_info(output.crtc, resources.config_timestamp)
-                    .map_err(Error::x11)?
-                    .reply()
-                    .map_err(Error::x11)?;
+                    .randr_get_crtc_info(output.crtc, resources.config_timestamp)?
+                    .reply()?;
                 if crtc.mode == 0 || crtc.width == 0 || crtc.height == 0 {
                     continue;
                 }

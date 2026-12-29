@@ -21,6 +21,10 @@ import dev.floatdesk.client.workspace.monitorAt
 import dev.floatdesk.client.workspace.workspaceSeat
 import java.util.concurrent.atomic.AtomicReference
 
+/**
+ * The small copy of the whole desktop. Without a saved placement it starts below and to the right
+ * of the viewer's centre, and that is saved.
+ */
 @Composable
 internal fun WorkspaceReferencePane(
     session: Session,
@@ -65,7 +69,7 @@ internal fun WorkspaceReferencePane(
                         layoutBasis.pixelWidth,
                         layoutBasis.pixelHeight,
                     )
-                saveFixedMagnifier("reference", initial, layoutBasis, unit)
+                saveFixedMagnifier(PaneKeys.Reference, initial, layoutBasis, unit)
             }
     if (enabled && workspace.referencePlacement == null) SideEffect { saveInitialPlacement(record) }
     val display = workspace.monitorAt(0) ?: layoutBasis
@@ -95,7 +99,7 @@ internal fun WorkspaceReferencePane(
         onError = { Log.w("Floatdesk", it) },
         onHover = { side, uv, contact ->
             contacts.update(
-                "reference",
+                PaneKeys.Reference,
                 side,
                 uv,
                 -1,
@@ -106,7 +110,7 @@ internal fun WorkspaceReferencePane(
         onPlacement = { next, changed -> onPlacement(next, changed, unit) },
         onMoving = onMoving,
         onPointerHover = onPointerHover,
-        topologyKey = "reference",
+        topologyKey = PaneKeys.Reference,
         showFrame = false,
         allowManipulation = workspace.layoutModeActive,
         freeManipulation = workspace.layoutModeActive,

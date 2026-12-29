@@ -2,6 +2,10 @@ package dev.floatdesk.client.input
 
 import dev.floatdesk.client.geometry.FocusRect
 
+/**
+ * What a tap would frame: a screen or a window. [rect] and the contact are in image coordinates
+ * from 0 to 1. [resetDesktop] stands for the gesture that shows the whole desktop again.
+ */
 internal data class FocusTarget(
     val rect: FocusRect,
     val screen: String,
@@ -11,8 +15,13 @@ internal data class FocusTarget(
     val resetDesktop: Boolean = false,
 )
 
+/** The screen under a contact and, if there is one, the window. */
 internal data class FocusHover(val screen: FocusTarget, val window: FocusTarget? = null)
 
+/**
+ * The answer of the host. [rect] is what became visible, in coordinates of the host desktop from 0
+ * to 1.
+ */
 internal data class FocusResult(
     val requestId: Int,
     val ok: Boolean,

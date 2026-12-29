@@ -7,13 +7,18 @@ from kotlin_harness import production, run_check
 code = (
     production(
         "MonitorMesh.kt",
+        "ViewProjection.kt",
+        "ViewerGeometry.kt",
         "VideoGeometry.kt",
         "PinchPolicy.kt",
         "WorkspaceModel.kt",
         "DeskLayout.kt",
         "WorkspacePlacement.kt",
+        "ViewLayers.kt",
+        "OriginTransforms.kt",
         "LayoutRecords.kt",
         "PoseMath.kt",
+        "VectorMath.kt",
         "TrackingGuard.kt",
         "WorkspaceTrackingPlacement.kt",
         "WorkspaceEdits.kt",

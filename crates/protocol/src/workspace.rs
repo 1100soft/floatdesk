@@ -34,6 +34,7 @@ impl Pose {
     }
 }
 
+/// One screen of a layout. The pose is relative to the workspace.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WorkspaceMonitor {
     pub logical_monitor_uuid: String,
@@ -47,6 +48,7 @@ pub struct WorkspaceMonitor {
     pub preferred_refresh_hz: u32,
 }
 
+/// The saved layouts by name.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WorkspaceFile {
     pub schema_version: u32,

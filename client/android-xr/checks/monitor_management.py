@@ -12,6 +12,9 @@ code = (
     layers
     + production(
         "Protocol.kt",
+        "Packet.kt",
+        "MonitorStatusDecoder.kt",
+        "CursorAssembler.kt",
         "PinchPolicy.kt",
         "WorkspaceModel.kt",
         "DeskLayout.kt",

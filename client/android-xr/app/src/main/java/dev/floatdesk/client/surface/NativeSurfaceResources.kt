@@ -40,6 +40,7 @@ internal fun nativeVideoMesh(geometry: VideoGeometry): SurfaceEntity.Shape {
     )
 }
 
+/** Record a new [shape] of a surface. Call it right before the shape is set. */
 @android.annotation.SuppressLint("RestrictedApi")
 internal fun journalShape(
     tag: NativeTag,
@@ -50,6 +51,7 @@ internal fun journalShape(
         NativeJournal.shape(tag, "mesh", shape.leftEye.positions.capacity() / 3, detail)
     else NativeJournal.shape(tag, "quad", 4, detail)
 
+/** Bytes the native side has to copy for [shape]. A quad needs none. */
 @android.annotation.SuppressLint("RestrictedApi")
 internal fun nativeShapeUploadBytes(shape: SurfaceEntity.Shape): Long {
     fun bytes(mesh: SurfaceEntity.Shape.TriangleMesh) =
@@ -62,6 +64,10 @@ internal fun nativeShapeUploadBytes(shape: SurfaceEntity.Shape): Long {
         (shape.rightEye?.takeUnless { it === shape.leftEye }?.let { bytes(it) } ?: 0)
 }
 
+/**
+ * Keeps the buffers of recent meshes alive. Native code may still read them after the surface has
+ * been given another shape.
+ */
 @android.annotation.SuppressLint("RestrictedApi")
 internal class RetainedSurfaceShapes(maxEntries: Int = 512, maxBytes: Long = 64L * 1024 * 1024) {
     private val history = BoundedHistory(maxEntries, maxBytes, ::nativeShapeUploadBytes)

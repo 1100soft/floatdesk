@@ -13,6 +13,10 @@ import dev.floatdesk.client.surface.distance
 import dev.floatdesk.client.surface.dot
 import dev.floatdesk.client.workspace.Pose
 
+/**
+ * A shown palm menu. [side] is the hand that carries it and [pose] the centre of the panel in scene
+ * units, [unitsPerMeter] of them per metre.
+ */
 internal data class PalmPanelState(
     val side: String,
     val pose: Pose,
@@ -30,6 +34,7 @@ internal data class PalmPanelState(
         get() = customLayout?.buttons(page) ?: PalmMenuLayout.buttons(page)
 }
 
+/** Where a tooltip is shown, in scene units. */
 internal data class PalmTooltipPlacement(val pose: Pose, val width: Float, val height: Float) {
     fun contains(origin: FloatArray, direction: FloatArray): Boolean {
         val local = viewerInMonitor(origin, pose.position, pose.rotation)
@@ -38,6 +43,7 @@ internal data class PalmTooltipPlacement(val pose: Pose, val width: Float, val h
     }
 }
 
+/** Place the tooltip of [button] over its upper edge, just in front of the panel. */
 internal fun palmTooltipPlacement(
     panel: PalmPanelState,
     button: PalmButton,
@@ -55,6 +61,10 @@ internal fun palmTooltipPlacement(
     return PalmTooltipPlacement(pose, tipW, tipH)
 }
 
+/**
+ * Where a ray from the front hits the panel, in fractions from its top left. A hit slightly outside
+ * still counts.
+ */
 internal fun palmRayPoint(
     panel: PalmPanelState,
     origin: FloatArray,
@@ -130,11 +140,13 @@ internal fun palmNormal(
     return if (dot(normal, surface) < 0f) normal.map { -it }.toFloatArray() else normal
 }
 
+/** Whether at least three fingers are extended. [span] is the width of the palm in metres. */
 internal fun openPalm(wrist: FloatArray, tips: List<FloatArray>, span: Float): Boolean =
     span in 0.025f..0.15f &&
         tips.size == 4 &&
         tips.count { distance(it, wrist) > span * 1.35f } >= 3
 
+/** Whether all fingertips are close to both the [wrist] and the [palm] centre. */
 internal fun firmFist(
     wrist: FloatArray,
     palm: FloatArray,

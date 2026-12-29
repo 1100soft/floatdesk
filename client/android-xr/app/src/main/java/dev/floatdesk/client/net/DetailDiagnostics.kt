@@ -1,5 +1,6 @@
 package dev.floatdesk.client.net
 
+/** The resource overlay: whether it is shown, and one line for each computer. */
 internal data class DetailDiagnostics
 @JvmOverloads
 constructor(
@@ -9,6 +10,7 @@ constructor(
     val localResources: String = "XR: measuring resources",
 )
 
+/** What one refresh of the overlay shows, together with how the picture is presented. */
 internal data class DiagnosticSnapshot
 @JvmOverloads
 constructor(

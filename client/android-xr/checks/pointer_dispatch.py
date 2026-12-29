@@ -31,12 +31,14 @@ private class Sender(port: Int) {
     val control: java.net.DatagramSocket = CheckedSocket()
     val inputEpoch = java.util.concurrent.atomic.AtomicInteger()
     var running = true
+    var monitors = setOf(0)
     private val dispatch = PointerDispatch(
-        {outgoing}, {true}, {it==0}, inputEpoch, {running}, {control},
+        {outgoing}, {true}, {it in monitors}, inputEpoch, {running}, {control},
         {java.net.InetSocketAddress("127.0.0.1",port)},
     )
     fun movePointer(monitor:Int,u:Float,v:Float,dragging:Boolean=false,spaceKey:String?=null) =
         dispatch.movePointer(monitor,u,v,dragging,spaceKey)
+    fun releasePointer() = dispatch.releasePointer()
     fun clickPointer(monitor:Int,u:Float,v:Float,button:Int,target:Long?=null,owner:Long?=null) = dispatch.clickPointer(monitor,u,v,button,target,owner)
     fun touchpad(fingers:Int,x:Float,y:Float) = dispatch.touchpad(fingers,x,y)
     fun requestKeyframe() { dispatch.send(Protocol.keyframeRequest(0)) }
@@ -44,6 +46,9 @@ private class Sender(port: Int) {
 """
 sources = production(
     "Protocol.kt",
+    "Packet.kt",
+    "MonitorStatusDecoder.kt",
+    "CursorAssembler.kt",
     "PointerDispatch.kt",
 )
 checks = '''
@@ -139,6 +144,7 @@ fun main() {
             sender.movePointer(0,.1f,.2f,true)
             sender.touchpad(2,.1f,.2f)
             sender.inputEpoch.incrementAndGet()
+            sender.releasePointer()
             sender.requestKeyframe()
             sender.outgoing.pool.shutdown()
             sender.outgoing.gate.countDown()
@@ -165,6 +171,46 @@ fun main() {
                 check(json=="""{"type":"handPointer","monitor":0,"u":${if(index==0)0.2f else 0.8f},"v":${if(index==0)0.3f else 0.7f},"sequence":${index+1},"dragging":$down,"key":"shell:panel"}""")
             }
         } finally { sender.running=false; sender.control.close(); sender.outgoing.pool.shutdownNow() }
+    }
+    java.net.DatagramSocket(0).use { receiver ->
+        receiver.soTimeout=3000
+        val sender=Sender(receiver.localPort)
+        try {
+            sender.movePointer(0,.2f,.3f,true,"desktop")
+            sender.movePointer(0,.6f,.7f,true,"desktop")
+            sender.movePointer(0,2f,.7f,true,"desktop") // Host rejects out-of-range positions.
+            sender.movePointer(0,Float.NaN,.7f,false,"desktop") // Release at last valid position.
+            sender.releasePointer() // A repeated skip must not produce another release.
+            sender.outgoing.pool.shutdown()
+            sender.outgoing.gate.countDown()
+            check(sender.outgoing.pool.awaitTermination(3,java.util.concurrent.TimeUnit.SECONDS))
+            for((index,down) in listOf(true,false).withIndex()){
+                val packet=java.net.DatagramPacket(ByteArray(256),256)
+                receiver.receive(packet)
+                val json=packet.data.decodeToString(16,packet.length)
+                check(json=="""{"type":"handPointer","monitor":0,"u":${if(index==0)0.2f else 0.6f},"v":${if(index==0)0.3f else 0.7f},"sequence":${if(index==0)1 else 3},"dragging":$down,"key":"desktop"}""")
+            }
+            receiver.soTimeout=100
+            val extra=java.net.DatagramPacket(ByteArray(256),256)
+            check(runCatching{receiver.receive(extra)}.exceptionOrNull() is java.net.SocketTimeoutException)
+        } finally { sender.running=false;sender.control.close();sender.outgoing.pool.shutdownNow() }
+    }
+    java.net.DatagramSocket(0).use { receiver ->
+        receiver.soTimeout=3000
+        val sender=Sender(receiver.localPort)
+        try {
+            sender.monitors=setOf(0,1)
+            sender.movePointer(1,.2f,.3f,true)
+            sender.monitors=setOf(0)
+            sender.releasePointer()
+            sender.outgoing.gate.countDown()
+            for((index,down) in listOf(1,0).withIndex()) {
+                val packet=java.net.DatagramPacket(ByteArray(256),256)
+                receiver.receive(packet)
+                check(packet.data[29].toInt()==down)
+                check(packet.data[16].toInt()==if(index==0)1 else 0)
+            }
+        } finally { sender.running=false;sender.control.close();sender.outgoing.pool.shutdownNow() }
     }
     println("Passed: real UDP pointer/keyframe dispatch off UI thread, bounded coalescing, latest target delivery, uncoalesced drag edges, atomic click retries, old input discarded on reconnect")
 }

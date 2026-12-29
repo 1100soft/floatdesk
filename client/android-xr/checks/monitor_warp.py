@@ -33,8 +33,6 @@ internal data class FloatSize2d(val width: Float, val height: Float)
 internal data class WorkspacePose(val position: FloatArray=floatArrayOf(.1f,0f,-1f),val rotation: FloatArray=floatArrayOf(0f,0f,0f,1f))
 internal fun Pose.toWorkspacePose()=WorkspacePose(floatArrayOf(translation.x,translation.y,translation.z),
     floatArrayOf(rotation.x,rotation.y,rotation.z,rotation.w))
-internal fun add(a:FloatArray,b:FloatArray)=FloatArray(3){a[it]+b[it]}
-internal fun subtract(a:FloatArray,b:FloatArray)=FloatArray(3){a[it]-b[it]}
 internal data class MonitorPlacement(val physicalWidthM: Float, val physicalHeightM: Float,val pose: WorkspacePose=WorkspacePose(),val pixelWidth: Int=2560,val pixelHeight: Int=1600,val viewCenterU:Float=.5f,val viewCenterV:Float=.5f)
 internal class NativeHit(val hitPosition: Vector3,val distance: Float)
 internal open class Entity {
@@ -96,6 +94,11 @@ internal class SurfaceEntity(var shape: Shape): Entity() {
     fun getSurface() = surface
     var primaryAlphaMaskTexture: Texture? = null
     var mediaBlendingMode = MediaBlendingMode.TRANSPARENT
+        set(value) {
+            if(attached) check(NativeJournal.recent().last().contains("op=blending target=flat")) // The flat surface is Compose's.
+            field=value
+        }
+    var attached=false
     enum class SuperSampling { NONE }
     enum class MediaBlendingMode { TRANSPARENT, OPAQUE }
     interface Shape {
@@ -104,7 +107,7 @@ internal class SurfaceEntity(var shape: Shape): Entity() {
         class CustomMesh(val mesh: TriangleMesh, val rightEye: TriangleMesh? = null): Shape {val leftEye get()=mesh}
     }
     companion object {
-        fun create(session: Session, shape: Shape,pose: Pose=Pose(),parent: Entity?=null,superSampling: SuperSampling=SuperSampling.NONE,mediaBlendingMode:MediaBlendingMode=MediaBlendingMode.TRANSPARENT) = SurfaceEntity(shape).also { it.mediaBlendingMode=mediaBlendingMode;it.setPose(pose); it.parent=parent; session.scene.entities.add(it) }
+        fun create(session: Session, shape: Shape,pose: Pose=Pose(),parent: Entity?=null,superSampling: SuperSampling=SuperSampling.NONE,mediaBlendingMode:MediaBlendingMode=MediaBlendingMode.TRANSPARENT) = SurfaceEntity(shape).also { it.mediaBlendingMode=mediaBlendingMode;it.attached=true;it.setPose(pose); it.parent=parent; session.scene.entities.add(it) }
     }
 }
 internal class ScreenPresentation
@@ -128,6 +131,10 @@ internal class CurvedMonitorInput(var mesh: MonitorMesh,val entity: Entity) {
 sources = production(
     "NativeJournal.kt",
     "MonitorMesh.kt",
+    "MonitorRayHit.kt",
+    "VectorMath.kt",
+    "ViewProjection.kt",
+    "ViewerGeometry.kt",
     "VideoGeometry.kt",
     "BoundedHistory.kt",
     "NativeSurfaceResources.kt",
@@ -135,6 +142,9 @@ sources = production(
     "NativeVideoSurface.kt",
     "SurfaceInput.kt",
     "MonitorWarp.kt",
+    "MonitorInputListener.kt",
+    "CurveFocus.kt",
+    "DesktopVideoShape.kt",
 )
 sources += production(
     "SurfaceHit.kt",

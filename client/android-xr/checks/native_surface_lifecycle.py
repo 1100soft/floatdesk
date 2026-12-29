@@ -1,22 +1,26 @@
 #!/usr/bin/env python3
 """Compile the production native video surface state machine whole and check its enforced order."""
-from pathlib import Path
-import subprocess
-import sys
-import tempfile
-from production_sources import ROOT, kotlin_body
 
-sources = [ROOT / f"{name}.kt" for name in (
-    "NativeJournal", "NativeVideoSurface", "VideoSurfaceTransactions", "NativeMeshBudget", "NativeSurfaceSubmission", "PaneTextureInitialization",
-)]
-axes=(ROOT/"WorldLayoutAxes.kt").read_text()
-guides=(ROOT/"GrabGuideRenderer.kt").read_text()
-assert 'submitSurface(NativeTag("axes",curved=guide.spherical)' in axes, "layout axis allocations must use the shared native surface transaction gate"
-assert 'submitSurface(NativeTag("axes",curved=guide.spherical),"connector")' in axes, "layout connector allocation must use the shared native surface transaction gate"
-assert 'submitSurface(NativeTag("guides"),"origin-sphere"' in guides, "origin visual allocation must use the shared native surface transaction gate"
-assert 'submitSurface(NativeTag("guides"),"origin-collider"' in guides, "origin input allocation must use the shared native surface transaction gate"
-main='''package dev.floatdesk.client
+from kotlin_harness import production, run_check, source_text
 
+axes = source_text("WorldLayoutAxes.kt")
+guides = source_text("GrabGuideRenderer.kt")
+# Decoration surfaces are created from Compose, so their use of the gate is guarded by wording.
+for source, call, purpose in (
+    (axes, 'submitSurface(NativeTag("axes", curved = guide.spherical)', "layout axis"),
+    (
+        axes,
+        'submitSurface(NativeTag("axes", curved = guide.spherical), "connector")',
+        "layout connector",
+    ),
+    (guides, 'submitSurface(NativeTag("guides"), "origin-sphere"', "origin visual"),
+    (guides, 'submitSurface(NativeTag("guides"), "origin-collider"', "origin input"),
+):
+    assert call in source, (
+        f"{purpose} allocation must use the shared native surface transaction gate"
+    )
+
+platform = """
 import kotlin.coroutines.*
 
 internal open class Entity {
@@ -55,7 +59,17 @@ internal class RetainedPaneFrame
 internal class PaneCornerResize { fun cancel() {};fun close() {} }
 internal class MagnifierRayDrag { fun clear() {} }
 internal class RetainedSurfaceShapes(maxEntries:Int,maxBytes:Long) { fun retain(shape:SurfaceEntity.Shape) {} }
-''' + kotlin_body("MagnifierResources.kt").replace('@android.annotation.SuppressLint("RestrictedApi")','').replace('@OptIn(ExperimentalSurfaceEntityPixelDimensionsApi::class)','') + '''
+"""
+sources = production(
+    "NativeJournal.kt",
+    "NativeVideoSurface.kt",
+    "VideoSurfaceTransactions.kt",
+    "NativeMeshBudget.kt",
+    "NativeSurfaceSubmission.kt",
+    "PaneTextureInitialization.kt",
+    "MagnifierResources.kt",
+)
+checks = """
 
 class Port(val calls:MutableList<String>):NativeVideoPort{
     override fun detachProducer(){calls.add("producer")}
@@ -213,9 +227,5 @@ fun main(){
     println("Passed: native surface lifecycle refuses out-of-order allocation, attachment, presentation and retirement, and retires producer and input before geometry")
     println("Passed: auxiliary layout surfaces share the native mesh gate and 300 ms transaction settle interval")
 }
-'''
-lib=Path(sys.argv[1]);stdlib=next(lib.glob('kotlin-stdlib-*.jar'))
-with tempfile.TemporaryDirectory(prefix='floatdesk-surface-') as temp:
-    code=Path(temp)/'SurfaceLifecycleCheck.kt';code.write_text(main)
-    subprocess.run(['java','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(code),*map(str,sources)],check=True)
-    subprocess.run(['java','-cp',temp+':'+str(stdlib),'dev.floatdesk.client.SurfaceLifecycleCheckKt'],check=True)
+"""
+run_check("NativeSurfaceLifecycleCheck", platform + sources + checks)

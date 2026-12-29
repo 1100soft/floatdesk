@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
 """Sphere/tangent geometry, inverse input and tracking recovery without XR dependencies."""
-from pathlib import Path
-import subprocess,sys,tempfile
-root=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client'
-code='\n'.join((root/name).read_text().split('\n',1)[1] for name in ['MonitorMesh.kt','TrackingGuard.kt'])+'''
+
+from kotlin_harness import production, run_check
+
+
+code = (
+    production(
+        "MonitorMesh.kt",
+        "TrackingGuard.kt",
+    )
+    + """
 fun main() {
  fun length(a:FloatArray)=kotlin.math.sqrt(a.sumOf {(it*it).toDouble()}).toFloat()
  fun minus(a:FloatArray,b:FloatArray)=FloatArray(3){a[it]-b[it]}
@@ -100,9 +106,6 @@ fun main() {
  check(recovery.update(1300,true,floatArrayOf(2f,0f,0f),floatArrayOf(0f,.70710677f,0f,.70710677f),1f)!=null)
  println("PASS changing sphere vertices, straight viewed axes with curved peripheral edges, constant eye radius, reusable interaction patches and exact hand-ray resolution, tracking gap/jump recovery")
 }
-'''
-lib=Path(sys.argv[1]);stdlib=next(lib.glob('kotlin-stdlib-*.jar'))
-with tempfile.TemporaryDirectory(prefix='floatdesk-projection-') as temp:
- p=Path(temp)/'ProjectionCheck.kt';p.write_text(code)
- subprocess.run(['java','-Xmx512m','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(p)],check=True)
- subprocess.run(['java','-Xmx128m','-cp',temp+':'+str(stdlib),'ProjectionCheckKt'],check=True)
+"""
+)
+run_check("DynamicProjectionCheck", code)

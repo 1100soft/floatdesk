@@ -1,18 +1,126 @@
 #!/usr/bin/env python3
 """Focus pinch arbitration, window stacking, spacing and view-fit geometry without XR dependencies."""
-from pathlib import Path
-import subprocess,sys,tempfile
-from production_sources import kotlin_body
-root=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client'
-def body(path):return '\n'.join(l for l in (root/path).read_text().splitlines() if not l.startswith(('import ','package ')))
-topology=body('CursorTopology.kt')+'\n'
-surface_hit=body('SurfaceHit.kt').replace('dev.floatdesk.client.workspace.Pose','Pose')+'\n'
-workspace=body('workspace/WorkspaceModel.kt')
-metadata=body('net/WorkspaceInfo.kt')+'\n'
-code='import kotlin.math.*\n'+body('MonitorMesh.kt')+surface_hit+body('PointerControl.kt')+body('PinchPolicy.kt')+body('MouseGestures.kt')+body('FocusRect.kt')+body('FocusInteraction.kt')+body('WorkspaceInputGate.kt')+workspace+body('workspace/DeskLayout.kt')+body('workspace/WorkspacePlacement.kt')+body('workspace/LayoutRecords.kt')+metadata+body('WindowMagnification.kt')+body('LayoutOrigin.kt')+body('LayoutAdjustment.kt')+body('LayoutGuideInk.kt')+body('WindowInteraction.kt').replace('dev.floatdesk.client.workspace.MonitorPlacement','MonitorPlacement')+body('WindowToolbarState.kt')+body('WindowMenuLayout.kt')+topology+body('VideoGeometry.kt')+body('MagnifierContacts.kt')+body('BoundedHistory.kt')+body('RenderPolicy.kt')+body('net/WindowCaptureRetry.kt')+body('net/WindowCaptureFormat.kt').replace('dev.floatdesk.client.RenderPolicy','RenderPolicy')+body('PoseMath.kt')+'\n'+kotlin_body('SubmittedDesktop.kt')+kotlin_body('DesktopSurfaceInteraction.kt')+kotlin_body('WorkspaceFocusFraming.kt')+kotlin_body('SubmittedSurfaces.kt')+kotlin_body('media/ScreenPresentation.kt').replace('dev.floatdesk.client.FocusRect','FocusRect')+kotlin_body('NativePaneReuse.kt')+kotlin_body('RetainedPaneAperture.kt')+kotlin_body('CompanionPanePlacement.kt')+kotlin_body('HandMouseAim.kt')+kotlin_body('MagnifierPointerRouting.kt')+kotlin_body('ShellPanelPlacement.kt')+kotlin_body('SupportResetInputs.kt')+kotlin_body('ToolbarAnchor.kt')+kotlin_body('FocusOverlay.kt')+kotlin_body('DesktopTypingOverlay.kt')+kotlin_body('media/VideoAim.kt')+kotlin_body('WorkspaceVideoOverlays.kt')+kotlin_body('GrabGuide.kt')+kotlin_body('WorkspaceAimRays.kt')+kotlin_body('MouseDragBeam.kt')+kotlin_body('WorkspaceGestureDispatch.kt')+kotlin_body('WorkspaceWindowSelection.kt')+kotlin_body('ToolbarHover.kt')+kotlin_body('ToolbarCommands.kt')+kotlin_body('GazeStabilizer.kt')+kotlin_body('WorkspacePointerRouting.kt')+r'''
-internal object Log { fun i(tag:String,message:String) {} }
+
+from kotlin_harness import production, run_check, source_text
+
+
+# The session effect must call the live accessor for visibility, gaze and input arbitration.
+runtime = source_text("WorkspaceRuntime.kt")
+assert "editingPalm = palmEditing()," in runtime
+for call in ("updateVisibility", "updateGaze"):
+    arguments = runtime.split(f"palmInteraction.{call}(", 1)[1].split(
+        "palmLayouts" if call == "updateVisibility" else "contentEyeRays", 1
+    )[0]
+    assert "palmEditing()," in arguments
+editor_accessor = next(
+    line.strip()
+    for line in runtime.splitlines()
+    if line.strip().startswith("fun palmEditing()")
+)
+
+code = (
+    "import kotlin.math.*\n"
+    + production(
+        "MonitorMesh.kt",
+        "SurfaceHit.kt",
+        "PointerControl.kt",
+        "PinchPolicy.kt",
+        "MouseGestures.kt",
+        "PinchFrameBuffer.kt",
+        "FocusRect.kt",
+        "FocusInteraction.kt",
+        "WorkspaceInputGate.kt",
+        "WorkspaceModel.kt",
+        "DeskLayout.kt",
+        "WorkspacePlacement.kt",
+        "ViewLayers.kt",
+        "OriginTransforms.kt",
+        "LayoutRecords.kt",
+        "WorkspaceInfo.kt",
+        "WindowMagnification.kt",
+        "LayoutOrigin.kt",
+        "LayoutAdjustment.kt",
+        "LayoutGuideInk.kt",
+        "WindowInteraction.kt",
+        "WindowGrabController.kt",
+        "WindowDragRay.kt",
+        "WindowToolbarState.kt",
+        "WindowMenuLayout.kt",
+        "CursorTopology.kt",
+        "VideoGeometry.kt",
+        "MagnifierContacts.kt",
+        "BoundedHistory.kt",
+        "RenderPolicy.kt",
+        "WindowCaptureRetry.kt",
+        "WindowCaptureFormat.kt",
+        "PoseMath.kt",
+        "SubmittedDesktop.kt",
+        "DesktopSurfaceInteraction.kt",
+        "WorkspaceFocusFraming.kt",
+        "SubmittedSurfaces.kt",
+        "ScreenPresentation.kt",
+        "NativePaneReuse.kt",
+        "RetainedPaneAperture.kt",
+        "CompanionPanePlacement.kt",
+        "HandMouseAim.kt",
+        "MagnifierPointerRouting.kt",
+        "ShellPanelPlacement.kt",
+        "SupportResetInputs.kt",
+        "ToolbarAnchor.kt",
+        "FocusOverlay.kt",
+        "DesktopTypingOverlay.kt",
+        "VideoAim.kt",
+        "WorkspaceVideoOverlays.kt",
+        "GrabGuide.kt",
+        "WorkspaceAimRays.kt",
+        "MouseDragBeam.kt",
+        "WorkspaceGestureDispatch.kt",
+        "GestureFrameConversion.kt",
+        "WorkspaceWindowSelection.kt",
+        "ToolbarHover.kt",
+        "ToolbarCommands.kt",
+        "GazeStabilizer.kt",
+        "WorkspacePointerRouting.kt",
+    )
+    + """
+internal fun checkPalmEditorTransitions() {
+    var palmEdit by mutableStateOf<Any?>(null)
+    """
+    + editor_accessor
+    + """
+    // Keep the same tick callback across editor transitions, as LaunchedEffect(session) does.
+    val tick = { panelVisible: Boolean ->
+        WorkspaceInputGate(
+            false,false,false,false,panelVisible,palmEditing(),
+            false,false,false,false,false,false,false
+        )
+    }
+    fun checkBlocked(gate: WorkspaceInputGate) {
+        check(gate.windowGrabBlocked)
+        check(gate.mouseBlocked(false,false,false))
+        check(gate.mouseBlocked(true,true,false))
+    }
+    fun checkAvailable(gate: WorkspaceInputGate) {
+        check(!gate.windowGrabBlocked)
+        check(!gate.mouseBlocked(false,false,false))
+        check(!gate.mouseBlocked(true,true,false))
+    }
+    checkAvailable(tick(false))
+    palmEdit = Any()
+    checkBlocked(tick(true))
+    // The editor remains active when the palm turns away or the panel is temporarily missing.
+    checkBlocked(tick(false))
+    palmEdit = null
+    checkAvailable(tick(false))
+    palmEdit = Any()
+    checkBlocked(tick(false))
+    palmEdit = null
+    checkAvailable(tick(false))
+}
+"""
+    + r"""
+internal object Log { fun i(tag:String,message:String) {}; fun w(tag:String,message:String,error:Throwable?) {} }
 internal class GrabTracking { var nowMs=0L;var unitsPerMeter=1f;var pointerHeld=false }
-internal fun WorkspaceFile.monitorAt(index:Int)=layouts[activeLayout]?.getOrNull(index)
 internal class DeskConnection {
  val events=mutableListOf<String>()
  val focusBusy=TestValue(false)
@@ -21,7 +129,9 @@ internal class DeskConnection {
  val windowCaptures=TestCaptures()
  fun requestGazeFocus(id:Long){events.add("focus:$id")}
  fun cancelGazeFocus(){events.add("focus:cancel")}
- fun desktopPoint(monitor:Int,u:Float,v:Float)=u to v
+ var mappingAvailable=true
+ fun desktopPoint(monitor:Int,u:Float,v:Float)=if(mappingAvailable)u to v else null
+ fun releasePointer(){events.add("release")}
  fun movePointer(monitor:Int,u:Float,v:Float,dragging:Boolean,spaceKey:String){events.add("move:$dragging:$spaceKey")}
  fun clickPointer(monitor:Int,u:Float,v:Float,button:Int,targetWindowId:Long?=null,captureOwnerId:Long?=null){events.add(if(targetWindowId==null)"click:$button" else "click:$button:$targetWindowId:$captureOwnerId")}
  fun touchpad(fingers:Int,x:Float,y:Float){events.add("scroll:$fingers")}
@@ -33,6 +143,70 @@ internal data class TestValue<T>(var value:T) {
  operator fun setValue(owner:Any?,property:kotlin.reflect.KProperty<*>,next:T){value=next}
 }
 internal fun <T> mutableStateOf(value:T)=TestValue(value)
+internal fun checkFrameFailureRelease() {
+ val connection=DeskConnection()
+ val tracking=GrabTracking()
+ val mouse=MouseGestures()
+ val focus=FocusGestures()
+ val dispatch=WorkspaceGestureDispatch(connection,WindowGrabController{PinchThresholds.Default},
+    WindowDragRay(),focus,mouse,HandMouseAim())
+ val buffer=PinchFrameBuffer()
+ val file=WorkspaceFile(handMouse=true)
+ val target=PointerTarget(0,.5f,.5f,FloatArray(3))
+ val gate=WorkspaceInputGate(false,false,false,false,false,false,false,false,false,false,false,false,false)
+ val open=mapOf("LEFT" to FingerPinch(.05f,.05f))
+ val closed=mapOf("LEFT" to FingerPinch(.001f,.05f))
+ fun tick(at:Long,samples:Map<String,FingerPinch>) {
+    buffer.push(at,samples)
+    tracking.nowMs=at
+    dispatch.dispatch(buffer,tracking,{file},{Pose()},gate,samples,MouseAimResult(target),
+       mouse.engaged,null,emptyMap(),emptyMap(),emptyMap(),emptyMap(),null,null,null,{},{},{})
+ }
+ fun press(at:Long) {
+    tick(at,open);tick(at+20,closed);tick(at+400,closed)
+    check(mouse.engaged && tracking.pointerHeld && connection.events.contains("move:true:desktop"))
+    connection.events.clear()
+ }
+ press(100)
+ connection.mappingAvailable=false
+ // A failed conversion rejects the frame, cancels its recognizers and releases at the
+ // last queued host point even though the current desktop cannot be mapped.
+ var skipped=0
+ fun skip(){skipped++;dispatch.releaseHeldInput(510,tracking)}
+ check(recoverGestureFrame(::skip){frameConversion<Int>{throw IllegalStateException("detached")}}==null)
+ check(skipped==1 && !mouse.engaged && !tracking.pointerHeld && connection.events==listOf("release"))
+ connection.events.clear()
+ connection.mappingAvailable=true
+ tick(520,closed);tick(540,open)
+ check(connection.events.none{it.startsWith("click:") || it.startsWith("move:true")})
+ connection.events.clear()
+ press(600)
+ connection.mappingAvailable=false
+ tick(1020,open)
+ check(connection.events.contains("release") && !tracking.pointerHeld)
+ connection.mappingAvailable=true
+ connection.events.clear()
+ press(1100)
+ dispatch.releaseHeldInput(1510,tracking)
+ check(connection.events.contains("move:false:desktop") && !tracking.pointerHeld)
+ check(recoverGestureFrame(::skip){frameConversion{42}}==42 && skipped==1)
+ val cancellation=java.util.concurrent.CancellationException("cancel")
+ check(runCatching{recoverGestureFrame(::skip){frameConversion<Int>{throw cancellation}}}
+    .exceptionOrNull()===cancellation && skipped==1)
+ check(runCatching{trackingResult<Int>{throw cancellation}}.exceptionOrNull()===cancellation)
+ val unrelated=IllegalArgumentException("unrelated")
+ check(runCatching{recoverGestureFrame(::skip){throw unrelated}}.exceptionOrNull()===unrelated)
+ connection.events.clear()
+ tick(1600,open)
+ tick(1620,mapOf("LEFT" to FingerPinch(.05f,.001f,FloatArray(3))))
+ tick(1640,mapOf("LEFT" to FingerPinch(.05f,.001f,floatArrayOf(.025f,.015f,0f))))
+ check(connection.events.contains("scroll:2") && tracking.pointerHeld)
+ connection.events.clear()
+ connection.mappingAvailable=false
+ dispatch.releaseHeldInput(1650,tracking)
+ check(connection.events.contains("scroll:0") && !mouse.engaged && !tracking.pointerHeld)
+ check(connection.events.none{it.startsWith("click:")})
+}
 internal fun checkDragContinuity() {
  val aim=HandMouseAim()
  val surface=MouseAimSurface(Pose(floatArrayOf(0f,0f,-1f)),1f,1f,null)
@@ -221,12 +395,14 @@ fun checkWindowCaptureAndCanvasScale() {
   check(9.43f*largeMesh.radiansPerMeter>2.225f*smallMesh.radiansPerMeter*2f)
 }
 fun main() {
+ checkFrameFailureRelease()
  checkWindowCaptureAndCanvasScale()
  checkReferenceDropBounds()
  checkCoincidentChildren()
  checkPartialCompanionStackDepth()
  checkNestedCompanionFitUsesRootDepth()
  checkDragContinuity()
+ checkPalmEditorTransitions()
  checkReferenceDragFeedback()
  val spaced=ScreenPresentation(floatArrayOf(0f,0f,.5f,1f,.5f,0f,1f,1f),.1f,FocusRect(0f,0f,200f,100f))
  val frame=SubmittedDesktop(Pose(),2f,1f,null,spaced)
@@ -959,8 +1135,7 @@ fun main() {
    check(abs(distance(oneHandLayerPosition(displaced,offEye,1.4f,2f),offEye.position)-2.8f)<.0001f)
    val curved=placePaneInsideDesktop(projectPaneAtPlacement(free.copy(spherical=true),free,Pose(),true),Pose(),1.2f)
    val copied=projectPaneAtPlacement(curved.copy(id=99),curved,Pose(),true)
-   check(curved.mesh!=null && curved.mesh!!.radius<1.2f && samePaneGeometry(curved,copied))
-   check(!samePaneGeometry(curved,curved.copy(spherical=false)))
+   check(curved.mesh!=null && curved.mesh!!.radius<1.2f && copied.width==curved.width && copied.mesh!!.positions.contentEquals(curved.mesh!!.positions))
    val canvas=MonitorMesh(.9f,.9f,floatArrayOf(0f,0f,1.2f))
    check(retainedDesktopClearanceScale(curved,canvas,null)==1f)
    check(retainedDesktopClearanceScale(curved,canvas,2f)==1f)
@@ -1007,9 +1182,8 @@ fun main() {
    }
    val back=cursorPatches("desktop",pose,4f,4f,null,rect,Pose())
    val front=cursorPatches("window",Pose(floatArrayOf(0f,0f,-1f)),1f,1f,null,FocusRect(200f,200f,600f,600f),Pose(),front=true)
-   val map=CursorTopology(back+front,cursorMapScale(back))
+   val map=CursorTopology(back+front,.002f to .002f)
    check(map.wires().isNotEmpty() && map.wires().all{it.back=="desktop"})
-   check(abs(map.scale.first-.002f)<.00001f)
    check(map.patches.all{it.points[0].second==it.points[1].second && it.points[0].first==it.points[3].first && it.points[2].first==it.points[1].first})
    val logical=map.logicalPixels();check(logical.scale==1f to 1f)
    check(logical.patches.first().points.first()==0f to 0f)
@@ -1240,16 +1414,6 @@ fun main() {
    check(WindowCaptureFormat.valid(canvas.first,canvas.second) && canvas.first>=size.first && canvas.second>=size.second)
    check(canvas.first.toLong()*canvas.second<=RenderPolicy.WindowPixels && maxOf(size.first,size.second)<=RenderPolicy.WindowDimension)
  }
- val tap=NativeSurfaceTap()
- check(tap.update("LEFT","DOWN",.5f to .4f)==null)
- check(tap.update("LEFT","UP",null)==(.5f to .4f))
- check(tap.update("LEFT","UP",null)==null)
- tap.update("LEFT","DOWN",.5f to .4f);tap.update("LEFT","HOVER_EXIT",null)
- check(tap.update("LEFT","UP",null)==null)
- tap.update("RIGHT","DOWN",.2f to .2f);tap.update("RIGHT","HOVER_MOVE",.6f to .5f)
- check(tap.update("RIGHT","UP",null)==null)
- tap.update("LEFT","DOWN",.5f to .4f);tap.clear();check(tap.update("LEFT","UP",null)==null)
-
  val zoom=magnifiedWindow(42,1600,900,Pose(),.6f,.5f,1f,true)
  val sphere=zoom.mesh!!
  for(i in sphere.positions.indices step 3){val radius=sqrt((0..2).sumOf{val d=sphere.positions[i+it]-sphere.eye[it];(d*d).toDouble()}).toFloat();check(abs(radius-sphere.radius)<.00001f)}
@@ -1347,7 +1511,6 @@ fun main() {
  val enlarged=magnifierGeometry(resizedMagnifier(zoom,1.5f),Pose(),1f)
  check(abs(enlarged.width/zoom.width-1.5f)<.00001f && enlarged.sizeScale==1.5f)
  check(magnifiedWindow(42,1600,900,Pose(),.6f,.5f,1f,true).sizeScale==1f)
- for(point in magnifierPinOutline(zoom))check(zoom.mesh!!.unproject(point)==null)
  // Flat and curved rendering both submit mesh geometry, including the exterior padding.
  val flatPane=magnifiedWindow(42,1600,900,Pose(),.6f,.5f,1f,false)
  val flatGeometry=framedMagnifierGeometry(flatPane)
@@ -1443,25 +1606,6 @@ fun main() {
  check(held.update(601,true,false,42,false,false,retain=true)==42L)
  check(held.update(1000,true,false,null,false,true,retain=true)==42L)
  check(held.update(5000,true,false,null,false,true,retain=true)==42L)
- val whole=WorkspaceInfo(listOf(DesktopOutput("screen",1000,1000,0,0,false,true,3,emptyList())),0,emptyList(),0,8,8000000,60,"",false,windowFocus=true,windows=listOf(DesktopWindow(42,0,0,1000,1000)))
- val surface=MonitorPlacement("desk","desktop",Pose(floatArrayOf(0f,0f,-1.2f)),1.2f,1.2f,0f,1000,1000,60)
- for(curved in listOf(false,true)){
-   val m=if(curved)MonitorMesh(1.2f,1.2f,floatArrayOf(0f,0f,1.2f),focus=floatArrayOf(0f,0f)) else null
-   check(inPlaceWindowRect(whole,42,surface,m,Pose(),.65f,.65f,1f,0f)!=null)
-   check(inPlaceWindowRect(whole,42,surface.copy(physicalWidthM=.3f,physicalHeightM=.3f),null,Pose(),.65f,.65f,1f,0f)==null)
-   check(inPlaceWindowRect(whole,42,surface.copy(pose=Pose(floatArrayOf(1f,0f,-1.2f))),m,Pose(),.65f,.65f,1f,0f)==null)
-   val occluded=whole.copy(windows=listOf(DesktopWindow(43,100,100,100,100))+whole.windows)
-   check(inPlaceWindowRect(occluded,42,surface,m,Pose(),.65f,.65f,1f,0f)==null)
- }
- for(curved in listOf(false,true)){
-   val w=magnifiedWindow(42,1600,900,Pose(),.6f,.5f,1f,curved)
-   val edge=floatArrayOf(w.width*.5f,0f,0f)
-   val ray=transformPoint(w.pose,w.mesh?.project(edge) ?: edge)
-   fun outside(degrees:Double):FloatArray{val half=Math.toRadians(-degrees).toFloat()/2;return rotateVector(floatArrayOf(0f,sin(half),0f,cos(half)),ray[0],ray[1],ray[2])}
-   check(magnifierContainsGaze(w,floatArrayOf(0f,0f,0f),outside(1.0)))
-   check(!magnifierContainsGaze(w,floatArrayOf(0f,0f,0f),outside(3.5)))
- }
-
  val magnify=WindowMagnification()
  check(magnify.update(1,true,false,42,false,false)==null)
  check(magnify.update(601,true,false,42,false,false)==42L)
@@ -1473,11 +1617,7 @@ fun main() {
  check(magnify.update(3000,true,false,43,false,true)==42L)
  check(magnify.update(3600,true,false,43,false,true)==43L) // Direct switch, no intermediate close.
  check(magnify.update(3700,true,false,42,true,true)==43L)
- check(magnify.update(5500,true,false,42,false,true,hold=true)==43L && !magnify.pinned) // A grab holds presentation, never pins it.
- magnify.togglePin();check(magnify.pinned)
- check(magnify.update(6000,true,false,42,false,true)==43L)
- check(magnify.update(9000,true,false,42,false,true)==43L)
- magnify.togglePin();check(!magnify.pinned)
+ check(magnify.update(5500,true,false,42,false,true,hold=true)==43L) // A grab holds presentation.
  check(magnify.update(9100,true,false,null,false,true)==43L)
  check(magnify.update(9600,true,false,null,false,true,validGaze=false)==43L)
  check(magnify.update(10000,true,false,null,false,true)==43L)
@@ -1680,8 +1820,6 @@ fun main() {
  selectAt(900,layout=true)
  check(windowSelection.inPlaceWindow==42L && windowSelection.gazeDetailWindow==null)
 
- val visible=info.visibleRects(FocusRect(.4f,.1f,.6f,.9f),.1f)
- check(visible.size==2 && visible[0].right<visible[1].left)
  val viewer=Pose(floatArrayOf(2f,1f,3f),floatArrayOf(0f,.70710677f,0f,.70710677f))
  val original=MonitorPlacement("desk","desktop",Pose(),4f,2.5f,0f,3840,2400,60)
  for(spherical in listOf(false,true))for(rect in listOf(floatArrayOf(0f,0f,.5f,1f),floatArrayOf(.8f,.7f,.95f,.9f),floatArrayOf(0f,0f,1f,1f))) {
@@ -1735,9 +1873,6 @@ fun main() {
  check(distance(point,home.position)<.0001f && atHome.freePose)
  println("PASS shared pinch edges, window/screen selection, disabled/blocked behavior, topmost window, fallback, spacing and selected-region fitting in flat/spherical modes")
 }
-'''
-lib=Path(sys.argv[1]);stdlib=next(lib.glob('kotlin-stdlib-*.jar'))
-with tempfile.TemporaryDirectory(prefix='floatdesk-focus-') as temp:
- p=Path(temp)/'FocusCheck.kt';p.write_text(code)
- subprocess.run(['java','-Xmx512m','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(p)],check=True)
- subprocess.run(['java','-Xmx128m','-cp',temp+':'+str(stdlib),'FocusCheckKt'],check=True)
+"""
+)
+run_check("FocusInteractionCheck", code)

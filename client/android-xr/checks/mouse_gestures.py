@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
 """Run actual gaze filtering and mouse gesture state machines without Android."""
-from pathlib import Path
-import subprocess
-import sys
-import tempfile
 
-folder=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client'
-sources=[]
-imports=[]
-for name in ['MonitorMesh.kt','PointerControl.kt','GazeStabilizer.kt','PinchPolicy.kt','MouseGestures.kt','MouseDragBeam.kt']:
-    lines=(folder/name).read_text().splitlines()[1:]
-    imports.extend(line for line in lines if line.startswith('import '))
-    sources.append('\n'.join(line for line in lines if not line.startswith('import ')))
-checks='''
+from kotlin_harness import production, run_check
+
+
+code = (
+    production(
+        "MonitorMesh.kt",
+        "PointerControl.kt",
+        "GazeStabilizer.kt",
+        "PinchPolicy.kt",
+        "MouseGestures.kt",
+        "PinchFrameBuffer.kt",
+        "MouseDragBeam.kt",
+    )
+    + """
 fun main() {
     val beam=MouseDragBeam()
     val aim=PointerTarget(0,.5f,.5f,FloatArray(3))
@@ -170,7 +172,7 @@ fun main() {
     }
     for(side in listOf("LEFT","RIGHT")) {
         val repeats=MouseGestures()
-        val threshold=mouseMiddleContactMetres(side)
+        val threshold=PinchThresholds.Default.middleMetres(side)
         val apart=FingerPinch(.033f,threshold+.0001f)
         val touching=apart.copy(middleMetres=threshold)
         repeats.update(0,true,false,mapOf(side to apart),target)
@@ -182,7 +184,7 @@ fun main() {
     // Repeated combined pinches need only release ONE participating finger.
     for(side in listOf("LEFT","RIGHT")) for(releaseIndex in listOf(false,true)) {
         val independent=MouseGestures()
-        val i=mouseIndexContactMetres(side);val m=mouseMiddleContactMetres(side)
+        val i=PinchThresholds.Default.indexMetres(side);val m=PinchThresholds.Default.middleMetres(side)
         val both=FingerPinch(i-.0001f,m-.0001f)
         val partial=if(releaseIndex) both.copy(indexMetres=i+.0001f) else both.copy(middleMetres=m+.0001f)
         independent.update(0,true,false,mapOf(side to open),target)
@@ -193,8 +195,8 @@ fun main() {
     }
     for(side in listOf("LEFT","RIGHT")) {
         val instant=MouseGestures()
-        val up=FingerPinch(.05f,mouseMiddleContactMetres(side)+.0001f,position=floatArrayOf(0f,0f,0f))
-        val down=up.copy(middleMetres=mouseMiddleContactMetres(side)-.0001f)
+        val up=FingerPinch(.05f,PinchThresholds.Default.middleMetres(side)+.0001f,position=floatArrayOf(0f,0f,0f))
+        val down=up.copy(middleMetres=PinchThresholds.Default.middleMetres(side)-.0001f)
         instant.update(0,true,false,mapOf(side to up),target)
         instant.update(1,true,false,mapOf(side to down),target)
         check(instant.update(2,true,false,mapOf(side to up),target).click!!.button==3)
@@ -206,8 +208,8 @@ fun main() {
     for(side in listOf("LEFT","RIGHT")) for(button in listOf(1,3)) {
         val events=PinchFrameBuffer()
         val repeated=MouseGestures()
-        val touching=if(button==1) FingerPinch(mouseIndexContactMetres(side),.07f)
-            else FingerPinch(.07f,mouseMiddleContactMetres(side))
+        val touching=if(button==1) FingerPinch(PinchThresholds.Default.indexMetres(side),.07f)
+            else FingerPinch(.07f,PinchThresholds.Default.middleMetres(side))
         events.offerHand(side,open,0)
         for(n in 0L..2L) {
             events.offerHand(side,touching,n*10+1)
@@ -287,10 +289,6 @@ fun main() {
     check(filter.update(target.copy(monitor=1,u=.1f),2220)!!.u==.1f)
     println("Passed: gaze jitter reduction/outlier rejection/fast shifts/reset, click/double pinch/right-click/drag, cross-hand target, disabled/preview/tracking-loss cancellation")
 }
-'''
-lib=Path(sys.argv[1]); stdlib=next(lib.glob('kotlin-stdlib-*.jar'))
-with tempfile.TemporaryDirectory(prefix='floatdesk-mouse-') as temp:
-    file=Path(temp)/'MouseGestureChecks.kt'
-    file.write_text('\n'.join(sorted(set(imports)))+'\n'+'\n'.join(sources)+checks)
-    subprocess.run(['java','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(file)],check=True)
-    subprocess.run(['java','-cp',temp+':'+str(stdlib),'MouseGestureChecksKt'],check=True)
+"""
+)
+run_check("MouseGesturesCheck", code)

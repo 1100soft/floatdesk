@@ -1,14 +1,18 @@
 package dev.floatdesk.client.net
 
-internal data class DetailDiagnostics @JvmOverloads constructor(
-    val showOverlay:Boolean=true,
-    val showResources:Boolean=false,
-    val hostResources:String="Host: waiting for telemetry",
-    val localResources:String="XR: measuring resources",
+internal data class DetailDiagnostics
+@JvmOverloads
+constructor(
+    val showOverlay: Boolean = true,
+    val showResources: Boolean = false,
+    val hostResources: String = "Host: waiting for telemetry",
+    val localResources: String = "XR: measuring resources",
 )
 
-internal data class DiagnosticSnapshot @JvmOverloads constructor(
-    val state:DetailDiagnostics,
-    val presentation:String,
-    val sampling:String="",
+internal data class DiagnosticSnapshot
+@JvmOverloads
+constructor(
+    val state: DetailDiagnostics,
+    val presentation: String,
+    val sampling: String = "",
 )

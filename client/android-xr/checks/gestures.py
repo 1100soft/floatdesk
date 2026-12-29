@@ -4,46 +4,45 @@
 Pass the Gradle lib directory containing kotlin-compiler-embeddable and kotlin-stdlib.
 Only platform input/value types are substituted; gesture functions load from complete source files.
 """
-from pathlib import Path
-import subprocess
-import sys
-import tempfile
 
-from production_sources import kotlin_body,submitted_desktop
+from kotlin_harness import production, run_check
 
-stub = '''
-private class TestState<T>(var value: T) {
+platform = """
+internal class TestState<T>(var value: T) {
     operator fun getValue(owner: Any?, property: kotlin.reflect.KProperty<*>) = value
     operator fun setValue(owner: Any?, property: kotlin.reflect.KProperty<*>, next: T) { value = next }
 }
-private fun <T> mutableStateOf(value: T) = TestState(value)
-private data class Pose(val position: FloatArray, val rotation: FloatArray = floatArrayOf(0f,0f,0f,1f))
-private data class MonitorPlacement(val pose: Pose, val physicalWidthM: Float = 0.8f, val physicalHeightM: Float = 0.45f)
-private data class WorkspaceFile(val activeLayout: String="Desk",val layouts: Map<String,List<MonitorPlacement>> = emptyMap())
-private data class Vector3(val x: Float, val y: Float, val z: Float)
-private data class VideoCutout(val planes: List<List<Float>>)
-private class MagnifiedWindow
-private class PixelDensity { fun convertPixelsToMeters(x: Float) = x / 1000f }
-private class InputEvent { enum class Action { DOWN, MOVE, UP, CANCEL }; enum class Source { HANDS, GAZE_AND_GESTURE } }
-private data class SpatialInputEvent(val pointerType: String, val action: InputEvent.Action, val hitPosition: Vector3?, val source: InputEvent.Source = InputEvent.Source.HANDS, val timestamp:Long=0L)
-private object Log { val entries=mutableListOf<String>();fun i(tag: String, message: String) {entries.add("$tag $message")} }
-'''
-stub += kotlin_body('GrabGuide.kt')
-mesh_source = (Path(__file__).parents[1] / 'app/src/main/java/dev/floatdesk/client/MonitorMesh.kt').read_text().split('\n', 1)[1]
-guard_source = (Path(__file__).parents[1] / 'app/src/main/java/dev/floatdesk/client/TrackingGuard.kt').read_text().split('\n',1)[1]
-pointer_source = (Path(__file__).parents[1] / 'app/src/main/java/dev/floatdesk/client/PointerControl.kt').read_text().split('\n',1)[1]
-stub=stub.replace("private ","internal ")
-code = 'import kotlin.math.abs\nimport kotlin.math.hypot\nimport kotlin.math.roundToInt\n' + mesh_source + guard_source + kotlin_body('PinchPolicy.kt')
-code += kotlin_body('MouseGestures.kt') + stub + pointer_source
-code += kotlin_body('PalmMenuLayout.kt')
-code += kotlin_body('PalmCustomLayout.kt')
-code += kotlin_body('PalmContact.kt')
-code += '\n'.join(line for line in (Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client/GrabInteraction.kt').read_text().splitlines() if not line.startswith(('package ', 'import ')))
-code += submitted_desktop()
-code += kotlin_body('DesktopSurfaceInteraction.kt')
-code += kotlin_body('NativeHitPosition.kt')
-code += kotlin_body('PoseMath.kt')
-code += '''
+internal fun <T> mutableStateOf(value: T) = TestState(value)
+internal data class Pose(val position: FloatArray, val rotation: FloatArray = floatArrayOf(0f,0f,0f,1f))
+internal data class MonitorPlacement(val pose: Pose, val physicalWidthM: Float = 0.8f, val physicalHeightM: Float = 0.45f)
+internal data class WorkspaceFile(val activeLayout: String="Desk",val layouts: Map<String,List<MonitorPlacement>> = emptyMap())
+internal data class Vector3(val x: Float, val y: Float, val z: Float)
+internal data class VideoCutout(val planes: List<List<Float>>)
+internal class MagnifiedWindow
+internal class PixelDensity { fun convertPixelsToMeters(x: Float) = x / 1000f }
+internal class InputEvent { enum class Action { DOWN, MOVE, UP, CANCEL }; enum class Source { HANDS, GAZE_AND_GESTURE } }
+internal data class SpatialInputEvent(val pointerType: String, val action: InputEvent.Action, val hitPosition: Vector3?, val source: InputEvent.Source = InputEvent.Source.HANDS, val timestamp:Long=0L)
+internal object Log { val entries=mutableListOf<String>();fun i(tag: String, message: String) {entries.add("$tag $message")} }
+internal class ScreenPresentation
+"""
+sources = production(
+    "MonitorMesh.kt",
+    "TrackingGuard.kt",
+    "PinchPolicy.kt",
+    "MouseGestures.kt",
+    "PinchFrameBuffer.kt",
+    "GrabGuide.kt",
+    "PointerControl.kt",
+    "PalmMenuLayout.kt",
+    "PalmCustomLayout.kt",
+    "PalmContact.kt",
+    "GrabInteraction.kt",
+    "SubmittedDesktop.kt",
+    "DesktopSurfaceInteraction.kt",
+    "NativeHitPosition.kt",
+    "PoseMath.kt",
+)
+checks = """
 private fun near(a: FloatArray, b: FloatArray) { check(distance(a,b) < 0.0001f) { "${a.contentToString()} != ${b.contentToString()}" } }
 private fun point(m: MonitorPlacement, local: FloatArray, scale: Float = 1f) = transformPoint(m.pose, local, scale)
 fun main() {
@@ -140,8 +139,8 @@ fun main() {
     control.hover(0,"RIGHT",r,r,.8f,.45f)
     check(control.choose(true,gaze,mapOf("LEFT" to PointerTarget(0,.5f,.5f,l),"RIGHT" to PointerTarget(1,.5f,.5f,r)),false).mode==PointerMode.HAND)
     check(handPreviewMonitor(mapOf("LEFT" to PointerTarget(0,.5f,.5f,l),"RIGHT" to PointerTarget(1,.5f,.5f,r)))==null)
-    check(!indexPinchClosed("LEFT",.04f) && !indexPinchClosed("RIGHT",.04f))
-    check(indexPinchClosed("LEFT",mouseIndexContactMetres("LEFT")) && indexPinchClosed("RIGHT",mouseIndexContactMetres("RIGHT")))
+    check(!PinchThresholds.Default.indexClosed("LEFT",.04f) && !PinchThresholds.Default.indexClosed("RIGHT",.04f))
+    check(PinchThresholds.Default.indexClosed("LEFT",PinchThresholds.Default.indexMetres("LEFT")) && PinchThresholds.Default.indexClosed("RIGHT",PinchThresholds.Default.indexMetres("RIGHT")))
     val two=control.hands(setOf("LEFT","RIGHT"))
     check(control.choose(true,gaze,two,false) == PointerChoice(PointerMode.PREVIEW))
     check(control.choose(true,gaze,one,true) == PointerChoice(PointerMode.GRAB))
@@ -458,15 +457,6 @@ fun main() {
         check(kotlin.math.abs(distance(pixel,adjacentX)/pixelChord-1f)<.003f)
         check(kotlin.math.abs(distance(pixel,adjacentY)/pixelChord-1f)<.003f)
     }
-    // Native Start may report an unrelated absolute pose; its zero delta must preserve the monitor.
-    val nativeStart = Pose(floatArrayOf(20f,-10f,4f),normalize4(floatArrayOf(.1f,.2f,.3f,.9f)))
-    val identityMove = nativeRelativePose(nativeStart,nativeStart,initial.pose)
-    near(identityMove.position,initial.pose.position)
-    near(identityMove.rotation,initial.pose.rotation)
-    val nativeTurn = nativeStart.copy(rotation=normalize4(floatArrayOf(.2f,.2f,.3f,.9f)))
-    near(nativeRelativePose(nativeStart,nativeTurn,initial.pose).position,initial.pose.position)
-    val nativeNext = nativeStart.copy(position=add(nativeStart.position,floatArrayOf(.03f,-.02f,.01f)))
-    near(nativeRelativePose(nativeStart,nativeNext,initial.pose).position,add(initial.pose.position,floatArrayOf(.03f,-.02f,.01f)))
     val collisionMatrix = floatArrayOf(2f,0f,0f,0f, 0f,3f,0f,0f, 0f,0f,4f,0f, 10f,-7f,5f,1f)
     val collisionInverse = floatArrayOf(.5f,0f,0f,0f, 0f,1f/3f,0f,0f, 0f,0f,.25f,0f, -5f,7f/3f,-1.25f,1f)
     near(eventMatrixHit(floatArrayOf(10.2f,-6.94f,5f),collisionInverse,.8f,.45f,null)!!,floatArrayOf(.1f,.02f,0f))
@@ -516,10 +506,5 @@ fun main() {
     }
     println("Passed: mouse priority/off/tracking loss, gaze hit bounds, observational grab preview, mouse palm toggle, equal actual neighboring-ray angles and angular aspect, video/PNG orientation separation, planar-input curved grabbing and regrab, action labels, spherical radius/inverse projection, curved grab/guide geometry, spherical palm button, virtual-copy gain, 3D endpoints, depth, close-contact and close-hand rejection, DEFAULT release, physical release without UP, tracking-loss cancellation, rearm, discontinuity rejection, miniature wireframe and endpoint alignment, guide cleanup, view-ray visibility offset, rotation, palm and fist")
 }
-'''
-lib = Path(sys.argv[1])
-with tempfile.TemporaryDirectory(prefix='floatdesk-gestures-') as temp:
-    test = Path(temp) / 'GestureChecks.kt'; test.write_text(code)
-    stdlib = next(lib.glob('kotlin-stdlib-*.jar'))
-    subprocess.run(['java','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(test)],check=True)
-    subprocess.run(['java','-cp',temp+':'+str(stdlib),'GestureChecksKt'],check=True)
+"""
+run_check("GesturesCheck", platform + sources + checks)

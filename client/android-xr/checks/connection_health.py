@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """Check the headset's user-facing connection problem reports."""
-from pathlib import Path
-import subprocess,sys,tempfile
-root=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client'
-source=(root/'net/ConnectionHealth.kt').read_text().split('\n',1)[1]
-source+=(root/'net/ThermalVideoGate.kt').read_text().split('\n',1)[1]
-code=source+'''
+
+from kotlin_harness import production, run_check
+
+
+code = (
+    production(
+        "ConnectionHealth.kt",
+        "ThermalVideoGate.kt",
+    )
+    + """
 fun main() {
  val wifi=HeadsetNetwork.WIFI
  check(connectionProblem(2_000,0,0,0,wifi)==null) // Startup grace.
@@ -31,9 +35,6 @@ fun main() {
  println("PASS thermal critical pause and sustained recovery")
  println("PASS connection problem: startup grace, never reached, lost after replies, beacon-only host, no network, non-Wi-Fi, restart reset")
 }
-'''
-lib=Path(sys.argv[1]);stdlib=next(lib.glob('kotlin-stdlib-*.jar'))
-with tempfile.TemporaryDirectory(prefix='floatdesk-health-') as temp:
- p=Path(temp)/'HealthCheck.kt';p.write_text(code)
- subprocess.run(['java','-Xmx512m','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(p)],check=True)
- subprocess.run(['java','-Xmx128m','-cp',temp+':'+str(stdlib),'HealthCheckKt'],check=True)
+"""
+)
+run_check("ConnectionHealthCheck", code)

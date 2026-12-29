@@ -20,7 +20,12 @@ internal class DisplayRequests(
         return id
     }
 
-    fun submit(id: Int, packet: ByteArray, readOnly: Boolean, scheduleOutgoing: (Long, () -> Unit) -> Unit) {
+    fun submit(
+        id: Int,
+        packet: ByteArray,
+        readOnly: Boolean,
+        scheduleOutgoing: (Long, () -> Unit) -> Unit,
+    ) {
         for (delay in retryTimes) {
             scheduleOutgoing(delay) { if (pending.get() == id) send(packet) }
         }

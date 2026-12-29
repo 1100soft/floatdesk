@@ -9,7 +9,7 @@ internal class H264Depacketizer {
     private var lost = false
     private var damaged = false
 
-    fun incomplete():Boolean = fuOpen || nals.isNotEmpty()
+    fun incomplete(): Boolean = fuOpen || nals.isNotEmpty()
 
     fun consumeLoss(): Boolean = lost.also { lost = false }
 
@@ -123,32 +123,36 @@ internal class H264Depacketizer {
 }
 
 /**
- * Wi-Fi delivers RTP a packet or two out of order. Treating that as a lost
- * frame makes the decoder drop everything until the next keyframe, which
- * freezes the picture and the pointer with it.
+ * Wi-Fi delivers RTP a packet or two out of order. Treating that as a lost frame makes the decoder
+ * drop everything until the next keyframe, which freezes the picture and the pointer with it.
  */
 internal class RtpReorder {
     private val held = HashMap<Int, ByteArray>()
     private var nextSeq = -1
     private var holeSince = 0L
     private var source: Int? = null
-    private val retiredSources=linkedSetOf<Int>()
+    private val retiredSources = linkedSetOf<Int>()
     private var lastPacketMs = 0L
     private var restarted = false
-    private var lastRepairMs=0L
+    private var lastRepairMs = 0L
 
     fun consumeRestart(): Boolean = restarted.also { restarted = false }
 
     fun push(packet: ByteArray, length: Int, nowMs: Long): List<ByteArray> {
         if (length < 12) return emptyList()
         val seq = ((packet[2].toInt() and 0xFF) shl 8) or (packet[3].toInt() and 0xFF)
-        val ssrc = (8..11).fold(0) { value, index -> (value shl 8) or (packet[index].toInt() and 0xFF) }
-        if(ssrc in retiredSources) return emptyList()
-        val behindAfterIdle = nextSeq >= 0 && ((seq - nextSeq) and 0xFFFF) > 0x8000 && nowMs - lastPacketMs >= 1000
+        val ssrc =
+            (8..11).fold(0) { value, index -> (value shl 8) or (packet[index].toInt() and 0xFF) }
+        if (ssrc in retiredSources) return emptyList()
+        val behindAfterIdle =
+            nextSeq >= 0 && ((seq - nextSeq) and 0xFFFF) > 0x8000 && nowMs - lastPacketMs >= 1000
         if (source != ssrc || behindAfterIdle) {
             if (source != null) {
                 restarted = true
-                if(source!=ssrc) {retiredSources.add(source!!);if(retiredSources.size>4) retiredSources.remove(retiredSources.first())}
+                if (source != ssrc) {
+                    retiredSources.add(source!!)
+                    if (retiredSources.size > 4) retiredSources.remove(retiredSources.first())
+                }
             }
             source = ssrc
             held.clear()
@@ -168,15 +172,15 @@ internal class RtpReorder {
         return flush(nowMs)
     }
 
-    fun expiredTail(nowMs:Long)=held.isEmpty() && nextSeq>=0 && nowMs-lastPacketMs>200
+    fun expiredTail(nowMs: Long) = held.isEmpty() && nextSeq >= 0 && nowMs - lastPacketMs > 200
 
-    fun repair(nowMs:Long,incomplete:Boolean):Pair<Int,Int>? {
-        val id=source ?: return null
-        if(nextSeq<0 || nowMs-lastRepairMs<8) return null
-        val gap=held.isNotEmpty() && !held.containsKey(nextSeq)
-        val tail=incomplete && held.isEmpty() && nowMs-lastPacketMs in 20..180
-        if(!gap && !tail) return null
-        lastRepairMs=nowMs
+    fun repair(nowMs: Long, incomplete: Boolean): Pair<Int, Int>? {
+        val id = source ?: return null
+        if (nextSeq < 0 || nowMs - lastRepairMs < 8) return null
+        val gap = held.isNotEmpty() && !held.containsKey(nextSeq)
+        val tail = incomplete && held.isEmpty() && nowMs - lastPacketMs in 20..180
+        if (!gap && !tail) return null
+        lastRepairMs = nowMs
         return id to nextSeq
     }
 

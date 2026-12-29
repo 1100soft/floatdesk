@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Run the production RTP depacketizer/reorder checks with a cached Kotlin compiler."""
-from pathlib import Path
-import subprocess
-import sys
-import tempfile
-from production_sources import kotlin_body
 
-code = kotlin_body('media/H264Depacketizer.kt')
-code += '''
+from kotlin_harness import production, run_check
+
+
+code = (
+    production(
+        "H264Depacketizer.kt",
+    )
+    + """
 fun packet(seq: Int, marker: Boolean, vararg payload: Int): ByteArray {
     val b = ByteArray(12 + payload.size)
     b[0] = 0x80.toByte(); b[1] = (if (marker) 0xe0 else 0x60).toByte()
@@ -70,10 +71,6 @@ fun main() {
     check(gap.push(packet(11,true,0x41),13,2003).size==2)
     println("RTP checks passed: host source/sequence restart, duplicate rejection, partial-frame reset,  AU assembly, sequence wrap, fragment loss, partial-AU rejection, reorder")
 }
-'''
-lib = Path(sys.argv[1])
-with tempfile.TemporaryDirectory(prefix='floatdesk-rtp-') as temp:
-    test = Path(temp) / 'RtpChecks.kt'; test.write_text(code)
-    stdlib = next(lib.glob('kotlin-stdlib-*.jar'))
-    subprocess.run(['java','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(test)],check=True)
-    subprocess.run(['java','-cp',temp+':'+str(stdlib),'RtpChecksKt'],check=True)
+"""
+)
+run_check("RtpCheck", code)

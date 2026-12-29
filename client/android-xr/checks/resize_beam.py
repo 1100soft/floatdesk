@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """Retained aiming rays must use resized live geometry and stay in front of the screen."""
-from pathlib import Path
-import subprocess,sys,tempfile
-from production_sources import kotlin_body
-root=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client'
-source=(root/'MonitorMesh.kt').read_text().split('\n',1)[1]+'\n'+(root/'PointerControl.kt').read_text().split('\n',1)[1]
-source += '\n' + kotlin_body('GrabGuide.kt')
-code=source+'''
+
+from kotlin_harness import production, run_check
+
+
+code = (
+    production(
+        "MonitorMesh.kt",
+        "PointerControl.kt",
+        "GrabGuide.kt",
+    )
+    + """
 fun distance(a:FloatArray,b:FloatArray)=kotlin.math.sqrt((0..2).sumOf {val d=a[it]-b[it];(d*d).toDouble()}).toFloat()
 fun main() {
  val eye=floatArrayOf(0f,0f,1.4f)
@@ -49,9 +53,6 @@ fun main() {
  check(lifted[2]>0f)
  println("PASS stale-hit recovery across large resize/release, exact live UVs, full-ray foreground depth and unchanged logical targets in flat/geodesic modes")
 }
-'''
-lib=Path(sys.argv[1]);stdlib=next(lib.glob('kotlin-stdlib-*.jar'))
-with tempfile.TemporaryDirectory(prefix='floatdesk-resize-beam-') as temp:
- p=Path(temp)/'ResizeBeamCheck.kt';p.write_text(code)
- subprocess.run(['java','-Xmx512m','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(p)],check=True)
- subprocess.run(['java','-Xmx128m','-cp',temp+':'+str(stdlib),'ResizeBeamCheckKt'],check=True)
+"""
+)
+run_check("ResizeBeamCheck", code)

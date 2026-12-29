@@ -1,16 +1,26 @@
 #!/usr/bin/env python3
 """Verify the magnifier's immutable native-mesh reuse policy."""
-from pathlib import Path
-import subprocess
-import sys
-import tempfile
-from production_sources import kotlin_body,native_journal,submitted_desktop
 
-code = 'import kotlin.math.abs\nimport kotlin.coroutines.*\n' + native_journal() + kotlin_body('NativeVideoSurface.kt') + kotlin_body('PaneTextureInitialization.kt') + kotlin_body('PaneFirstFrame.kt') + submitted_desktop() + kotlin_body('FocusRect.kt') + kotlin_body('SubmittedSurfaces.kt') + '''
+from kotlin_harness import production, run_check
+
+platform = """
+import kotlin.coroutines.*
+internal class ScreenPresentation
 internal class Pose
 internal class MonitorMesh
 internal data class MagnifiedWindow(val width:Float,val height:Float,val spherical:Boolean,val sourceWidth:Int=960,val sourceHeight:Int=540)
-''' + kotlin_body('NativePaneReuse.kt') + '''
+"""
+sources = production(
+    "NativeJournal.kt",
+    "NativeVideoSurface.kt",
+    "PaneTextureInitialization.kt",
+    "PaneFirstFrame.kt",
+    "SubmittedDesktop.kt",
+    "FocusRect.kt",
+    "SubmittedSurfaces.kt",
+    "NativePaneReuse.kt",
+)
+checks = """
 fun main() {
     for (curved in listOf(false, true)) {
         val events = mutableListOf<String>()
@@ -154,12 +164,5 @@ fun main() {
     check(retainedChildSlots(original,listOf(42L,43L))==listOf(43L,42L))
     println("PASS immutable magnifier meshes, reusable extent, and flat/curved separation")
 }
-'''
-lib = Path(sys.argv[1])
-stdlib = next(lib.glob('kotlin-stdlib-*.jar'))
-with tempfile.TemporaryDirectory(prefix='floatdesk-magnifier-transition-') as temp:
-    path = Path(temp) / 'MagnifierTransition.kt'
-    path.write_text(code)
-    subprocess.run(['java','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
-                    '-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(path)],check=True)
-    subprocess.run(['java','-cp',temp+':'+str(stdlib),'MagnifierTransitionKt'],check=True)
+"""
+run_check("MagnifierTransitionCheck", platform + sources + checks)

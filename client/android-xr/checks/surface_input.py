@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
 """Rendered-triangle ray selection across coarse native curved colliders."""
-from pathlib import Path
-import subprocess,sys,tempfile
-root=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client'
-code=(root/'MonitorMesh.kt').read_text().split('\n',1)[1]+r'''
+
+from kotlin_harness import production, run_check
+
+
+code = (
+    production(
+        "MonitorMesh.kt",
+    )
+    + r"""
 fun main() {
  val identity=floatArrayOf(1f,0f,0f,0f,0f,1f,0f,0f,0f,0f,1f,0f,0f,0f,0f,1f)
  var formerlyRejected=0
@@ -26,9 +31,6 @@ fun main() {
  check(formerlyRejected>0){"Regression must exercise the old false rejection"}
  println("PASS actual rendered-triangle rays across large curved colliders; $formerlyRejected valid contacts rejected by old sphere tolerance")
 }
-'''
-lib=Path(sys.argv[1]);stdlib=next(lib.glob('kotlin-stdlib-*.jar'))
-with tempfile.TemporaryDirectory(prefix='floatdesk-surface-input-') as temp:
- p=Path(temp)/'SurfaceInput.kt';p.write_text(code)
- subprocess.run(['java','-Xmx512m','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(p)],check=True)
- subprocess.run(['java','-Xmx128m','-cp',temp+':'+str(stdlib),'SurfaceInputKt'],check=True)
+"""
+)
+run_check("SurfaceInputCheck", code)

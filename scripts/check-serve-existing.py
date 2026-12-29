@@ -4,6 +4,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 
@@ -56,10 +57,25 @@ with tempfile.TemporaryDirectory(prefix="floatdesk-launch-") as temp:
     assert (
         "XAUTHORITY=" not in unit
     )  # Session credentials come from the current manager environment.
+    # The tray starts the server without options. That must not reset the installed ones.
+    # Without FLOATDESK_BIN the launcher expects a built host in the checkout it runs from.
+    checkout = root / "checkout"
+    (checkout / "scripts").mkdir(parents=True)
+    for script in ("serve-existing.sh", "manage-host.py"):
+        shutil.copy(launcher.with_name(script), checkout / "scripts" / script)
+    (checkout / "target/release").mkdir(parents=True)
+    shutil.copy(binary, checkout / "target/release/floatdesk")
+    plain = {key: value for key, value in env.items() if key != "FLOATDESK_BIN"}
+    installed = root / "config/systemd/user/floatdesk-live.service"
+    subprocess.run([str(checkout / "scripts/serve-existing.sh")], env=plain, check=True)
+    assert installed.read_text() == unit
+    # A service verb is not a host option and must never reach the unit.
+    result = subprocess.run([str(launcher), "restart"], env=env, capture_output=True)
+    assert result.returncode != 0 and installed.read_text() == unit
     capture.unlink()
     env["FLOATDESK_BIN"] = str(root / "missing")
     result = subprocess.run([str(launcher)], env=env, capture_output=True)
     assert result.returncode != 0 and not capture.exists()
 print(
-    "PASS persistent login service, session environment, quoted arguments and missing-binary failure"
+    "PASS persistent login service, session environment, quoted arguments, kept options and missing-binary failure"
 )

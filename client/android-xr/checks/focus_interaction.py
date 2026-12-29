@@ -494,7 +494,7 @@ internal fun checkReferenceDragFeedback() {
  val gapPieces=gapMapping.displayPixelPieces(FocusRect(90f,20f,130f,60f))
  check(gapPieces.size==2 && gapPieces[0].right<gapPieces[1].left)
  val source=DesktopWindow(77,100,100,200,200)
- val info=WorkspaceInfo(listOf(DesktopOutput("screen",1000,1000,0,0,false,true,3,emptyList())),0,emptyList(),0,8,1000000,60,"",false,windowFocus=true,windows=listOf(source))
+ val info=WorkspaceInfo(listOf(DesktopOutput("screen",1000,1000,0,0,false,true,3,emptyList())),0,emptyList(),8,1000000,60,"",false,windowFocus=true,windows=listOf(source))
  check(snapWindowDrop(source,10,10,.7f,.7f,info,3 to 2)==WindowMove(77,666,500,334,500))
  check(snapWindowDrop(source,10,10,.5f,.5f,info,0 to 0)==snapWindowMove(source,10,10,info))
  val drag=WindowGrabController{PinchThresholds.Default}
@@ -610,7 +610,7 @@ fun main() {
  val shellOutput=DesktopOutput("DP-2",1000,800,-1000,0,false,false,0,emptyList())
  val shellLeft=DesktopWindow(43L,-1000,0,40,800,panel=true)
  val shellTop=DesktopWindow(44L,-1000,0,1000,40,panel=true)
- val shellInfo=WorkspaceInfo(listOf(shellOutput),0,emptyList(),0L,0,0L,0,"",false)
+ val shellInfo=WorkspaceInfo(listOf(shellOutput),0,emptyList(),0,0L,0,"",false)
  check(panelOutput(shellLeft,shellInfo)==shellOutput)
  check(panelOutput(shellLeft.copy(x=40),shellInfo)==null)
  check(panelPlacementKey(shellLeft,shellOutput)=="panel:DP-2:left")
@@ -855,7 +855,7 @@ fun main() {
  val lockedOwner=DesktopWindow(350,2000,100,900,700)
  val farModal=DesktopWindow(351,0,0,600,700,transientFor=350,modal=true)
  val touching=farModal.copy(x=1400)
- val modalCatalogue=WorkspaceInfo(emptyList(),0,emptyList(),0,1,0,30,"",false,windows=listOf(farModal,lockedOwner))
+ val modalCatalogue=WorkspaceInfo(emptyList(),0,emptyList(),1,0,30,"",false,windows=listOf(farModal,lockedOwner))
  // A child never replaces its owner; a far one opens at the magnifier center instead.
  check(modalCatalogue.magnificationOwner(351)==350L && modalCatalogue.magnificationOwner(350)==350L)
  check(farModal.farFrom(lockedOwner) && !touching.farFrom(lockedOwner) && !farModal.copy(x=1350).farFrom(lockedOwner))
@@ -864,7 +864,7 @@ fun main() {
  val menuOwner=DesktopWindow(360,0,0,1000,800)
  val beneath=DesktopWindow(361,1000,0,1000,800)
  val contextMenu=DesktopWindow(362,950,100,300,400,transientFor=360)
- val menuInfo=WorkspaceInfo(listOf(menuScreen),0,emptyList(),0,1,0,30,"",false,windowFocus=true,windows=listOf(beneath,menuOwner))
+ val menuInfo=WorkspaceInfo(listOf(menuScreen),0,emptyList(),1,0,30,"",false,windowFocus=true,windows=listOf(beneath,menuOwner))
  val onMenu=1100f/4000f to 300f/2000f
  check(menuInfo.hover(onMenu.first,onMenu.second)?.window?.windowId==361L)
  check(menuInfo.hover(onMenu.first,onMenu.second,mapOf(360L to listOf(contextMenu)))?.window?.windowId==360L)
@@ -909,7 +909,7 @@ fun main() {
  val parent=DesktopWindow(1,0,0,800,600)
  val companion=DesktopWindow(2,850,50,400,300,transientFor=1)
  val independent=DesktopWindow(3,0,600,800,600)
- val ownership=WorkspaceInfo(emptyList(),0,emptyList(),0,1,0,30,"",false,windows=listOf(parent,companion,independent))
+ val ownership=WorkspaceInfo(emptyList(),0,emptyList(),1,0,30,"",false,windows=listOf(parent,companion,independent))
  check(ownership.magnificationOwner(2)==1L)
  check(ownership.magnificationOwner(3)==3L)
  check(ownership.copy(windows=listOf(companion,independent)).magnificationOwner(2)==2L)
@@ -1348,7 +1348,7 @@ fun main() {
 
  run {
    val source=DesktopWindow(77,100,100,200,200)
-   val info=WorkspaceInfo(listOf(DesktopOutput("screen",1000,1000,0,0,false,true,3,emptyList())),0,emptyList(),0,8,1000000,60,"",false,windowFocus=true,windows=listOf(source))
+   val info=WorkspaceInfo(listOf(DesktopOutput("screen",1000,1000,0,0,false,true,3,emptyList())),0,emptyList(),8,1000000,60,"",false,windowFocus=true,windows=listOf(source))
    val drag=WindowGrabController{PinchThresholds.Default}
    fun step(at:Long,closed:Boolean,u:Float=.2f,v:Float=.2f,blocked:Boolean=false)=drag.update(at,true,blocked,
        mapOf("LEFT" to FingerPinch(if(closed).001f else .1f,.1f)),
@@ -1936,7 +1936,7 @@ fun main() {
  val heldScrollY=scroll(1380,.02f).scroll!!.y
  for(n in 1..8)check(abs(scroll(1380L+n*10,.02f+if(n%2==0).00025f else -.00025f).scroll!!.y-heldScrollY)<.002f)
  check(scroll(1500,.02f,false).scroll?.fingers==0)
- val info=WorkspaceInfo(listOf(DesktopOutput("screen",1920,1080,0,0,false,true,3,emptyList()),DesktopOutput("virtual",1920,1080,1920,0,true,false,1,emptyList())),0,emptyList(),0,8,8000000,60,"",false,windowFocus=true,
+ val info=WorkspaceInfo(listOf(DesktopOutput("screen",1920,1080,0,0,false,true,3,emptyList()),DesktopOutput("virtual",1920,1080,1920,0,true,false,1,emptyList())),0,emptyList(),8,8000000,60,"",false,windowFocus=true,
   windows=listOf(DesktopWindow(42,100,100,400,400),DesktopWindow(43,0,0,1000,1000)))
  check(info.hover(.05f,.2f)!!.window!!.windowId==42L) // Topmost window wins.
  check(info.hover(.8f,.3f)!!.screen.screen=="virtual")

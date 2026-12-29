@@ -24,7 +24,8 @@ internal data class DesktopWindow(
 
 /**
  * A child separated from its parent by more than this share of the parent's extent opens at the
- * magnifier center.
+ * magnifier center. Must equal `FAR_CHILD_GAP` in the host's `windows.rs`, which captures such a
+ * child on its own.
  */
 internal const val FarChildGap = .1f
 
@@ -51,7 +52,6 @@ internal data class WorkspaceInfo(
     val screens: List<DesktopOutput>,
     val available: Int,
     val modes: List<Pair<Int, Int>>,
-    val memoryBytes: Long,
     val cpuThreads: Int,
     val recommendedPixels: Long,
     val fps: Int,

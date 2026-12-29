@@ -38,7 +38,6 @@ internal fun parseWorkspaceInfo(text: String): WorkspaceInfo? = runCatching {
         screens,
         j.getInt("available"),
         modes(j),
-        j.getLong("availableMemoryBytes"),
         j.getInt("cpuThreads"),
         j.getLong("recommendedPixels"),
         j.getInt("targetFps"),

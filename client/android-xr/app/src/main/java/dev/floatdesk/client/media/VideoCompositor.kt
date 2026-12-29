@@ -347,6 +347,10 @@ internal class VideoCompositor(width: Int, height: Int) : AutoCloseable {
 
     private var basePresented: (() -> Unit)? = null
 
+    /**
+     * Call [callback] on the GL thread after each new frame of the base video is on the outputs.
+     * The app does not need this. `WindowVideoSmoke` and `ThinPanelSmoke` count frames with it.
+     */
     fun onBasePresented(callback: () -> Unit) {
         if (!closed) handler.post { basePresented = callback }
     }

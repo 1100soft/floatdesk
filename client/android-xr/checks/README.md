@@ -73,6 +73,8 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 | `python3 scripts/headset-matrix.py --soak-since "1 hour ago"` | Summarizes the minute samples of CPU, memory, frame rates and native surfaces from the host's journal. |
 
 Build the debug APK and install that same build before running the smokes. They link against its classes.
+With `--compile-only` the first command needs no headset. `verify.py --group android` runs it that way, so a change that
+breaks a smoke, or a private name that it looks up, is noticed at once.
 
 ## Host checks
 

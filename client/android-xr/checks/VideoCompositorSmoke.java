@@ -6,6 +6,7 @@ import android.media.ImageReader;
 import android.os.SystemClock;
 import dev.floatdesk.client.media.VideoAim;
 import dev.floatdesk.client.net.WorkspaceInfo;
+import dev.floatdesk.client.net.WorkspaceInfoJsonKt;
 import dev.floatdesk.client.media.ScreenPresentation;
 import dev.floatdesk.client.media.VideoCompositor;
 import dev.floatdesk.client.geometry.ViewProjection;
@@ -84,7 +85,7 @@ public final class VideoCompositorSmoke {
         StringBuilder json=new StringBuilder("{\"type\":\"status\",\"available\":12,\"modes\":[[3840,2160]],\"availableMemoryBytes\":8000000000,\"cpuThreads\":8,\"recommendedPixels\":8000000,\"targetFps\":60,\"estimate\":\"advisory\",\"setupRequired\":false,\"screens\":[");
         for(int i=0;i<9;i++) {if(i>0)json.append(',');json.append("{\"name\":\"Virtual-").append(i).append("\",\"width\":3840,\"height\":2160,\"x\":").append(i*3840).append(",\"y\":0,\"managed\":true,\"primary\":false,\"role\":1,\"refreshHz\":0.1,\"modes\":[[3840,2160]]}");}
         json.append("]}");
-        WorkspaceInfo info=WorkspaceInfo.Companion.parse(json.toString());
+        WorkspaceInfo info=WorkspaceInfoJsonKt.parseWorkspaceInfo(json.toString());
         require(info!=null && info.getScreens().size()==9 && info.getAvailable()==12,"Workspace catalogue retained a fixed screen limit");
         require(info.getScreens().get(8).getRefreshHz()==.1,"Low refresh metadata lost precision");
         ImageReader first=ImageReader.newInstance(64,48,PixelFormat.RGBA_8888,4);

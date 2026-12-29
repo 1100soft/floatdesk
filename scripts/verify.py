@@ -95,6 +95,15 @@ def checks(groups: list[str], lib: str | None):
                 ":app:lintDebug",
             ],
         )
+        # Without a headset this only compiles them, against the classes that were just built.
+        yield (
+            "android-smokes",
+            [
+                sys.executable,
+                str(CLIENT / "checks/video_compositor_device.py"),
+                "--compile-only",
+            ],
+        )
     if "integration" in groups:
         yield (
             "host-release",

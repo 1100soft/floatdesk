@@ -1,4 +1,4 @@
-//! Standalone diagnostic stream receiver.
+//! Standalone diagnostic stream receiver. It acts as a client, so it replaces a connected headset.
 use crate::error::{Error, Result};
 use floatdesk_protocol::{ControlPacket, Depacketized, RtpH264Depacketizer};
 use std::io::Write;
@@ -6,6 +6,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::thread;
 use std::time::{Duration, Instant};
 
+/// Write the H.264 stream of `host` to `output` for some seconds. Fails if none arrives.
 pub fn receive(host: SocketAddr, output: &std::path::Path, seconds: u64) -> Result<()> {
     let control = UdpSocket::bind(SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0)))?;
     control.set_read_timeout(Some(Duration::from_millis(200)))?;

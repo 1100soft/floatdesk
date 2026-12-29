@@ -19,6 +19,7 @@ pub fn data_dir() -> PathBuf {
     )
 }
 
+/// A rectangle of the X11 root window in pixels. `index` numbers the stream that shows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MonitorRect {
     pub index: u8,
@@ -34,6 +35,7 @@ impl MonitorRect {
     }
 }
 
+/// One picture as BGRA rows of `stride` bytes.
 #[derive(Debug, Clone)]
 pub struct CapturedFrame {
     pub width: u32,
@@ -41,14 +43,17 @@ pub struct CapturedFrame {
     pub stride: u32,
     pub bgra: Vec<u8>,
     pub monotonic_ns: u64,
+    /// Counts the changes that the X server reported. Equal generations show the same content.
     pub damage_generation: u64,
 }
 
+/// One encoded picture in Annex-B format.
 #[derive(Debug, Clone)]
 pub struct EncodedAccessUnit {
     pub bytes: Vec<u8>,
 }
 
+/// The pointer: the root position of its hotspot, and its image if that has changed.
 #[derive(Debug, Clone)]
 pub struct CursorSample {
     pub root_x: i32,
@@ -70,13 +75,17 @@ pub struct EncoderConfig {
     pub bitrate_bps: u32,
 }
 
+/// Creates and removes displays.
 pub trait DisplayBackend {
     fn primary(&self) -> Result<MonitorRect>;
     fn create_virtual(&mut self, count: u8, width: u16, height: u16) -> Result<Vec<MonitorRect>>;
+    /// Remove the created displays and put the old arrangement back.
     fn restore(&mut self) -> Result<()>;
 }
 
 pub trait CaptureBackend {
+    /// Return a frame if the picture has changed since the last one and `min_interval` has passed.
+    /// `force` returns one without a change.
     fn poll(&mut self, min_interval: Duration, force: bool) -> Result<Option<CapturedFrame>>;
 }
 
@@ -85,7 +94,9 @@ pub trait CursorBackend {
 }
 
 pub trait EncodeBackend {
+    /// Hand over one frame. A frame that the encoder has not started may be dropped for it.
     fn submit(&mut self, frame: &CapturedFrame) -> Result<()>;
+    /// Make the next submitted frame decodable without earlier ones.
     fn request_keyframe(&mut self);
     fn set_bitrate(&mut self, bps: u32) -> Result<()>;
 }

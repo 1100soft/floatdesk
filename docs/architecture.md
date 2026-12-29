@@ -231,7 +231,7 @@ entry points use these same rendering types.
 | `session/messages.rs` | JSON messages, and the replies kept for retried requests |
 | `session/display.rs`, `topology.rs` | Display changes by the client and by others, and the stream restart after them |
 | `session/streaming.rs`, `transport.rs` | Desktop stream: capture, encode, packetize, pace; outgoing control packets and the beacon |
-| `session/window.rs` | Window streams over TCP, with children composed into the owner's frame |
+| `session/window.rs`, `window/stream.rs` | Window streams over TCP: connections and framing; capture with children composed into the owner's frame |
 | `session/cursor.rs`, `cursor_map.rs` | Cursor image, and the logical map that decides where the real cursor goes |
 | `session/receiver.rs` | Test receiver behind `floatdesk recv` |
 | `platform/x11/capture.rs` | Screen capture through shared memory, driven by damage events |

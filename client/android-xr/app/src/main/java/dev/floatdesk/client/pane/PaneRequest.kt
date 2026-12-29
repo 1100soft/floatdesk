@@ -114,6 +114,7 @@ internal class PaneRetry {
     var submittedLayoutRevision by mutableIntStateOf(-1)
 }
 
+/** Forget the hover state, because no exit event arrives once the pane is gone or replaced. */
 internal fun clearPointerHover(resources: MagnifierResources, live: PaneLive) {
     resources.hovering.clear()
     live.pointerHover(false, false)

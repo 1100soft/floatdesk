@@ -19,6 +19,13 @@ import dev.floatdesk.client.surface.NativeVideoPort
 import dev.floatdesk.client.surface.RetainedSurfaceShapes
 import dev.floatdesk.client.surface.initializePaneTexture
 
+/**
+ * The native objects and the interaction state of one pane. They outlive single runs of its effect,
+ * so a new run can reuse the surface. [queueRetirement] releases native objects later, one at a
+ * time.
+ *
+ * Main thread only.
+ */
 @android.annotation.SuppressLint("RestrictedApi")
 internal class MagnifierResources(
     val curved: Boolean,

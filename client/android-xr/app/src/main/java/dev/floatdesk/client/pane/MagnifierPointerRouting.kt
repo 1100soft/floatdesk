@@ -4,6 +4,10 @@ import dev.floatdesk.client.input.PointerTarget
 import dev.floatdesk.client.media.ScreenPresentation
 import dev.floatdesk.client.surface.SubmittedSurfaces
 
+/**
+ * The desktop target of a contact at [uv] on the pane [key], both in fractions. [bounds] is the
+ * host desktop in pixels: x, y, width and height. Null if the pane no longer shows [windowId].
+ */
 internal fun magnifierPointerTarget(
     uv: Pair<Float, Float>,
     windowId: Long?,
@@ -31,6 +35,10 @@ internal fun magnifierPointerTarget(
     )
 }
 
+/**
+ * The targets of all pane contacts by hand. The reference pane has window -1 and maps to the whole
+ * desktop.
+ */
 internal fun magnifierHandTargets(
     contacts: MagnifierContacts,
     referencePresented: Boolean,

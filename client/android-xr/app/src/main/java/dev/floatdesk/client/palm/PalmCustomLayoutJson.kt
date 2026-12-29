@@ -3,6 +3,7 @@ package dev.floatdesk.client.palm
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** The stored form. It names actions, so an older version ignores the ones it does not know. */
 internal fun PalmCustomLayout.encode(): String {
     val cells = JSONObject()
     positions.forEach { (action, point) ->
@@ -21,6 +22,7 @@ internal fun PalmCustomLayout.encode(): String {
         .toString()
 }
 
+/** Read the stored form. Null if it is missing or damaged, and the page then uses its default. */
 internal fun PalmCustomLayout.Companion.read(value: String?): PalmCustomLayout? =
     value?.let { raw ->
         runCatching {

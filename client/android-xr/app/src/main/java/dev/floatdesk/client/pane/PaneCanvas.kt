@@ -150,6 +150,10 @@ internal class PaneInitialFrame(
     val entityScale = retained?.presentationScale ?: scale
 }
 
+/**
+ * The first presentation of a new or reused surface, before the frame loop takes over. A curved
+ * pane is moved in front of the desktop here, so its first frame is not hidden behind it.
+ */
 internal fun initialPaneFrame(
     request: PaneRequest,
     fit: PaneFit,

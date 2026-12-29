@@ -21,6 +21,10 @@ import dev.floatdesk.client.workspace.monitorAt
 import dev.floatdesk.client.workspace.workspaceSeat
 import java.util.concurrent.atomic.AtomicReference
 
+/**
+ * The small copy of the whole desktop. Without a saved placement it starts below and to the right
+ * of the viewer's centre, and that is saved.
+ */
 @Composable
 internal fun WorkspaceReferencePane(
     session: Session,

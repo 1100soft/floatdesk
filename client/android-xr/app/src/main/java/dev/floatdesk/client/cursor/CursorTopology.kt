@@ -1,15 +1,17 @@
 package dev.floatdesk.client.cursor
 
 import dev.floatdesk.client.geometry.FocusRect
-import dev.floatdesk.client.geometry.MonitorMesh
 import dev.floatdesk.client.geometry.add
-import dev.floatdesk.client.geometry.meshRayHit
-import dev.floatdesk.client.geometry.transformPoint
-import dev.floatdesk.client.geometry.viewerInMonitor
-import dev.floatdesk.client.workspace.Pose
 import kotlin.math.abs
 
-/** Shared render/debug/transport representation of the current view-plane map. */
+/**
+ * One surface in the 2D map that the mouse moves in. The map is what the viewer sees, flattened
+ * onto a view plane with y pointing down.
+ *
+ * [points] are the corners on that plane, clockwise from the top left. [source] is the shown part
+ * of the host desktop in pixels. [depth] is the viewing distance, and the pane with the smallest
+ * one gets the cursor. [front] marks panes in front of the desktop.
+ */
 internal data class CursorPatch(
     val key: String,
     val points: List<Pair<Float, Float>>,
@@ -41,6 +43,10 @@ internal data class CursorPatch(
             source.bottom > source.top
 }
 
+/**
+ * The whole map. The host multiplies mouse movement by [scale] in x and y. An empty map switches
+ * the remapping off.
+ */
 internal data class CursorTopology(
     val patches: List<CursorPatch> = emptyList(),
     val scale: Pair<Float, Float> = .001f to .001f,
@@ -50,124 +56,17 @@ internal data class CursorTopology(
 internal fun holdCursorMap(enabled: Boolean, remap: Boolean, geometryReady: Boolean) =
     enabled && remap && !geometryReady
 
-/** Logical content rectangles. Orientation/curvature never skew a cursor space. */
-internal fun cursorPatches(
-    key: String,
-    pose: Pose,
-    width: Float,
-    height: Float,
-    mesh: MonitorMesh?,
-    source: FocusRect,
-    viewer: Pose,
-    region: FocusRect = FocusRect(0f, 0f, 1f, 1f),
-    front: Boolean = false,
-    divisions: Int = 4,
-    projectBounds: Boolean = false,
-    containedProjection: ((FloatArray) -> Pair<Float, Float>?)? = null,
-): List<CursorPatch> {
-    val center = viewerInMonitor(pose.position, viewer.position, viewer.rotation)
-    val depth = -center[2]
-    if (depth <= .001f || center.any { !it.isFinite() } || width <= 0 || height <= 0)
-        return emptyList()
-    if (projectBounds) {
-        val aperture = buildList {
-            for (edge in 0..3) for (step in 0..8) {
-                val t = step / 8f
-                val u =
-                    if (edge < 2) region.left + t * (region.right - region.left)
-                    else if (edge == 2) region.left else region.right
-                val v =
-                    if (edge >= 2) region.top + t * (region.bottom - region.top)
-                    else if (edge == 0) region.top else region.bottom
-                val flat = floatArrayOf((u - .5f) * width, (.5f - v) * height, 0f)
-                add(transformPoint(pose, mesh?.project(flat, onTriangles = true) ?: flat))
-            }
-        }
-        val contained = containedProjection?.let { project -> aperture.map(project) }
-        val points =
-            if (contained != null && contained.all { it != null }) contained.filterNotNull()
-            else
-                aperture.mapNotNull { world ->
-                    val local = viewerInMonitor(world, viewer.position, viewer.rotation)
-                    if (local[2] < -.001f) local[0] / -local[2] to local[1] / local[2] else null
-                }
-        if (points.isEmpty()) return emptyList()
-        val left = points.minOf { it.first }
-        val right = points.maxOf { it.first }
-        val top = points.minOf { it.second }
-        val bottom = points.maxOf { it.second }
-        return listOf(
-            CursorPatch(
-                key,
-                listOf(left to top, right to top, right to bottom, left to bottom),
-                source,
-                depth,
-                front,
-            )
-        )
-    }
-    val left = (center[0] + (region.left - .5f) * width) / depth
-    val right = (center[0] + (region.right - .5f) * width) / depth
-    val top = (-center[1] + (region.top - .5f) * height) / depth
-    val bottom = (-center[1] + (region.bottom - .5f) * height) / depth
-    return listOf(
-        CursorPatch(
-            key,
-            listOf(left to top, right to top, right to bottom, left to bottom),
-            source,
-            depth,
-            front,
-        )
-    )
-}
-
-/** Use one desktop image projection when the entire foreground aperture meets the desktop. */
-internal fun containedCursorProjection(
-    pose: Pose,
-    mesh: MonitorMesh,
-    viewer: Pose,
-    bounds: FocusRect,
-    sourceUv: (Float, Float) -> Pair<Float, Float>?,
-): (FloatArray) -> Pair<Float, Float>? {
-    val eye = viewerInMonitor(viewer.position, pose.position, pose.rotation)
-    return project@{ world ->
-        val local = viewerInMonitor(world, pose.position, pose.rotation)
-        val ray = FloatArray(3) { local[it] - eye[it] }
-        val hit = meshRayHit(mesh, eye, ray) ?: return@project null
-        val flat = mesh.unproject(hit) ?: return@project null
-        val (u, v) =
-            sourceUv(flat[0] / mesh.width + .5f, .5f - flat[1] / mesh.height) ?: return@project null
-        (bounds.left + u * (bounds.right - bounds.left)) to
-            (bounds.top + v * (bounds.bottom - bounds.top))
-    }
-}
-
-/** Screen seams share one affine desktop projection. Spacing affects video only. */
-internal fun CursorPatch.desktopScreens(sources: List<FocusRect>): List<CursorPatch> {
-    val width = source.right - source.left
-    val height = source.bottom - source.top
-    fun x(value: Float) =
-        viewBounds.left + (value - source.left) / width * (viewBounds.right - viewBounds.left)
-    fun y(value: Float) =
-        viewBounds.top + (value - source.top) / height * (viewBounds.bottom - viewBounds.top)
-    return sources.map { screen ->
-        val left = x(screen.left)
-        val right = x(screen.right)
-        val top = y(screen.top)
-        val bottom = y(screen.bottom)
-        copy(
-            points = listOf(left to top, right to top, right to bottom, left to bottom),
-            source = screen,
-        )
-    }
-}
-
+/**
+ * A line from [a] to [b] in host pixels, drawn on the surface [back] where a pane in front of it
+ * ends.
+ */
 internal data class CursorWire(
     val back: String,
     val a: Pair<Float, Float>,
     val b: Pair<Float, Float>,
 )
 
+/** Map [point] through one triangle of the patch, or null if it lies outside. */
 private fun patchTriangle(
     patch: CursorPatch,
     point: Pair<Float, Float>,
@@ -194,6 +93,7 @@ private fun patchTriangle(
         u * y(ai) + v * y(bi) + (1 - u - v) * y(ci)
 }
 
+/** The host pixel shown at a [point] of the map, or null outside this patch. */
 internal fun CursorPatch.sourceAt(point: Pair<Float, Float>): Pair<Float, Float>? {
     if (!viewBounds.contains(point.first, point.second)) return null
     return patchTriangle(this, point, 0, 1, 2) ?: patchTriangle(this, point, 0, 2, 3)
@@ -254,6 +154,10 @@ internal fun CursorTopology.logicalPixels(): CursorTopology {
     )
 }
 
+/**
+ * The outlines for the layout preview. Five numbers for each line: two end points, and 1 for a pane
+ * in front.
+ */
 internal fun CursorTopology.debugSegments(): FloatArray =
     patches
         .flatMap { p ->
@@ -305,55 +209,4 @@ internal fun CursorTopology.coarsened(): CursorTopology {
                     }
             }
     return copy(patches = reduced)
-}
-
-internal data class CursorLocation(
-    val key: String,
-    val u: Float,
-    val v: Float,
-    val x: Float,
-    val y: Float,
-    val sourceX: Float = x,
-    val sourceY: Float = y,
-)
-
-/** Cursor pixels are authoritative for the marker. The logical map still owns its pane key. */
-internal fun cursorSourceUv(
-    location: CursorLocation,
-    x: Float,
-    y: Float,
-    width: Float,
-    height: Float,
-): Pair<Float, Float>? {
-    if (width <= 0f || height <= 0f || !location.sourceX.isFinite() || !location.sourceY.isFinite())
-        return null
-    return ((location.sourceX - x) / width).coerceIn(0f, 1f) to
-        ((location.sourceY - y) / height).coerceIn(0f, 1f)
-}
-
-internal data class VideoCursorGlow(
-    val u: Float,
-    val v: Float,
-    val radiusU: Float,
-    val radiusV: Float,
-)
-
-/** Keep the glow's angular radius consistent when the video aperture is resized. */
-internal fun videoCursorGlow(
-    uv: Pair<Float, Float>,
-    rect: FocusRect,
-    width: Float,
-    height: Float,
-    range: Float,
-): VideoCursorGlow? {
-    if (!range.isFinite() || range <= 0f || width <= 0f || height <= 0f) return null
-    val w = rect.right - rect.left
-    val h = rect.bottom - rect.top
-    val radius = range * .018f
-    return VideoCursorGlow(
-        rect.left + uv.first * w,
-        rect.top + uv.second * h,
-        radius * w / width,
-        radius * h / height,
-    )
 }

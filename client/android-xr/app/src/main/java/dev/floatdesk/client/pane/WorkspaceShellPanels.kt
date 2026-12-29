@@ -2,7 +2,14 @@ package dev.floatdesk.client.pane
 
 import android.os.SystemClock
 import android.util.Log
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.xr.runtime.Session
 import androidx.xr.scenecore.Entity
 import dev.floatdesk.client.geometry.transformPoint
@@ -20,6 +27,13 @@ import dev.floatdesk.client.workspace.WorkspaceFile
 import dev.floatdesk.client.workspace.workspaceSeat
 import java.util.concurrent.atomic.AtomicReference
 
+/**
+ * The panes for Plasma's panels and popups. Returns the requested panes.
+ *
+ * Panes belong to slots, which are positions in the list of shell windows, and a slot keeps its
+ * surface when its window goes away. Placements belong to the output edge of a panel and not to its
+ * window.
+ */
 @Composable
 internal fun WorkspaceShellPanels(
     session: Session,

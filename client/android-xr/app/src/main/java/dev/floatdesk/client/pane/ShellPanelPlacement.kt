@@ -12,12 +12,17 @@ internal fun shellPaneRows(windows: List<DesktopWindow>): List<DesktopWindow> =
         .filter { it.drawable }
         .sortedWith(compareBy<DesktopWindow> { !it.panel }.thenBy { it.id })
 
+/** The output that holds the centre of [source]. */
 internal fun panelOutput(source: DesktopWindow, info: WorkspaceInfo?) =
     info?.screens?.firstOrNull {
         source.x + source.width / 2 in it.x until it.x + it.width &&
             source.y + source.height / 2 in it.y until it.y + it.height
     }
 
+/**
+ * The saved key of a panel: its output and the edge it is on. Window IDs change with every Plasma
+ * restart, and this does not.
+ */
 internal fun panelPlacementKey(source: DesktopWindow, output: DesktopOutput?): String {
     val edge =
         if (source.height > source.width) {

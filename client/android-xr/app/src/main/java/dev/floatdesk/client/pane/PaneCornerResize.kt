@@ -1,17 +1,21 @@
 package dev.floatdesk.client.pane
 
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.PorterDuff
-import android.graphics.RectF
 import android.os.SystemClock
 import androidx.xr.runtime.Session
 import androidx.xr.runtime.math.FloatSize2d
 import androidx.xr.runtime.math.IntSize2d
 import androidx.xr.runtime.math.Pose
 import androidx.xr.runtime.math.Vector3
-import androidx.xr.scenecore.*
+import androidx.xr.scenecore.Entity
+import androidx.xr.scenecore.ExperimentalSurfaceEntityPixelDimensionsApi
+import androidx.xr.scenecore.InputEvent
+import androidx.xr.scenecore.InteractableComponent
+import androidx.xr.scenecore.SpatialPointerComponent
+import androidx.xr.scenecore.SpatialPointerIcon
+import androidx.xr.scenecore.SurfaceEntity
+import androidx.xr.scenecore.scene
 import dev.floatdesk.client.geometry.MonitorMesh
 import dev.floatdesk.client.geometry.add
 import dev.floatdesk.client.geometry.anchoredCornerFactor
@@ -26,14 +30,32 @@ import dev.floatdesk.client.surface.NativeJournal
 import dev.floatdesk.client.surface.NativeMonitorInput
 import dev.floatdesk.client.surface.NativeTag
 import dev.floatdesk.client.surface.VideoSurfaceTransactions
-import dev.floatdesk.client.surface.distance
 import dev.floatdesk.client.surface.journalShape
+import dev.floatdesk.client.surface.toRuntimePose
+import dev.floatdesk.client.surface.toWorkspacePose
+import dev.floatdesk.client.workspace.Pose as WorkspacePose
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
 
-/** Four corner squares. The cyan mark is only the outer quadrant of each square. */
+/**
+ * The resize handles on the four corners of a pane or of the desktop. Each is a small video surface
+ * with its own collider. The cyan mark covers only the outer quadrant of its square.
+ *
+ * Handles are created when the object is first aimed at, one per permitted allocation, and in
+ * stages: create the surface hidden, let its texture settle, attach it with its collider, let that
+ * settle, then show it. After that they are hidden and shown again, and never disposed here.
+ *
+ * A resize starts with the pointer on a handle. If one hand is pinching, the hand drives it from
+ * then on. [update] and [close] run on the main thread. [aimedHandles] is atomic because input
+ * events change it.
+ */
 @android.annotation.SuppressLint("RestrictedApi")
 @OptIn(ExperimentalSurfaceEntityPixelDimensionsApi::class)
 internal class PaneCornerResize : AutoCloseable {
+    /**
+     * An attached handle. [x] and [y] are -1 or 1. [submittedEdge] is the length of its shape in
+     * video units.
+     */
     private class Corner(
         val x: Int,
         val y: Int,
@@ -47,8 +69,12 @@ internal class PaneCornerResize : AutoCloseable {
         var position: FloatArray? = null
         var rotation: FloatArray? = null
         var scale = Float.NaN
+
+        val target
+            get() = "target=corner:$x,$y"
     }
 
+    /** A handle whose surface exists and whose texture is settling until [readyAt]. */
     private data class PendingCorner(
         val x: Int,
         val y: Int,
@@ -59,7 +85,9 @@ internal class PaneCornerResize : AutoCloseable {
 
     private val corners = mutableListOf<Corner>()
     private var pendingCorner: PendingCorner? = null
+    /** The owner in native journal lines. */
     var journalKey = "corners"
+    /** Counts the videos that these handles belonged to. */
     private var hostGeneration = 0
 
     private fun tag() = NativeTag(journalKey, generation = hostGeneration)
@@ -71,9 +99,14 @@ internal class PaneCornerResize : AutoCloseable {
     private var startHeight = 0f
     private var active: Corner? = null
 
+    /**
+     * The hand at the start of a resize. [local] is its position in [frame], the frozen pose of the
+     * video. [gain] turns hand movement into movement at the distance of the handle, and [base] is
+     * the factor to go on from.
+     */
     private data class HandResize(
         val side: String,
-        val frame: dev.floatdesk.client.workspace.Pose,
+        val frame: WorkspacePose,
         val local: FloatArray,
         val scale: Float,
         val gain: Float,
@@ -81,7 +114,6 @@ internal class PaneCornerResize : AutoCloseable {
     )
 
     private var handResize: HandResize? = null
-    private var live = false
     private var drawnShow = false
     private var drawnThick = false
     private var drawnHeld = false
@@ -96,6 +128,17 @@ internal class PaneCornerResize : AutoCloseable {
     private var handleParent: Entity? = null
     private var callback: (Boolean, Float) -> Unit = { _, _ -> }
 
+    /**
+     * Follow the video and advance the handles by one step. Call once per frame while the object is
+     * shown.
+     *
+     * [width] and [height] are the shown size in the video's own units, [units] is scene units per
+     * metre and [distanceM] stands in for the viewing distance when the head is not tracked. [mesh]
+     * is the submitted mesh of a curved surface. [submitShape] and [submitSurface] run a native
+     * change if the frame still allows one, and return whether they did. With [independentParent]
+     * the handles are siblings of the video, so they do not inherit a hidden one. [onResize]
+     * receives whether the resize goes on, and its factor.
+     */
     fun update(
         session: Session,
         video: SurfaceEntity,
@@ -120,197 +163,28 @@ internal class PaneCornerResize : AutoCloseable {
         this.objectAimed = objectAimed
         callback = onResize
         val parent = if (independentParent) video.parent ?: return else video
-        if (host !== video || handleParent !== parent) {
-            corners.forEach { retire(it, submitSurface) }
-            corners.clear()
-            pendingCorner?.surface?.let { surface ->
-                if (!surface.isDisposed)
-                    submitSurface(tag(), "corner-retire-pending") {
-                        NativeJournal.enabled(tag(), "corner-pending", false) {
-                            surface.setEnabled(false)
-                        }
-                        NativeJournal.native(
-                            tag(),
-                            "parent",
-                            "target=corner-pending attached=false",
-                        ) {
-                            surface.parent = null
-                        }
-                    }
-            }
-            pendingCorner = null
-            active = null
-            handResize = null
-            host = video
-            handleParent = parent
-            hostGeneration++
-            drawnShow = false
-            drawnThick = false
-            drawnHeld = false
-            live = false
-        }
+        if (host !== video || handleParent !== parent) rebind(video, parent, submitSurface)
         val wantCorners = objectAimed || active != null
         if (corners.isEmpty() && !wantCorners) return
         val scale = video.getScale().takeIf { it.isFinite() && it > 0f } ?: 1f
-        val localPerMeter = units / scale
         val eye = tracking.points["VIEWER"] ?: tracking.points["HEAD"]
-        val videoPose = video.getPose()
-        val videoRotation = videoPose.rotation
+        val videoPose = video.getPose().toWorkspacePose()
         val localEye =
             if (mesh != null) mesh.eye
             else
                 eye?.let {
-                    viewerInMonitor(
-                            it,
-                            floatArrayOf(
-                                videoPose.translation.x,
-                                videoPose.translation.y,
-                                videoPose.translation.z,
-                            ),
-                            floatArrayOf(
-                                videoRotation.x,
-                                videoRotation.y,
-                                videoRotation.z,
-                                videoRotation.w,
-                            ),
-                        )
+                    viewerInMonitor(it, videoPose.position, videoPose.rotation)
                         .map { v -> v / scale }
                         .toFloatArray()
                 }
-        fun edgeAt(point: FloatArray): Float {
-            val range = localEye?.let { distance(it, point) / localPerMeter } ?: distanceM
-            return resizeHandleEdge(range, localPerMeter)
-        }
+        val layout = HandleLayout(width, height, mesh, localEye, units / scale, distanceM)
         val now = SystemClock.uptimeMillis()
-        val pending = pendingCorner
-        if (pending != null && wantCorners && now >= pending.readyAt) {
-            var attached: Corner? = null
-            if (
-                submitSurface(tag(), "corner-attach:${pending.x},${pending.y}") {
-                    attached = attachCorner(session, video, parent, pending)
-                }
-            ) {
-                pendingCorner = null
-                attached?.let(corners::add)
-                live = false
-            }
+        if (wantCorners) {
+            attachPending(session, video, parent, now, submitSurface)
+            if (corners.size < 4 && pendingCorner == null && tracking.tryCornerAllocation(now))
+                createPending(session, layout, submitSurface)
         }
-        if (
-            corners.size < 4 &&
-                wantCorners &&
-                pendingCorner == null &&
-                tracking.tryCornerAllocation(now)
-        ) {
-            val x = if (corners.size % 2 == 0) -1 else 1
-            val y = if (corners.size < 2) -1 else 1
-            val center =
-                resizeHandlePosition(x, y, width, height, mesh, localEye, .01f * localPerMeter)
-            val edge = edgeAt(center)
-            val shape = SurfaceEntity.Shape.Quad(FloatSize2d(edge, edge))
-            submitSurface(tag(), "corner-create:$x,$y") {
-                journalShape(tag(), shape)
-                val surface =
-                    NativeJournal.native(tag(), "create", "target=corner:$x,$y") {
-                        SurfaceEntity.create(
-                            session,
-                            shape = shape,
-                            parent = null,
-                            superSampling = SurfaceEntity.SuperSampling.NONE,
-                        )
-                    }
-                NativeJournal.enabled(tag(), "corner:$x,$y", false) { surface.setEnabled(false) }
-                NativeJournal.native(
-                    tag(),
-                    "texture-size",
-                    "target=corner:$x,$y size=${HandlePixels}x$HandlePixels",
-                ) {
-                    surface.setSurfacePixelDimensions(IntSize2d(HandlePixels, HandlePixels))
-                }
-                NativeJournal.record(tag(), "blending-mode", "target=corner:$x,$y transparent=true")
-                surface.mediaBlendingMode = SurfaceEntity.MediaBlendingMode.TRANSPARENT
-                val canvas = surface.getSurface().lockCanvas(null)
-                try {
-                    canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-                } finally {
-                    surface.getSurface().unlockCanvasAndPost(canvas)
-                }
-                val readyAt = SystemClock.uptimeMillis() + VideoSurfaceTransactions.SettleMs
-                pendingCorner = PendingCorner(x, y, surface, edge, readyAt)
-                NativeJournal.record(
-                    tag(),
-                    "texture-settle",
-                    "target=corner:$x,$y ready_at=$readyAt",
-                )
-            }
-        }
-        active?.let { corner ->
-            if (handResize == null) {
-                val side = tracking.pinched.filter { it in tracking.points }.singleOrNull()
-                val hand = side?.let { tracking.points[it] }
-                if (side != null && hand != null) {
-                    val p = video.getPose()
-                    val q = p.rotation
-                    val frame =
-                        dev.floatdesk.client.workspace.Pose(
-                            floatArrayOf(p.translation.x, p.translation.y, p.translation.z),
-                            floatArrayOf(q.x, q.y, q.z, q.w),
-                        )
-                    val scale = video.getScale()
-                    val point =
-                        corner.position
-                            ?: floatArrayOf(
-                                corner.x * startWidth * .5f,
-                                corner.y * startHeight * .5f,
-                                0f,
-                            )
-                    val target = transformPoint(frame, FloatArray(3) { point[it] * scale })
-                    val viewer =
-                        tracking.points["VIEWER"]
-                            ?: tracking.points["HEAD"]
-                            ?: floatArrayOf(0f, 0f, 0f)
-                    fun range(point: FloatArray) =
-                        kotlin.math
-                            .sqrt(
-                                (0..2).sumOf {
-                                    val d = point[it] - viewer[it]
-                                    (d * d).toDouble()
-                                }
-                            )
-                            .toFloat()
-                    handResize =
-                        HandResize(
-                            side,
-                            frame,
-                            viewerInMonitor(hand, frame.position, frame.rotation),
-                            scale,
-                            range(target) / range(hand).coerceAtLeast(.001f),
-                            lastFactor,
-                        )
-                }
-            }
-            handResize
-                ?.takeIf { it.side in tracking.pinched }
-                ?.let { start ->
-                    tracking.points[start.side]?.let { point ->
-                        val local =
-                            viewerInMonitor(point, start.frame.position, start.frame.rotation)
-                        val factor =
-                            cornerResizeFactor(
-                                startWidth,
-                                startHeight,
-                                corner.x,
-                                corner.y,
-                                (local[0] - start.local[0]) / start.scale * start.gain,
-                                (local[1] - start.local[1]) / start.scale * start.gain,
-                                start.base,
-                            )
-                        if (factor.isFinite() && factor > .01f) {
-                            lastFactor = factor
-                            callback(true, factor)
-                        }
-                    }
-                }
-        }
+        active?.let { followHand(it, video, tracking) }
         for (corner in corners) {
             if (!corner.shown && now >= corner.readyAt && !corner.surface.isDisposed) {
                 NativeJournal.enabled(tag(), "corner:${corner.x},${corner.y}", true) {
@@ -320,75 +194,221 @@ internal class PaneCornerResize : AutoCloseable {
                 paint(corner, drawnShow, drawnThick, drawnHeld)
             }
         }
-        live = corners.isNotEmpty() && corners.all { it.shown }
         present()
         for (corner in corners) {
             if (corner.surface.isDisposed || !corner.shown) continue
-            val center =
-                resizeHandlePosition(
-                    corner.x,
-                    corner.y,
-                    width,
-                    height,
-                    mesh,
-                    localEye,
-                    .01f * localPerMeter,
-                )
-            val edge = edgeAt(center)
-            if (kotlin.math.abs(edge - corner.submittedEdge) > maxOf(.00001f, edge * .02f))
-                submitShape {
-                    val shape = SurfaceEntity.Shape.Quad(FloatSize2d(edge, edge))
-                    journalShape(tag(), shape)
-                    corner.surface.shape = shape
-                    corner.submittedEdge = edge
-                    true
-                }
-            val rotation =
-                localEye
-                    ?.takeIf { mesh != null }
-                    ?.let {
-                        facingMagnifierRotation(
-                            center,
-                            dev.floatdesk.client.workspace.Pose(it),
-                            floatArrayOf(0f, 0f, 0f, 1f),
-                        )
-                    } ?: floatArrayOf(0f, 0f, 0f, 1f)
-            if (
-                independentParent ||
-                    corner.position?.let { distance(it, center) < .0001f } != true ||
-                    corner.rotation?.let { q ->
-                        q.indices.all { kotlin.math.abs(q[it] - rotation[it]) < .0001f }
-                    } != true
-            ) {
-                val pose =
-                    Pose(
-                        Vector3(center[0], center[1], center[2]),
-                        androidx.xr.runtime.math.Quaternion(
-                            rotation[0],
-                            rotation[1],
-                            rotation[2],
-                            rotation[3],
-                        ),
-                    )
-                corner.surface.setPose(
-                    if (independentParent) video.transformPoseTo(pose, parent) else pose
-                )
-                if (independentParent && corner.scale != scale) {
-                    NativeJournal.native(
-                        tag(),
-                        "scale",
-                        "target=corner:${corner.x},${corner.y} scale=$scale",
-                    ) {
-                        corner.surface.setScale(scale)
-                    }
-                    corner.scale = scale
-                }
-                corner.position = center
-                corner.rotation = rotation
-            }
+            place(corner, layout, video, parent.takeIf { independentParent }, scale, submitShape)
         }
     }
 
+    /** Where the handles go in one frame, in the video's own units. */
+    private class HandleLayout(
+        val width: Float,
+        val height: Float,
+        val mesh: MonitorMesh?,
+        val eye: FloatArray?,
+        val localPerMeter: Float,
+        val distanceM: Float,
+    ) {
+        fun center(x: Int, y: Int) =
+            resizeHandlePosition(x, y, width, height, mesh, eye, .01f * localPerMeter)
+
+        fun edgeAt(point: FloatArray): Float {
+            val range = eye?.let { distance(it, point) / localPerMeter } ?: distanceM
+            return resizeHandleEdge(range, localPerMeter)
+        }
+
+        /** On a curved surface every handle faces the eye. */
+        fun rotation(center: FloatArray): FloatArray =
+            eye?.takeIf { mesh != null }
+                ?.let {
+                    facingMagnifierRotation(center, WorkspacePose(it), floatArrayOf(0f, 0f, 0f, 1f))
+                } ?: floatArrayOf(0f, 0f, 0f, 1f)
+    }
+
+    /** Give up the handles of the previous video. New ones are created for [video]. */
+    private fun rebind(
+        video: SurfaceEntity,
+        parent: Entity,
+        submitSurface: (NativeTag, String, () -> Unit) -> Boolean,
+    ) {
+        corners.forEach { retire(it, submitSurface) }
+        corners.clear()
+        pendingCorner?.surface?.let { surface ->
+            if (!surface.isDisposed)
+                submitSurface(tag(), "corner-retire-pending") { detachPending(surface) }
+        }
+        pendingCorner = null
+        active = null
+        handResize = null
+        host = video
+        handleParent = parent
+        hostGeneration++
+        drawnShow = false
+        drawnThick = false
+        drawnHeld = false
+    }
+
+    private fun attachPending(
+        session: Session,
+        video: SurfaceEntity,
+        parent: Entity,
+        now: Long,
+        submitSurface: (NativeTag, String, () -> Unit) -> Boolean,
+    ) {
+        val pending = pendingCorner ?: return
+        if (now < pending.readyAt) return
+        var attached: Corner? = null
+        if (
+            submitSurface(tag(), "corner-attach:${pending.x},${pending.y}") {
+                attached = attachCorner(session, video, parent, pending)
+            }
+        ) {
+            pendingCorner = null
+            attached?.let(corners::add)
+        }
+    }
+
+    /** Create the next handle hidden and with a transparent texture. */
+    private fun createPending(
+        session: Session,
+        layout: HandleLayout,
+        submitSurface: (NativeTag, String, () -> Unit) -> Boolean,
+    ) {
+        val x = if (corners.size % 2 == 0) -1 else 1
+        val y = if (corners.size < 2) -1 else 1
+        val edge = layout.edgeAt(layout.center(x, y))
+        val shape = SurfaceEntity.Shape.Quad(FloatSize2d(edge, edge))
+        submitSurface(tag(), "corner-create:$x,$y") {
+            journalShape(tag(), shape)
+            val surface =
+                NativeJournal.native(tag(), "create", "target=corner:$x,$y") {
+                    SurfaceEntity.create(
+                        session,
+                        shape = shape,
+                        parent = null,
+                        superSampling = SurfaceEntity.SuperSampling.NONE,
+                    )
+                }
+            NativeJournal.enabled(tag(), "corner:$x,$y", false) { surface.setEnabled(false) }
+            NativeJournal.native(
+                tag(),
+                "texture-size",
+                "target=corner:$x,$y size=${HandlePixels}x$HandlePixels",
+            ) {
+                surface.setSurfacePixelDimensions(IntSize2d(HandlePixels, HandlePixels))
+            }
+            NativeJournal.record(tag(), "blending-mode", "target=corner:$x,$y transparent=true")
+            surface.mediaBlendingMode = SurfaceEntity.MediaBlendingMode.TRANSPARENT
+            val canvas = surface.getSurface().lockCanvas(null)
+            try {
+                canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+            } finally {
+                surface.getSurface().unlockCanvasAndPost(canvas)
+            }
+            val readyAt = SystemClock.uptimeMillis() + VideoSurfaceTransactions.SettleMs
+            pendingCorner = PendingCorner(x, y, surface, edge, readyAt)
+            NativeJournal.record(
+                tag(),
+                "texture-settle",
+                "target=corner:$x,$y ready_at=$readyAt",
+            )
+        }
+    }
+
+    /** Resize by the movement of the pinching hand, if exactly one hand pinches. */
+    private fun followHand(corner: Corner, video: SurfaceEntity, tracking: GrabTracking) {
+        if (handResize == null) handResize = startHandResize(corner, video, tracking)
+        val start = handResize?.takeIf { it.side in tracking.pinched } ?: return
+        val point = tracking.points[start.side] ?: return
+        val local = viewerInMonitor(point, start.frame.position, start.frame.rotation)
+        val factor =
+            cornerResizeFactor(
+                startWidth,
+                startHeight,
+                corner.x,
+                corner.y,
+                (local[0] - start.local[0]) / start.scale * start.gain,
+                (local[1] - start.local[1]) / start.scale * start.gain,
+                start.base,
+            )
+        if (factor.isFinite() && factor > .01f) {
+            lastFactor = factor
+            callback(true, factor)
+        }
+    }
+
+    private fun startHandResize(
+        corner: Corner,
+        video: SurfaceEntity,
+        tracking: GrabTracking,
+    ): HandResize? {
+        val side = tracking.pinched.filter { it in tracking.points }.singleOrNull() ?: return null
+        val hand = tracking.points[side] ?: return null
+        val frame = video.getPose().toWorkspacePose()
+        val scale = video.getScale()
+        val point =
+            corner.position
+                ?: floatArrayOf(corner.x * startWidth * .5f, corner.y * startHeight * .5f, 0f)
+        val target = transformPoint(frame, FloatArray(3) { point[it] * scale })
+        val viewer =
+            tracking.points["VIEWER"] ?: tracking.points["HEAD"] ?: floatArrayOf(0f, 0f, 0f)
+        return HandResize(
+            side,
+            frame,
+            viewerInMonitor(hand, frame.position, frame.rotation),
+            scale,
+            distance(target, viewer) / distance(hand, viewer).coerceAtLeast(.001f),
+            lastFactor,
+        )
+    }
+
+    /** Fit one shown handle to the current size. [parent] is null if the video is its parent. */
+    private fun place(
+        corner: Corner,
+        layout: HandleLayout,
+        video: SurfaceEntity,
+        parent: Entity?,
+        scale: Float,
+        submitShape: (() -> Boolean) -> Boolean,
+    ) {
+        val center = layout.center(corner.x, corner.y)
+        val edge = layout.edgeAt(center)
+        if (abs(edge - corner.submittedEdge) > maxOf(.00001f, edge * .02f))
+            submitShape {
+                val shape = SurfaceEntity.Shape.Quad(FloatSize2d(edge, edge))
+                journalShape(tag(), shape)
+                corner.surface.shape = shape
+                corner.submittedEdge = edge
+                true
+            }
+        val rotation = layout.rotation(center)
+        val unmoved =
+            corner.position?.let { distance(it, center) < .0001f } == true &&
+                corner.rotation?.let { q ->
+                    q.indices.all { abs(q[it] - rotation[it]) < .0001f }
+                } == true
+        // A sibling does not move with the video, so it is placed in every frame.
+        if (parent == null && unmoved) return
+        val pose = WorkspacePose(center, rotation).toRuntimePose()
+        if (parent == null) corner.surface.setPose(pose)
+        else {
+            corner.surface.setPose(video.transformPoseTo(pose, parent))
+            if (corner.scale != scale) {
+                NativeJournal.native(tag(), "scale", "${corner.target} scale=$scale") {
+                    corner.surface.setScale(scale)
+                }
+                corner.scale = scale
+            }
+        }
+        corner.position = center
+        corner.rotation = rotation
+    }
+
+    /**
+     * Give a settled handle its parent, collider and pointer. It is shown once that has settled
+     * too.
+     */
     private fun attachCorner(
         session: Session,
         video: SurfaceEntity,
@@ -414,10 +434,7 @@ internal class PaneCornerResize : AutoCloseable {
                         corner.hovered = true
                         aimedHandles.incrementAndGet()
                     }
-                    if (leaving && corner.hovered) {
-                        corner.hovered = false
-                        aimedHandles.decrementAndGet()
-                    }
+                    if (leaving) leave(corner)
                     if (event.action == InputEvent.Action.DOWN && active == null) {
                         active = corner
                         handResize = null
@@ -483,6 +500,9 @@ internal class PaneCornerResize : AutoCloseable {
         return corner
     }
 
+    /**
+     * Repaint the handles when their look changes. They stay for 160 ms after the pointer leaves.
+     */
     private fun present() {
         val now = SystemClock.uptimeMillis()
         val want = objectAimed || aimedHandles.get() > 0 || active != null
@@ -508,18 +528,14 @@ internal class PaneCornerResize : AutoCloseable {
         }
     }
 
+    /** End a resize without reporting it, and hide the handles. */
     fun cancel() {
         active = null
         handResize = null
         lastFactor = 1f
         grabProjection = Float.NaN
         shownUntil = 0L
-        corners.forEach {
-            if (it.hovered) {
-                it.hovered = false
-                aimedHandles.decrementAndGet()
-            }
-        }
+        corners.forEach(::leave)
         if (drawnShow || drawnThick || drawnHeld) {
             corners.forEach { paint(it, false, false, false) }
             drawnShow = false
@@ -534,77 +550,58 @@ internal class PaneCornerResize : AutoCloseable {
                 corner.shown = false
             }
         }
-        live = false
+    }
+
+    private fun leave(corner: Corner) {
+        if (!corner.hovered) return
+        corner.hovered = false
+        aimedHandles.decrementAndGet()
     }
 
     private fun retire(corner: Corner, submitSurface: (NativeTag, String, () -> Unit) -> Boolean) {
-        if (corner.hovered) {
-            corner.hovered = false
-            aimedHandles.decrementAndGet()
-        }
+        leave(corner)
         if (!corner.surface.isDisposed)
-            submitSurface(tag(), "corner-retire:${corner.x},${corner.y}") {
-                NativeJournal.enabled(tag(), "corner:${corner.x},${corner.y}", false) {
-                    corner.surface.setEnabled(false)
-                }
-                NativeJournal.native(
-                    tag(),
-                    "collider-detach",
-                    "target=corner:${corner.x},${corner.y}",
-                ) {
-                    corner.surface.removeComponent(corner.input)
-                }
-                NativeJournal.native(
-                    tag(),
-                    "parent",
-                    "target=corner:${corner.x},${corner.y} attached=false",
-                ) {
-                    corner.surface.parent = null
-                }
-            }
+            submitSurface(tag(), "corner-retire:${corner.x},${corner.y}") { detach(corner) }
     }
 
+    /** Hide the handle before its collider goes, and unparent it last. */
+    private fun detach(corner: Corner) {
+        NativeJournal.enabled(tag(), "corner:${corner.x},${corner.y}", false) {
+            corner.surface.setEnabled(false)
+        }
+        NativeJournal.native(tag(), "collider-detach", corner.target) {
+            corner.surface.removeComponent(corner.input)
+        }
+        NativeJournal.native(tag(), "parent", "${corner.target} attached=false") {
+            corner.surface.parent = null
+        }
+    }
+
+    private fun detachPending(surface: SurfaceEntity) {
+        NativeJournal.enabled(tag(), "corner-pending", false) { surface.setEnabled(false) }
+        NativeJournal.native(tag(), "parent", "target=corner-pending attached=false") {
+            surface.parent = null
+        }
+    }
+
+    /** Detach everything at once, without the transaction gate, because the owner is going away. */
     override fun close() {
         closed = true
         active = null
         host = null
         corners.forEach { corner ->
-            if (corner.hovered) {
-                corner.hovered = false
-                aimedHandles.decrementAndGet()
-            }
-            if (!corner.surface.isDisposed) {
-                NativeJournal.enabled(tag(), "corner:${corner.x},${corner.y}", false) {
-                    corner.surface.setEnabled(false)
-                }
-                NativeJournal.native(
-                    tag(),
-                    "collider-detach",
-                    "target=corner:${corner.x},${corner.y}",
-                ) {
-                    corner.surface.removeComponent(corner.input)
-                }
-                NativeJournal.native(
-                    tag(),
-                    "parent",
-                    "target=corner:${corner.x},${corner.y} attached=false",
-                ) {
-                    corner.surface.parent = null
-                }
-            }
+            leave(corner)
+            if (!corner.surface.isDisposed) detach(corner)
         }
         corners.clear()
-        pendingCorner?.surface?.let { surface ->
-            if (!surface.isDisposed) {
-                NativeJournal.enabled(tag(), "corner-pending", false) { surface.setEnabled(false) }
-                NativeJournal.native(tag(), "parent", "target=corner-pending attached=false") {
-                    surface.parent = null
-                }
-            }
-        }
+        pendingCorner?.surface?.let { if (!it.isDisposed) detachPending(it) }
         pendingCorner = null
     }
 
+    /**
+     * Where the ray meets the [plane] through the grabbed handle, projected onto the diagonal to
+     * corner [x], [y]. Scaled to the size at the grab. Null if the ray runs along the plane.
+     */
     private fun cornerProjection(
         session: Session,
         video: SurfaceEntity,
@@ -625,7 +622,7 @@ internal class PaneCornerResize : AutoCloseable {
                 )
             )
         val dz = p.z - o.z
-        if (kotlin.math.abs(dz) <= .00001f) return null
+        if (abs(dz) <= .00001f) return null
         val t = (plane - o.z) / dz
         val px = o.x + (p.x - o.x) * t
         val py = o.y + (p.y - o.y) * t
@@ -636,72 +633,5 @@ internal class PaneCornerResize : AutoCloseable {
 
     companion object {
         private const val HandlePixels = 128
-
-        private fun drawRoundedCorner(
-            canvas: android.graphics.Canvas,
-            sx: Int,
-            sy: Int,
-            thick: Boolean,
-            glow: Boolean,
-        ) {
-            val n = canvas.width.toFloat()
-            val stroke = n * .05f
-            // The bitmap centre is the object corner. The mark occupies the outer quadrant only,
-            // out to its midpoint, so four marks on a point form a rounded square of side n/2.
-            val reach = n * .25f - stroke * .5f
-            val radius = reach * .5f
-            val ou = sx.toFloat()
-            val ov = -sy.toFloat()
-            val cx = n * .5f
-            val cy = n * .5f
-            fun at(pu: Float, pv: Float) = floatArrayOf(cx + ou * pu, cy + ov * pv)
-            val start = at(0f, reach)
-            val arcStart = at(reach - radius, reach)
-            val end = at(reach, 0f)
-            val centre = at(reach - radius, reach - radius)
-            val path = Path()
-            path.moveTo(start[0], start[1])
-            path.lineTo(arcStart[0], arcStart[1])
-            val startAngle = Math.toDegrees(kotlin.math.atan2(ov.toDouble(), 0.0)).toFloat()
-            val endAngle = Math.toDegrees(kotlin.math.atan2(0.0, ou.toDouble())).toFloat()
-            var sweep = endAngle - startAngle
-            if (sweep > 180f) sweep -= 360f
-            if (sweep <= -180f) sweep += 360f
-            path.arcTo(
-                RectF(
-                    centre[0] - radius,
-                    centre[1] - radius,
-                    centre[0] + radius,
-                    centre[1] + radius,
-                ),
-                startAngle,
-                sweep,
-                false,
-            )
-            path.lineTo(end[0], end[1])
-            fun ink(color: Int, width: Float) =
-                Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    this.color = color
-                    style = Paint.Style.STROKE
-                    strokeWidth = width
-                    strokeCap = Paint.Cap.BUTT
-                    strokeJoin = Paint.Join.ROUND
-                }
-            val weight = if (thick || glow) stroke * 1.85f else stroke
-            if (glow) {
-                // Wide faint rings. They stack to a soft white cloud beside the stroke, then the
-                // cyan covers the mark.
-                val steps = 18
-                val spread = n * .42f
-                for (i in steps downTo 1) {
-                    val halo =
-                        ink(Color.argb(22, 255, 255, 255), weight + spread * (i / steps.toFloat()))
-                    halo.strokeCap = Paint.Cap.ROUND
-                    halo.strokeJoin = Paint.Join.ROUND
-                    canvas.drawPath(path, halo)
-                }
-            }
-            canvas.drawPath(path, ink(Color.CYAN, weight))
-        }
     }
 }

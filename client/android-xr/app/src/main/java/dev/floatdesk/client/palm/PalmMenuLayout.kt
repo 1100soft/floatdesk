@@ -2,6 +2,10 @@ package dev.floatdesk.client.palm
 
 import dev.floatdesk.client.geometry.add
 
+/**
+ * The buttons of the palm menu. Saved layouts store the names, and load and save slots are read
+ * from the order, so neither may change.
+ */
 internal enum class PalmAction {
     FOLLOW,
     RESET,
@@ -38,6 +42,7 @@ internal enum class PalmAction {
     AIM_MAGNIFY,
 }
 
+/** The two pages of the palm menu. LAYOUT is shown in layout mode. */
 internal enum class PalmPage {
     MAIN,
     LAYOUT;
@@ -46,6 +51,7 @@ internal enum class PalmPage {
         get() = this == LAYOUT
 }
 
+/** A button rectangle from its top left, in fractions of the panel. */
 internal data class PalmButton(
     val action: PalmAction,
     val x: Float,
@@ -72,6 +78,7 @@ internal object PalmMenuLayout {
         val items: List<Item>,
     )
 
+    /** One step of the menu grid, half a cell, as a fraction of the circle. */
     private const val grid = cellM / (2 * circleM)
 
     private fun item(action: PalmAction, column: Int, row: Int) =
@@ -159,11 +166,13 @@ internal object PalmMenuLayout {
     fun clusters(page: PalmPage) = if (page.isLayout) layout else main
 
     val layoutActions = layout.flatMap { group -> group.items.map { it.action } }
+    /** Actions that are on both pages. */
     val sharedActions =
         main.flatMap { group -> group.items.map { it.action } }.filter { it in layoutActions }
 
     fun heightM(page: PalmPage) = circleM + (if (page.isLayout) 0f else modesHeight)
 
+    /** The part of the panel height above the row of mode buttons. */
     fun circleFraction(page: PalmPage) = circleM / heightM(page)
 
     fun buttons(page: PalmPage): List<PalmButton> = buildList {

@@ -70,6 +70,7 @@ internal fun magnifierSurfacesAllowed(
     workspaceOpen: Boolean,
 ) = enabled && sceneActive && !workspaceOpen
 
+/** Whether the current settings show the pane [key], for the cursor map and for pointer hits. */
 internal fun workspacePaneIncluded(
     key: String,
     workspace: WorkspaceFile,

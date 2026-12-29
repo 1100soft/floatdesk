@@ -106,8 +106,8 @@ All under `dev.floatdesk.client`.
 | `tracking` | Head, eye and hand handles, tracking quality, recovery | `WorkspaceTrackingPlacement.kt` |
 | `input` | Pinch recognition, gaze, Hand Mouse, window dragging, aiming beams | `WorkspaceGestureDispatch.kt` |
 | `manipulation` | Moving and resizing objects and the origin, guides | `GrabInteraction.kt` |
-| `layout` | Layout commands: align, snap, face, auto adjust, reset support, history | `WorkspaceLayoutCommands.kt` |
-| `cursor` | The 2D map the mouse moves in, and publishing it to the host | `CursorTopology.kt` |
+| `layout` | Layout commands: align, snap, face, auto adjust, reset support, history | `WorkspaceLayoutCommands.kt`, `LayoutAdjustment.kt`, `SupportSeats.kt` |
+| `cursor` | The 2D map the mouse moves in, and publishing it to the host | `CursorTopology.kt`, `WorkspaceCursorPublication.kt` |
 | `toolbar` | The menu above a window and the snap grid | `WorkspaceToolbarInteraction.kt` |
 | `palm` | The palm menu and its editor | `WorkspacePalmInteraction.kt` |
 | `settings` | Settings, screen arrangement and connection status panels | `WorkspaceSettingsPanel.kt` |

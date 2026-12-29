@@ -1,10 +1,13 @@
 package dev.floatdesk.client.palm
 
 import kotlin.math.abs
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
+/** Spacing of the grid that a custom palm menu snaps to, in metres. */
 internal const val PalmGridM = PalmMenuLayout.cellM / 2
 
+/** A place on that grid, counted from the top left. [x] and [y] are metres from the same corner. */
 internal data class PalmGridPoint(val column: Int, val row: Int) {
     val x
         get() = column * PalmGridM
@@ -13,8 +16,13 @@ internal data class PalmGridPoint(val column: Int, val row: Int) {
         get() = row * PalmGridM
 }
 
+/** A heading placed freely on the menu. */
 internal data class PalmMenuLabel(val point: PalmGridPoint, val text: String)
 
+/**
+ * The wearer's own arrangement of a palm page. Buttons without an entry in [positions] keep their
+ * default place. Positions are button centres.
+ */
 internal data class PalmCustomLayout(
     val positions: Map<PalmAction, PalmGridPoint>,
     val labels: List<PalmMenuLabel>,
@@ -30,6 +38,7 @@ internal data class PalmCustomLayout(
                 )
         }
 
+    /** Move a button. An occupied place leaves the layout unchanged. */
     fun move(page: PalmPage, action: PalmAction, point: PalmGridPoint): PalmCustomLayout {
         val occupied =
             buttons(page).any { other ->
@@ -42,6 +51,7 @@ internal data class PalmCustomLayout(
         return if (occupied) this else copy(positions = positions + (action to point))
     }
 
+    /** Set the label at [point], or remove it if [text] is blank. */
     fun label(point: PalmGridPoint, text: String): PalmCustomLayout {
         val remaining = labels.filterNot { it.point == point }
         return copy(
@@ -51,6 +61,7 @@ internal data class PalmCustomLayout(
         )
     }
 
+    /** What can be dragged at [u], [v], as fractions of the panel. Buttons win over labels. */
     fun itemAt(page: PalmPage, u: Float, v: Float): PalmDragItem? {
         buttons(page)
             .firstOrNull { u in it.x..it.x + it.w && v in it.y..it.y + it.h }
@@ -67,7 +78,66 @@ internal data class PalmCustomLayout(
             ?.let { PalmDragItem.Label(it.point) }
     }
 
+    /**
+     * This layout after [item] was dropped [dx], [dy] metres from its place. [button] is the button
+     * of a dragged [PalmDragItem.Button] as it was before the drag. Null if a label cannot go
+     * there.
+     */
+    fun dropped(
+        page: PalmPage,
+        item: PalmDragItem,
+        button: PalmButton?,
+        dx: Float,
+        dy: Float,
+    ): PalmCustomLayout? {
+        val heightM = PalmMenuLayout.heightM(page)
+        when (item) {
+            is PalmDragItem.Button -> {
+                button ?: return null
+                val x = (button.x + button.w / 2) * PalmMenuLayout.widthM + dx
+                val y = (button.y + button.h / 2) * heightM + dy
+                return move(page, item.action, nearestPoint(page, x, y, 1))
+            }
+            is PalmDragItem.Label -> {
+                val target = nearestPoint(page, item.point.x + dx, item.point.y + dy, 0)
+                val text = labels.firstOrNull { it.point == item.point }?.text ?: return null
+                if (labels.any { it.point == target }) return null
+                return label(item.point, "").label(target, text)
+            }
+        }
+    }
+
+    /** The first point, row by row, that no label or button covers. */
+    fun freePoint(page: PalmPage): PalmGridPoint? {
+        val heightM = PalmMenuLayout.heightM(page)
+        val buttons = buttons(page)
+        for (row in 1 until rows(page)) for (column in 1 until columns) {
+            val point = PalmGridPoint(column, row)
+            val u = point.x / PalmMenuLayout.widthM
+            val v = point.y / heightM
+            if (
+                labels.none { it.point == point } &&
+                    buttons.none { u in it.x..it.x + it.w && v in it.y..it.y + it.h }
+            )
+                return point
+        }
+        return null
+    }
+
     companion object {
+        /** Whole grid cells across a page. */
+        val columns = floor(PalmMenuLayout.widthM / PalmGridM).toInt()
+
+        /** Whole grid cells down a page. */
+        fun rows(page: PalmPage) = floor(PalmMenuLayout.heightM(page) / PalmGridM).toInt()
+
+        private fun nearestPoint(page: PalmPage, x: Float, y: Float, first: Int) =
+            PalmGridPoint(
+                (x / PalmGridM).roundToInt().coerceIn(first, columns - 1),
+                (y / PalmGridM).roundToInt().coerceIn(first, rows(page) - 1),
+            )
+
+        /** The built-in arrangement, with its headings as labels. */
         fun defaults(page: PalmPage) =
             PalmCustomLayout(
                 emptyMap(),
@@ -86,6 +156,7 @@ internal data class PalmCustomLayout(
     }
 }
 
+/** What the menu editor can drag. */
 internal sealed interface PalmDragItem {
     data class Button(val action: PalmAction) : PalmDragItem
 

@@ -62,13 +62,20 @@ code = (
         "MagnifierDrag.kt",
         "LayoutOrigin.kt",
         "LayoutAdjustment.kt",
+        "SupportSeats.kt",
+        "LayoutPacking.kt",
+        "LayoutProjection.kt",
         "LayoutGuideInk.kt",
         "WindowInteraction.kt",
         "WindowGrabController.kt",
         "WindowDragRay.kt",
         "WindowToolbarState.kt",
+        "SnapCell.kt",
+        "ToolbarStrip.kt",
         "WindowMenuLayout.kt",
         "CursorTopology.kt",
+        "CursorProjection.kt",
+        "CursorMarker.kt",
         "VideoGeometry.kt",
         "MagnifierContacts.kt",
         "BoundedHistory.kt",
@@ -105,6 +112,21 @@ code = (
         "WorkspacePointerRouting.kt",
     )
     + """
+/** The snap grid and tooltip open around the toolbar and scale with it. */
+internal fun checkToolbarPanels() {
+    val strip = toolbarStrip(Pose(floatArrayOf(0f, 0f, -1f)), .05f, true)
+    fun local(other: ToolbarStrip) = viewerInMonitor(other.pose.position, strip.pose.position, strip.pose.rotation)
+    val grid = strip.snapGrid(true, null, null, { null }, { emptyList() }, 1f)
+    check(abs(local(grid)[1] + (strip.height + grid.height) * .5f) < 1e-5f) { "grid leaves a gap below the toolbar" }
+    check(grid.cell == strip.cell && grid.width > 0f)
+    // In front of a near desktop the whole grid shrinks, so its buttons keep their share of it.
+    val near = strip.snapGrid(true, Pose(), .5f, { null }, { emptyList() }, 1f)
+    check(near.cell < grid.cell && abs(near.width / near.cell - grid.width / grid.cell) < 1e-3f)
+    val buttons = (0 until 7).map { local(strip.tooltip("Close window", it, true, 1f))[0] }
+    check(buttons == buttons.sorted() && abs(buttons.first() + buttons.last()) < 1e-5f)
+    check(local(strip.tooltip("Close window", 0, true, 1f))[2] > 0f) { "tooltip is behind the toolbar" }
+}
+
 /** Only panes that the wearer places keep their depth. Transient panes must clear other surfaces. */
 internal fun checkAuthoredPaneDepth() {
     val below = setOf("reference", "fixed-1", "shell:7")
@@ -531,6 +553,7 @@ fun main() {
  checkDragContinuity()
  checkPalmEditorTransitions()
  checkReferenceDragFeedback()
+ checkToolbarPanels()
  checkAuthoredPaneDepth()
  checkForegroundPaneScale()
  val spaced=ScreenPresentation(floatArrayOf(0f,0f,.5f,1f,.5f,0f,1f,1f),.1f,FocusRect(0f,0f,200f,100f))

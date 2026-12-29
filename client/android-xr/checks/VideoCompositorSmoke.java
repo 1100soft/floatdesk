@@ -9,6 +9,7 @@ import dev.floatdesk.client.net.WorkspaceInfo;
 import dev.floatdesk.client.net.WorkspaceInfoJsonKt;
 import dev.floatdesk.client.media.ScreenPresentation;
 import dev.floatdesk.client.media.VideoCompositor;
+import dev.floatdesk.client.media.VideoPass;
 import dev.floatdesk.client.geometry.ViewProjection;
 import java.nio.ByteBuffer;
 import dev.floatdesk.client.workspace.WorkspaceStore;
@@ -132,7 +133,8 @@ public final class VideoCompositorSmoke {
             System.out.println("PASS coalesced producers: "+rendered+" redraws across "+displayFrames+" display frames");
             float[] lookup=new float[18];
             for(int i=0;i<9;i++){lookup[i*2]=(i%3)/2f;lookup[i*2+1]=.75f;}
-            java.lang.reflect.Field lookupId=VideoCompositor.class.getDeclaredField("lookupTexture");lookupId.setAccessible(true);
+            var passField=VideoCompositor.class.getDeclaredField("videoPass");passField.setAccessible(true);Object videoPass=passField.get(compositor);
+            java.lang.reflect.Field lookupId=VideoPass.class.getDeclaredField("lookupTexture");lookupId.setAccessible(true);
             int firstLookup=0;
             for(int iteration=0;iteration<20;iteration++) {
                 compositor.projection(new ViewProjection(2,2,lookup.clone(),new float[]{0f,0f,1f,1f}));
@@ -140,7 +142,7 @@ public final class VideoCompositorSmoke {
                     require(pixel(image,32,23)[2]>200,"GPU projection lookup did not move source pixels");
                     require(pixel(image,1,8)[0]>220,"Projection moved a fixed screen boundary");
                 }
-                int id=lookupId.getInt(compositor);
+                int id=lookupId.getInt(videoPass);
                 if(iteration==0)firstLookup=id;else require(id==firstLookup,"Projection allocated another GPU lookup texture");
             }
             compositor.projection(null);

@@ -91,6 +91,14 @@ run_check(
         },
     )
     + production(
+        "VideoMirror.kt",
+        "EglSession.kt",
+        "GlProgram.kt",
+        "VideoPass.kt",
+        "WindowDetailLayer.kt",
+        "InkPass.kt",
+        "KeyLabelPass.kt",
+        "PresentationStats.kt",
         "CoalescedFrame.kt",
         "VideoAim.kt",
         "ScreenPresentation.kt",

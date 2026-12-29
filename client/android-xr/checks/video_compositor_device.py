@@ -113,6 +113,7 @@ REFLECTED = {
     r"DeskConnection\.class\.": "net.DeskConnection",
     r"(?<![\w.])": "net.DeskConnection",  # The `field("...")` helper of ControlRecoverySmoke.
     r"VideoCompositor\.class\.": "media.VideoCompositor",
+    r"VideoPass\.class\.": "media.VideoPass",
     r"decoderType\.": "media.MonitorDecoder",
     r"owner\.getClass\(\)\.": "net.ControlLoopOwnership",
     r"location\.getClass\(\)\.": "cursor.CursorLocation",

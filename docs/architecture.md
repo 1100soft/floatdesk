@@ -383,7 +383,7 @@ for a moment, a still cursor keeps its position.
 | Change pinch recognition | `input/MouseGestures.kt`; distances are in `input/PinchPolicy.kt` |
 | Change what a hand or gaze targets | `input/WorkspacePointerRouting.kt` |
 | Change the curve or its input | `geometry/MonitorMesh.kt`. Run the geometry, gesture and warp checks. |
-| Change what is drawn into the video | `desktop/WorkspaceVideoOverlays.kt` and `media/VideoCompositor.kt` |
+| Change what is drawn into the video | `desktop/WorkspaceVideoOverlays.kt` for the content, `media/VideoPass.kt`, `InkPass.kt` and `KeyLabelPass.kt` for the drawing |
 | Change the depth order or distances | `ViewLayers` in `workspace/ViewLayers.kt` |
 | Group another application's windows | A link function and a test in the host's `platform/x11/windows.rs` |
 | Add a control packet field | [Network protocol](#network-protocol) |

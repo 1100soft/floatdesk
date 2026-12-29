@@ -121,18 +121,22 @@ constructor(
         val width = info?.width ?: 1280
         val height = info?.height ?: 800
         val size = WindowCaptureFormat.size(width, height)
-        var w = size.first
-        var h = size.second
-        var video = VideoCompositor(w, h)
-        @Volatile private var encodedSize = w to h
+        /** Size of [video]. Written on main, compared on the stream's thread. */
+        @Volatile private var compositorSize = size
+        /** Used on main. While [replacing] this is the old compositor, which is being closed. */
+        var video = VideoCompositor(size.first, size.second)
+        @Volatile private var encodedSize = size
         var stream: WindowVideo? = null
         @Volatile
         var retired = false
             private set
 
+        /** Set from the first frame of a new size until the compositor has that size. */
         private val rebuilding = AtomicBoolean()
+        /** On main: a rebuild has taken over closing [video]. Stays set if there is no new one. */
+        private var replacing = false
 
-        fun tryShapeUpdate(update: () -> Unit) = video.tryShapeUpdate(update)
+        fun tryShapeUpdate(update: () -> Unit) = !replacing && video.tryShapeUpdate(update)
 
         fun retire() {
             if (retired) return
@@ -145,7 +149,7 @@ constructor(
             stream?.stop()
             video.mirrors(emptyList())
             video.flushOutputs()
-            BackgroundRelease.close(AutoCloseable { close() })
+            if (!replacing) BackgroundRelease.close(AutoCloseable { close() })
         }
 
         private fun fail(message: String) {
@@ -196,29 +200,20 @@ constructor(
                 encodedSize = next
                 members.values.forEach { it.output?.size?.invoke(next.first, next.second) }
             }
-            if (
-                WindowCaptureFormat.compositorNeedsRebuild(w, h, next.first, next.second) &&
-                    rebuilding.compareAndSet(false, true)
+            rebuildIfNeeded()
+        }
+
+        private fun needsRebuild() =
+            WindowCaptureFormat.compositorNeedsRebuild(
+                compositorSize.first,
+                compositorSize.second,
+                encodedSize.first,
+                encodedSize.second,
             )
-                main.post {
-                    try {
-                        var coded = next
-                        while (
-                            !retired &&
-                                WindowCaptureFormat.compositorNeedsRebuild(
-                                    w,
-                                    h,
-                                    coded.first,
-                                    coded.second,
-                                )
-                        ) {
-                            rebuild(coded)
-                            coded = encodedSize
-                        }
-                    } finally {
-                        rebuilding.set(false)
-                    }
-                }
+
+        /** Called for each frame, and again after a rebuild in case the size changed meanwhile. */
+        private fun rebuildIfNeeded() {
+            if (needsRebuild() && rebuilding.compareAndSet(false, true)) main.post { rebuild() }
         }
 
         private fun openStream() {
@@ -226,29 +221,69 @@ constructor(
             stream?.setActive(active)
         }
 
-        private fun rebuild(coded: Pair<Int, Int>) {
-            if (
-                retired ||
-                    !WindowCaptureFormat.compositorNeedsRebuild(w, h, coded.first, coded.second)
-            )
+        /**
+         * Replace the compositor by one of the encoded size. An output accepts one producer at a
+         * time, so the old stream and compositor must be gone before the new one attaches. That can
+         * take seconds and happens on a thread of its own. Main only starts it and installs the
+         * result. Until then panes keep their last picture and [update] does nothing.
+         */
+        private fun rebuild() {
+            if (retired) return
+            if (!needsRebuild()) {
+                rebuilding.set(false)
                 return
-            stream?.stop()
-            stream?.close()
+            }
+            replacing = true
+            val oldStream = stream
+            val oldVideo = video
             stream = null
-            video.mirrors(emptyList())
-            video.flushOutputs()
-            video.close()
-            w = coded.first
-            h = coded.second
-            video = VideoCompositor(w, h)
+            oldStream?.stop()
+            oldVideo.mirrors(emptyList())
+            Thread({ replaceCompositor(oldStream, oldVideo) }, "floatdesk-window-rebuild").start()
+        }
+
+        private fun replaceCompositor(oldStream: WindowVideo?, oldVideo: VideoCompositor) {
+            try {
+                oldStream?.close()
+                // Before closing, because a closed compositor no longer lets a lease wait for this.
+                oldVideo.flushOutputs()
+                oldVideo.close()
+                if (retired) return
+                val size = encodedSize
+                val replacement = VideoCompositor(size.first, size.second)
+                main.post { install(replacement, size) }
+            } catch (error: Exception) {
+                android.util.Log.w(
+                    "Floatdesk",
+                    "window compositor rebuild failed capture=$id",
+                    error,
+                )
+                fail(error.message ?: "Window magnification stopped")
+            }
+        }
+
+        private fun install(replacement: VideoCompositor, size: Pair<Int, Int>) {
+            if (retired) {
+                BackgroundRelease.close(replacement)
+                return
+            }
+            video = replacement
+            compositorSize = size
+            replacing = false
             frames.clear()
             openStream()
             update()
-            android.util.Log.i("Floatdesk", "window compositor rebuilt capture=$id size=${w}x$h")
+            android.util.Log.i(
+                "Floatdesk",
+                "window compositor rebuilt capture=$id size=${size.first}x${size.second}",
+            )
+            rebuilding.set(false)
+            rebuildIfNeeded()
         }
 
         init {
             if (id == 0L) {
+                val (w, h) = size
                 val c = video.input.lockCanvas(null)
                 c.drawColor(Color.rgb(30, 38, 48))
                 val paint =
@@ -265,8 +300,9 @@ constructor(
         fun outputSize() = encodedSize
 
         fun update() {
-            if (retired) return
-            video.mirrors(
+            if (retired || replacing) return
+            val compositor = video
+            compositor.mirrors(
                 members.values.map { member ->
                     member.mirror.copy(
                         before = { pts ->
@@ -342,7 +378,7 @@ constructor(
                                         } ?: EmptyWindowCrop)
                             }
                             if (meta != null)
-                                video.sourceAspect =
+                                compositor.sourceAspect =
                                     meta.optInt("sourceWidth", width).toFloat() /
                                         meta.optInt("sourceHeight", height).coerceAtLeast(1)
                             if (output != null && meta != null) {

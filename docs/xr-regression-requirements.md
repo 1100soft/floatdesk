@@ -105,10 +105,10 @@ The wearer may sit, recline, lie on their back or side, and may change position 
 - Corner handles of the desktop and of the panes sit in front of the submitted corners, keep a constant apparent size,
   and work in flat and curved mode. They are hidden while a two-hand grab holds the object. Resizing previews on the
   existing canvas and commits once on release.
-- **Align**, **Snap**, **Face** and **Auto adjust** use the origin's axes. They pack the projected bounds of the
-  presented images against the same reference as the 2D map. Snap works outward from the desktop with the smallest
-  movement and removes gaps and overlaps. Auto first returns an object that is behind the viewer, or more than about 80°
-  off the line of sight, to its default side, because the 2D map cannot represent it there.
+- **Align**, **Snap**, **Face** and **Auto adjust** use the origin's axes. Snap packs the
+  presented images in the same 2D map that the mouse uses, seen from the saved seat, wherever the wearer's head is now. It
+  works outward from the desktop with the smallest movement, removes gaps and overlaps, and keeps each object's distance. Auto first returns an object that is behind the viewer, or more than about 80°
+  off the line of sight from the saved seat, to its default side.
 - Undo, Redo and saved slots clear temporary focus first. A slot restores the arrangement around the current origin.
   Undoing an origin edit never displaces the layout.
 - Entering Layout clears temporary focus. Layout mode suspends focus, window dragging and their menus. The 2D map is
@@ -204,11 +204,14 @@ Distances are between tracked joints, not skin. Do not change these values as a 
 
 ## Mouse cursor
 
-- The cursor moves in an axis-aligned 2D map of the workspace that does not depend on the head or the curvature.
+- The cursor moves in a 2D map of upright rectangles that follows the origin's axes and does not depend on the head or the
+  gaze.
 - Where surfaces overlap, the front one owns the cursor. Crossing an aligned gap moves only along the crossing axis, never
   diagonally. The cursor stops at an edge with nothing beyond it.
-- Map bounds come from what is visibly presented, seen from a fixed workspace reference. A pane that lies entirely inside
-  the curved desktop is mapped through one projection of its whole aperture, and the seams between screens stay exact.
+- Map bounds come from what is visibly presented, seen from the saved seat. On the desktop a point of the map is the pixel
+  seen there, in flat and curved mode. Beside it, equal angles are equal distances. The seams between screens stay exact,
+  and an object that touches the visible edge of a screen touches it in the map.
+- Overlap marks appear only where the shapes that are seen cover each other.
 - The cursor keeps its position on a pane when that pane's content changes. While its pane is missing, a still cursor
   keeps its position. Moving then continues from the nearest remaining surface. When the pane returns with other bounds,
   the cursor is clamped to its nearest point.

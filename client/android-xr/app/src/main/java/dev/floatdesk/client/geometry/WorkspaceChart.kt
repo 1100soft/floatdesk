@@ -4,6 +4,8 @@ import dev.floatdesk.client.workspace.Pose
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
@@ -43,6 +45,33 @@ internal class WorkspaceChart(
         determinant.isFinite() &&
             abs(determinant) > 1e-3f * wideLength(right) * wideLength(up) &&
             abs(middle[1]) < MaxElevation
+
+    /** The seat in desk space. */
+    val seat
+        get() = frame.position
+
+    /** The desk-space unit direction from the seat to the image coordinates ([u], [v]). */
+    fun direction(u: Float, v: Float): FloatArray {
+        val flatX = (u - .5f) * width
+        val flatY = (.5f - v) * height
+        val x = flatX.coerceIn(-width * .5f, width * .5f)
+        val y = flatY.coerceIn(-height * .5f, height * .5f)
+        val edge = onDesktop(x, y)
+        if (flatX == x && flatY == y) return normalize3(subtract(edge, frame.position))
+        val angles = requireNotNull(anglesNear(edge))
+        val azimuth = angles[0] + right[0] * (flatX - x) + up[0] * (flatY - y)
+        val elevation =
+            (angles[1] + right[1] * (flatX - x) + up[1] * (flatY - y)).coerceIn(
+                -MaxElevation,
+                MaxElevation,
+            )
+        return rotateVector(
+            frame.rotation,
+            sin(azimuth) * cos(elevation),
+            sin(elevation),
+            -cos(azimuth) * cos(elevation),
+        )
+    }
 
     /**
      * The image coordinates of the desk-space points [boundary] of one surface around [center], or
@@ -144,7 +173,7 @@ internal class WorkspaceChart(
          * The slope of a huge desktop is measured near its center, before its edges pass a pole.
          */
         const val SlopeAngle = 1f
-        const val Tolerance = .00002f
+        const val Tolerance = .000003f
         const val MaxSteps = 60
     }
 }

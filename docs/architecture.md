@@ -121,7 +121,7 @@ All under `dev.floatdesk.client`.
 | `input` | Pinch recognition, gaze, Hand Mouse, window dragging, aiming beams | `WorkspaceGestureDispatch.kt` |
 | `manipulation` | Moving and resizing objects and the origin, guides | `TwoHandState.kt` |
 | `layout` | Layout commands: align, snap, face, auto adjust, reset support, history | `WorkspaceLayoutCommands.kt`, `LayoutAdjustment.kt`, `SupportSeats.kt` |
-| `cursor` | The 2D map the mouse moves in, and publishing it to the host | `CursorTopology.kt`, `CursorProjection.kt`, `WorkspaceCursorPublication.kt` |
+| `cursor` | The 2D map the mouse moves in, and publishing it to the host | `WorkspaceCursorMap.kt`, `CursorProjection.kt`, `WorkspaceCursorPublication.kt` |
 | `toolbar` | The menu above a window and the snap grid | `WorkspaceToolbarInteraction.kt` |
 | `palm` | The palm menu and its editor | `WorkspacePalmInteraction.kt` |
 | `settings` | Settings, screen arrangement and connection status panels | `WorkspaceSettingsPanel.kt` |
@@ -300,7 +300,7 @@ Most placement bugs come from mixing these up.
 | Surface-local | scene units | Contacts on a panel or mesh |
 | Desk space | scene units | Everything in the scene, relative to the attached root. `unitsPerMeter` converts. |
 | Origin frame | m, relative | What is saved. The layout's own axes and seat. |
-| Cursor map | px | Axis-aligned 2D map of all surfaces, independent of the head |
+| Cursor map | px | Upright rectangles of all surfaces around the desktop's pixels, seen from the saved seat, independent of head and gaze |
 
 Conversions between SceneCore and the app's own types are in `surface/SceneConversions.kt`. A native hit is converted with
 `hitInfo.transform * (rawHit / activityRootScale)`.
@@ -387,12 +387,26 @@ The X11 transient property decides. Each exception is one pure function in the h
 distance at which a child counts as detached is defined on both sides, as `FAR_CHILD_GAP` in the host and `FarChildGap` in
 the client, and must be changed together.
 
-### The host owns the cursor
+### One map for the mouse and the layout commands
 
-`WorkspaceChart.kt` in `geometry` flattens directions around the saved seat in the origin's axes: exact desktop pixels on
-the desktop, equal angular steps beside it. It is meant to replace the forward-depth projection in `CursorProjection.kt`
-for the map and for layout packing. Until the wearer has compared both, Layout only draws its outlines in amber over the
-current map, and neither the mouse nor the layout commands use it.
+`WorkspaceChart.kt` in `geometry` flattens the directions around the saved seat into the desktop's image. A direction on
+the desktop gets exactly the pixel seen there. Beside it, equal steps of azimuth and elevation in the origin's axes are
+equal steps in the map. A division by forward depth was used before. It stretched everything away from the center, and
+its axes were those of the head at the last layout edit.
+
+`surfaceFootprint` in `CursorProjection.kt` turns a surface into its rectangle on the chart. The cursor map, Snap, Auto
+adjust and Reset support all use it, so what a command puts side by side is side by side for the mouse. Two choices in it
+matter:
+
+- Surfaces are taken as they curve for a wearer in the seat who looks at their center. The presented curve follows the
+  gaze, and a map made from it would move with the eyes. It can therefore differ from the picture by a few degrees at the
+  far edges of a wide desktop.
+- A rectangle lies at the mean position of each edge. Edges bow in the map, and the outermost points made thin panels
+  several times too wide.
+
+The rectangles stay upright. The outline as it is seen only decides whether overlap marks are drawn.
+
+### The host owns the cursor
 
 The headset publishes a 2D map of its surfaces, and the host decides where the cursor is in it. When a surface disappears
 for a moment, a still cursor keeps its position.

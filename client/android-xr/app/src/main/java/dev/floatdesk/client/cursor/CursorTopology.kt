@@ -5,12 +5,13 @@ import dev.floatdesk.client.geometry.add
 import kotlin.math.abs
 
 /**
- * One surface in the 2D map that the mouse moves in. The map is what the viewer sees, flattened
- * onto a view plane with y pointing down.
+ * One surface in the 2D map that the mouse moves in. The map is what the wearer sees from the saved
+ * seat, flattened into the pixels of the desktop and continued around it, with y pointing down.
  *
- * [points] are the corners on that plane, clockwise from the top left. [source] is the shown part
- * of the host desktop in pixels. [depth] is the viewing distance, and the pane with the smallest
- * one gets the cursor. [front] marks panes in front of the desktop.
+ * [points] are the corners of its upright rectangle, clockwise from the top left. [outline] is the
+ * seen shape, which decides only whether overlap marks are drawn. [source] is the shown part of the
+ * host desktop in pixels. [depth] is the viewing distance, and the pane with the smallest one gets
+ * the cursor. [front] marks panes in front of the desktop.
  */
 internal data class CursorPatch(
     val key: String,
@@ -18,6 +19,7 @@ internal data class CursorPatch(
     val source: FocusRect,
     val depth: Float,
     val front: Boolean,
+    val outline: List<Pair<Float, Float>> = points,
 ) {
     val viewBounds =
         FocusRect(
@@ -99,7 +101,50 @@ internal fun CursorPatch.sourceAt(point: Pair<Float, Float>): Pair<Float, Float>
     return patchTriangle(this, point, 0, 1, 2) ?: patchTriangle(this, point, 0, 2, 3)
 }
 
-/** The same logical shadow is visible on every intersected layer behind its owner. */
+/** Surfaces placed side by side share an edge only up to rounding. In desktop pixels. */
+private const val MinOverlap = 1f
+
+/**
+ * Whether two seen shapes cover each other. Each is shrunk by a hundredth towards its middle first,
+ * so that shapes which only touch do not count.
+ */
+private fun outlinesOverlap(
+    a: List<Pair<Float, Float>>,
+    b: List<Pair<Float, Float>>,
+): Boolean {
+    fun shrunk(shape: List<Pair<Float, Float>>): List<Pair<Float, Float>> {
+        val x = shape.map { it.first }.average().toFloat()
+        val y = shape.map { it.second }.average().toFloat()
+        return shape.map { x + (it.first - x) * .99f to y + (it.second - y) * .99f }
+    }
+    fun side(p: Pair<Float, Float>, q: Pair<Float, Float>, r: Pair<Float, Float>) =
+        (q.first - p.first) * (r.second - p.second) - (q.second - p.second) * (r.first - p.first)
+    fun inside(p: Pair<Float, Float>, shape: List<Pair<Float, Float>>) =
+        shape.indices.count { i ->
+            val q = shape[i]
+            val r = shape[(i + 1) % shape.size]
+            (q.second > p.second) != (r.second > p.second) &&
+                p.first <
+                    q.first + (p.second - q.second) * (r.first - q.first) / (r.second - q.second)
+        } % 2 == 1
+    val s = shrunk(a)
+    val t = shrunk(b)
+    if (inside(s[0], t) || inside(t[0], s)) return true
+    return s.indices.any { i ->
+        val p = s[i]
+        val q = s[(i + 1) % s.size]
+        t.indices.any { j ->
+            val r = t[j]
+            val u = t[(j + 1) % t.size]
+            side(p, q, r) * side(p, q, u) < 0f && side(r, u, p) * side(r, u, q) < 0f
+        }
+    }
+}
+
+/**
+ * The same logical shadow is visible on every layer behind its owner that the owner is seen to
+ * cover.
+ */
 internal fun CursorTopology.wires(): List<CursorWire> = buildList {
     for (front in patches.filter { it.front }) for (back in
         patches.filter { it.key != front.key && it.depth > front.depth }) {
@@ -114,44 +159,14 @@ internal fun CursorTopology.wires(): List<CursorWire> = buildList {
         val right = minOf(f.right, b.right)
         val top = maxOf(f.top, b.top)
         val bottom = minOf(f.bottom, b.bottom)
-        if (left < right && top < bottom) {
+        val overlap = right - left > MinOverlap && bottom - top > MinOverlap
+        if (overlap && outlinesOverlap(front.outline, back.outline)) {
             edge(left, top, right, top)
             edge(right, top, right, bottom)
             edge(right, bottom, left, bottom)
             edge(left, bottom, left, top)
         }
     }
-}
-
-/** Express the whole virtual workspace in desktop pixels, including extra-desktop space. */
-internal fun CursorTopology.logicalPixels(): CursorTopology {
-    val valid = patches.filter { it.valid() }
-    val base = valid.firstOrNull { !it.front } ?: return CursorTopology()
-    val b = base.viewBounds
-    val sx = (base.source.right - base.source.left) / (b.right - b.left)
-    val sy = (base.source.bottom - base.source.top) / (b.bottom - b.top)
-    if (!sx.isFinite() || !sy.isFinite() || sx <= 0f || sy <= 0f) return CursorTopology()
-    return CursorTopology(
-        valid
-            .map { p ->
-                val mapped =
-                    if (p.key == "desktop")
-                        listOf(
-                            p.source.left to p.source.top,
-                            p.source.right to p.source.top,
-                            p.source.right to p.source.bottom,
-                            p.source.left to p.source.bottom,
-                        )
-                    else
-                        p.points.map { (x, y) ->
-                            base.source.left + (x - b.left) * sx to
-                                base.source.top + (y - b.top) * sy
-                        }
-                p.copy(points = mapped)
-            }
-            .filter { it.valid() },
-        1f to 1f,
-    )
 }
 
 /**
@@ -167,20 +182,6 @@ internal fun CursorTopology.debugSegments(): FloatArray =
                 listOf(a.first, a.second, b.first, b.second, if (p.front) 1f else 0f)
             }
         }
-        .toFloatArray()
-
-/** [bounds] as lines for the layout preview, marked 2: the outline proposed by the new map. */
-internal fun proposedSegments(bounds: List<FocusRect>): FloatArray =
-    bounds
-        .flatMap { b ->
-            listOf(
-                listOf(b.left, b.top, b.right, b.top, 2f),
-                listOf(b.right, b.top, b.right, b.bottom, 2f),
-                listOf(b.right, b.bottom, b.left, b.bottom, 2f),
-                listOf(b.left, b.bottom, b.left, b.top, 2f),
-            )
-        }
-        .flatten()
         .toFloatArray()
 
 /** Reduce tessellation, rather than silently disabling routing when a map exceeds one datagram. */

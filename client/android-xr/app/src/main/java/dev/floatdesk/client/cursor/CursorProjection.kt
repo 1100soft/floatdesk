@@ -1,180 +1,126 @@
 package dev.floatdesk.client.cursor
 
 import dev.floatdesk.client.geometry.FocusRect
-import dev.floatdesk.client.geometry.MonitorMesh
 import dev.floatdesk.client.geometry.WorkspaceChart
-import dev.floatdesk.client.geometry.add
-import dev.floatdesk.client.geometry.meshRayHit
+import dev.floatdesk.client.geometry.desktopSphericalMesh
+import dev.floatdesk.client.geometry.distance
 import dev.floatdesk.client.geometry.transformPoint
 import dev.floatdesk.client.geometry.viewerInMonitor
+import dev.floatdesk.client.geometry.workspaceChart
 import dev.floatdesk.client.workspace.Pose
 
 /**
- * The rectangle that a surface takes in the cursor map, as a list with at most one patch. It is
- * empty if the surface is behind the viewer. Orientation and curvature never skew a cursor space.
- *
- * [width] and [height] are in scene units, and [region] is the part of the surface with content.
- * With [projectBounds] the rectangle encloses the real outline, sampled along its edges. Otherwise
- * the surface is taken as facing the viewer. [containedProjection] is used if it can map the whole
- * outline.
+ * Where a surface lies in the cursor map: the rectangle that takes the mouse, and the outline as it
+ * is seen, clockwise from the top left.
  */
-internal fun cursorPatches(
-    key: String,
-    pose: Pose,
-    width: Float,
-    height: Float,
-    mesh: MonitorMesh?,
-    source: FocusRect,
-    viewer: Pose,
-    region: FocusRect = FocusRect(0f, 0f, 1f, 1f),
-    front: Boolean = false,
-    projectBounds: Boolean = false,
-    containedProjection: ((FloatArray) -> Pair<Float, Float>?)? = null,
-): List<CursorPatch> {
-    val center = viewerInMonitor(pose.position, viewer.position, viewer.rotation)
-    val depth = -center[2]
-    if (depth <= .001f || center.any { !it.isFinite() } || width <= 0 || height <= 0)
-        return emptyList()
-    if (projectBounds) {
-        val aperture = surfaceBoundary(pose, width, height, mesh, region)
-        val contained = containedProjection?.let { project -> aperture.map(project) }
-        val points =
-            if (contained != null && contained.all { it != null }) contained.filterNotNull()
-            else
-                aperture.mapNotNull { world ->
-                    val local = viewerInMonitor(world, viewer.position, viewer.rotation)
-                    if (local[2] < -.001f) local[0] / -local[2] to local[1] / local[2] else null
-                }
-        if (points.isEmpty()) return emptyList()
-        val left = points.minOf { it.first }
-        val right = points.maxOf { it.first }
-        val top = points.minOf { it.second }
-        val bottom = points.maxOf { it.second }
-        return listOf(
-            CursorPatch(
-                key,
-                listOf(left to top, right to top, right to bottom, left to bottom),
-                source,
-                depth,
-                front,
-            )
-        )
-    }
-    val left = (center[0] + (region.left - .5f) * width) / depth
-    val right = (center[0] + (region.right - .5f) * width) / depth
-    val top = (-center[1] + (region.top - .5f) * height) / depth
-    val bottom = (-center[1] + (region.bottom - .5f) * height) / depth
-    return listOf(
-        CursorPatch(
-            key,
-            listOf(left to top, right to top, right to bottom, left to bottom),
-            source,
-            depth,
-            front,
-        )
-    )
-}
-
-/** Points along the four edges of the visible [region] of a surface, in desk space. */
-private fun surfaceBoundary(
-    pose: Pose,
-    width: Float,
-    height: Float,
-    mesh: MonitorMesh?,
-    region: FocusRect,
-): List<FloatArray> = buildList {
-    for (edge in 0..3) for (step in 0..8) {
-        val t = step / 8f
-        val u =
-            if (edge < 2) region.left + t * (region.right - region.left)
-            else if (edge == 2) region.left else region.right
-        val v =
-            if (edge >= 2) region.top + t * (region.bottom - region.top)
-            else if (edge == 0) region.top else region.bottom
-        add(surfacePoint(pose, width, height, mesh, u, v))
-    }
-}
-
-/** The desk-space place where a surface shows the image coordinates ([u], [v]). */
-private fun surfacePoint(
-    pose: Pose,
-    width: Float,
-    height: Float,
-    mesh: MonitorMesh?,
-    u: Float,
-    v: Float,
-): FloatArray {
-    val flat = floatArrayOf((u - .5f) * width, (.5f - v) * height, 0f)
-    return transformPoint(pose, mesh?.project(flat, onTriangles = true) ?: flat)
-}
+internal class SurfaceFootprint(val bounds: FocusRect, val outline: List<Pair<Float, Float>>)
 
 /**
- * The rectangle around the visible [region] of a surface on the [chart], in desktop pixels. Null if
- * the chart cannot place it. [toDesktop] removes the visual spacing between screens, and [desktop]
- * is the pixel rectangle of the whole desktop.
+ * The chart for a [desktop] seen from [seat], in the axes of [origin]. Close to a pole of those
+ * axes the desktop's own are used. See [workspaceChart] for the other arguments.
  */
-internal fun chartBounds(
+internal fun desktopChart(
+    seat: FloatArray,
+    origin: Pose?,
+    desktop: Pose,
+    width: Float,
+    height: Float,
+    curveCenter: FloatArray?,
+): WorkspaceChart? =
+    origin?.let { workspaceChart(seat, it.rotation, desktop, width, height, curveCenter) }
+        ?: workspaceChart(seat, desktop.rotation, desktop, width, height, curveCenter)
+
+/**
+ * The place of the visible [region] of a surface on the [chart], or null if the chart has none.
+ *
+ * The cursor map and the layout commands both use this, so what a command puts side by side is side
+ * by side for the mouse. The surface is taken as it curves for a wearer in the seat who looks at
+ * its [curveCenter], which is null for a flat one. Like that of the desktop, its presented curve
+ * follows the gaze.
+ *
+ * [desktop] is the rectangle that the desktop image takes in the result, and [toDesktop] is applied
+ * to the image coordinates before.
+ */
+internal fun surfaceFootprint(
     chart: WorkspaceChart,
     pose: Pose,
     width: Float,
     height: Float,
-    mesh: MonitorMesh?,
+    curveCenter: FloatArray?,
     region: FocusRect,
     desktop: FocusRect,
-    toDesktop: (Float, Float) -> Pair<Float, Float>?,
-): FocusRect? {
-    val center = surfacePoint(pose, width, height, mesh, region.centerU, region.centerV)
+    toDesktop: (Float, Float) -> Pair<Float, Float>? = { u, v -> u to v },
+): SurfaceFootprint? {
+    if (!(width > 0f && height > 0f) || !width.isFinite() || !height.isFinite()) return null
+    val eye = viewerInMonitor(chart.seat, pose.position, pose.rotation)
+    if (!eye.all { it.isFinite() }) return null
+    val mesh = curveCenter?.let {
+        if (distance(eye, it) <= .0001f) return null
+        desktopSphericalMesh(width, height, eye, it, 0f)
+    }
+    fun world(u: Float, v: Float): FloatArray {
+        val flat = floatArrayOf((u - .5f) * width, (.5f - v) * height, 0f)
+        return transformPoint(pose, mesh?.project(flat) ?: flat)
+    }
+    // Top, right, bottom and left, each with both of its corners.
+    val boundary =
+        (0..3).flatMap { edge ->
+            (0..EdgeSteps).map { step ->
+                val t = step.toFloat() / EdgeSteps
+                val u =
+                    region.left +
+                        (region.right - region.left) * floatArrayOf(t, 1f, 1 - t, 0f)[edge]
+                val v =
+                    region.top + (region.bottom - region.top) * floatArrayOf(0f, t, 1f, 1 - t)[edge]
+                world(u, v)
+            }
+        }
     val points =
-        chart.footprint(center, surfaceBoundary(pose, width, height, mesh, region))?.map { (u, v) ->
-            toDesktop(u, v) ?: return null
+        chart.footprint(world(region.centerU, region.centerV), boundary)?.map { (u, v) ->
+            val (x, y) = toDesktop(u, v) ?: return null
+            desktop.left + x * (desktop.right - desktop.left) to
+                desktop.top + y * (desktop.bottom - desktop.top)
         } ?: return null
-    fun x(u: Float) = desktop.left + u * (desktop.right - desktop.left)
-    fun y(v: Float) = desktop.top + v * (desktop.bottom - desktop.top)
-    return FocusRect(
-        x(points.minOf { it.first }),
-        y(points.minOf { it.second }),
-        x(points.maxOf { it.first }),
-        y(points.maxOf { it.second }),
+    val edges = points.chunked(EdgeSteps + 1).map(::meanPoint)
+    return SurfaceFootprint(
+        // An edge bows in the map. Its mean keeps the apparent size, and its outermost point would
+        // make a thin panel several times too wide.
+        FocusRect(
+            edges.minOf { it.first },
+            edges.minOf { it.second },
+            edges.maxOf { it.first },
+            edges.maxOf { it.second },
+        ),
+        points,
     )
 }
 
-/** Use one desktop image projection when the entire foreground aperture meets the desktop. */
-internal fun containedCursorProjection(
-    pose: Pose,
-    mesh: MonitorMesh,
-    viewer: Pose,
-    bounds: FocusRect,
-    sourceUv: (Float, Float) -> Pair<Float, Float>?,
-): (FloatArray) -> Pair<Float, Float>? {
-    val eye = viewerInMonitor(viewer.position, pose.position, pose.rotation)
-    return project@{ world ->
-        val local = viewerInMonitor(world, pose.position, pose.rotation)
-        val ray = FloatArray(3) { local[it] - eye[it] }
-        val hit = meshRayHit(mesh, eye, ray) ?: return@project null
-        val flat = mesh.unproject(hit) ?: return@project null
-        val (u, v) =
-            sourceUv(flat[0] / mesh.width + .5f, .5f - flat[1] / mesh.height) ?: return@project null
-        (bounds.left + u * (bounds.right - bounds.left)) to
-            (bounds.top + v * (bounds.bottom - bounds.top))
-    }
+private const val EdgeSteps = 8
+
+/** Mean position along evenly sampled [points] of a line. */
+private fun meanPoint(points: List<Pair<Float, Float>>): Pair<Float, Float> {
+    fun mean(value: (Pair<Float, Float>) -> Float) =
+        (points.sumOf { value(it).toDouble() } -
+                (value(points.first()) + value(points.last())).toDouble() * .5)
+            .toFloat() / (points.size - 1)
+    return mean { it.first } to mean { it.second }
 }
 
-/** Screen seams share one affine desktop projection. Spacing affects video only. */
-internal fun CursorPatch.desktopScreens(sources: List<FocusRect>): List<CursorPatch> {
-    val width = source.right - source.left
-    val height = source.bottom - source.top
-    fun x(value: Float) =
-        viewBounds.left + (value - source.left) / width * (viewBounds.right - viewBounds.left)
-    fun y(value: Float) =
-        viewBounds.top + (value - source.top) / height * (viewBounds.bottom - viewBounds.top)
-    return sources.map { screen ->
-        val left = x(screen.left)
-        val right = x(screen.right)
-        val top = y(screen.top)
-        val bottom = y(screen.bottom)
-        copy(
-            points = listOf(left to top, right to top, right to bottom, left to bottom),
-            source = screen,
+/** The patch of a rectangle [bounds] in the map that shows [source]. */
+internal fun cursorPatch(
+    key: String,
+    bounds: FocusRect,
+    source: FocusRect,
+    depth: Float,
+    front: Boolean,
+    outline: List<Pair<Float, Float>>? = null,
+): CursorPatch {
+    val corners =
+        listOf(
+            bounds.left to bounds.top,
+            bounds.right to bounds.top,
+            bounds.right to bounds.bottom,
+            bounds.left to bounds.bottom,
         )
-    }
+    return CursorPatch(key, corners, source, depth, front, outline ?: corners)
 }

@@ -66,11 +66,7 @@ internal class HudGlyphTexture : AutoCloseable {
         paint.strokeWidth = 2f
         for (i in lines.indices step 5) {
             paint.color =
-                when {
-                    lines[i + 4] > 1f -> Color.rgb(255, 190, 70)
-                    lines[i + 4] > 0f -> Color.rgb(190, 135, 255)
-                    else -> Color.rgb(100, 220, 240)
-                }
+                if (lines[i + 4] > 0f) Color.rgb(190, 135, 255) else Color.rgb(100, 220, 240)
             fun x(v: Float) = 400f + (v - (l + r) * .5f) * scale
             fun y(v: Float) = 290f + (v - (t + b) * .5f) * scale
             canvas.drawLine(x(lines[i]), y(lines[i + 1]), x(lines[i + 2]), y(lines[i + 3]), paint)

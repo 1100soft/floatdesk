@@ -79,6 +79,7 @@ code = (
         "WindowMenuLayout.kt",
         "CursorTopology.kt",
         "CursorProjection.kt",
+        "WorkspaceCursorMap.kt",
         "WorkspaceChart.kt",
         "CursorMarker.kt",
         "VideoGeometry.kt",
@@ -131,6 +132,67 @@ internal fun checkToolbarPanels() {
     val buttons = (0 until 7).map { local(strip.tooltip("Close window", it, true, 1f))[0] }
     check(buttons == buttons.sorted() && abs(buttons.first() + buttons.last()) < 1e-5f)
     check(local(strip.tooltip("Close window", 0, true, 1f))[2] > 0f) { "tooltip is behind the toolbar" }
+}
+
+/** The rectangle of a surface in the map that the layout commands and the mouse share. */
+internal fun mapped(desk:MonitorPlacement,curved:Boolean,pose:Pose,width:Float,height:Float,screen:MonitorPlacement?=null,seat:FloatArray=FloatArray(3)):FocusRect=
+    layoutMap(seat,Pose(),desk,curved)!!.bounds(pose,width,height,screen)!!
+
+/** The published map: exact screens, panes where they are seen, and nothing that follows the eyes. */
+internal fun checkCursorMap() {
+    val desk=Pose(floatArrayOf(0f,0f,-1.2f))
+    val presentation=ScreenPresentation(floatArrayOf(0f,0f,.5f,1f,.5f,.25f,1f,1f),.04f,FocusRect(-1000f,0f,1000f,800f))
+    val file=WorkspaceFile(layoutOrigin=desk,cursorRemap=true)
+    val seat=file.workspaceSeat(1f)!!
+    check(distance(seat.position,FloatArray(3))<.0001f)
+    for(curved in listOf(false,true)){
+        fun desktop(focus:FloatArray)=SubmittedDesktop(desk,1.6f,.9f,
+            if(curved)MonitorMesh(1.6f,.9f,floatArrayOf(0f,0f,1.2f),columns=32,rows=20,focus=focus)else null,presentation)
+        val surfaces=SubmittedSurfaces()
+        val source=FocusRect(10f,20f,210f,170f)
+        fun pane(key:String,x:Float,y:Float){
+            val shown=MagnifiedWindow(7,Pose(floatArrayOf(x,y,-.8f)),.3f,.225f,200,150,spherical=curved,
+                mesh=if(curved)MonitorMesh(.3f,.225f,floatArrayOf(-x,-y,.8f),columns=32,rows=20,focus=FloatArray(2))else null)
+            surfaces.update(key,SubmittedPane(key,7L,null,1,shown,source),true)
+        }
+        pane("shell:7",.2f,.05f);pane("menu:8:mag",.2f,.05f);pane("reference",.2f,.05f);pane("far",1.5f,0f)
+        fun map(focus:FloatArray=FloatArray(2),workspace:WorkspaceFile=file)=
+            workspaceCursorMap(workspace,desktop(focus),1f,surfaces){key,_->key!="hidden"}
+        val map=map()
+        val screens=map.patches.filter{!it.front}
+        check(screens.map{it.viewBounds}==screens.map{it.source} && screens.size==2)
+        check(screens[0].viewBounds.right==screens[1].viewBounds.left)
+        val inside=map.patches.filter{it.front && it.key!="far"}
+        check(inside.size==3 && inside.all{it.points==inside[0].points})
+        check(inside.single{it.key=="reference"}.source==presentation.sourceBounds)
+        check(inside.filter{it.key!="reference"}.all{it.source==source})
+        // The middle of a pane lies on the pixel that is seen behind it.
+        val patch=inside[0].viewBounds
+        val angleX=.2f/.8f;val angleY=.05f/.8f
+        val flat=if(!curved)floatArrayOf(angleX*1.2f,angleY*1.2f) else sphericalFlatPoint(
+            desktopSphericalMesh(1.6f,.9f,floatArrayOf(0f,0f,1.2f),FloatArray(3),0f),floatArrayOf(.2f,.05f,-.8f))!!
+        val behind=presentation.desktopPoint(flat[0]/1.6f+.5f,.5f-flat[1]/.9f)!!
+        check(abs(patch.centerU-(-1000f+behind.first*2000f))<12f && abs(patch.centerV-behind.second*800f)<8f){"$patch $behind"}
+        check(map.patches.single{it.key=="far"}.viewBounds.left>1000f)
+        check(map.patches.all{it.points[0].second==it.points[1].second && it.points[0].first==it.points[3].first})
+        check(map(floatArrayOf(.7f,.3f))==map){"the map follows the gaze"}
+        check(map(workspace=file.copy(cursorMapReference=Pose(floatArrayOf(.4f,0f,0f),floatArrayOf(0f,0f,.70710677f,.70710677f))))==map)
+        check(map(workspace=file.copy(unfocusedDesktop=MonitorPlacement("m","d",desk,.8f,.45f,0f,2000,800,60))).scale==(.5f to .5f))
+        check(map.wires().any{it.back=="desktop"} && map.debugSegments().size==map.patches.size*20)
+    }
+    check(workspaceCursorMap(file,SubmittedDesktop(desk,1.6f,.9f,null,null),1f,SubmittedSurfaces()){_,_->true}.patches.isEmpty())
+}
+
+/** Overlap marks follow the shapes that are seen, not the rectangles around them. */
+internal fun checkOverlapMarks() {
+    val low=cursorPatch("low",FocusRect(0f,0f,100f,100f),FocusRect(0f,0f,100f,100f),1f,true)
+    fun front(bounds:FocusRect,outline:List<Pair<Float,Float>>?=null)=
+        CursorTopology(listOf(low,cursorPatch("top",bounds,FocusRect(0f,0f,10f,10f),.5f,true,outline))).wires()
+    check(front(FocusRect(50f,50f,150f,150f)).size==4)
+    check(front(FocusRect(40f,40f,60f,60f)).size==4 && front(FocusRect(-10f,40f,110f,60f)).size==4)
+    check(front(FocusRect(100f,0f,200f,100f)).isEmpty() && front(FocusRect(99.5f,0f,200f,100f)).isEmpty())
+    // A tilted pane whose rectangle reaches over the corner that it does not touch.
+    check(front(FocusRect(80f,80f,180f,180f),listOf(130f to 80f,180f to 130f,130f to 180f,80f to 130f)).isEmpty())
 }
 
 /** Only panes that the wearer places keep their depth. Transient panes must clear other surfaces. */
@@ -971,41 +1033,8 @@ fun main() {
      spherical=true,mesh=MonitorMesh(1f,1f,floatArrayOf(0f,0f,.7f)))
  val ownerGrid=grid.gridInFrontOf(Pose(gridEye),1.25f,curvedGridOwner,1f)
  val gridClearance=paneFrontRadius(curvedGridOwner,Pose(gridEye))
- val fullDesktopPatch=CursorPatch("desktop",listOf(-.8f to -.4f,.8f to -.4f,.8f to .4f,-.8f to .4f),
-    FocusRect(-800f,0f,400f,600f),2f,false)
- val screenPatches=fullDesktopPatch.desktopScreens(listOf(FocusRect(-800f,0f,0f,600f),FocusRect(0f,100f,400f,600f)))
- val logicalScreens=CursorTopology(screenPatches).logicalPixels().patches
- check(logicalScreens[0].viewBounds.right==logicalScreens[1].viewBounds.left)
- check(logicalScreens[1].sourceAt(25f to 250f)?.first?.let{abs(it-25f)<.0001f}==true)
- // A contained magnifier uses a single desktop projection across its aperture.
- val containedPose=Pose(floatArrayOf(.3f,.1f,-.7f))
- val containedSource=FocusRect(0f,0f,200f,150f)
- fun containedPatch(project:((FloatArray)->Pair<Float,Float>?)?=null)=
-     cursorPatches("mag",containedPose,.3f,.2f,null,containedSource,Pose(),
-         front=true,projectBounds=true,containedProjection=project).single()
- val ordinary=containedPatch()
- check(containedPatch{p->if(p[0]>.3f)null else 4f to 4f}==ordinary)
- val largeDesktop=Pose(floatArrayOf(0f,0f,-1.4f))
- val largeMesh=MonitorMesh(3.2f,1.8f,floatArrayOf(0f,0f,1.4f),focus=floatArrayOf(.7f,.1f))
- val projection=containedCursorProjection(largeDesktop,largeMesh,Pose(),fullDesktopPatch.viewBounds){u,v->u to v}
- val exact=containedPatch(projection)
- check(exact!=ordinary)
- val logicalOverlap=CursorTopology(screenPatches+exact).logicalPixels().patches.last()
- check(logicalOverlap.viewBounds.left>fullDesktopPatch.source.left)
- check(logicalOverlap.viewBounds.right<fullDesktopPatch.source.right)
- for((key,source) in listOf(
-     "reference" to fullDesktopPatch.source,
-     "shell:7" to FocusRect(10f,20f,40f,200f),
-     "menu:8:mag" to FocusRect(60f,70f,180f,120f),
- )){
-     val pane=cursorPatches(key,containedPose,.3f,.2f,null,source,Pose(),
-         front=true,projectBounds=true,containedProjection=projection).single()
-     check(pane.points==exact.points && pane.key==key && pane.source==source)
-     val patch=CursorTopology(screenPatches+pane).logicalPixels().patches.last()
-     check(patch.viewBounds==logicalOverlap.viewBounds)
-     val center=patch.sourceAt(patch.viewBounds.centerU to patch.viewBounds.centerV)!!
-     check(abs(center.first-source.centerU)<.001f && abs(center.second-source.centerV)<.001f)
- }
+ checkCursorMap()
+ checkOverlapMarks()
  val videoGlow=videoCursorGlow(.25f to .75f,FocusRect(.25f,.1f,.75f,.9f),1f,2f,2f)!!
  check(abs(videoGlow.u-.375f)<.0001f && abs(videoGlow.v-.70f)<.0001f)
  check(abs(videoGlow.radiusU-.018f)<.0001f && abs(videoGlow.radiusV-.0144f)<.0001f)
@@ -1105,16 +1134,20 @@ fun main() {
  val packedFile=WorkspaceFile(sphericalWarp=false,layoutOrigin=layoutBase.pose,layouts=mutableMapOf("Desk" to mutableListOf(layoutBase)),
     fixedMagnifiers=listOf(layoutPane)).adjustLayout(LayoutAdjustment.SNAP,Pose(),1f)
  val packedPane=packedFile.fixedMagnifiers.single()
- val logicalDepth=ViewLayers.DesktopDistanceM-packedPane.pose.position[2]
- val gapX=abs(packedPane.pose.position[0])/logicalDepth-(layoutBase.physicalWidthM/ViewLayers.DesktopDistanceM+.5f/logicalDepth)*.5f
- val gapY=abs(packedPane.pose.position[1])/logicalDepth-(layoutBase.physicalHeightM/ViewLayers.DesktopDistanceM+.25f/logicalDepth)*.5f
- check((abs(gapX)<.0001f && gapY<0f) || (abs(gapY)<.0001f && gapX<0f))
+ val packedBounds=mapped(layoutBase,false,Pose(transformPoint(layoutBase.pose,packedPane.pose.position)),.5f,.25f)
+ val baseBounds=mapped(layoutBase,false,layoutBase.pose,1.2f,.8f,layoutBase)
+ fun touches(a:FocusRect,b:FocusRect)=abs(maxOf(a.left-b.right,b.left-a.right,a.top-b.bottom,b.top-a.bottom))<.0002f
+ check(touches(packedBounds,baseBounds)){"snap left $packedBounds beside $baseBounds"}
+ check(packedFile.layouts.getValue("Desk").single().pose.position.contentEquals(layoutBase.pose.position))
+ // An object keeps its distance from the seat.
+ check(abs(distance(transformPoint(layoutBase.pose,packedPane.pose.position),FloatArray(3))-
+     distance(transformPoint(layoutBase.pose,layoutPane.pose.position),FloatArray(3)))<.0001f)
  val hidden=FixedMagnifierPlacement("disconnected-panel",Pose(floatArrayOf(.7f,0f,.3f)),4f,2f)
  val offCenter=Pose(floatArrayOf(.45f,.2f,.3f))
  val visibleLayout=WorkspaceFile(sphericalWarp=false,layoutOrigin=layoutBase.pose,layouts=mutableMapOf("Desk" to mutableListOf(layoutBase)),
     fixedMagnifiers=listOf(layoutPane),systemPanels=listOf(hidden))
  val adjusted=visibleLayout.adjustLayout(LayoutAdjustment.AUTO,offCenter,1f,visibleRecords=setOf("pane"))
- check(adjusted.systemPanels.single()===hidden && adjusted.cursorMapReference===offCenter)
+ check(adjusted.systemPanels.single()===hidden && distance(adjusted.cursorMapReference!!.position,FloatArray(3))<.0001f)
  val alignBase=visibleLayout.copy(layoutOrigin=layoutBase.pose.copy(rotation=floatArrayOf(0f,0f,.38268343f,.92387953f)))
  val align=alignBase.adjustLayout(LayoutAdjustment.ALIGN,offCenter,1f,visibleRecords=setOf("pane"))
  val autoAlign=alignBase.adjustLayout(LayoutAdjustment.AUTO,offCenter,1f,visibleRecords=setOf("pane"))
@@ -1150,12 +1183,9 @@ fun main() {
     check(distance(carry(Pose(before)).position,after)<.0001f)
  }
  val placedPane=adjusted.fixedMagnifiers.single()
- val desktopPatch=cursorPatches("desktop",adjusted.layouts.getValue("Desk").first().pose,1.2f,.8f,null,
-     FocusRect(0f,0f,1200f,800f),offCenter,projectBounds=true).single().viewBounds
  val paneWorld=Pose(transformPoint(layoutBase.pose,placedPane.pose.position),placedPane.pose.rotation)
- val panePatch=cursorPatches("pane",paneWorld,.5f,.25f,null,FocusRect(0f,0f,500f,250f),offCenter,projectBounds=true).single().viewBounds
- check(abs(desktopPatch.right-panePatch.left)<.0001f || abs(desktopPatch.left-panePatch.right)<.0001f ||
-       abs(desktopPatch.bottom-panePatch.top)<.0001f || abs(desktopPatch.top-panePatch.bottom)<.0001f)
+ val turnedDesk=adjusted.layouts.getValue("Desk").first()
+ check(touches(mapped(turnedDesk,false,paneWorld,.5f,.25f),mapped(turnedDesk,false,turnedDesk.pose,1.2f,.8f,turnedDesk)))
 
  val verticalPanel=FixedMagnifierPlacement("vertical",Pose(floatArrayOf(.83f,0f,.4f),
     floatArrayOf(0f,.38268343f,0f,.92387953f)),.05f,1.05f)
@@ -1165,12 +1195,8 @@ fun main() {
         .adjustLayout(LayoutAdjustment.AUTO,Pose(),1f)
     val desktop=result.layouts.getValue("Desk").first()
     val pane=fixedMagnifier(result.systemPanels.single(),desktop.copy(pose=layoutBase.pose),DesktopWindow(1,0,0,(panel.widthM*1000).toInt(),(panel.heightM*1000).toInt()),Pose(),1f,curved)
-    val unitRect=FocusRect(0f,0f,1f,1f)
-    val desktopMesh=if(curved)MonitorMesh(desktop.physicalWidthM,desktop.physicalHeightM,
-        viewerInMonitor(Pose().position,desktop.pose.position,desktop.pose.rotation),columns=32,rows=20,
-        focus=floatArrayOf(0f,0f),minimumGeometryRadius=ViewLayers.DesktopDistanceM) else null
-    val d=cursorPatches("desktop",desktop.pose,desktop.physicalWidthM,desktop.physicalHeightM,desktopMesh,unitRect,Pose(),projectBounds=true).single().viewBounds
-    val v=cursorPatches("shell:1",pane.pose,pane.width,pane.height,pane.mesh,unitRect,Pose(),projectBounds=true).single().viewBounds
+    val d=mapped(desktop,curved,desktop.pose,desktop.physicalWidthM,desktop.physicalHeightM,desktop)
+    val v=mapped(desktop,curved,pane.pose,pane.width,pane.height)
     val separation=maxOf(v.left-d.right,d.left-v.right,v.top-d.bottom,d.top-v.bottom)
     check(abs(separation)<.002f){"panel separation=$separation curved=$curved"}
  }
@@ -1198,7 +1224,6 @@ fun main() {
     val side=FixedMagnifierPlacement("panel:eDP-1:right",Pose(floatArrayOf(.2f,0f,2.4f)),.05f,.8f)
     val magnifier=FixedMagnifierPlacement("magnifier",Pose(floatArrayOf(-.9f,-.5f,.3f)),.5f,.3f)
     val reference=FixedMagnifierPlacement("reference",Pose(floatArrayOf(0f,.9f,.3f)),.42f,.25f)
-    val unitRect=FocusRect(0f,0f,1f,1f)
     for(curved in listOf(false,true)){
         val file=WorkspaceFile(sphericalWarp=curved,layoutOrigin=desk.pose,layouts=mutableMapOf("Desk" to mutableListOf(desk)),
             fixedMagnifiers=listOf(magnifier),systemPanels=listOf(panel,side),referencePlacement=reference,desktopReference=true)
@@ -1210,11 +1235,9 @@ fun main() {
         fun bounds(result:WorkspaceFile,id:String):FocusRect{
             val record=(result.fixedMagnifiers+result.systemPanels+listOfNotNull(result.referencePlacement)).single{it.id==id}
             val pane=fixedMagnifier(record,desk,DesktopWindow(1,0,0,(record.widthM*1000).toInt(),(record.heightM*1000).toInt()),Pose(),1f,curved)
-            return cursorPatches(id,pane.pose,pane.width,pane.height,pane.mesh,unitRect,Pose(),projectBounds=true).single().viewBounds
+            return mapped(desk,curved,pane.pose,pane.width,pane.height)
         }
-        val mesh=if(curved)desktopSphericalMesh(desk.physicalWidthM,desk.physicalHeightM,viewerInMonitor(Pose().position,desk.pose.position,desk.pose.rotation),
-            FloatArray(3),ViewLayers.DesktopDistanceM) else null
-        val d=cursorPatches("desktop",desk.pose,desk.physicalWidthM,desk.physicalHeightM,mesh,unitRect,Pose(),projectBounds=true).single().viewBounds
+        val d=mapped(desk,curved,desk.pose,desk.physicalWidthM,desk.physicalHeightM,desk)
         // Reset: panels nearest on their edge, the magnifier stacked below the panel, the reference left, no projected gap.
         val hiddenFile=file.copy(desktopReference=false,magnifyWindow=false,magnifySystemPanels=false)
         val fromSavedSeat=hiddenFile.resetSupportObjects(1f)
@@ -1329,32 +1352,6 @@ fun main() {
  }
 
  run {
-   val pose=Pose(floatArrayOf(0f,0f,-2f))
-   val rect=FocusRect(0f,0f,1000f,1000f)
-   for(curved in listOf(false,true)){
-     val mesh=if(curved)MonitorMesh(4f,4f,floatArrayOf(0f,0f,2f),focus=floatArrayOf(0f,0f))else null
-     val patches=cursorPatches("desktop",pose,4f,4f,mesh,rect,Pose())
-     check(patches.isNotEmpty())
-     for(patch in patches){
-       val expected=listOf(patch.source.left to patch.source.top,patch.source.right to patch.source.top,patch.source.right to patch.source.bottom,patch.source.left to patch.source.bottom)
-       for(i in 0..3){val sample=patch.sourceAt(patch.points[i])!!;check(abs(sample.first-expected[i].first)<.01f && abs(sample.second-expected[i].second)<.01f)}
-     }
-   }
-   val back=cursorPatches("desktop",pose,4f,4f,null,rect,Pose())
-   val front=cursorPatches("window",Pose(floatArrayOf(0f,0f,-1f)),1f,1f,null,FocusRect(200f,200f,600f,600f),Pose(),front=true)
-   val map=CursorTopology(back+front,.002f to .002f)
-   check(map.wires().isNotEmpty() && map.wires().all{it.back=="desktop"})
-   check(map.patches.all{it.points[0].second==it.points[1].second && it.points[0].first==it.points[3].first && it.points[2].first==it.points[1].first})
-   val logical=map.logicalPixels();check(logical.scale==1f to 1f)
-   check(logical.patches.first().points.first()==0f to 0f)
-   val panel=front.map{it.copy(key="panel",depth=.5f)}
-   val layers=CursorTopology(back+front+panel)
-   check(layers.wires().any{it.back=="window"} && layers.wires().any{it.back=="desktop"})
-   check(map.debugSegments().size==map.patches.size*20)
-   check(cursorPatches("behind",Pose(floatArrayOf(0f,0f,2f)),1f,1f,null,rect,Pose()).isEmpty())
- }
-
- run {
    val source=DesktopWindow(77,100,100,200,200)
    val info=WorkspaceInfo(listOf(DesktopOutput("screen",1000,1000,0,0,false,true,3,emptyList())),0,emptyList(),8,1000000,60,"",false,windowFocus=true,windows=listOf(source))
    val drag=WindowGrabController{PinchThresholds.Default}
@@ -1466,15 +1463,6 @@ fun main() {
    repeat(100){fitted=magnifierFrame(fitted,fitted,Pose(),1f,false)}
    check(fitted.width==width && fitted.height==height)
    check(magnifierContentRect(fitted)==FocusRect(0f,0f,1f,1f))
-   val pose=Pose(floatArrayOf(0f,0f,-2f),floatArrayOf(.3f,.4f,.1f,.86f))
-   val rect=FocusRect(0f,0f,100f,200f)
-   val angled=cursorPatches("a",pose,1f,2f,null,rect,Pose()).single()
-   val straight=cursorPatches("a",pose.copy(rotation=floatArrayOf(0f,0f,0f,1f)),1f,2f,null,rect,Pose()).single()
-   check(angled.points==straight.points)
-   val yaw=Pose(floatArrayOf(0f,0f,-2f),floatArrayOf(0f,.38268343f,0f,.92387953f))
-   val panel=cursorPatches("shell:1",yaw,1f,2f,null,rect,Pose(),projectBounds=true).single().viewBounds
-   check(abs(panel.left - (-.3535534f/1.6464466f))<.00001f)
-   check(abs(panel.right - (.3535534f/2.3535534f))<.00001f)
  }
 
  // Curved panes keep a constant radius; flat panes stay exactly coplanar.

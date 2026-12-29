@@ -482,9 +482,6 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
 
     @Volatile var cursorLocation: CursorLocation? = null
     @Volatile var layoutMapDebug = floatArrayOf()
-
-    /** Outlines of the origin-aligned map, drawn over [layoutMapDebug] for comparison only. */
-    @Volatile var layoutMapProposal = floatArrayOf()
     private val cursorMap =
         CursorMapPublisher(
             inputEpoch,

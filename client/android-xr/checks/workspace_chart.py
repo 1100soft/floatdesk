@@ -77,6 +77,22 @@ internal fun checkSpacing() {
     check(near(across.last(), 1.4f, .03f) && near(across.first(), -.4f, .03f))
 }
 
+/** [WorkspaceChart.direction] undoes the map. */
+internal fun checkInverse() {
+    for (curved in listOf(false, true)) for ((w, h) in sizes) {
+        val scene = Scene(curved, w, h, Pose(floatArrayOf(1f, 2f, 3f), turn(.6f, .8f, 0f, 70f)))
+        for (i in -8..12) for (j in -6..10) {
+            val u = i / 4f
+            val v = j / 4f
+            val way = scene.chart.direction(u, v)
+            val p = scene.one(FloatArray(3) { scene.world.position[it] + way[it] }) ?: continue
+            // Behind the wearer left meets right, and near the poles all azimuths meet.
+            if (abs(u - .5f) * 2 * w > 170f || abs(v - .5f) * 2 * h > 60f) continue
+            check(near(p.first, u, .002f) && near(p.second, v, .002f)) { "curved=$curved $w $u,$v came back as $p" }
+        }
+    }
+}
+
 /** Panes that touch, overlap or miss the desktop in view do the same in pixels. */
 internal fun checkPaneBounds() {
     val pixels = FocusRect(0f, 0f, 1920f, 1080f)
@@ -87,7 +103,7 @@ internal fun checkPaneBounds() {
             val d = .8f
             val size = 2 * tan(rad(half)) * d
             val pose = Pose(scene.see(azimuth, 0f, d), turn(0f, 1f, 0f, -azimuth))
-            return chartBounds(scene.chart, pose, size, size, null, region, pixels) { u, v -> u to v }!!
+            return surfaceFootprint(scene.chart, pose, size, size, null, region, pixels)!!.bounds
         }
         val touching = bounds(w + 6f, 6f)
         check(near(touching.left, 1920f, 1920f * .003f)) { "curved=$curved $w touching at ${touching.left}" }
@@ -98,11 +114,23 @@ internal fun checkPaneBounds() {
         // A pane past the side keeps a finite place, which the old projection could not give.
         check(bounds(110f, 6f).let { it.left.isFinite() && it.left > touching.right })
     }
-    check(proposedSegments(listOf(pixels)).size == 20)
+    // High above the origin's horizon a thin curved panel stays thin, and as wide as it looks.
+    val scene = Scene(true, 19f, 12f)
+    for (elevation in listOf(0f, 25f, 38f)) {
+        val above = Pose(scene.see(0f, elevation, 1.2f), turn(1f, 0f, 0f, elevation))
+        val wide = 2 * rad(19f) * 1.2f
+        val seen = surfaceFootprint(scene.chart, above, wide, wide * .06f, floatArrayOf(0f, 0f, 0f), whole, pixels)!!
+        val tall = 1080f * .06f * 19f / 12f
+        fun height(points: List<Float>) = points.max() - points.min()
+        check(seen.bounds.bottom - seen.bounds.top < tall * 1.15f) { "panel at $elevation: ${seen.bounds}" }
+        if (elevation > 30f) check(height(seen.outline.map { it.second }) > tall * 1.5f)
+        check(near(seen.bounds.right - seen.bounds.left, 1920f, 1920f * .3f) && near(seen.bounds.centerU, 960f, 1f))
+    }
 }
 
 fun main() {
     checkSpacing()
+    checkInverse()
     checkPaneBounds()
     val reclined = Pose(floatArrayOf(.3f, 1.1f, -.4f), multiplyQuaternion(turn(1f, 0f, 0f, 85f), turn(0f, 0f, 1f, 90f)))
     for (curved in listOf(false, true)) for ((w, h) in sizes) {

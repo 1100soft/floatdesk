@@ -20,6 +20,10 @@ or repeated stress runs.
 
 ## Waiting for a headset check
 
+- The angular 2D map: the mouse crossing between the desktop and each support object at the place where they seem to meet,
+  the same speed on both, and no overlap marks between separate objects.
+- Snap, Auto adjust and Reset support on that map: no visible gaps or overlaps. Layouts saved before it may show small ones
+  until Auto adjust is used once.
 - Two-hand resizing of a magnifier: matching preview, collider and released size, and no edge freezes.
 - Two-hand guide creation through the shared transaction gate, on the desktop and on supporting objects.
 - Entering Layout after its guides were serialized.
@@ -48,10 +52,7 @@ or repeated stress runs.
 
 ## Windows and cursor
 
-- Overlap marks on the 2D map can appear between objects that do not overlap, because outlines are reduced to rectangles.
-  The proposed fix is an origin-aligned spherical map with polygon outlines. See the December 2026 architect handoff in
-  the history.
-- Nested menus are slightly misaligned. Postponed to the same change.
+- Nested menus are slightly misaligned. Their placement does not use the 2D map, so the new map does not settle it.
 - With partly overlapping dialogs, a click on the visible part of a lower one is not confirmed on the headset. Low
   priority.
 - The cursor glow and the routing to supporting objects sometimes disappear after wake until Hand Mouse aims at one.

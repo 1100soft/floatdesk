@@ -121,7 +121,7 @@ All under `dev.floatdesk.client`.
 | `input` | Pinch recognition, gaze, Hand Mouse, window dragging, aiming beams | `WorkspaceGestureDispatch.kt` |
 | `manipulation` | Moving and resizing objects and the origin, guides | `TwoHandState.kt` |
 | `layout` | Layout commands: align, snap, face, auto adjust, reset support, history | `WorkspaceLayoutCommands.kt`, `LayoutAdjustment.kt`, `SupportSeats.kt` |
-| `cursor` | The 2D map the mouse moves in, and publishing it to the host | `CursorTopology.kt`, `WorkspaceCursorPublication.kt` |
+| `cursor` | The 2D map the mouse moves in, and publishing it to the host | `CursorTopology.kt`, `CursorProjection.kt`, `WorkspaceCursorPublication.kt` |
 | `toolbar` | The menu above a window and the snap grid | `WorkspaceToolbarInteraction.kt` |
 | `palm` | The palm menu and its editor | `WorkspacePalmInteraction.kt` |
 | `settings` | Settings, screen arrangement and connection status panels | `WorkspaceSettingsPanel.kt` |
@@ -388,6 +388,11 @@ distance at which a child counts as detached is defined on both sides, as `FAR_C
 the client, and must be changed together.
 
 ### The host owns the cursor
+
+`WorkspaceChart.kt` in `geometry` flattens directions around the saved seat in the origin's axes: exact desktop pixels on
+the desktop, equal angular steps beside it. It is meant to replace the forward-depth projection in `CursorProjection.kt`
+for the map and for layout packing. Until the wearer has compared both, Layout only draws its outlines in amber over the
+current map, and neither the mouse nor the layout commands use it.
 
 The headset publishes a 2D map of its surfaces, and the host decides where the cursor is in it. When a surface disappears
 for a moment, a still cursor keeps its position.

@@ -59,11 +59,22 @@ internal fun monitorProjectionCenter(width: Float, height: Float, u: Float, v: F
  * The flat point of [mesh], monitor-local in scene units, that a gaze along the monitor-local
  * [direction] looks at. The result stays on the image. Null for a direction without a length, and
  * for one that points straight away from the image.
- *
- * This inverts the sphere's mapping analytically instead of hitting triangles, so a curved edge
- * outside the reference rectangle can still focus.
  */
-internal fun sphericalViewFocus(mesh: MonitorMesh, direction: FloatArray): FloatArray? {
+internal fun sphericalViewFocus(mesh: MonitorMesh, direction: FloatArray): FloatArray? =
+    sphericalFlatPoint(mesh, direction)?.let {
+        floatArrayOf(
+            it[0].coerceIn(-mesh.width * .5f, mesh.width * .5f),
+            it[1].coerceIn(-mesh.height * .5f, mesh.height * .5f),
+        )
+    }
+
+/**
+ * [sphericalViewFocus] on an image without edges, so the result can lie beside the real one.
+ *
+ * This inverts the sphere's mapping around the mesh's center analytically instead of hitting
+ * triangles, so a curved edge outside the reference rectangle can still focus.
+ */
+internal fun sphericalFlatPoint(mesh: MonitorMesh, direction: FloatArray): FloatArray? {
     if (direction.size != 3 || !direction.all { it.isFinite() }) return null
     val length = wideLength(direction)
     if (length < .00001f) return null
@@ -77,7 +88,7 @@ internal fun sphericalViewFocus(mesh: MonitorMesh, direction: FloatArray): Float
     val angle = atan2(sine, forward)
     val scale = (if (sine < .00001f) 1f else expandedAngle(angle) / sine) / mesh.radiansPerMeter
     return floatArrayOf(
-        (mesh.center[0] + x * scale).coerceIn(-mesh.width * .5f, mesh.width * .5f),
-        (mesh.center[1] + y * scale).coerceIn(-mesh.height * .5f, mesh.height * .5f),
+        mesh.center[0] + x * scale,
+        mesh.center[1] + y * scale,
     )
 }

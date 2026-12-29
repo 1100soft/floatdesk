@@ -79,6 +79,7 @@ code = (
         "WindowMenuLayout.kt",
         "CursorTopology.kt",
         "CursorProjection.kt",
+        "WorkspaceChart.kt",
         "CursorMarker.kt",
         "VideoGeometry.kt",
         "MagnifierContacts.kt",

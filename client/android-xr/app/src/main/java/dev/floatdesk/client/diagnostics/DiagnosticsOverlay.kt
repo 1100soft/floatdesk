@@ -132,7 +132,8 @@ internal fun DiagnosticsPanel(
                                 val saved = c.save()
                                 c.scale(size.width / 800f, size.height / 400f)
                                 texture.topology =
-                                    if (layoutMap) connection.layoutMapDebug
+                                    if (layoutMap)
+                                        connection.layoutMapDebug + connection.layoutMapProposal
                                     else connection.cursorMapDebug
                                 texture.draw(
                                     c,

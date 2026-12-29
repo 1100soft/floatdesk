@@ -2,7 +2,9 @@ package dev.floatdesk.client.cursor
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import dev.floatdesk.client.geometry.FocusRect
 import dev.floatdesk.client.geometry.transformPoint
+import dev.floatdesk.client.geometry.workspaceChart
 import dev.floatdesk.client.net.DeskConnection
 import dev.floatdesk.client.pane.PaneKeys
 import dev.floatdesk.client.pane.magnifierContentRect
@@ -12,6 +14,7 @@ import dev.floatdesk.client.surface.SubmittedSurfaces
 import dev.floatdesk.client.workspace.Pose
 import dev.floatdesk.client.workspace.ViewLayers
 import dev.floatdesk.client.workspace.WorkspaceFile
+import dev.floatdesk.client.workspace.workspaceSeat
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
@@ -100,10 +103,58 @@ internal fun PublishWorkspaceCursorTopology(
             }
             connection.layoutMapDebug =
                 if (file.layoutModeActive) topology.debugSegments() else floatArrayOf()
+            connection.layoutMapProposal =
+                if (file.layoutModeActive && desktop != null)
+                    proposedSegments(
+                        chartedPanes(file, desktop, unitsPerMeter(), submittedSurfaces, includePane)
+                    )
+                else floatArrayOf()
             connection.publishCursorMap(if (file.cursorRemap) topology else CursorTopology())
             delay(200)
         }
     }
+}
+
+/**
+ * Where the presented panes lie on the origin-aligned chart, in desktop pixels.
+ *
+ * Only drawn in Layout, next to the current map, until the wearer has compared both.
+ */
+private fun chartedPanes(
+    file: WorkspaceFile,
+    desktop: SubmittedDesktop,
+    units: Float,
+    submissions: SubmittedSurfaces,
+    includePane: (String, WorkspaceFile) -> Boolean,
+): List<FocusRect> {
+    val mapping = desktop.sourceMapping ?: return emptyList()
+    val source = mapping.sourceBounds ?: return emptyList()
+    val seat = file.workspaceSeat(units) ?: return emptyList()
+    val chart =
+        workspaceChart(
+            seat.position,
+            (file.layoutOrigin ?: desktop.pose).rotation,
+            desktop.pose,
+            desktop.width,
+            desktop.height,
+            desktop.mesh?.takeUnless { it.planar }?.center,
+        ) ?: return emptyList()
+    return submissions
+        .visiblePanes()
+        .filter { includePane(it.key, file) }
+        .map { it.geometry }
+        .mapNotNull { pane ->
+            chartBounds(
+                chart,
+                pane.pose,
+                pane.width,
+                pane.height,
+                pane.mesh,
+                magnifierContentRect(pane),
+                source,
+                mapping::surroundingDesktopPoint,
+            )
+        }
 }
 
 /**

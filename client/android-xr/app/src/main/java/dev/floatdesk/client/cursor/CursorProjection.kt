@@ -2,6 +2,7 @@ package dev.floatdesk.client.cursor
 
 import dev.floatdesk.client.geometry.FocusRect
 import dev.floatdesk.client.geometry.MonitorMesh
+import dev.floatdesk.client.geometry.WorkspaceChart
 import dev.floatdesk.client.geometry.add
 import dev.floatdesk.client.geometry.meshRayHit
 import dev.floatdesk.client.geometry.transformPoint
@@ -35,19 +36,7 @@ internal fun cursorPatches(
     if (depth <= .001f || center.any { !it.isFinite() } || width <= 0 || height <= 0)
         return emptyList()
     if (projectBounds) {
-        val aperture = buildList {
-            for (edge in 0..3) for (step in 0..8) {
-                val t = step / 8f
-                val u =
-                    if (edge < 2) region.left + t * (region.right - region.left)
-                    else if (edge == 2) region.left else region.right
-                val v =
-                    if (edge >= 2) region.top + t * (region.bottom - region.top)
-                    else if (edge == 0) region.top else region.bottom
-                val flat = floatArrayOf((u - .5f) * width, (.5f - v) * height, 0f)
-                add(transformPoint(pose, mesh?.project(flat, onTriangles = true) ?: flat))
-            }
-        }
+        val aperture = surfaceBoundary(pose, width, height, mesh, region)
         val contained = containedProjection?.let { project -> aperture.map(project) }
         val points =
             if (contained != null && contained.all { it != null }) contained.filterNotNull()
@@ -83,6 +72,69 @@ internal fun cursorPatches(
             depth,
             front,
         )
+    )
+}
+
+/** Points along the four edges of the visible [region] of a surface, in desk space. */
+private fun surfaceBoundary(
+    pose: Pose,
+    width: Float,
+    height: Float,
+    mesh: MonitorMesh?,
+    region: FocusRect,
+): List<FloatArray> = buildList {
+    for (edge in 0..3) for (step in 0..8) {
+        val t = step / 8f
+        val u =
+            if (edge < 2) region.left + t * (region.right - region.left)
+            else if (edge == 2) region.left else region.right
+        val v =
+            if (edge >= 2) region.top + t * (region.bottom - region.top)
+            else if (edge == 0) region.top else region.bottom
+        add(surfacePoint(pose, width, height, mesh, u, v))
+    }
+}
+
+/** The desk-space place where a surface shows the image coordinates ([u], [v]). */
+private fun surfacePoint(
+    pose: Pose,
+    width: Float,
+    height: Float,
+    mesh: MonitorMesh?,
+    u: Float,
+    v: Float,
+): FloatArray {
+    val flat = floatArrayOf((u - .5f) * width, (.5f - v) * height, 0f)
+    return transformPoint(pose, mesh?.project(flat, onTriangles = true) ?: flat)
+}
+
+/**
+ * The rectangle around the visible [region] of a surface on the [chart], in desktop pixels. Null if
+ * the chart cannot place it. [toDesktop] removes the visual spacing between screens, and [desktop]
+ * is the pixel rectangle of the whole desktop.
+ */
+internal fun chartBounds(
+    chart: WorkspaceChart,
+    pose: Pose,
+    width: Float,
+    height: Float,
+    mesh: MonitorMesh?,
+    region: FocusRect,
+    desktop: FocusRect,
+    toDesktop: (Float, Float) -> Pair<Float, Float>?,
+): FocusRect? {
+    val center = surfacePoint(pose, width, height, mesh, region.centerU, region.centerV)
+    val points =
+        chart.footprint(center, surfaceBoundary(pose, width, height, mesh, region))?.map { (u, v) ->
+            toDesktop(u, v) ?: return null
+        } ?: return null
+    fun x(u: Float) = desktop.left + u * (desktop.right - desktop.left)
+    fun y(v: Float) = desktop.top + v * (desktop.bottom - desktop.top)
+    return FocusRect(
+        x(points.minOf { it.first }),
+        y(points.minOf { it.second }),
+        x(points.maxOf { it.first }),
+        y(points.maxOf { it.second }),
     )
 }
 

@@ -82,6 +82,38 @@ constructor(
         return result
     }
 
+    /**
+     * The desktop point for a point of the visible image anywhere around it, for the mouse map.
+     *
+     * On a screen this is [desktopPoint]. Elsewhere the corrections of all screens are blended by
+     * distance, so nothing jumps between two screens and objects far away are hardly shifted.
+     */
+    fun surroundingDesktopPoint(u: Float, v: Float): Pair<Float, Float>? {
+        if (!u.isFinite() || !v.isFinite()) return null
+        val scale = 1f - spacing.coerceIn(0f, .15f)
+        var weights = 0f
+        var shiftU = 0f
+        var shiftV = 0f
+        for (i in 0 until rects.size / 4) {
+            val n = i * 4
+            val cx = (rects[n] + rects[n + 2]) * .5f
+            val cy = (rects[n + 1] + rects[n + 3]) * .5f
+            val halfU = (rects[n + 2] - rects[n]) * .5f * scale
+            val halfV = (rects[n + 3] - rects[n + 1]) * .5f * scale
+            val x = u.coerceIn(cx - halfU, cx + halfU)
+            val y = v.coerceIn(cy - halfV, cy + halfV)
+            val moveU = (x - cx) * (1f / scale - 1f)
+            val moveV = (y - cy) * (1f / scale - 1f)
+            // Weighting by the plain distance crosses a gap evenly. Its square would fold the map.
+            val distance = kotlin.math.hypot(u - x, v - y)
+            if (distance < 1e-5f) return u + moveU to v + moveV
+            weights += 1f / distance
+            shiftU += moveU / distance
+            shiftV += moveV / distance
+        }
+        return if (weights > 0f) u + shiftU / weights to v + shiftV / weights else null
+    }
+
     /** Invert visible spacing for a region, clipping against actual screens (including holes). */
     fun desktopBounds(view: FocusRect): FocusRect? {
         val pieces = mutableListOf<FocusRect>()

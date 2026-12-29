@@ -169,6 +169,20 @@ internal fun CursorTopology.debugSegments(): FloatArray =
         }
         .toFloatArray()
 
+/** [bounds] as lines for the layout preview, marked 2: the outline proposed by the new map. */
+internal fun proposedSegments(bounds: List<FocusRect>): FloatArray =
+    bounds
+        .flatMap { b ->
+            listOf(
+                listOf(b.left, b.top, b.right, b.top, 2f),
+                listOf(b.right, b.top, b.right, b.bottom, 2f),
+                listOf(b.right, b.bottom, b.left, b.bottom, 2f),
+                listOf(b.left, b.bottom, b.left, b.top, 2f),
+            )
+        }
+        .flatten()
+        .toFloatArray()
+
 /** Reduce tessellation, rather than silently disabling routing when a map exceeds one datagram. */
 internal fun CursorTopology.coarsened(): CursorTopology {
     val reduced =

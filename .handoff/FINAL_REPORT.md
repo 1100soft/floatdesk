@@ -128,3 +128,16 @@ the touchpad test, and the benchmarks.
 - `DeskConnection.kt`, `MonitorWarp.kt` and `MonitorMesh.kt` are still 750 to 1,000 lines. Each has one task, and
   dividing them further would spread shared state over more files.
 - `AGENTS.md` still tells agents to continue this refactor.
+
+## Post-refactor review and live test
+
+The release review corrected shell companion submission lookup, focus gating during an
+edit with an absent palm panel, and desktop decoder input starvation. Targeted JVM
+regressions and Android verification passed. The host artifact matches the integrated
+host inputs used for the successful M31b integration verification.
+
+On 29 December the host was restarted with that release binary and the updated debug APK
+was installed and launched on the Galaxy XR. Startup logs show host connection, tracking
+reacquisition and continuing decoded video frames. Wearer-visible behavior remains to
+be confirmed. The additional full verification rerun was still running at deployment.
+The [progress ledger](PROGRESS.md) records the deployment hashes, logs and rollback location.

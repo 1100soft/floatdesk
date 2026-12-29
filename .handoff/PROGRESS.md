@@ -798,3 +798,19 @@ verification in `/tmp/floatdesk-verify-spu5e904`. Prior host binary, headset APK
 files backed up privately in `.agent-artifacts/deploy-20261229/`. ADB recovered the Galaxy XR
 after restarting the server. No deployment yet. Next: collect the integrated verification
 results, deploy the verified host and Android build, and observe ordinary startup.
+
+Release approval and live test (29 December 2026): focused regressions passed and
+Android verification passed 3/3 (format, assembly/lint, smoke compilation), exit 0.
+The final host artifact was built and integration-tested in the M31b copy and its host
+inputs match the integrated source. Activated the host binary with SHA-256
+`ae9ec1d817de4cbe0760bf00223d6afa10a049f011d652ce596decd263b19988`
+and installed the Android APK with SHA-256
+`b8b301bfc6865c09f58eed0b3a06ac049befad1da0ac6af288d91d8df8622d3d`
+using `adb install -r`. The existing package signing certificate matches. The host
+service is active with PID 3227611 and no restarts; its running executable matches the
+approved artifact. Client PID 30959 launched, connected to the host, entered Full Space,
+reacquired tracking, and logged continuing decoded frames and live compositor readiness.
+This is a startup/log observation; wearer-visible rendering and interaction remain to
+be confirmed in ordinary use. Rollback artifacts are in
+`.agent-artifacts/deploy-20261229/`. The broader default rerun was still in progress at
+deployment, with no failure reported; its logs are in `/tmp/floatdesk-verify-26ll2oyn`.

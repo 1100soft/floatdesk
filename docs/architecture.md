@@ -100,7 +100,7 @@ All under `dev.floatdesk.client`.
 | `geometry` | Pure math: poses, curved meshes, clipping, hit tests | `MonitorMesh.kt`, `PoseMath.kt` |
 | `surface` | Lifetime of native surfaces, colliders and models; the registry of presented surfaces | `NativeVideoSurface.kt`, `SubmittedSurfaces.kt` |
 | `desktop` | The main desktop: flat and curved surface, resize handles, focus framing, overlay ink | `DesktopScene.kt`, `MonitorWarp.kt` |
-| `pane` | Magnifiers, the desktop reference, companion windows, panels and popups | `WindowMagnifierPanel.kt` |
+| `pane` | Magnifiers, the desktop reference, companion windows, panels and popups ([panes](#panes)) | `WindowMagnifierPanel.kt` |
 | `media` | RTP reassembly, decoding, the compositor | `VideoCompositor.kt` |
 | `net` | Connection, protocol, window captures, outgoing input, resource samples | `DeskConnection.kt`, `Protocol.kt` |
 | `tracking` | Head, eye and hand handles, tracking quality, recovery | `WorkspaceTrackingPlacement.kt` |
@@ -143,6 +143,31 @@ Three rules keep this working:
 
 `WorkspaceStore.viewerReference` is the last reliable head pose. It is never saved. Reset desktop falls back to it, focus
 framing uses it, and `monitorPlaced` keeps the desktop's viewing distance with it.
+
+### Panes
+
+A magnifier, the desktop reference, a companion, a panel, a popup and the drag preview are all one `WindowMagnifierPanel`
+with its own native surface. The `Workspace*Panes.kt` files decide which panes exist and where they are.
+
+| File | Owns |
+| --- | --- |
+| `WindowMagnifierPanel.kt` | The effects of a pane, and the order of one run: ticket, canvas, surface, input, producer, frames |
+| `PaneRequest.kt` | What a run was started with, and separately the values that follow the composition |
+| `PaneFit.kt` | Whether a pane keeps its depth, and whether the existing canvas can stay |
+| `PaneCanvas.kt` | The native canvas, the retained canvas of a curved pane, and the first frame |
+| `PanePresentationLease.kt` | The shared ticket for replacing a surface |
+| `PaneSurface.kt` | Creating the surface, its first placement and its collider |
+| `PaneInputListener.kt` | Native pointer events: hover, grab contacts, the one-hand move |
+| `PanePresentation.kt` | The producer, its first frame, publishing submitted geometry, and the frame loop |
+| `PaneFrame.kt`, `PaneGrab.kt`, `PaneInk.kt` | One frame: placement and scale, hands that hold the pane, and what is drawn over the image |
+
+The calculations have no Android types. `MagnifiedWindow.kt` describes a pane with its units and spaces,
+`MagnifierGeometry.kt` builds its mesh, `PaneClearance.kt` holds the depth rules, `PaneHitMapping.kt` converts between
+rays, pane and image, `SavedPanePlacement.kt` converts saved panes, `CompanionPaneGeometry.kt` places children, and
+`MagnifierDrag.kt` moves panes. `PaneKeys.kt` is the only place that builds or reads a pane key.
+
+A run is cancelled and started again when one of the effect's keys changes. The surface and its input listener survive
+that, so the listener keeps the request that created it.
 
 ### Workspace, input and tracking helpers
 

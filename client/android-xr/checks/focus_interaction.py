@@ -13,7 +13,15 @@ for call in ("updateVisibility", "updateGaze"):
     )[0]
     assert "palm.palmEditing()," in arguments
 # `fixed` alone does not mean that a pane keeps its depth: popups and the drag preview are fixed too.
-pane_panel = source_text("WindowMagnifierPanel.kt")
+pane_panel = "".join(
+    source_text(name)
+    for name in (
+        "WindowMagnifierPanel.kt",
+        "PaneFit.kt",
+        "PaneCanvas.kt",
+        "PaneFrame.kt",
+    )
+)
 for policy in ("keepsDepth(frame) -> frame", "keepsDepth(target) -> 1f"):
     assert policy in pane_panel
 for shortcut in ("frame.fixed ->", "target.fixed ->", "if (requested.fixed)"):

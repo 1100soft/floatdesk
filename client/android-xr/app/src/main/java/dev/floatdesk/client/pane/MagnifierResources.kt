@@ -158,6 +158,14 @@ internal class MagnifierResources(
         pending = null
     }
 
+    /** End a one-hand move. The caller commits or drops its placement. */
+    fun endMove() {
+        drag.clear()
+        dragHandSide = null
+        dragSide = null
+        moving = false
+    }
+
     fun clearInteraction() {
         if (free.busy) free.cancel()
         freeContacts.clear()

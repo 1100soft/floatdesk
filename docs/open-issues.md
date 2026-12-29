@@ -59,13 +59,22 @@ or repeated stress runs.
 - With two network interfaces on one subnet, the host may reply from the address that the client did not contact. The
   client rejects those replies and shows a connection warning although video continues.
 
-## Refactoring findings pending implementation
+## Suspected from reading the code
 
-The interrupted [refactoring review](../REFACTORING_HANDOFF.md#5-bugs) records confirmed code defects,
-partially attempted fixes and hypotheses. The [sequential implementation plan](../.handoff/IMPLEMENTATION_PLAN.md)
-tracks their repair and verification. The [progress ledger](../.handoff/PROGRESS.md) records completed modules
-and remaining verification. Workspace persistence recovery is covered by the M01 record. Update this guide as other
-modules establish new evidence and resolve gaps.
+Found during the December 2026 restructuring and left unchanged. None has been seen to cause a problem.
+
+| Where | Suspicion |
+| --- | --- |
+| Children of shell panels | `WorkspaceCompanionPanes` looks up the owner of a shell window under a `system:` key, but shell panels are submitted under `shell:`. A child that is not a shell window itself would not appear. Needs a look on the headset. |
+| Shell slots | They are assigned by list position, so adding or removing a panel can replace several canvases at once. A known crash risk. |
+| Companion depth | The depth scale is always 1. A reused child canvas may sit at the wrong depth. Needs a look on the headset. |
+| Desktop and window decoders | `queue()` repeats without a limit while a codec accepts no input and does not throw. `MonitorDecoder.stop()` waits only 500 ms for each thread. |
+| Main thread of the client | `windowDestination` can wait 5 s, and the first capture waits for its compositor. |
+| Disconnecting | The last, empty cursor map is probably dropped because the epoch has already changed. |
+| Typing observer | Its thread ends on a connection error while `start()` has already returned true. It negotiates XInput 2.0. With 2.2 it could also see keys typed into a screen locker. |
+| Window catalogue | One failed read publishes an empty list. |
+| `window_action` | Can block the control thread for several `gdbus` calls of up to 1 s each. |
+| Virtual screens | Resizing a virtual screen that this host did not add makes the host its owner, so it is switched off at exit. |
 
 ## Known gaps in the code
 

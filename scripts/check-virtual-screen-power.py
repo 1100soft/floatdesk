@@ -51,7 +51,7 @@ else:
   row=next(r for r in rows if r['name']==name)
   if action=='disable':
    assert name.startswith('Virtual-')
-   row['enabled']=False
+   if name!=os.environ.get('FD_STUCK'):row['enabled']=False
   elif action=='enable':row['enabled']=True
   elif action=='rotation':row['rotation']=value
   elif action=='mode':row['size']={'width':800,'height':600}
@@ -113,6 +113,32 @@ else:
     run("restore")
     assert json.loads(outputs.read_text()) == rotated
     outputs.write_text(json.dumps(initial))
+    # A second attempt after a partial failure keeps the screens that are already off.
+    pair = [
+        *initial,
+        dict(initial[1], name="Virtual-1-2", priority=3, pos={"x": 1600, "y": 0}),
+    ]
+    outputs.write_text(json.dumps(pair))
+    run("disable", ok=False, FD_STUCK="Virtual-1-2")
+    assert [r["enabled"] for r in json.loads(outputs.read_text())] == [
+        True,
+        False,
+        True,
+    ]
+    snapshot = saved.read_bytes()
+    run("disable")
+    assert saved.read_bytes() == snapshot
+    run("restore")
+    assert json.loads(outputs.read_text()) == pair
+    # A screen that was switched on again elsewhere since is a new arrangement.
+    run("disable")
+    moved = json.loads(outputs.read_text())
+    moved[2].update(enabled=True, priority=2, pos={"x": 0, "y": 600})
+    outputs.write_text(json.dumps(moved))
+    run("disable")
+    run("restore")
+    assert json.loads(outputs.read_text()) == moved
+    outputs.write_text(json.dumps(initial))
     # An empty variable means the default directory, not the current one.
     home = folder / "home"
     home.mkdir()
@@ -124,5 +150,5 @@ else:
     run("disable", ok=False)
     assert json.loads(outputs.read_text()) == no_physical
 print(
-    "PASS snapshot persistence, idempotence, missing-mode preflight, failure recovery, physical safety, rotation, default directory and exact restoration"
+    "PASS snapshot persistence, idempotence, missing-mode preflight, failure recovery, repeated disabling, physical safety, rotation, default directory and exact restoration"
 )

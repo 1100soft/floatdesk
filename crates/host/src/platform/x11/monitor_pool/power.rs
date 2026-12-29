@@ -107,7 +107,7 @@ pub fn set_disabled(disable: bool) -> Result<()> {
     let outputs = query()?;
     let plasma = plasma_snapshot(&outputs);
     if disable {
-        disable_all(&path, &outputs, plasma)
+        disable_all(&path, saved, &outputs, plasma)
     } else if saved.disabled {
         restore_all(&path, saved, &outputs, plasma)
     } else {
@@ -126,7 +126,15 @@ fn apply(change: Change, plasma: bool) -> Result<()> {
 /// Save the arrangement to `path` and switch off all virtual screens. Does nothing if none is on,
 /// and refuses if no physical screen would stay on. `plasma` is its configuration and screen order,
 /// if it manages this session.
-fn disable_all(path: &Path, outputs: &[Output], plasma: Option<(Value, Priorities)>) -> Result<()> {
+///
+/// `previous` is what the file holds. If an earlier attempt switched off only some of the screens,
+/// that arrangement is kept, because the present one no longer contains them.
+fn disable_all(
+    path: &Path,
+    previous: SavedLayout,
+    outputs: &[Output],
+    plasma: Option<(Value, Priorities)>,
+) -> Result<()> {
     let active = || outputs.iter().filter(|o| o.geometry.is_some());
     let virtuals: Vec<_> = active().filter(|o| virtual_name(&o.name)).collect();
     if virtuals.is_empty() {
@@ -137,23 +145,34 @@ fn disable_all(path: &Path, outputs: &[Output], plasma: Option<(Value, Prioritie
             "Keep a physical display enabled before disabling virtual screens".into(),
         ));
     }
-    let saved = SavedLayout {
-        disabled: true,
-        outputs: outputs
-            .iter()
-            .filter_map(|o| {
-                Some(SavedOutput {
-                    name: o.name.clone(),
-                    geometry: o.geometry?,
-                    primary: o.primary,
-                    rotation: o.rotation.clone(),
+    let unfinished = previous.disabled
+        && virtuals.iter().all(|output| {
+            previous
+                .outputs
+                .iter()
+                .any(|row| row.name == output.name && Some(row.geometry) == output.geometry)
+        });
+    let saved = if unfinished {
+        previous
+    } else {
+        let current = SavedLayout {
+            disabled: true,
+            outputs: active()
+                .filter_map(|o| {
+                    Some(SavedOutput {
+                        name: o.name.clone(),
+                        geometry: o.geometry?,
+                        primary: o.primary,
+                        rotation: o.rotation.clone(),
+                    })
                 })
-            })
-            .collect(),
-        priorities: plasma.as_ref().map(|(_, p)| p.clone()).unwrap_or_default(),
+                .collect(),
+            priorities: plasma.as_ref().map(|(_, p)| p.clone()).unwrap_or_default(),
+        };
+        // Persist before touching scanout, including on partial desktop-service failure.
+        save(path, &current)?;
+        current
     };
-    // Persist before touching scanout, including on partial desktop-service failure.
-    save(path, &saved)?;
     let mut change = Change {
         plasma: Vec::new(),
         priorities: saved.priorities,

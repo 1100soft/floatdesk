@@ -9,6 +9,8 @@ import signal
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
+# Compiling can take longer than the tests, so it does not count against their time limit.
+subprocess.run(["cargo", "test", "--offline", "--no-run"], cwd=root, check=True)
 with tempfile.TemporaryDirectory(prefix="floatdesk-gaze-kwin-") as tmp:
     p = Path(tmp)
     (p / "runtime").mkdir(mode=0o700)

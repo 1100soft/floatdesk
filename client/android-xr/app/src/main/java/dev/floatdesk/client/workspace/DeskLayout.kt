@@ -2,6 +2,10 @@ package dev.floatdesk.client.workspace
 
 import kotlin.math.max
 
+/**
+ * The first layout for screens with these names and pixel sizes: side by side, equally wide, 1.2 m
+ * ahead.
+ */
 internal fun deskLayout(monitors: List<Triple<String, Int, Int>>): MutableList<MonitorPlacement> {
     val widthM = 0.60f
     val gapM = 0.04f

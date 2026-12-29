@@ -41,6 +41,7 @@ internal fun StreamingSettingsPage(
     StreamingSettings(quality, onQuality)
 }
 
+/** Encoder effort, bit rate, sharpening and the switch for live resources. */
 @Composable
 private fun StreamingSettings(
     value: WorkspaceFile,

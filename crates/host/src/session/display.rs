@@ -24,6 +24,7 @@ const MOVE: u8 = 4;
 const ARRANGE: u8 = 5;
 const LAST_ACTION: u8 = 7;
 
+/// A request of the client to change the displays, from either packet format.
 pub(super) struct DisplayCommand {
     pub request_id: u32,
     pub action: u8,
@@ -35,6 +36,8 @@ pub(super) struct DisplayCommand {
     pub positions: Value,
 }
 impl DisplayCommand {
+    /// Read a JSON request. A screen is named there, because its index may have changed since. None
+    /// if a field is missing or out of range.
     pub fn parse(value: &Value, sources: &[Source]) -> Option<Self> {
         let request_id = u32::try_from(value["requestId"].as_u64()?).ok()?;
         let action = u8::try_from(value["action"].as_u64()?)
@@ -106,6 +109,8 @@ impl Session<'_> {
         Ok(())
     }
 
+    /// Change the displays on a worker thread, because that can take seconds. The worker owns the
+    /// pool until [`Self::finish_display_job`] takes it back.
     fn start_display_job(&mut self, command: DisplayCommand, from: SocketAddr) {
         let Some(owner) = self.pool.as_deref_mut() else {
             return;
@@ -136,6 +141,7 @@ impl Session<'_> {
         });
     }
 
+    /// Once the worker is done, take over the new screens and answer the client.
     pub(super) fn finish_display_job(&mut self) -> Result<()> {
         let Some(job) = self.display_job.take_if(|job| job.worker.is_finished()) else {
             return Ok(());
@@ -228,6 +234,7 @@ impl Session<'_> {
         Ok(())
     }
 
+    /// The binary answer to a display request, also for older clients.
     fn display_status(&self, request_id: u32, ok: bool, message: String) -> ControlPacket {
         let pool = self.pool.as_deref();
         // MonitorStatus describes at most six screens.
@@ -255,6 +262,7 @@ impl Session<'_> {
         }
     }
 
+    /// Send the state of screens and windows. `request_id` 0 means that no one asked for it.
     pub(super) fn publish_workspace(&mut self, to: SocketAddr, request_id: u32) {
         /// The protocol's limit for a workspace payload.
         const MAX_JSON: usize = 60_000;

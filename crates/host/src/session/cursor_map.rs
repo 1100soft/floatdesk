@@ -1,5 +1,8 @@
 //! View-plane cursor topology. Raw physical motion is independent of root-edge clamping.
 use serde::Deserialize;
+/// A surface as the viewer sees it. `points` are its corners in the space in which the mouse moves,
+/// and `source` is the part of the desktop it shows, as left, top, right and bottom in root pixels.
+/// The corners of both run around in the same order. A smaller `depth` is in front.
 #[derive(Clone, Debug, Deserialize)]
 pub(super) struct Surface {
     #[serde(default)]
@@ -9,6 +12,8 @@ pub(super) struct Surface {
     pub depth: f64,
 }
 impl Surface {
+    /// Map a point of the surface to root pixels, or back if `inverse` is set. None if it lies
+    /// outside.
     fn map(&self, p: [f64; 2], inverse: bool) -> Option<[f64; 2]> {
         let source = [
             [self.source[0], self.source[1]],
@@ -55,6 +60,8 @@ impl Surface {
             && self.source[3] > self.source[1]
     }
 }
+/// The point on any of the surfaces that is nearest to `point`, taking each as an upright
+/// rectangle.
 fn nearest_point<'a>(
     surfaces: impl Iterator<Item = &'a Surface>,
     point: [f64; 2],
@@ -92,6 +99,7 @@ fn sweep(
     travel: [f64; 2],
     owner: Option<&str>,
 ) -> ([f64; 2], Vec<bool>) {
+    /// Which part of the way from `start` along `travel` lies on the surface, as fractions of it.
     fn interval(surface: &Surface, start: [f64; 2], travel: [f64; 2]) -> Option<(f64, f64)> {
         let mut enter: f64 = 0.0;
         let mut exit: f64 = 1.0;
@@ -226,12 +234,18 @@ fn cross_gap(
     Some(landing)
 }
 
+/// Moves the pointer across surfaces that overlap or have gaps between them, which X11 cannot
+/// represent. `point` is its place in the space of the surfaces and `owner` the key of the surface
+/// that it is on.
 #[derive(Default)]
 pub(super) struct Router {
     point: Option<[f64; 2]>,
     owner: Option<String>,
 }
 impl Router {
+    /// Move by `delta`, a raw mouse movement, and return the root position for the X11 pointer.
+    /// `root` is where that pointer is now and serves to find a first point. `scale` converts the
+    /// movement to the space of the surfaces. None leaves the X11 pointer alone.
     pub fn advance(
         &mut self,
         surfaces: &[Surface],
@@ -313,6 +327,7 @@ impl Router {
         self.owner = Some(surface.key.clone());
         Some(target)
     }
+    /// Like [`Self::claim`], but `key` becomes the owner even if another surface covers it.
     pub fn claim_exact(&mut self, surfaces: &[Surface], key: &str, root: [f64; 2]) -> bool {
         if let Some(point) = surfaces
             .iter()
@@ -327,6 +342,8 @@ impl Router {
         }
     }
 
+    /// Put the pointer at the root position `root` as the surface `key` shows it. The frontmost
+    /// surface there becomes the owner. False if the surface does not show the position.
     pub fn claim(&mut self, surfaces: &[Surface], key: &str, root: [f64; 2]) -> bool {
         if let Some(point) = surfaces
             .iter()

@@ -73,6 +73,7 @@ impl<T: Copy + PartialOrd> Newest<T> {
     }
 }
 
+/// What identifies a cursor map in the log, so that only real changes are logged.
 #[derive(PartialEq)]
 struct CursorMapShape {
     peer: SocketAddr,
@@ -93,6 +94,7 @@ impl CursorMapShape {
     }
 }
 
+/// A pointer position from Hand Mouse. `key` is the surface it is on.
 struct HandPointer<'a> {
     contact: Contact,
     dragging: bool,
@@ -108,6 +110,7 @@ impl<'a> HandPointer<'a> {
     }
 }
 
+/// A click into a window. `owner` is the captured window and `window` the one in it that was hit.
 struct WindowClick {
     owner: u32,
     window: u32,
@@ -208,6 +211,7 @@ impl Session<'_> {
         }
     }
 
+    /// Move the X11 pointer for Hand Mouse and make its surface the owner of the pointer.
     fn move_hand_pointer(&mut self, value: &Value, from: SocketAddr) {
         let Some(hand) = HandPointer::parse(value) else {
             return;
@@ -247,6 +251,7 @@ impl Session<'_> {
         self.history.cursor_claim.accept(from, sequence);
     }
 
+    /// Accept a newer cursor map from the client. An invalid one is ignored as a whole.
     fn update_cursor_map(&mut self, value: &Value, from: SocketAddr) {
         let sequence = value["sequence"].as_u64().unwrap_or(0);
         if self.history.cursor_map.is_stale(from, sequence) {
@@ -335,6 +340,8 @@ impl Session<'_> {
         }
     }
 
+    /// Move, close or otherwise change a window. Of several requests for one window only the newest
+    /// runs.
     fn run_window_action(&mut self, value: &Value, from: SocketAddr) {
         let Some(id) = integer::<u32>(&value["requestId"]) else {
             return;
@@ -382,6 +389,8 @@ impl Session<'_> {
         send_json(&self.socket, &state, from);
     }
 
+    /// Focus the window that the wearer looks at, without raising it. Refused for a while after
+    /// typing, so that a glance cannot redirect the keyboard.
     fn focus_gaze_window(&mut self, value: &Value, from: SocketAddr) {
         let Some(id) = request_id(value) else {
             return;
@@ -406,6 +415,7 @@ impl Session<'_> {
         self.reply_outcome(from, id, "gazeFocusResult", result);
     }
 
+    /// Focus a window, or pick a screen, and answer with the rectangle to show.
     fn focus_target(&mut self, value: &Value, from: SocketAddr) {
         let Some(id) = request_id(value) else {
             return;
@@ -425,6 +435,7 @@ impl Session<'_> {
     }
 }
 
+/// Result of a focus request.
 struct DesktopFocus {
     /// Left, top, right and bottom of the visible target, normalized to the desktop.
     rect: [f32; 4],

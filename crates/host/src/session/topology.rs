@@ -31,6 +31,8 @@ pub(super) fn watch(
     (thread, receiver)
 }
 
+/// Report changes of the screens that were made outside Floatdesk. A change counts once two
+/// observations in a row agree, because a change passes through intermediate states.
 fn watch_loop(
     shared: &Shared,
     socket: &UdpSocket,

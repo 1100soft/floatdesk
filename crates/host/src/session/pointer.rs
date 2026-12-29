@@ -6,6 +6,7 @@ use crate::platform::touchpad::VirtualTouchpad;
 use crate::platform::x11::X11Mouse;
 use std::net::SocketAddr;
 
+/// The devices through which the client controls the desktop.
 pub(super) struct InputDevices {
     mouse: X11Mouse,
     /// Absent when uinput is unavailable. Mouse input still works then.

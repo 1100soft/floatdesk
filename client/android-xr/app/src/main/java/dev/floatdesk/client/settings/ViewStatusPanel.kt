@@ -29,6 +29,7 @@ import dev.floatdesk.client.workspace.Pose
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.isActive
 
+/** A message 0.65 m in front of the viewer. It follows the head. */
 @Composable
 internal fun ViewStatusPanel(
     message: String,

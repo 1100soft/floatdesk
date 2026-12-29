@@ -39,6 +39,7 @@ internal fun PinchSettingsPage(
     PinchSettings(pinches, onPinches)
 }
 
+/** Fields for the four pinch thresholds. They apply together and only while all are valid. */
 @Composable
 private fun PinchSettings(value: PinchThresholds, onApply: (PinchThresholds) -> Unit) {
     Text("Pinch thresholds", color = Color.White, fontSize = 18.sp)

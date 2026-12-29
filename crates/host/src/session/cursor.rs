@@ -11,6 +11,8 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+/// Follow the pointer until the host stops: route physical mouse movement between surfaces, and
+/// publish the sprite that the captures draw.
 pub(super) fn cursor_loop(shared: Arc<Shared>, socket: UdpSocket) {
     let mut cursor = match X11Cursor::open() {
         Ok(cursor) => cursor,
@@ -85,6 +87,8 @@ impl CursorTracker {
         }
     }
 
+    /// Process one sample of the pointer. `motion` is the raw mouse movement since the last one.
+    /// Without a current map from the client the pointer moves as X11 moves it.
     fn follow(
         &mut self,
         shared: &Shared,
@@ -120,6 +124,7 @@ impl CursorTracker {
         self.last_root = Some(root);
     }
 
+    /// Whether the map of the client is still current. Logs when that changes.
     fn note_lease(&mut self, map: &CursorMap) -> bool {
         let available = map.available();
         if self.map_available != Some(available) {
@@ -189,6 +194,7 @@ impl CursorTracker {
         false
     }
 
+    /// Tell the client which surface the pointer is on, and where.
     fn publish_owner(
         &mut self,
         shared: &Shared,
@@ -232,6 +238,8 @@ pub(super) fn paint_cursor_scaled(
     let destination = (0, 0, frame.width, frame.height);
     paint_cursor_scaled_at(frame, rect, cursor, destination);
 }
+/// Draw the pointer into a frame that shows `rect` of the desktop scaled into `destination`, given
+/// as x, y, width and height in the frame.
 pub(super) fn paint_cursor_scaled_at(
     frame: &mut CapturedFrame,
     rect: MonitorRect,
@@ -283,6 +291,8 @@ pub(super) fn paint_cursor_scaled_at(
     paint_cursor_clipped(frame, 0, 0, &scaled, clip);
 }
 
+/// Blend the pointer into the frame without scaling. The origin is the root position of the first
+/// pixel, and `clip` holds left, top, right and bottom in the frame.
 fn paint_cursor_clipped(
     frame: &mut CapturedFrame,
     origin_x: i32,

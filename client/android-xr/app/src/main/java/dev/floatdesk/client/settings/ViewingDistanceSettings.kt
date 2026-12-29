@@ -53,6 +53,7 @@ internal fun ViewingDistanceSettings(
     }
 }
 
+/** A slider for one distance in meters. */
 @Composable
 private fun DistanceControl(
     label: String,

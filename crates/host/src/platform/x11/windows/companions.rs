@@ -37,6 +37,7 @@ pub fn capture_bounds(base: (i32, i32, u32, u32), popups: &[FocusWindow]) -> (i3
 /// The headset applies the same rule and must use the same value (`FarChildGap`).
 const FAR_CHILD_GAP: f64 = 0.1;
 
+/// Whether the gap between the windows exceeds [`FAR_CHILD_GAP`] of the size of the parent.
 fn far_from(child: &FocusWindow, parent: (i32, i32, u32, u32)) -> bool {
     let (px, py, pw, ph) = (
         i64::from(parent.0),

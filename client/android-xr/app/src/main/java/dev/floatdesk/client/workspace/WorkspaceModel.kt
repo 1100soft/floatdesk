@@ -2,11 +2,29 @@ package dev.floatdesk.client.workspace
 
 import dev.floatdesk.client.input.PinchThresholds
 
+/**
+ * A place and an orientation. [position] is x, y, z with y up and -z forward, and [rotation] is a
+ * unit quaternion x, y, z, w. Unless a declaration says otherwise it is in the space of the
+ * workspace root, in scene units.
+ *
+ * It is compared by identity of its arrays, because arrays have no value equality. Compare the
+ * contents where that matters.
+ */
 internal data class Pose(
     val position: FloatArray = floatArrayOf(0f, 0f, 0f),
     val rotation: FloatArray = floatArrayOf(0f, 0f, 0f, 1f),
 )
 
+/**
+ * Where one host screen is placed.
+ *
+ * Despite their names, the sizes are in scene units, like the pose;
+ * [WorkspaceFile.referenceUnitsPerMeter] tells how many make a meter. [hostSourceId] is the output
+ * of the host and [logicalMonitorUuid] its identity in the saved file. [viewCenterU] and
+ * [viewCenterV] are the point of the image, from 0 to 1, that the curve and the viewing distance
+ * refer to. With [freePose] the wearer placed it by hand and it keeps its own distance. [curvature]
+ * and [preferredRefreshHz] are saved but not used.
+ */
 internal data class MonitorPlacement(
     val logicalMonitorUuid: String,
     val hostSourceId: String,
@@ -22,12 +40,17 @@ internal data class MonitorPlacement(
     val freePose: Boolean = false,
 )
 
+/** Saved place of the panel with the basic controls. */
 internal data class PanelPlacement(
     val pose: Pose = Pose(floatArrayOf(0f, -0.55f, -1.0f)),
     val widthM: Float = 0.80f,
     val heightM: Float = 0.48f,
 )
 
+/**
+ * Saved place of a pane that stays in the workspace. [id] is its slot, not a window. With
+ * [freePose] the wearer has chosen its depth as well.
+ */
 internal data class FixedMagnifierPlacement(
     val id: String,
     val pose: Pose,
@@ -36,6 +59,10 @@ internal data class FixedMagnifierPlacement(
     val freePose: Boolean = false,
 )
 
+/**
+ * Where the viewer sits in the layout, relative to its origin. [offset] counts in farthest viewing
+ * distances, so that it stays right when that distance changes.
+ */
 internal data class LayoutSeat(
     val offset: List<Float> = listOf(0f, 0f, 1f),
     val rotation: List<Float> = listOf(0f, 0f, 0f, 1f),
@@ -43,6 +70,19 @@ internal data class LayoutSeat(
     fun position(farthest: Float) = FloatArray(3) { offset[it] * farthest }
 }
 
+/**
+ * Everything about the workspace that is saved, and a few values that are not, which say so.
+ *
+ * [layouts] holds the screens of each layout by name. [layoutOrigin] is the point that the whole
+ * arrangement turns and moves around, and [layoutSeat] the place of the viewer relative to it.
+ * [referenceUnitsPerMeter] is the scale of the scene in which all poses and sizes here were
+ * written. [desktopHome] is the pose the desktop returns to, and [unfocusedDesktop] its placement
+ * before it was framed on a window. [cursorMapReference] is the viewpoint from which the mouse map
+ * is drawn. [screenSpacing] is the gap between screens in the image, as a share of their size.
+ *
+ * Change it only by copying. [layouts] is mutable, but no one may modify a map that has been
+ * published.
+ */
 internal data class WorkspaceFile(
     val schemaVersion: Int = 1,
     val activeLayout: String = "Desk",
@@ -106,6 +146,7 @@ internal data class WorkspaceFile(
         latched || (holdingFist && fistFollowAllowed(suppressed))
 }
 
+/** The placement of the screen at [index] in the active layout. */
 internal fun WorkspaceFile.monitorAt(index: Int): MonitorPlacement? {
     return layouts[activeLayout]?.getOrNull(index)
 }

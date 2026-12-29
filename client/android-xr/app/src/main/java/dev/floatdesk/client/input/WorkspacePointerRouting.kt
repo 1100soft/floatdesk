@@ -13,6 +13,13 @@ import dev.floatdesk.client.pane.magnifierCursorPoint
 import dev.floatdesk.client.surface.SubmittedDesktop
 import dev.floatdesk.client.surface.SubmittedSurfaces
 
+/**
+ * What the eyes look at in this frame.
+ *
+ * [desktopTarget] ignores panes, [rawTarget] respects them, and [pointerTarget] is also steadied
+ * and only set while no hand aims. [paneGaze] is the pane in front, with the point on it and its
+ * key.
+ */
 internal data class WorkspaceGazeFrame(
     val desktopTarget: PointerTarget?,
     val paneGaze: Triple<MagnifiedWindow, Pair<Float, Float>, String>?,
@@ -22,6 +29,11 @@ internal data class WorkspaceGazeFrame(
     val desktopHitCount: Int,
 )
 
+/**
+ * Find what both eyes look at, front to back: the window menu, panes, desktops. [eyeRays] are
+ * origins and directions in the space of the workspace root. [systemGaze] is the target that the
+ * system reports and serves when eye tracking gives none.
+ */
 internal fun workspaceGazeFrame(
     eyeRays: List<Pair<FloatArray, FloatArray>>,
     desktops: Map<Int, SubmittedDesktop>,

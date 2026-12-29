@@ -66,6 +66,7 @@ fn ssrc_for(index: u8) -> u32 {
     (mixed as u32).max(1)
 }
 
+/// Start one thread per captured rectangle and divide the bit rate among them.
 pub(super) fn launch_streams(
     shared: &Arc<Shared>,
     monitors: &[MonitorRect],
@@ -191,6 +192,8 @@ fn stream_monitor(
     })
 }
 
+/// Capture, mask and hand frames to the encoder until the stream stops, the encoder settings change
+/// or `done` is set. Another thread sends the result. After an error [`stream_loop`] starts again.
 fn capture_loop(
     shared: &Shared,
     plan: &StreamPlan,

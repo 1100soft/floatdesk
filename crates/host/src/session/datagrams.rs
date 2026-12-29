@@ -108,6 +108,7 @@ impl Session<'_> {
         }
     }
 
+    /// Click at a contact. Repeats of a click already processed are ignored.
     fn click(&mut self, contact: Contact, button: u8, from: SocketAddr) {
         let mut client = write(&self.shared.client);
         let Some((x, y)) = click_position(&mut client, &self.monitors, from, contact) else {

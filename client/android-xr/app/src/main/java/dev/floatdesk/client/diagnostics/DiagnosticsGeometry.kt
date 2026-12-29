@@ -9,6 +9,11 @@ import dev.floatdesk.client.surface.dot
 /** Panels border the maximum Focus rectangle, rather than the outer headset field of view. */
 internal data class HudPanelBox(val width: Float, val height: Float, val x: Float, val y: Float)
 
+/**
+ * The four diagnostics panels at the edges of the view: two above and two below the center that is
+ * kept free. The angles are half angles of the view in radians, and the boxes lie on a plane at
+ * [distance].
+ */
 internal fun peripheralHudPanels(
     horizontal: Float,
     vertical: Float,
@@ -46,6 +51,10 @@ internal data class HudSurfaceLayout(
     val regions: List<FocusRect>,
 )
 
+/**
+ * One surface that holds all four panels, with its pixel size and the panels as image areas from 0
+ * to 1.
+ */
 internal fun hudSurfaceLayout(
     horizontal: Float,
     vertical: Float,
@@ -103,6 +112,7 @@ internal data class HudForegroundPatch(
         }
 }
 
+/** The panels as nearly flat patches of the curved surface, relative to the viewer. */
 internal fun hudForegroundPatches(
     horizontal: Float,
     vertical: Float,
@@ -202,6 +212,7 @@ internal fun hudPatchHit(
     return inside
 }
 
+/** Tells whether a sightline meets a visible diagnostics panel. */
 internal class HudGazeRegions(private val distance: Float) {
     private var angles = Float.NaN to Float.NaN
     private var patches = emptyList<HudForegroundPatch>()

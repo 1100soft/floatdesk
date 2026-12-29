@@ -1,5 +1,6 @@
 package dev.floatdesk.client.net
 
+/** One measurement of the headset at [at] milliseconds. [thermal] is Android's thermal status. */
 internal data class LocalSoakSample(
     val at: Long,
     val cpuPct: Double,
@@ -7,6 +8,7 @@ internal data class LocalSoakSample(
     val thermal: Int,
 )
 
+/** One measurement of the host, received at [at] milliseconds. */
 internal data class HostSoakSample(
     val at: Long,
     val cpuPct: Double?,
@@ -14,8 +16,13 @@ internal data class HostSoakSample(
     val fps: Double?,
 )
 
+/**
+ * Frames a compositor has counted since it started: new [images] from the decoder and [swaps] of
+ * its output. [generation] tells compositors apart.
+ */
 internal data class FrameCounters(val generation: Long, val images: Long, val swaps: Long)
 
+/** New images per second and redraws per second. */
 internal data class FrameRates(val imageFps: Double, val redrawFps: Double)
 
 /**

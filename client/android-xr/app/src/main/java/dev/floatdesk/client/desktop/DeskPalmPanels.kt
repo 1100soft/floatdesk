@@ -166,6 +166,7 @@ internal fun DeskPalmPanels(
 private fun PalmPanelState.shifted(dy: Float): Pose =
     pose.copy(position = transformPoint(pose, floatArrayOf(0f, dy, 0f)))
 
+/** The name of the palm button under the finger. */
 @Composable
 private fun PalmTooltip(label: String) {
     Box(

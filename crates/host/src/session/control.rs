@@ -21,6 +21,8 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+/// State of the control thread, which receives the packets of the client and answers them. Other
+/// threads see only `shared`.
 pub(super) struct Session<'a> {
     pub opts: &'a ServeOpts,
     /// Present with `--existing`, where the client may manage displays. A display job
@@ -189,6 +191,8 @@ impl<'a> Session<'a> {
         }
     }
 
+    /// Once a second: announce the host, and send the client the streams, load and state of the
+    /// workspace. During a display job the client only hears that it is still running.
     fn send_heartbeat(&mut self) {
         if self.last_heartbeat.elapsed() < Duration::from_secs(1) {
             return;
@@ -246,6 +250,7 @@ impl<'a> Session<'a> {
         self.last_stats = Instant::now();
     }
 
+    /// Handle one packet. Those that change displays or carry JSON have their own handlers.
     fn handle_packet(&mut self, packet: ControlPacket, from: SocketAddr) -> Result<()> {
         match packet {
             ControlPacket::Workspace { json } => self.handle_message(&json, from),

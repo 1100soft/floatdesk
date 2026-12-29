@@ -67,6 +67,7 @@ pub struct CursorSample {
     pub argb: Vec<u32>,
 }
 
+/// Format of an encoded stream. The bit rate is in bits per second.
 #[derive(Debug, Clone, Copy)]
 pub struct EncoderConfig {
     pub width: u32,
@@ -77,22 +78,28 @@ pub struct EncoderConfig {
 
 /// Creates and removes displays.
 pub trait DisplayBackend {
+    /// The primary screen.
     fn primary(&self) -> Result<MonitorRect>;
+    /// Add `count` displays of this size in pixels, and return where they are.
     fn create_virtual(&mut self, count: u8, width: u16, height: u16) -> Result<Vec<MonitorRect>>;
     /// Remove the created displays and put the old arrangement back.
     fn restore(&mut self) -> Result<()>;
 }
 
+/// Reads the picture of one rectangle or window.
 pub trait CaptureBackend {
     /// Return a frame if the picture has changed since the last one and `min_interval` has passed.
     /// `force` returns one without a change.
     fn poll(&mut self, min_interval: Duration, force: bool) -> Result<Option<CapturedFrame>>;
 }
 
+/// Reads the pointer.
 pub trait CursorBackend {
+    /// The pointer now. Its image is only filled in after it has changed.
     fn poll(&mut self) -> Result<CursorSample>;
 }
 
+/// Encodes the pictures of one stream.
 pub trait EncodeBackend {
     /// Hand over one frame. A frame that the encoder has not started may be dropped for it.
     fn submit(&mut self, frame: &CapturedFrame) -> Result<()>;

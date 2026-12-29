@@ -65,8 +65,13 @@ private fun screenPositions(payload: ByteArray, at: Int, count: Int): List<Pair<
     return List(count) { points.short.toInt() to points.short.toInt() }
 }
 
+/** Names and roles by screen, and a bit per screen in [primary]. */
 private class ScreenNames(val names: List<String>, val roles: List<Int>, val primary: Int)
 
+/**
+ * Read the optional names and roles of [count] screens at byte [at]. An older host leaves them out,
+ * which gives empty lists. Null means that the packet is damaged.
+ */
 private fun screenNames(payload: ByteArray, at: Int, count: Int): ScreenNames? {
     if (payload.size <= at || payload[at].toInt() != NamesExtension)
         return ScreenNames(emptyList(), emptyList(), 0)

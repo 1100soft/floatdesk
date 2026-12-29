@@ -5,6 +5,10 @@ import dev.floatdesk.client.net.DesktopWindow
 import dev.floatdesk.client.net.WorkspaceInfo
 import kotlin.math.abs
 
+/**
+ * Limits for dragging host windows. Fractions relate to the shorter side of the desktop, of the
+ * window when snapping, and of the screen at its edges. Times are in milliseconds.
+ */
 internal object WindowInteractionPolicy {
     const val SlopFraction = .025f
     const val MotionConfirmMs = 100L
@@ -13,6 +17,7 @@ internal object WindowInteractionPolicy {
     const val GridEdgeFraction = .12f
 }
 
+/** A new place for a host window in host pixels. Without [width] and [height] it keeps its size. */
 internal data class WindowMove(
     val id: Long,
     val x: Int,
@@ -21,6 +26,11 @@ internal data class WindowMove(
     val height: Int? = null,
 )
 
+/**
+ * What one step of a window drag asks for: [preview] while it is held and [move] when it is
+ * dropped. [suppressFocus] means that the pinch has moved too far to count as a tap, and
+ * [raiseWindowId] is set once, when the window starts to move.
+ */
 internal data class WindowGrabUpdate(
     val move: WindowMove? = null,
     val preview: WindowMove? = null,
@@ -90,6 +100,10 @@ internal fun constrainWindowMove(
     return move.copy(x = target.first, y = target.second)
 }
 
+/**
+ * Align a window with the edges and centers of screens and with the edges of other windows, if one
+ * is near.
+ */
 internal fun snapWindowMove(
     window: DesktopWindow,
     x: Int,
@@ -203,6 +217,10 @@ internal fun snapWindowDrop(
     )
 }
 
+/**
+ * The place of a window that fills the cells from [col], [row] to [endCol], [endRow] of a grid over
+ * an area. Neighboring cells meet without a gap.
+ */
 internal fun windowGridCell(
     id: Long,
     x: Int,

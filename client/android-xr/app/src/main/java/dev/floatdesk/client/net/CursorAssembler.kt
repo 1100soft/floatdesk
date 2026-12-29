@@ -37,6 +37,7 @@ internal class CursorAssembler {
     }
 }
 
+/** The latest cursor position with its picture. */
 internal data class CursorView(
     val fragment: CursorFragment,
     /** Full BGRA bitmap once every fragment has arrived. Null while incomplete or position-only. */

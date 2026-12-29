@@ -49,6 +49,7 @@ internal fun splitAnnexB(data: ByteArray): List<ByteArray> {
     return result
 }
 
+/** Length of the start code at [i], or 0 if there is none. */
 private fun startCodeLen(data: ByteArray, i: Int): Int {
     if (
         i + 4 <= data.size &&

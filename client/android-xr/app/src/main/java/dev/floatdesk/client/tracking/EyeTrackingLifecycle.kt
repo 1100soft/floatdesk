@@ -1,5 +1,9 @@
 package dev.floatdesk.client.tracking
 
+/**
+ * What has to be done with the eye tracker, in this order: release the handles, turn fine tracking
+ * on or off if [configureFine] is set, and get new handles.
+ */
 internal data class EyeTrackingAction(
     val configureFine: Boolean? = null,
     val clearResources: Boolean = false,

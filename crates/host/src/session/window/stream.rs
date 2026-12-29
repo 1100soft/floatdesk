@@ -122,6 +122,7 @@ struct CompanionLookup {
     found: Option<(u32, FocusWindow)>,
 }
 
+/// Captures and encodes one window with its menus and dialogs, for one connection.
 pub(super) struct WindowStream<'a> {
     shared: &'a Shared,
     encoder_name: &'a str,
@@ -337,6 +338,7 @@ impl<'a> WindowStream<'a> {
         Ok(remapped)
     }
 
+    /// Update the menus and dialogs of window `id`. With `alone` it is shown without them.
     fn refresh_popups(&mut self, id: u32, owner: Bounds, alone: bool) {
         const REFRESH: Duration = Duration::from_millis(80);
         if alone {
@@ -505,6 +507,8 @@ impl<'a> WindowStream<'a> {
         active.capture.atlas_layers(&layers, 0)
     }
 
+    /// Keep one capture for each attached popup and close the others. A popup that cannot be
+    /// captured yet is tried again with the next frame.
     fn open_popup_captures(&mut self, attached: &[FocusWindow]) -> Result<()> {
         self.popup_captures
             .retain(|key, _| attached.iter().any(|p| (p.id, p.width, p.height) == *key));
@@ -564,6 +568,8 @@ impl<'a> WindowStream<'a> {
         }
     }
 
+    /// Describe the frame for the client: where the window, its popups and the parts covered by
+    /// other windows are. Positions are in root pixels.
     fn header(&mut self, id: u32, owner: Bounds, atlas: Atlas) -> Value {
         const REFRESH: Duration = Duration::from_millis(100);
         if self.occluders_at.elapsed() >= REFRESH {
@@ -589,6 +595,7 @@ impl<'a> WindowStream<'a> {
         })
     }
 
+    /// Encode the frame. With `skip_identical` a frame equal to the last one is not sent again.
     fn encode(
         &mut self,
         image: CapturedFrame,

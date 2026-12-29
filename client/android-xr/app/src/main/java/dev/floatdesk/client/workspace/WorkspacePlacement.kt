@@ -70,6 +70,10 @@ internal fun WorkspaceFile.withoutDesktopFocus(): WorkspaceFile {
     )
 }
 
+/**
+ * This workspace with the desktop placed as in [source], if both show the same screen. A temporary
+ * framing ends.
+ */
 internal fun WorkspaceFile.withDesktopFrom(source: WorkspaceFile): WorkspaceFile {
     val screen = source.layouts[activeLayout]?.firstOrNull() ?: return this
     val current = layouts[activeLayout]?.firstOrNull() ?: return this
@@ -89,6 +93,11 @@ internal fun WorkspaceFile.withDesktopFrom(source: WorkspaceFile): WorkspaceFile
         .withoutDesktopFocus()
 }
 
+/**
+ * Give the desktop the default size for the field of view, but keep its place. [angles] are the
+ * horizontal and vertical half angles of the view in radians, and [sources] the names and pixel
+ * sizes of the screens.
+ */
 internal fun WorkspaceFile.restoreDesktopFraming(
     sources: List<Triple<String, Int, Int>>,
     viewer: Pose,
@@ -111,6 +120,11 @@ internal fun WorkspaceFile.restoreDesktopFraming(
     return restoreDefaultDesktopSize(origin, fitted)
 }
 
+/**
+ * What Reset desktop does: end a temporary framing and turn the layout so that its origin is
+ * straight ahead of [viewer]. Files from before framings were kept separately also get the default
+ * size.
+ */
 internal fun WorkspaceFile.resetDesktopForViewer(
     sources: List<Triple<String, Int, Int>>,
     viewer: Pose,

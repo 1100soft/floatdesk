@@ -2,6 +2,11 @@ package dev.floatdesk.client.input
 
 import kotlin.math.hypot
 
+/**
+ * The fingers of one hand in one sample: the distances from the thumb tip to the index and to the
+ * middle finger tip, and the palm [position]. [right] and [up] are the axes of the head, in which
+ * scrolling is measured.
+ */
 internal data class FingerPinch(
     val indexMetres: Float,
     val middleMetres: Float,
@@ -10,10 +15,16 @@ internal data class FingerPinch(
     val up: FloatArray = floatArrayOf(0f, 1f, 0f),
 )
 
+/**
+ * Contacts on the virtual touchpad. [x] and [y] are their place on it from 0 to 1, starting in the
+ * middle. A frame with no [fingers] ends the scroll.
+ */
 internal data class TouchpadFrame(val fingers: Int, val x: Float, val y: Float)
 
+/** A completed click with the X11 [button] number. */
 internal data class MouseClick(val target: PointerTarget, val button: Int)
 
+/** What one step of the gestures asks for. [dragging] means that the button is held at [target]. */
 internal data class MouseGestureOutput(
     val target: PointerTarget?,
     val dragging: Boolean = false,

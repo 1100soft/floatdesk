@@ -168,6 +168,7 @@ private fun ReferencePane(state: WorkspaceRuntimeState, scene: PaneScene) {
     )
 }
 
+/** The panes that stay in the workspace. Returns those that are visible, with their keys. */
 @Composable
 private fun fixedMagnifiers(
     state: WorkspaceRuntimeState,

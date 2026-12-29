@@ -1,5 +1,8 @@
 package dev.floatdesk.client.tracking
 
+/**
+ * The joints that are compared between frames, in tracking space. [rotation] is that of the wrist.
+ */
 internal data class HandTrackingSample(
     val wrist: FloatArray,
     val palm: FloatArray,
@@ -9,6 +12,10 @@ internal data class HandTrackingSample(
     val rotation: FloatArray,
 )
 
+/**
+ * Which hands may be used in this frame. [overlapping] means that both identities describe one
+ * hand, and [continuousOwner] is the side it belongs to, if that is known.
+ */
 internal data class HandTrackingDecision(
     val rejected: Set<String>,
     val overlapping: Boolean,

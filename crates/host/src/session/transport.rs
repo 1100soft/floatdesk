@@ -28,6 +28,7 @@ pub(super) fn send_reload(shared: &Shared, socket: &UdpSocket, reloading: bool) 
     }
 }
 
+/// Tell the client which streams exist, with the video ports it asked for.
 pub(super) fn send_hello(shared: &Shared, socket: &UdpSocket, hellos: &[MonitorHello]) {
     let Some(client) = read(&shared.client).clone() else {
         return;
@@ -46,6 +47,7 @@ pub(super) fn send_hello(shared: &Shared, socket: &UdpSocket, hellos: &[MonitorH
     send(socket, &packet, client.control);
 }
 
+/// Tell the client the sizes of the streams. The positions are always 0.
 pub(super) fn send_layout(shared: &Shared, socket: &UdpSocket, hellos: &[MonitorHello]) {
     let Some(to) = shared.client_address() else {
         return;
@@ -65,6 +67,7 @@ pub(super) fn send_layout(shared: &Shared, socket: &UdpSocket, hellos: &[Monitor
     send(socket, &packet, to);
 }
 
+/// Announce the host in all local networks, so that clients find it.
 pub(super) fn send_beacon(listen_port: u16) {
     let bound = UdpSocket::bind("0.0.0.0:0").and_then(|socket| {
         socket.set_broadcast(true)?;
@@ -100,6 +103,7 @@ fn host_name() -> String {
     String::from_utf8_lossy(&buffer[..end]).into_owned()
 }
 
+/// The broadcast addresses of all IPv4 networks, and the general one.
 fn broadcast_targets() -> Vec<SocketAddr> {
     let mut targets = vec![SocketAddr::from(([255, 255, 255, 255], BEACON_PORT))];
     unsafe {

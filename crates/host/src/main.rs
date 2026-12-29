@@ -1,3 +1,8 @@
+//! Command line of the host. Each command calls one entry point of `session`, `platform` or
+//! `media`.
+//!
+//! Doc comments on the commands and options are their help texts.
+
 mod core;
 mod error;
 mod media;

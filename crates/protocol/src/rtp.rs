@@ -146,6 +146,7 @@ impl RtpH264Depacketizer {
         std::mem::take(&mut self.au)
     }
 
+    /// Add one fragment of a NAL unit. A gap drops the whole picture.
     fn push_fu(&mut self, payload: &[u8], marker: bool) -> Result<Depacketized, MalformedRtp> {
         if payload.len() < 3 {
             return Err(MalformedRtp);

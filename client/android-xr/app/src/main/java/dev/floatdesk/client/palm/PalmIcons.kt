@@ -158,6 +158,7 @@ private fun DrawScope.drawToggleTrack(on: Boolean, enabled: Boolean) {
     drawCircle(Color.White.copy(alpha = alpha), h * .34f, Offset(x, top + h * .5f))
 }
 
+/** A row of dots for a button with several states. The current one is filled. */
 private fun DrawScope.drawStatePips(state: PalmState, alpha: Float) {
     val radius = size.minDimension * .035f
     val pitch = size.minDimension * .12f

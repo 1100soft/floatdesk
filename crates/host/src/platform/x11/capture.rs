@@ -87,6 +87,8 @@ impl X11Capture {
         Self::open_scaled_policy(rect, width, height, false)
     }
 
+    /// Capture `rect`, scaled by the X server to `width` by `height`. If the server cannot scale,
+    /// `fallback` captures at full size instead of failing.
     fn open_scaled_policy(
         rect: MonitorRect,
         width: u16,

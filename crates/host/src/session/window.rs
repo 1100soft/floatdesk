@@ -20,6 +20,7 @@ const MAX_CONNECTIONS: usize = 8;
 const MAX_REQUEST: usize = 1024;
 const IO_TIMEOUT: Duration = Duration::from_millis(700);
 
+/// Answer to one request for a frame.
 enum Reply {
     /// The client paused this stream. The next frame primes its decoder again.
     Paused,
@@ -45,6 +46,7 @@ pub(super) fn start(shared: Arc<Shared>, address: SocketAddr, encoder: String, f
     }
 }
 
+/// Accept connections, but only from the address of the current client and only a limited number.
 fn accept_loop(listener: &TcpListener, shared: &Arc<Shared>, encoder: &str, fps: u32) {
     let connections = Arc::new(AtomicUsize::new(0));
     let mut last_error = None;
@@ -93,6 +95,8 @@ impl Drop for ConnectionSlot {
     }
 }
 
+/// Answer the requests of one connection until it fails, the host stops or the session has another
+/// client. The client asks for each frame, so a slow one never builds up a queue.
 fn serve_connection(
     shared: &Shared,
     mut socket: TcpStream,

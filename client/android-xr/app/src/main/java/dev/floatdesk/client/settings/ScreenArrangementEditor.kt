@@ -28,6 +28,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
 
+/**
+ * A map of the host screens in which they can be dragged. Nothing changes on the host until the
+ * arrangement is applied.
+ */
 @Composable
 internal fun ScreenArrangementEditor(
     sizes: List<Pair<Int, Int>>,

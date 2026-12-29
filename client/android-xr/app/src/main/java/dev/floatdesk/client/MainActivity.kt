@@ -11,6 +11,10 @@ import dev.floatdesk.client.surface.NativeJournal
 import dev.floatdesk.client.workspace.WorkspaceStore
 import java.io.File
 
+/**
+ * The only activity. It owns the saved workspace and the XR session handle, and keeps the native
+ * journal; everything visible is in [FloatdeskApp].
+ */
 class MainActivity : ComponentActivity() {
     private lateinit var store: WorkspaceStore
     private var activeSession: androidx.xr.runtime.Session? = null

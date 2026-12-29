@@ -68,6 +68,7 @@ pub(super) fn thunderbird_compose_links(roles: &[(u32, u32, Vec<u8>)]) -> Vec<(u
         .collect()
 }
 
+/// What a window of the Brave browser is. Popups of extensions are windows of their own there.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum BraveWindowRole {
     Browser,
@@ -127,7 +128,7 @@ pub(super) fn brave_extension_links(
         .collect()
 }
 
-/// Whether a title is that of Blender's main window, "... Blender <major>.<minor>".
+/// Whether a title is that of Blender's main window, `... Blender <major>.<minor>`.
 pub(super) fn blender_main_title(title: &[u8]) -> bool {
     let title = String::from_utf8_lossy(title);
     title.rsplit_once("Blender ").is_some_and(|(_, version)| {

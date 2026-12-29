@@ -245,6 +245,7 @@ internal fun ColumnScope.WorkspaceSettingsPanel(
     }
 }
 
+/** Choosing the resolution of a virtual screen. */
 @Composable
 private fun WorkspaceResolutionControls(
     current: Pair<Int, Int>,

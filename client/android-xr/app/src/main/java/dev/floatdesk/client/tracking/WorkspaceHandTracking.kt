@@ -20,6 +20,11 @@ import dev.floatdesk.client.surface.toArray
 import dev.floatdesk.client.surface.toRuntimePose
 import dev.floatdesk.client.surface.toWorkspacePose
 
+/**
+ * The usable hands of one frame, by side. [fingerTips] and the menus are in the space of the
+ * workspace root, the rest in tracking space. [rawTracking] counts the tracked hands and [tracking]
+ * those whose shape could be read.
+ */
 internal data class WorkspaceHandFrame(
     val quality: HandTrackingDecision,
     val palmCandidates: MutableMap<String, PalmPanelState>,

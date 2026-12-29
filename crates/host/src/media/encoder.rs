@@ -9,6 +9,7 @@ use std::borrow::Cow;
 use std::process::Command;
 use std::sync::Arc;
 
+/// How to use one GStreamer encoder: its input format and its properties for low latency.
 #[derive(Clone, Copy)]
 struct Profile {
     element: &'static str,
@@ -57,6 +58,7 @@ const OPENH264: &[(&str, &str)] = &[
     ("enable-frame-skip", "false"),
 ];
 
+/// The supported encoders in the order in which `auto` tries them.
 fn profiles() -> &'static [Profile] {
     &[
         Profile {
@@ -197,6 +199,8 @@ impl GstEncoder {
         Err(Error::Encoder(errors.join("; ")))
     }
 
+    /// Build and start the pipeline of `profile`. Frames arrive with `input_size` and are scaled to
+    /// the size in `config`. `quality` 0 keeps the fast settings; 1 and 2 spend more effort.
     fn start(
         profile: Profile,
         config: EncoderConfig,
@@ -328,6 +332,7 @@ fn apply_bitrate(pipeline: &Pipeline, profile: Profile, bps: u32) -> Result<()> 
     pipeline.set_arg(Element::Encoder, "bitrate", &value)
 }
 
+/// The rows of the frame without padding between them.
 fn pack_bgrx(frame: &CapturedFrame) -> Cow<'_, [u8]> {
     let row = frame.width as usize * 4;
     let stride = frame.stride as usize;

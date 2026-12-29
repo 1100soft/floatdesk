@@ -4,6 +4,12 @@ import dev.floatdesk.client.geometry.FocusRect
 import dev.floatdesk.client.input.FocusHover
 import dev.floatdesk.client.input.FocusTarget
 
+/**
+ * A window on the host, in pixels of the host desktop.
+ *
+ * [transientFor] is the window that owns it. A [panel] belongs to the desktop shell. A [detached]
+ * window lies far from its owner, so the host captures it on its own.
+ */
 internal data class DesktopWindow(
     val id: Long,
     val x: Int,
@@ -35,6 +41,10 @@ internal fun DesktopWindow.farFrom(parent: DesktopWindow): Boolean {
     return gapX > parent.width * FarChildGap || gapY > parent.height * FarChildGap
 }
 
+/**
+ * A screen of the host. Position and size are in pixels of the host desktop. [managed] marks a
+ * virtual screen, which can be resized and removed.
+ */
 internal data class DesktopOutput(
     val name: String,
     val width: Int,
@@ -48,6 +58,13 @@ internal data class DesktopOutput(
     val refreshHz: Double = 0.0,
 )
 
+/**
+ * The state of the host as it last reported it.
+ *
+ * [available] is how many virtual screens can still be added. [limits] is the largest desktop in
+ * pixels. [windows] is the catalogue of application windows and [systemWindows] that of the desktop
+ * shell. [windowFocus], [gazeFocus] and [windowMagnify] tell what the host supports.
+ */
 internal data class WorkspaceInfo(
     val screens: List<DesktopOutput>,
     val available: Int,
@@ -77,6 +94,7 @@ internal data class WorkspaceInfo(
         return id
     }
 
+    /** Left, top, width and height of all screens together, in host pixels. */
     fun bounds(): IntArray? {
         if (screens.isEmpty()) return null
         val x = screens.minOf { it.x }

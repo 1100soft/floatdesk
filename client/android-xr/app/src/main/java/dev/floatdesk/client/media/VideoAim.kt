@@ -16,6 +16,7 @@ constructor(
     val cursorGlow: VideoCursorGlow? = null,
 )
 
+/** A typed key and the window it goes to, in image coordinates from 0 to 1. */
 internal data class VideoKeyLabel(val text: String, val bounds: FocusRect)
 
 internal fun VideoAim.sameInk(other: VideoAim) =

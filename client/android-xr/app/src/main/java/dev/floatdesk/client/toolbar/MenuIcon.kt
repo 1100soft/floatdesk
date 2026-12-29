@@ -166,6 +166,7 @@ internal fun Modifier.trackMenuHover(onHover: (Offset?) -> Unit) = composed {
     trackMenuHoverLatest { latest(it) }
 }
 
+/** Runs for as long as the element exists and keeps the first [onHover], so it must stay valid. */
 private fun Modifier.trackMenuHoverLatest(onHover: (Offset?) -> Unit) =
     pointerInput(Unit) {
         awaitPointerEventScope {

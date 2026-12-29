@@ -26,6 +26,8 @@ struct Change<'a> {
 }
 
 impl<'a> Change<'a> {
+    /// Work out where every screen will be. Fails if a screen would become unreachable for the
+    /// mouse.
     fn plan(
         action: u8,
         outputs: &'a [Output],
@@ -71,6 +73,8 @@ impl<'a> Change<'a> {
             .filter_map(|o| o.geometry.map(|g| (o.name.as_str(), g.0, g.1)))
     }
 
+    /// The change as commands for `kscreen-doctor`. `priorities` is the order of the screens in
+    /// Plasma, updated here to match.
     fn plasma_commands(
         &self,
         snapshot: &Value,
@@ -105,6 +109,7 @@ impl<'a> Change<'a> {
         Ok(commands)
     }
 
+    /// The change as arguments for one call of `xrandr`.
     fn xrandr_args(&self) -> Result<Vec<String>> {
         let name = &self.output.name;
         let (width, height) = (self.width, self.height);

@@ -139,6 +139,7 @@ fn decode_touchpad(p: &[u8]) -> Option<ControlPacket> {
     })
 }
 
+/// Sizes are checked for the actions that set a resolution.
 fn decode_monitor_command(p: &[u8]) -> Option<ControlPacket> {
     let request_id = read_u32(p, 0)?;
     let [action, index] = read_array(p, 4)?;
@@ -163,6 +164,8 @@ fn decode_monitor_command(p: &[u8]) -> Option<ControlPacket> {
     })
 }
 
+/// Screens, positions and names were added one after the other. What an older host leaves out stays
+/// empty.
 fn decode_monitor_status(p: &[u8]) -> Option<ControlPacket> {
     let request_id = read_u32(p, 0)?;
     let ok = read_flag(p, 4)?;

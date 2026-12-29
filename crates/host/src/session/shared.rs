@@ -55,6 +55,7 @@ impl ClientTarget {
     }
 }
 
+/// The pointer as the captures draw it. The position is that of the hotspot, in root pixels.
 pub(super) struct CursorSprite {
     pub root_x: i32,
     pub root_y: i32,
@@ -162,6 +163,7 @@ impl CaptureSocket {
         fd.is_some()
     }
 }
+/// Withdraws the socket when dropped, so that no one uses it after its stream has ended.
 pub(super) struct PublishedSocket<'a>(&'a CaptureSocket);
 impl Drop for PublishedSocket<'_> {
     fn drop(&mut self) {
@@ -224,6 +226,7 @@ pub(super) struct VideoCounters {
     pub repaired: AtomicU64,
 }
 
+/// State shared by all threads of a session. Locks are held only for short copies.
 pub(super) struct Shared {
     /// Set once to end every worker.
     stop: AtomicBool,

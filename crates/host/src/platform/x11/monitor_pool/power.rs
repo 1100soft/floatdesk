@@ -123,6 +123,9 @@ fn apply(change: Change, plasma: bool) -> Result<()> {
     }
 }
 
+/// Save the arrangement to `path` and switch off all virtual screens. Does nothing if none is on,
+/// and refuses if no physical screen would stay on. `plasma` is its configuration and screen order,
+/// if it manages this session.
 fn disable_all(path: &Path, outputs: &[Output], plasma: Option<(Value, Priorities)>) -> Result<()> {
     let active = || outputs.iter().filter(|o| o.geometry.is_some());
     let virtuals: Vec<_> = active().filter(|o| virtual_name(&o.name)).collect();
@@ -176,6 +179,8 @@ fn disable_all(path: &Path, outputs: &[Output], plasma: Option<(Value, Prioritie
     Ok(())
 }
 
+/// Bring back the `saved` arrangement. Nothing is changed if one of its screens or modes is
+/// missing. The file stays marked as disabled unless every virtual screen is back in its place.
 fn restore_all(
     path: &Path,
     mut saved: SavedLayout,

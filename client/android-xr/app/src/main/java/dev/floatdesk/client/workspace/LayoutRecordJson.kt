@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
+/** Counterpart of [decodeLayoutRecords]. The names are part of the saved file. */
 internal fun LayoutRecords.toJson() =
     JSONObject()
         .put(

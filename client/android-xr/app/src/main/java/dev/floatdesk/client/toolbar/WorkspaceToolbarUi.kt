@@ -285,6 +285,7 @@ internal fun WorkspaceToolbarPanels(
     }
 }
 
+/** The name of a menu button on a panel of its own. */
 @Composable
 private fun ToolbarTooltip(
     label: String,

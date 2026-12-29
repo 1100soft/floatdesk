@@ -4,6 +4,10 @@ import dev.floatdesk.client.input.PinchThresholds
 import org.json.JSONArray
 import org.json.JSONObject
 
+/**
+ * The workspace as it is saved, without a temporary framing. The layout records hold the placement.
+ * The poses beside them, in meters from the layout origin, serve if a record is missing.
+ */
 internal fun encodeWorkspace(workspace: WorkspaceFile): JSONObject {
     val authored = workspace.withoutDesktopFocus()
     val records = authored.toLayoutRecords()
@@ -98,6 +102,10 @@ private fun encodeMonitor(monitor: MonitorPlacement): JSONObject {
         .put("free_pose", monitor.freePose)
 }
 
+/**
+ * Read a saved workspace. Missing or damaged fields get their defaults, so that one bad value does
+ * not lose the rest.
+ */
 internal fun decodeWorkspace(json: JSONObject): WorkspaceFile {
     val layoutsJson = json.optJSONObject("layouts") ?: JSONObject()
     val layouts = mutableMapOf<String, MutableList<MonitorPlacement>>()

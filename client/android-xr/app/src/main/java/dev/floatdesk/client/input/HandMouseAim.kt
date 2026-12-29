@@ -9,6 +9,7 @@ import dev.floatdesk.client.pane.magnifierContentPoint
 import dev.floatdesk.client.surface.distance
 import dev.floatdesk.client.workspace.Pose
 
+/** The presented surface the mouse is on. [window] is set for a pane and null for a desktop. */
 internal data class MouseAimSurface(
     val pose: Pose,
     val width: Float,
@@ -17,12 +18,23 @@ internal data class MouseAimSurface(
     val window: MagnifiedWindow? = null,
 )
 
+/**
+ * Where the mouse points. [contact] is the same point in the space of the workspace root and [path]
+ * names the rule that chose it, for the log.
+ */
 internal data class MouseAimResult(
     val target: PointerTarget?,
     val contact: FloatArray? = null,
     val path: String = "hover",
 )
 
+/**
+ * Chooses the hand that moves the mouse and the point it aims at.
+ *
+ * Before a pinch the native hover contact counts. During a pinch the contact of the ray jumps, so
+ * the point follows the movement of the wrist from an anchor instead. Large steps are spread over
+ * several frames, also after the release.
+ */
 internal class HandMouseAim {
     private data class Anchor(
         val target: PointerTarget,
@@ -40,6 +52,7 @@ internal class HandMouseAim {
     private var activeHold: PointerTarget? = null
     private var wristMissing = false
 
+    /** The button was released at [target]. The next hover starts from there. */
     fun releaseDrag(now: Long, target: PointerTarget? = null) {
         releasedAt = now
         releasedTarget = target
@@ -49,6 +62,11 @@ internal class HandMouseAim {
     var side: String? = null
         private set
 
+    /**
+     * The point for this frame. [held] is where the button was pressed, while [engaged]. [hands]
+     * are the hover contacts by side, [eye] and [wrist] are in the space of the workspace root, and
+     * [units] is scene units per meter.
+     */
     fun resolve(
         enabled: Boolean,
         engaged: Boolean,

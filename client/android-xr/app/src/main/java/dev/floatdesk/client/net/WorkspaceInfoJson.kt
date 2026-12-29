@@ -13,6 +13,7 @@ internal fun parseWorkspaceInfo(text: String): WorkspaceInfo? = runCatching {
 }
     .getOrNull()
 
+/** Throws when a required field is missing or wrong. */
 private fun parseStatus(j: JSONObject): WorkspaceInfo {
     require(j.getString("type") == "status")
     val screens = j.getJSONArray("screens")

@@ -7,6 +7,7 @@ import dev.floatdesk.client.pane.facingMagnifierRotation
 import dev.floatdesk.client.workspace.FixedMagnifierPlacement
 import dev.floatdesk.client.workspace.Pose
 import dev.floatdesk.client.workspace.WorkspaceFile
+import dev.floatdesk.client.workspace.workspaceSeat
 import kotlin.math.sqrt
 
 /** The commands on the palm menu that rearrange a layout. */
@@ -18,8 +19,9 @@ internal enum class LayoutAdjustment {
 }
 
 /**
- * Apply one layout command as seen by [viewer]. ALIGN and FACE turn every object to the viewer,
- * SNAP moves the visible ones together, and AUTO does both after seating what is out of view.
+ * Apply one layout command. ALIGN and FACE turn every object to the [viewer]. SNAP moves the
+ * visible ones together as seen from the saved seat, like the cursor map, wherever the viewer is
+ * now. AUTO does both after seating what is out of view.
  *
  * [contentSizes] are presented sizes in scene units by record ID, where they differ from the saved
  * ones. Only [visibleRecords] change, or all records without that set. [seats] are the default
@@ -34,10 +36,10 @@ internal fun WorkspaceFile.adjustLayout(
     seats: List<SupportSeat> = emptyList(),
 ): WorkspaceFile {
     if (action == LayoutAdjustment.AUTO) {
-        // Packing projects onto the viewer's view plane. Seat objects behind or beside the viewer
-        // at their default side first.
-        val outside = seatsOutsideView(viewer, units, seats, visibleRecords)
-        return seatSupportObjects(viewer, units, outside, resize = false)
+        // Seat objects behind or beside the seat at their default side first.
+        val seat = workspaceSeat(units) ?: viewer
+        val outside = seatsOutsideView(seat, units, seats, visibleRecords)
+        return seatSupportObjects(seat, units, outside, resize = false)
             .adjustLayout(LayoutAdjustment.ALIGN, viewer, units, contentSizes, visibleRecords)
             .adjustLayout(LayoutAdjustment.SNAP, viewer, units, contentSizes, visibleRecords)
     }
@@ -58,44 +60,32 @@ internal fun WorkspaceFile.adjustLayout(
             records.map {
                 transformPoint(origin, FloatArray(3) { axis -> it.pose.position[axis] * units })
             }
-    val boxes =
-        desktop.mapIndexed { i, item ->
-            LayoutBox(
-                viewerInMonitor(world[i], viewer.position, viewer.rotation),
-                item.physicalWidthM,
-                item.physicalHeightM,
-            )
-        } +
-            records.mapIndexed { i, record ->
-                val fitted = contentSizes[record.id]
-                LayoutBox(
-                    viewerInMonitor(world[desktop.size + i], viewer.position, viewer.rotation),
-                    fitted?.first ?: record.widthM * units,
-                    fitted?.second ?: record.heightM * units,
-                )
-            }
     val snapped = world.toMutableList()
+    val seat = workspaceSeat(units) ?: viewer
     if (action == LayoutAdjustment.SNAP) {
+        val sizes =
+            desktop.map { it.physicalWidthM to it.physicalHeightM } +
+                records.map { contentSizes[it.id] ?: (it.widthM * units to it.heightM * units) }
         val visible =
-            boxes.indices.filter { i ->
-                val box = boxes[i]
-                box.center.all { it.isFinite() } &&
-                    -box.center[2] > .001f &&
-                    box.width.isFinite() &&
-                    box.height.isFinite() &&
-                    box.width > 0f &&
-                    box.height > 0f &&
+            world.indices.filter { i ->
+                val center = viewerInMonitor(world[i], seat.position, seat.rotation)
+                val (width, height) = sizes[i]
+                center.all { it.isFinite() } &&
+                    -center[2] > .001f &&
+                    width.isFinite() &&
+                    height.isFinite() &&
+                    width > 0f &&
+                    height > 0f &&
                     (i < desktop.size ||
                         visibleRecords == null ||
                         records[i - desktop.size].id in visibleRecords)
             }
-        // The desktop must be in front of the reference before it can anchor a pack.
+        // The desktop must be in front of the seat before it can anchor a pack.
         if (visible.firstOrNull() != 0 || desktop.isEmpty()) return this
-        LayoutPacker(this, viewer, units, desktop, records, boxes, visible).pack().forEachIndexed {
-            i,
-            position ->
-            snapped[visible[i]] = position
-        }
+        val map = layoutMap(seat.position, origin, desktop[0], sphericalWarp) ?: return this
+        LayoutPacker(this, seat.position, map, desktop, records, world, sizes, visible)
+            .pack()
+            .forEach { (i, position) -> snapped[i] = position }
     }
     fun rotation(p: FloatArray, q: FloatArray) =
         when (action) {
@@ -124,7 +114,7 @@ internal fun WorkspaceFile.adjustLayout(
     val fixed = fixedMagnifiers.mapIndexed(::adjust)
     val panels = systemPanels.mapIndexed { i, record -> adjust(fixed.size + i, record) }
     return copy(
-        cursorMapReference = if (action == LayoutAdjustment.SNAP) viewer else cursorMapReference,
+        cursorMapReference = if (action == LayoutAdjustment.SNAP) seat else cursorMapReference,
         layouts = layouts.toMutableMap().also { it[activeLayout] = screens },
         desktopHome = screens.firstOrNull()?.pose,
         fixedMagnifiers = fixed,

@@ -77,8 +77,9 @@ internal data class LayoutSeat(
  * arrangement turns and moves around, and [layoutSeat] the place of the viewer relative to it.
  * [referenceUnitsPerMeter] is the scale of the scene in which all poses and sizes here were
  * written. [desktopHome] is the pose the desktop returns to, and [unfocusedDesktop] its placement
- * before it was framed on a window. [cursorMapReference] is the viewpoint from which the mouse map
- * is drawn. [screenSpacing] is the gap between screens in the image, as a share of their size.
+ * before it was framed on a window. [cursorMapReference] is the viewpoint for which shell panels
+ * are curved. The mouse map once used it too, hence the name. [screenSpacing] is the gap between
+ * screens in the image, as a share of their size.
  *
  * Change it only by copying. [layouts] is mutable, but no one may modify a map that has been
  * published.

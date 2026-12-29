@@ -150,8 +150,8 @@ internal fun WorkspaceFile.resetSupportObjects(
 }
 
 /**
- * Seat support objects edge to edge around the desktop in the viewer's projection, panels nearest
- * on their side. With [resize] each takes the desktop's apparent size; a vertical panel its
+ * Seat support objects edge to edge around the desktop in the cursor map seen by [viewer], panels
+ * nearest on their side. With [resize] each takes the desktop's apparent size; a vertical panel its
  * apparent height, a horizontal one its width. The desktop itself is not moved. Objects face the
  * viewer, upright in [orientation] or else in the layout origin's axes.
  */
@@ -218,25 +218,18 @@ private class SupportSeater(
     private val deskH = angle(desktop.physicalHeightM, range)
     /** The angle already used on each side. */
     private val reach = mutableMapOf<SupportSide, Float>()
+    /** The cursor map seen by the viewer, or null if the desktop has no place in it. */
+    private val map = layoutMap(viewer.position, origin, desktop, spherical)
+
     /**
-     * The outermost projected edge on each side, measured on the bounds the cursor map uses. Null
-     * if the bounds diverge. That side then keeps angular seating.
+     * The outermost edge on each side in that map. Null if an object has no place in it. That side
+     * then keeps angular seating.
      */
     private val edge: MutableMap<SupportSide, Float?>
 
     init {
         val bounds =
-            projectedBounds(
-                    "desktop",
-                    viewer,
-                    desktop.pose,
-                    desktop.physicalWidthM,
-                    desktop.physicalHeightM,
-                    spherical,
-                    units,
-                    desktop,
-                )
-                ?.takeIf { it.finite() }
+            map?.bounds(desktop.pose, desktop.physicalWidthM, desktop.physicalHeightM, desktop)
         edge =
             SupportSide.entries
                 .associateWith { side -> bounds?.let { outer(it, side) } }
@@ -291,8 +284,8 @@ private class SupportSeater(
 
     /**
      * Move a pane from its starting angles until its inner edge touches the outer edge of what is
-     * already on that side. The projection changes with the angle, so this is repeated until the
-     * error is negligible. [width] and [height] are in scene units.
+     * already on that side. The outline changes with the angle, so this is repeated until the error
+     * is negligible. [width] and [height] are in scene units.
      */
     private fun touch(
         seat: SupportSeat,
@@ -308,17 +301,7 @@ private class SupportSeater(
         var reached: Float? = null
         if (target != null)
             for (step in 0..8) {
-                val b =
-                    projectedBounds(
-                            seat.id,
-                            viewer,
-                            pose(y, p, distance),
-                            width,
-                            height,
-                            spherical,
-                            units,
-                        )
-                        ?.takeIf { it.finite() }
+                val b = map?.bounds(pose(y, p, distance), width, height)
                 if (b == null) {
                     y = startYaw
                     p = startPitch
@@ -326,7 +309,7 @@ private class SupportSeater(
                     break
                 }
                 reached = outer(b, seat.side)
-                val error = atan(target) - atan(inner(b, seat.side))
+                val error = target - inner(b, seat.side)
                 if (abs(error) < .00002f || step == 8) break
                 if (seat.side.horizontal) y += error else p -= error
             }
@@ -373,7 +356,3 @@ private fun inner(b: FocusRect, side: SupportSide) =
         SupportSide.TOP -> b.bottom
         SupportSide.BOTTOM -> b.top
     }
-
-/** A rectangle around an object close to the edge of the view plane can be infinite. */
-private fun FocusRect.finite() =
-    left.isFinite() && right.isFinite() && top.isFinite() && bottom.isFinite()

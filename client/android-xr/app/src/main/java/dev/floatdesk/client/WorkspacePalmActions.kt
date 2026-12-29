@@ -20,6 +20,7 @@ import dev.floatdesk.client.palm.palmActionEnabled
 import dev.floatdesk.client.palm.read
 import dev.floatdesk.client.surface.RenderPolicy
 import dev.floatdesk.client.workspace.WorkspaceFile
+import dev.floatdesk.client.workspace.levelOriginAt
 import dev.floatdesk.client.workspace.monitorAt
 import dev.floatdesk.client.workspace.restoreDesktopFraming
 import dev.floatdesk.client.workspace.withoutDesktopFocus
@@ -196,13 +197,13 @@ internal class WorkspacePalmActions(
         store.save(state.workspace)
     }
 
-    /** Move the origin to the desktop's center, keeping its axes. */
+    /** Move the origin to the desktop's center and level its axes for the saved seat. */
     private fun resetOrigin() {
         val desktop = state.workspace.monitorAt(0)?.pose
-        val prior = state.workspace.layoutOrigin
-        if (desktop != null && prior != null) {
-            val origin = prior.copy(position = desktop.position.copyOf())
-            state.rebaseOrigin(origin, state.handTracking.unitsPerMeter)
+        val units = state.handTracking.unitsPerMeter
+        val origin = desktop?.let { state.workspace.levelOriginAt(it.position, units) }
+        if (origin != null && state.workspace.layoutOrigin != null) {
+            state.rebaseOrigin(origin, units)
             store.recordLayout(state.workspace, "reset origin")
         }
     }

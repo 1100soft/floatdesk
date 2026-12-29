@@ -131,6 +131,7 @@ sources = guides + production(
 )
 checks = """
 internal fun facingMagnifierRotation(center:FloatArray,viewer:Pose,horizontal:FloatArray)=horizontal
+internal fun levelOriginRotation(position:FloatArray,seat:Pose)=seat.rotation
 internal fun lateralHandDelta(delta:FloatArray,sight:FloatArray)=delta
 
 suspend fun main() {

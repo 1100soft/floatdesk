@@ -121,7 +121,7 @@ All under `dev.floatdesk.client`.
 | `input` | Pinch recognition, gaze, Hand Mouse, window dragging, aiming beams | `WorkspaceGestureDispatch.kt` |
 | `manipulation` | Moving and resizing objects and the origin, guides | `TwoHandState.kt` |
 | `layout` | Layout commands: align, snap, face, auto adjust, reset support, history | `WorkspaceLayoutCommands.kt`, `LayoutAdjustment.kt`, `SupportSeats.kt` |
-| `cursor` | The 2D map the mouse moves in, and publishing it to the host | `CursorTopology.kt`, `WorkspaceCursorPublication.kt` |
+| `cursor` | The 2D map the mouse moves in, and publishing it to the host | `WorkspaceCursorMap.kt`, `CursorProjection.kt`, `WorkspaceCursorPublication.kt` |
 | `toolbar` | The menu above a window and the snap grid | `WorkspaceToolbarInteraction.kt` |
 | `palm` | The palm menu and its editor | `WorkspacePalmInteraction.kt` |
 | `settings` | Settings, screen arrangement and connection status panels | `WorkspaceSettingsPanel.kt` |
@@ -212,7 +212,7 @@ origin-relative records and history snapshots. `WorkspaceStore.kt` owns persiste
 `LayoutRecordJson.kt` and `WorkspaceMigration.kt` for encoding, decoding and migration.
 
 - `ViewLayers.kt` owns viewing distances, diopter spacing, desktop depth and redistribution over a changed range.
-  `OriginTransforms.kt` converts poses, seats or recovers the origin, and rebases supporting records.
+  `OriginTransforms.kt` converts poses, seats, levels or recovers the origin, and rebases supporting records.
   `WorkspacePlacement.kt` fits, focuses, restores and validates the desktop framing.
 - `PinchPolicy.kt` provides shared contact thresholds. `PinchFrameBuffer.kt` preserves sampled edges across UI
   ticks, and `MouseGestures.kt` processes contacts, blocked input, held gestures, scroll and release in order.
@@ -300,7 +300,7 @@ Most placement bugs come from mixing these up.
 | Surface-local | scene units | Contacts on a panel or mesh |
 | Desk space | scene units | Everything in the scene, relative to the attached root. `unitsPerMeter` converts. |
 | Origin frame | m, relative | What is saved. The layout's own axes and seat. |
-| Cursor map | px | Axis-aligned 2D map of all surfaces, independent of the head |
+| Cursor map | px | Upright rectangles of all surfaces around the desktop's pixels, seen from the saved seat, independent of head and gaze |
 
 Conversions between SceneCore and the app's own types are in `surface/SceneConversions.kt`. A native hit is converted with
 `hitInfo.transform * (rawHit / activityRootScale)`.
@@ -346,6 +346,11 @@ the wearer's agreement.
 The wearer may be lying down. Up, level and horizontal mean the origin's axes, or the head's for head-relative UI. A
 world-up vector or a yaw-only rotation in placement code is a bug.
 
+The origin itself is level when it faces the saved seat and is upright by the seat's axes. `levelOriginRotation` in
+`OriginTransforms.kt` is the only rule for that, used by origin drags, Reset origin and Reset desktop. Drags used to add the
+shortest turn to the previous rotation, and the frame rolled a little more with each one. The origin is not tied to the
+desktop, which is an object like any other.
+
 ### Presented geometry is the truth
 
 A surface publishes its pose, mesh, visible part and source mapping to `SubmittedSurfaces` after its producer has
@@ -386,6 +391,25 @@ same child.
 The X11 transient property decides. Each exception is one pure function in the host's window code with its own test. The
 distance at which a child counts as detached is defined on both sides, as `FAR_CHILD_GAP` in the host and `FarChildGap` in
 the client, and must be changed together.
+
+### One map for the mouse and the layout commands
+
+`WorkspaceChart.kt` in `geometry` flattens the directions around the saved seat into the desktop's image. A direction on
+the desktop gets exactly the pixel seen there. Beside it, equal steps of azimuth and elevation in the origin's axes are
+equal steps in the map. A division by forward depth was used before. It stretched everything away from the center, and
+its axes were those of the head at the last layout edit.
+
+`surfaceFootprint` in `CursorProjection.kt` turns a surface into its rectangle on the chart. The cursor map, Snap, Auto
+adjust and Reset support all use it, so what a command puts side by side is side by side for the mouse. Two choices in it
+matter:
+
+- Surfaces are taken as they curve for a wearer in the seat who looks at their center. The presented curve follows the
+  gaze, and a map made from it would move with the eyes. It can therefore differ from the picture by a few degrees at the
+  far edges of a wide desktop.
+- A rectangle lies at the mean position of each edge. Edges bow in the map, and the outermost points made thin panels
+  several times too wide.
+
+The rectangles stay upright. The outline as it is seen only decides whether overlap marks are drawn.
 
 ### The host owns the cursor
 

@@ -42,6 +42,7 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 | | `hand_quality`, `hand_snapshot` | Rejection of pose jumps and duplicate hands; which joints are read |
 | | `surface_input`, `resize_beam` | Contacts on large curved colliders; aiming beams after a resize |
 | Geometry | `dynamic_projection` | The curved mesh, its inverse, and recovery from tracking gaps |
+| | `workspace_chart` | Viewing directions to desktop pixels: exact on the desktop, continuous around it, independent of how the arrangement is turned; screen spacing and pane rectangles |
 | | `curved_resize` | The resize frame around a curved screen |
 | | `diagnostics_geometry` | Placement of the diagnostics overlay and screen spacing |
 | | `frozen_frame` | The frozen image written as GLB |

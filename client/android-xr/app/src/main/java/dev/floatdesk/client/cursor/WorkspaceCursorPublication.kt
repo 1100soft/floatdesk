@@ -2,15 +2,10 @@ package dev.floatdesk.client.cursor
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import dev.floatdesk.client.geometry.transformPoint
 import dev.floatdesk.client.net.DeskConnection
-import dev.floatdesk.client.pane.PaneKeys
-import dev.floatdesk.client.pane.magnifierContentRect
 import dev.floatdesk.client.surface.RenderPolicy
-import dev.floatdesk.client.surface.SubmittedDesktop
 import dev.floatdesk.client.surface.SubmittedSurfaces
 import dev.floatdesk.client.workspace.Pose
-import dev.floatdesk.client.workspace.ViewLayers
 import dev.floatdesk.client.workspace.WorkspaceFile
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -52,17 +47,6 @@ internal fun PublishWorkspaceCursorTopology(
             val mapping = desktop?.sourceMapping
             val regions = mapping?.sourceRegions().orEmpty()
             val sourceBounds = mapping?.sourceBounds
-            val mapViewer =
-                file.cursorMapReference
-                    ?: (file.layoutOrigin ?: desktop?.pose)?.let {
-                        Pose(
-                            transformPoint(
-                                it,
-                                floatArrayOf(0f, 0f, ViewLayers.DesktopDistanceM * unitsPerMeter()),
-                            ),
-                            it.rotation,
-                        )
-                    }
             val topologyEnabled =
                 sceneActive() && (file.cursorRemap || file.layoutModeActive) && !displaysOpen()
             // Keep the existing host lease during a brief output handoff.
@@ -88,8 +72,7 @@ internal fun PublishWorkspaceCursorTopology(
                     workspaceCursorMap(
                         file,
                         desktop,
-                        head,
-                        mapViewer,
+                        unitsPerMeter(),
                         submittedSurfaces,
                         includePane,
                     )
@@ -104,90 +87,4 @@ internal fun PublishWorkspaceCursorTopology(
             delay(200)
         }
     }
-}
-
-/**
- * The map of the presented desktop and panes, in desktop pixels.
- *
- * It is seen from [mapViewer], a fixed viewpoint, so that the map does not change with every
- * movement of the [head]. The head is used if the desktop cannot be projected from there.
- */
-private fun workspaceCursorMap(
-    file: WorkspaceFile,
-    desktop: SubmittedDesktop,
-    head: Pose,
-    mapViewer: Pose?,
-    submissions: SubmittedSurfaces,
-    includePane: (String, WorkspaceFile) -> Boolean,
-): CursorTopology {
-    val none = CursorTopology(scale = 1f to 1f)
-    val mapping = desktop.sourceMapping ?: return none
-    val sourceBounds = mapping.sourceBounds ?: return none
-    val regions = mapping.sourceRegions()
-    val patches = mutableListOf<CursorPatch>()
-    var cursorView = mapViewer ?: head
-    fun desktopPatch(view: Pose): CursorPatch? =
-        cursorPatches(
-                "desktop",
-                desktop.pose,
-                desktop.width,
-                desktop.height,
-                desktop.mesh,
-                sourceBounds,
-                view,
-                projectBounds = true,
-            )
-            .firstOrNull()
-            ?.takeIf { it.valid() }
-    val base =
-        desktopPatch(cursorView)
-            ?: run {
-                cursorView = head
-                desktopPatch(head)
-            }
-    val authored = file.unfocusedDesktop
-    val gain =
-        if (authored != null && desktop.width > 0f && desktop.height > 0f)
-            minOf(
-                    authored.physicalWidthM / desktop.width,
-                    authored.physicalHeightM / desktop.height,
-                )
-                .coerceIn(.01f, 1f)
-        else 1f
-    if (base != null)
-        patches +=
-            base.copy(depth = ViewLayers.DesktopDistanceM).desktopScreens(regions.map { it.first })
-    val containedProjection =
-        if (base != null && desktop.mesh != null)
-            containedCursorProjection(
-                desktop.pose,
-                desktop.mesh,
-                cursorView,
-                base.viewBounds,
-                mapping::extendedDesktopPoint,
-            )
-        else null
-    for (submission in submissions.visiblePanes()) {
-        val key = submission.key
-        val pane = submission.geometry
-        if (!includePane(key, file)) continue
-        val source = if (key == PaneKeys.Reference) sourceBounds else submission.source
-        if (source == null) continue
-        patches +=
-            cursorPatches(
-                    key,
-                    pane.pose,
-                    pane.width,
-                    pane.height,
-                    pane.mesh,
-                    source,
-                    cursorView,
-                    region = magnifierContentRect(pane),
-                    front = true,
-                    projectBounds = true,
-                    containedProjection = containedProjection,
-                )
-                .map { it.copy(depth = pane.layerDistanceM) }
-    }
-    return CursorTopology(patches).logicalPixels().copy(scale = gain to gain)
 }

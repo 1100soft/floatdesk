@@ -1,7 +1,10 @@
 package dev.floatdesk.client.workspace
 
-import dev.floatdesk.client.geometry.quaternionBetween
 import dev.floatdesk.client.geometry.viewerInMonitor
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
 
 private fun inverseRotation(q: FloatArray) = floatArrayOf(-q[0], -q[1], -q[2], q[3])
 
@@ -72,6 +75,28 @@ internal fun WorkspaceFile.workspaceSeat(units: Float): Pose? {
     return originTransform(Pose(), origin)(localSeat(units))
 }
 
+/**
+ * The rotation of an origin at [position]: facing the [seat] and upright by the seat's own axes.
+ *
+ * It depends only on the direction, so moving the origin around and back never leaves a roll
+ * behind. Composing the shortest turns between directions does.
+ */
+internal fun levelOriginRotation(position: FloatArray, seat: Pose): FloatArray {
+    val local = viewerInMonitor(position, seat.position, seat.rotation)
+    val yaw = atan2(-local[0], -local[2]) / 2
+    val pitch = atan2(local[1], hypot(local[0], local[2])) / 2
+    val turned =
+        composeLayoutRotation(
+            floatArrayOf(0f, sin(yaw), 0f, cos(yaw)),
+            floatArrayOf(sin(pitch), 0f, 0f, cos(pitch)),
+        )
+    return composeLayoutRotation(seat.rotation, turned)
+}
+
+/** Put the origin at [position] in the world, level for the saved seat. Objects stay put. */
+internal fun WorkspaceFile.levelOriginAt(position: FloatArray, units: Float): Pose? =
+    workspaceSeat(units)?.let { Pose(position.copyOf(), levelOriginRotation(position, it)) }
+
 /** Seat the layout using the viewer's full tracked orientation. */
 internal fun WorkspaceFile.seatOrigin(
     viewer: Pose,
@@ -98,12 +123,15 @@ internal fun WorkspaceFile.recoverOrigin(
     return moveLayoutOrigin(target, scale).copy(referenceUnitsPerMeter = units)
 }
 
-/** Center the origin's sightline by rotating the entire arrangement about its seat. */
+/**
+ * Center the origin's sightline by rotating the entire arrangement about its seat. An origin that
+ * is level for the seat ends up level for the viewer.
+ */
 internal fun WorkspaceFile.resetDesktopAroundSeat(viewer: Pose, units: Float): WorkspaceFile {
     if (!units.isFinite() || units <= 0f) return this
     val seat = localSeat(units)
     val originInSeat = viewerInMonitor(FloatArray(3), seat.position, seat.rotation)
-    val sweep = quaternionBetween(originInSeat, floatArrayOf(0f, 0f, -1f))
+    val sweep = inverseRotation(levelOriginRotation(originInSeat, Pose()))
     return seatOrigin(
         viewer.copy(rotation = composeLayoutRotation(viewer.rotation, sweep)),
         units,

@@ -2,7 +2,6 @@ package dev.floatdesk.client.layout
 
 import dev.floatdesk.client.geometry.distance
 import dev.floatdesk.client.geometry.multiplyQuaternion
-import dev.floatdesk.client.geometry.transformPoint
 import dev.floatdesk.client.workspace.FixedMagnifierPlacement
 import dev.floatdesk.client.workspace.MonitorPlacement
 import dev.floatdesk.client.workspace.Pose
@@ -83,51 +82,47 @@ internal fun snapLayoutBoxes(boxes: List<LayoutBox>): List<FloatArray> {
 }
 
 /**
- * Snaps the visible objects of a layout together, as the viewer sees them. Positions are packed on
- * the viewer's tangent plane, and every object keeps its depth.
+ * Snaps the visible objects of a layout together, as they are seen from the seat. Positions are
+ * packed on the cursor [map], and every object keeps its distance from the [seat].
  *
- * An object's projected outline changes when it moves, so the pack is repeated until it is stable.
- * All arguments are in desk space. [boxes] are in viewer space, one for each screen in [desktop]
+ * An object's outline changes when it moves, so the pack is repeated until it is stable. All
+ * arguments are in desk space. [positions] and [sizes] hold one entry for each screen in [desktop]
  * and then for each of [records], and [visible] lists the indices to pack. Its first entry is the
  * desktop, which stays.
  */
 internal class LayoutPacker(
     private val workspace: WorkspaceFile,
-    private val viewer: Pose,
-    private val units: Float,
+    private val seat: FloatArray,
+    private val map: LayoutMap,
     private val desktop: List<MonitorPlacement>,
     private val records: List<FixedMagnifierPlacement>,
-    private val boxes: List<LayoutBox>,
-    private val visible: List<Int>,
+    private val positions: List<FloatArray>,
+    private val sizes: List<Pair<Float, Float>>,
+    visible: List<Int>,
 ) {
     private val originQ =
         requireNotNull(workspace.layoutOrigin ?: desktop.firstOrNull()?.pose).rotation
 
-    /** Tangents of the viewing angles, with the depth as the third coordinate. */
-    private val angular = visible.map { i ->
-        val box = boxes[i]
-        val depth = -box.center[2]
-        LayoutBox(
-            floatArrayOf(box.center[0] / depth, box.center[1] / depth, box.center[2]),
-            box.width / depth,
-            box.height / depth,
-        )
+    /** The objects that have a place in the map, with x to the right, y up and the distance. */
+    private val placed = visible.mapNotNull { i ->
+        map.position(positions[i])?.let { (x, y) ->
+            i to floatArrayOf(x, -y, distance(positions[i], seat))
+        }
     }
-
-    private val anchors = angular.map { it.center }
+    private val anchors = placed.map { it.second }
     /** The last footprint of each slot. */
     private val cached = mutableMapOf<Int, Pair<FloatArray, LayoutBox>>()
 
-    /** The new desk-space position of each visible object. */
-    fun pack(): List<FloatArray> = separate(settle()).map(::worldAt)
-
-    private fun worldAt(point: FloatArray): FloatArray {
-        val depth = -point[2]
-        return transformPoint(
-            viewer,
-            floatArrayOf(point[0] * depth, point[1] * depth, point[2]),
-        )
+    /** The new desk-space positions by index, without the desktop. */
+    fun pack(): Map<Int, FloatArray> {
+        if (placed.firstOrNull()?.first != 0) return emptyMap()
+        return separate(settle())
+            .mapIndexed { slot, point -> placed[slot].first to worldAt(point) }
+            .drop(1)
+            .toMap()
     }
+
+    private fun worldAt(point: FloatArray) = map.world(point[0], -point[1], point[2])
 
     /** The outline of one object at [point], measured with the bounds that the cursor map uses. */
     private fun footprint(slot: Int, point: FloatArray): LayoutBox {
@@ -136,26 +131,17 @@ internal class LayoutPacker(
             ?.let {
                 return it.second
             }
-        val index = visible[slot]
+        val index = placed[slot].first
         val record = records.getOrNull(index - desktop.size)
-        val box = boxes[index]
-        val pose =
-            Pose(
-                worldAt(point),
-                if (record == null) desktop[index].pose.rotation
-                else multiplyQuaternion(originQ, record.pose.rotation),
-            )
-        val bounds =
-            projectedBounds(
-                record?.id ?: "desktop",
-                viewer,
-                pose,
-                box.width,
-                box.height,
-                workspace.sphericalWarp,
-                units,
-                if (record == null) desktop[index] else null,
-            ) ?: return angular[slot].copy(center = point)
+        val (width, height) = sizes[index]
+        val screen = if (record == null) desktop[index] else null
+        val rotation =
+            if (record == null) desktop[index].pose.rotation
+            else multiplyQuaternion(originQ, record.pose.rotation)
+        // The desktop is the anchor and stays exactly where it is.
+        val position = if (slot == 0) positions[index] else worldAt(point)
+        val bounds = map.bounds(Pose(position, rotation), width, height, screen)
+        if (bounds == null) return LayoutBox(point, width / point[2], height / point[2])
         val footprint =
             LayoutBox(
                 floatArrayOf(

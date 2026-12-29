@@ -13,8 +13,13 @@ impl Session<'_> {
     /// connected client.
     pub(super) fn handle_datagram(&mut self, packet: ControlPacket, from: SocketAddr) {
         match packet {
-            ControlPacket::ClientHello { name, video_port } => {
-                self.accept_client(&name, video_port, from)
+            ControlPacket::ClientHello {
+                name,
+                video_port,
+                audio_port,
+            } => {
+                self.accept_client(&name, video_port, from);
+                self.shared.set_audio_port(from, audio_port);
             }
             ControlPacket::PointerMove {
                 monitor_index,

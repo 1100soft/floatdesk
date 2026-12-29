@@ -119,6 +119,9 @@ pub enum ControlPacket {
     ClientHello {
         name: String,
         video_port: u16,
+        /// Where the client wants the desktop's sound. It can change from one hello to the next.
+        /// Older clients do not send it.
+        audio_port: Option<u16>,
     },
     /// Answers a hello and announces changed streams.
     HostHello {
@@ -243,9 +246,14 @@ impl ControlPacket {
         let mut w = Vec::new();
         match self {
             Self::Workspace { json } => w.extend_from_slice(json.as_bytes()),
-            Self::ClientHello { name, video_port } => {
+            Self::ClientHello {
+                name,
+                video_port,
+                audio_port,
+            } => {
                 write_name(&mut w, name);
                 w.extend_from_slice(&video_port.to_le_bytes());
+                w.extend_from_slice(&audio_port.unwrap_or(0).to_le_bytes());
             }
             Self::HostHello {
                 session_id,

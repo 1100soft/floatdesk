@@ -90,7 +90,7 @@ pub(super) fn send_beacon(listen_port: u16) {
     }
 }
 
-fn host_name() -> String {
+pub(super) fn host_name() -> String {
     let mut buffer = [0u8; 64];
     let rc = unsafe { libc::gethostname(buffer.as_mut_ptr() as *mut libc::c_char, buffer.len()) };
     if rc != 0 {

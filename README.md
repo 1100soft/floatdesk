@@ -47,6 +47,17 @@ a reboot or administrator rights. Preparing the pool is a [one-time setup](docs/
 | `floatdesk recv --output /tmp/floatdesk.h264` | Receive the stream without a headset and write it to a file |
 | `floatdesk capture-once`, `encode-once` | Test the capture or the encoder alone |
 
+### USB cable
+
+With the headset attached by USB, Floatdesk streams over the cable and returns to Wi-Fi when you unplug it. It needs USB
+debugging on the headset, permission for this computer, and a running adb server (`adb start-server`). The host does the
+rest. The cable also works without any network.
+
+### Desktop sound
+
+The headset plays what the computer plays to its default output. This needs PipeWire or PulseAudio and the GStreamer
+elements `pulsesrc` and `opusenc`. The computer's speakers keep playing. Turn it off under **Settings → Streaming**.
+
 ## Android XR client
 
 The app finds the computer on the local network by itself. Build and install it with the Android SDK:
@@ -89,7 +100,7 @@ For persistent hand rays, choose **Settings → Input → Aiming method → Use 
 
 **Gaze to magnify** and **Aim to magnify** select windows after a short dwell. The palm **Magnifier** switch shows or hides saved magnifier panes. The pane menu adds or removes a magnifier and pins its window. Explicit X11 companion windows, menus and dialogs appear with their owner. A newly selected magnified window is raised once so clicks reach the visible content. The focus and magnification settings include a typing quiet period.
 
-Streaming settings provide encoder effort, bitrate, sharpening and diagnostics. Window-based detail patches preserve source-native detail where needed. The diagnostics HUD reports host and headset CPU and memory, thermal severity, stream FPS and bitrate, image/redraw rates and sample ratios. The **Live resources** switch controls resource display. CPU usage is summed across cores (200% means two busy cores).
+Streaming settings provide desktop sound, encoder effort, bitrate, sharpening and diagnostics. Window-based detail patches preserve source-native detail where needed. The diagnostics HUD reports host and headset CPU and memory, thermal severity, stream FPS and bitrate, image/redraw rates and sample ratios. The **Live resources** switch controls resource display. CPU usage is summed across cores (200% means two busy cores).
 
 When Android reports severe thermal throttling, Floatdesk slows geometry updates. Critical or hotter status pauses video while keeping controls accessible. Video resumes after cooling.
 

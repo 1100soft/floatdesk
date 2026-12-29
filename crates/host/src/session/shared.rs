@@ -32,6 +32,8 @@ pub(super) fn write<T>(lock: &RwLock<T>) -> RwLockWriteGuard<'_, T> {
 pub(super) struct ClientTarget {
     pub control: SocketAddr,
     pub video_port: u16,
+    /// Where it receives sound, while it wants any.
+    pub audio_port: Option<u16>,
     /// Unique per accepted hello, including across a goodbye, so workers can tell clients apart.
     pub generation: u64,
     pub pointer_sequence: Option<u32>,
@@ -43,6 +45,7 @@ impl ClientTarget {
         Self {
             control,
             video_port,
+            audio_port: None,
             generation,
             pointer_sequence: None,
             click_sequence: None,
@@ -309,6 +312,14 @@ impl Shared {
         let generation = self.client_generation.fetch_add(1, Ordering::Relaxed) + 1;
         *write(&self.client) = Some(ClientTarget::new(control, video_port, generation));
     }
+    /// Start, move or stop the sound for the connected client. Any hello can change this.
+    pub fn set_audio_port(&self, from: SocketAddr, port: Option<u16>) {
+        if let Some(client) = write(&self.client).as_mut() {
+            if client.control == from {
+                client.audio_port = port;
+            }
+        }
+    }
     pub fn disconnect(&self) {
         *write(&self.client) = None;
     }
@@ -316,9 +327,11 @@ impl Shared {
     pub fn is_client(&self, from: SocketAddr) -> bool {
         self.client_address() == Some(from)
     }
-    /// Window streams arrive on their own TCP ports, so they are matched by address only.
+    /// Window streams arrive on their own TCP ports, so they are matched by address only. Those of
+    /// a headset on a USB cable come from adb, which has another loopback address than the relay.
     pub fn is_client_ip(&self, ip: IpAddr) -> bool {
-        self.client_address().is_some_and(|peer| peer.ip() == ip)
+        self.client_address()
+            .is_some_and(|peer| peer.ip() == ip || (peer.ip().is_loopback() && ip.is_loopback()))
     }
     pub fn client_address(&self) -> Option<SocketAddr> {
         read(&self.client).as_ref().map(|client| client.control)
@@ -359,6 +372,17 @@ mod tests {
         assert!(shared.is_client(peer));
         assert!(!shared.is_client(other));
         assert!(shared.is_client_ip(other.ip()));
+    }
+
+    #[test]
+    fn window_streams_over_usb_belong_to_the_relay_and_not_to_a_client_on_the_network() {
+        let shared = Shared::new(1, Vec::new(), 1);
+        let adb: IpAddr = "127.0.0.1".parse().unwrap();
+        shared.connect("127.47.183.152:4000".parse().unwrap(), 48000);
+        assert!(shared.is_client_ip(adb));
+        assert!(!shared.is_client_ip("192.168.1.5".parse().unwrap()));
+        shared.connect("192.168.1.5:4000".parse().unwrap(), 48000);
+        assert!(!shared.is_client_ip(adb));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! Standalone diagnostic stream receiver. It acts as a client, so it replaces a connected headset.
 use crate::error::{Error, Result};
-use floatdesk_protocol::{ControlPacket, Depacketized, RtpH264Depacketizer};
+use floatdesk_protocol::{ControlPacket, Depacketized, RtpH264Depacketizer, HEADSET_VIDEO_PORT};
 use std::io::Write;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::thread;
@@ -11,7 +11,7 @@ pub fn receive(host: SocketAddr, output: &std::path::Path, seconds: u64) -> Resu
     let control = UdpSocket::bind(SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0)))?;
     control.set_read_timeout(Some(Duration::from_millis(200)))?;
     let mut videos = Vec::new();
-    for port in 48000..48006 {
+    for port in HEADSET_VIDEO_PORT..HEADSET_VIDEO_PORT + 6 {
         match UdpSocket::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), port)) {
             Ok(socket) => {
                 socket.set_nonblocking(true)?;
@@ -27,7 +27,8 @@ pub fn receive(host: SocketAddr, output: &std::path::Path, seconds: u64) -> Resu
     }
     let hello = ControlPacket::ClientHello {
         name: "floatdesk-recv".into(),
-        video_port: 48000,
+        video_port: HEADSET_VIDEO_PORT,
+        audio_port: None,
     };
     let mut file = std::fs::File::create(output)?;
     let mut depacketizers: Vec<RtpH264Depacketizer> =

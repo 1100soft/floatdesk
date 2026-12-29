@@ -59,8 +59,10 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 | Network and video | `rtp`, `annex_b` | Packet reordering and reassembly; keyframe detection |
 | | `decoder_recovery` | Release and delayed replacement of failed codecs, over loopback; the end of a failed window stream |
 | | `compositor_startup` | Release of the compositor's thread and EGL objects after a failed, late or interrupted start |
-| | `pointer_protocol`, `pointer_dispatch` | Pointer packets against the Rust fixture; outgoing queue and unmappable drag-release fallback over real UDP |
-| | `host_discovery`, `connection_health` | Hosts with two network interfaces; problem messages and the thermal gate |
+| | `pointer_protocol`, `pointer_dispatch` | Pointer and hello packets against the Rust fixture; outgoing queue and unmappable drag-release fallback over real UDP |
+| | `host_discovery`, `connection_health` | Hosts with two network interfaces, preference for a steady USB cable; problem messages and the thermal gate |
+| | `usb_relay` | The headset side of the USB relay over real sockets: frames, reply address, replaced control socket, loss, retry |
+| | `audio_stream` | Order, reserve and recovery of desktop sound, with a simulated speaker, uneven arrival, loss, stalls and clock drift |
 | | `capture_rebuild` | Replacing the compositor of a window capture: order, no waiting on main, panes leaving during it, failure |
 | | `window_frames` | Which part of a captured frame a pane shows, what older hosts leave out, covered areas on the desktop, first picture |
 | | `control_ownership` | No step of an ended control loop after a disconnect or quick restart; video ports opened all or none |
@@ -72,7 +74,7 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 
 | Command | What it does |
 | --- | --- |
-| `python3 client/android-xr/checks/video_compositor_device.py` | Compiles the `*Smoke.java` files against the installed debug APK and runs them with `app_process`. It opens no activity and sends no desktop input. By default it runs the compositor, idle decoder and sharpening smokes. Select others with `FLOATDESK_DEVICE_CHECKS=WindowFanoutSmoke,VideoCropSmoke`. Needs JDK 17 or newer and `ffmpeg`. |
+| `python3 client/android-xr/checks/video_compositor_device.py` | Compiles the `*Smoke.java` files against the installed debug APK and runs them with `app_process`. It opens no activity and sends no desktop input. By default it runs the compositor, idle decoder, sharpening and Opus decoder smokes. None of them plays sound. Select others with `FLOATDESK_DEVICE_CHECKS=WindowFanoutSmoke,VideoCropSmoke`. Needs JDK 17 or newer and `ffmpeg`. |
 | `python3 scripts/check-xr-wake.py` | Suspends and wakes the headset with Floatdesk open and requires the same process to recover. |
 | `python3 scripts/headset-matrix.py` | Runs the automatable device steps, asks the wearer about the rest and writes a dated result. A step without an answer is recorded as not run. |
 | `python3 scripts/headset-matrix.py --soak-since "1 hour ago"` | Summarizes the minute samples of CPU, memory, frame rates and native surfaces from the host's journal. |
@@ -85,7 +87,8 @@ breaks a smoke, or a private name that it looks up, is noticed at once.
 
 `verify.py --group integration` builds the release host and runs the `scripts/check-*.py` files listed in `verify.py`.
 They start private Xvfb servers or stub commands and never touch the real desktop. They need Xvfb, KWin for X11, D-Bus
-and PySide6. Do not run this group in a checkout whose `target/release/floatdesk` is in use by the live service.
+and PySide6. `check-usb-relay.py` connects like a headset on a cable and needs neither adb nor a sound server. With
+`--pulse-server` and a private one it also checks sound. Do not run this group in a checkout whose `target/release/floatdesk` is in use by the live service.
 
 `check-mouse-x11.py` (XTest buttons) and `check-static-stream.py` (RTP output of an idle desktop) are run by hand.
 

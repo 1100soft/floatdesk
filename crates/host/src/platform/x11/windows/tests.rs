@@ -1264,6 +1264,7 @@ fn catalogue_and_activation_private_x11() {
                 &floatdesk_protocol::ControlPacket::ClientHello {
                     name: "focus-test".into(),
                     video_port: 49990,
+                    audio_port: None,
                 }
                 .encode(),
                 &server,

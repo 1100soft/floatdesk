@@ -20,6 +20,7 @@ mod roundtrip {
         let packet = ControlPacket::ClientHello {
             name: "xr".into(),
             video_port: 48000,
+            audio_port: Some(48010),
         };
         let bytes = packet.encode();
         assert_eq!(&bytes[0..4], b"FDC1");
@@ -325,6 +326,7 @@ mod compatibility {
             ControlPacket::ClientHello {
                 name: "xr".into(),
                 video_port: 48000,
+                audio_port: Some(48010),
             },
             ControlPacket::HostHello {
                 session_id: 9,
@@ -380,6 +382,19 @@ mod compatibility {
         ] {
             assert_eq!(decode_packet(&with_tail(&packet, &tail)), Ok(packet));
         }
+    }
+
+    #[test]
+    fn a_hello_without_an_audio_port_asks_for_no_sound() {
+        let silent = ControlPacket::ClientHello {
+            name: "xr".into(),
+            video_port: 48000,
+            audio_port: None,
+        };
+        // `checks/pointer_protocol.py` has the same bytes, with an audio port.
+        let older = raw(KIND_CLIENT_HELLO, b"\x02xr\x80\xBB");
+        assert_eq!(decode_packet(&older), Ok(silent.clone()));
+        assert_eq!(decode_packet(&silent.encode()), Ok(silent));
     }
 
     #[test]

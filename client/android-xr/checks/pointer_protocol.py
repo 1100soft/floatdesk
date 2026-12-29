@@ -16,6 +16,7 @@ fun main(args: Array<String>) {
     java.io.File(args[0]).writeBytes(Protocol.pointerMove(2,.25f,1f,-1))
     java.io.File(args[1]).writeBytes(Protocol.pointerClick(2,.25f,1f,3,-1))
     java.io.File(args[2]).writeBytes(Protocol.touchpad(2,.25f,1f,-1))
+    java.io.File(args[4]).writeBytes(Protocol.clientHello("xr",48000,48010))
     java.io.File(args[3]).writeBytes(Protocol.videoNack(2,-1,65535))
     check(runCatching { Protocol.touchpad(1,.5f,.5f,0) }.isFailure)
     for (bad in listOf(Float.NaN,Float.POSITIVE_INFINITY,-.001f,1.001f)) {
@@ -34,6 +35,7 @@ with tempfile.TemporaryDirectory(prefix="floatdesk-pointer-") as temp:
         path / "click.bin",
         path / "pad.bin",
         path / "nack.bin",
+        path / "hello.bin",
     )
     expected = (
         b"FDC1"
@@ -47,9 +49,12 @@ with tempfile.TemporaryDirectory(prefix="floatdesk-pointer-") as temp:
     assert (path / "pad.bin").read_bytes() == b"FDC1" + struct.pack(
         "<BBHII", 1, 10, 0, 13, 0
     ) + struct.pack("<BffI", 2, 0.25, 1, 0xFFFFFFFF)
+    assert (path / "hello.bin").read_bytes() == b"FDC1" + struct.pack(
+        "<BBHII", 1, 1, 0, 7, 0
+    ) + b"\x02xr" + struct.pack("<HH", 48000, 48010)
     assert (path / "nack.bin").read_bytes() == b"FDC1" + struct.pack(
         "<BBHII", 1, 14, 0, 7, 0
     ) + struct.pack("<BIH", 2, 0xFFFFFFFF, 65535)
 print(
-    "Passed: Android/Rust pointer wire fixture, unsigned sequence, finite normalized coordinates"
+    "Passed: Android/Rust pointer and hello wire fixtures, unsigned sequence, finite normalized coordinates"
 )

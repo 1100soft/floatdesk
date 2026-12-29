@@ -21,6 +21,7 @@ fun main() {
  check("visible on the network but is not answering" in connectionProblem(15_000,0,9_000,14_000,wifi)!!)
  check("no network connection" in connectionProblem(15_000,0,9_000,14_000,HeadsetNetwork.NONE)!!)
  check("not on Wi-Fi" in connectionProblem(15_000,0,0,0,HeadsetNetwork.OTHER)!!)
+ check("USB cable is connected" in connectionProblem(15_000,0,9_000,14_000,HeadsetNetwork.USB)!!)
  check(connectionProblem(21_000,20_000,9_000,0,wifi)==null) // A restart resets the clock.
  check(!outputNeedsRecovery(false, 0, 1000))
  check(outputNeedsRecovery(true, 999, 1000)) // A frame left over from before sleep is insufficient.

@@ -292,6 +292,10 @@ Dialogs, menus and other windows that belong to a window appear next to it in ev
   head view. The cooling warning comes first. If only the control channel fails, the message says so.
 - On a computer with several network interfaces, replies come from the address the headset contacted, or the client
   safely accepts a verified second address of the same host.
+- With the USB cable attached, everything works without Wi-Fi, including magnifiers and sound. The session moves to a
+  steady cable by itself and returns to Wi-Fi when the cable is unplugged, with an immediate picture and no held input.
+- The desktop's sound plays on the headset while the app is in use and **Play desktop sound** is on. A failure of sound
+  never affects picture or input. After a stall it continues in time with the picture instead of playing old sound.
 - Reconnecting refreshes the window list. The client recovers from host hangs, VPN changes, restart and sleep.
 - After wake, the app reacquires Full Space and tracking, keeps its attached scene, and asks for new video. A gray scene
   is a failure even when the process is alive.

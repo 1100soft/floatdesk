@@ -1,10 +1,11 @@
 package dev.floatdesk.client.net
 
-/** The network that the headset uses now. */
+/** How the headset can reach the host now. A cable comes before every network. */
 internal enum class HeadsetNetwork {
     NONE,
     OTHER,
     WIFI,
+    USB,
 }
 
 /** User-facing description of why the host is silent, or null while it answers normally. */
@@ -25,6 +26,8 @@ internal fun connectionProblem(
     val why =
         when {
             network == HeadsetNetwork.NONE -> "The headset has no network connection."
+            network == HeadsetNetwork.USB ->
+                "The USB cable is connected, but the computer is not answering."
             network == HeadsetNetwork.OTHER -> "The headset is not on Wi-Fi."
             lastBeaconAtMs > 0 && nowMs - lastBeaconAtMs < 5000 ->
                 "The computer is visible on the network but is not answering."

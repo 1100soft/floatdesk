@@ -1,5 +1,6 @@
 //! The control loop: one thread that owns the control socket, the input devices, the
 //! display pool and the lifetime of every stream worker.
+use super::audio::audio_loop;
 use super::cursor::cursor_loop;
 use super::display::DisplayJob;
 use super::messages::MessageHistory;
@@ -9,7 +10,7 @@ use super::shared::{Shared, MAX_MONITORS};
 use super::streaming::{launch_streams, source_hellos, stop_streams};
 use super::topology::{self, TopologyChange};
 use super::transport::{send_beacon, send_hello, send_json, send_reload};
-use super::{window, ServeOpts, Source};
+use super::{usb, window, ServeOpts, Source};
 use crate::core::{monotonic_ns, MonitorRect};
 use crate::error::Result;
 use crate::platform::x11::{self, monitor_pool::MonitorPool};
@@ -50,6 +51,7 @@ pub(super) struct Session<'a> {
     last_stats: Instant,
     /// Capture progress at the previous watchdog check.
     last_progress: [u64; MAX_MONITORS],
+    audio_thread: JoinHandle<()>,
     cursor_thread: JoinHandle<()>,
     topology_thread: JoinHandle<()>,
 }
@@ -87,6 +89,7 @@ impl<'a> Session<'a> {
                 opts.fps,
             );
         }
+        usb::start(&shared, opts.listen);
         let stop_flag = Arc::clone(&shared);
         if let Err(error) = ctrlc::set_handler(move || stop_flag.stop()) {
             tracing::warn!(%error,"Could not install the shutdown handler");
@@ -94,6 +97,8 @@ impl<'a> Session<'a> {
 
         let stream_threads = launch_streams(&shared, &monitors, &hellos, opts);
         tracing::info!(listen = %opts.listen, "waiting for a client hello");
+        let audio_shared = Arc::clone(&shared);
+        let audio_thread = thread::spawn(move || audio_loop(&audio_shared));
         let cursor_shared = Arc::clone(&shared);
         let cursor_thread = thread::spawn(move || cursor_loop(cursor_shared, cursor_socket));
         let (topology_thread, topology) = topology::watch(
@@ -121,6 +126,7 @@ impl<'a> Session<'a> {
             last_heartbeat: Instant::now() - Duration::from_secs(2),
             last_stats: Instant::now(),
             last_progress: [0; MAX_MONITORS],
+            audio_thread,
             cursor_thread,
             topology_thread,
         })
@@ -157,6 +163,7 @@ impl<'a> Session<'a> {
         self.pointer.release();
         stop_streams(&self.shared, &mut self.stream_threads);
         for (name, thread) in [
+            ("audio", self.audio_thread),
             ("cursor", self.cursor_thread),
             ("topology", self.topology_thread),
         ] {

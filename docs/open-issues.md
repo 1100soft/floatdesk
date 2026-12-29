@@ -33,6 +33,11 @@ or repeated stress runs.
 - Palm editor: entering and leaving Edit with the palm turned away, preserving the draft through ordinary resume, and
   keeping focus blocked while the edited panel is absent.
 - Child windows of shell panels: confirm that they appear once the parent has presented.
+- Streaming over the USB cable: start without Wi-Fi, plug in and unplug during a session, magnifiers over the cable, and
+  sleep and wake with the cable attached. The relays, the discovery rules and adb were tested separately, the last two
+  steps also over the real cable, but not the whole app.
+- Desktop sound: audible quality, its delay against the picture, and wake. The decoder and the player ran on the headset
+  with a test signal and with silence.
 - Everything the December 2026 restructuring touched in composition, depth, hit areas, native lifetime and wake. It was
   verified by builds and JVM checks only.
 
@@ -58,6 +63,15 @@ or repeated stress runs.
   stage.
 - With two network interfaces on one subnet, the host may reply from the address that the client did not contact. The
   client rejects those replies and shows a connection warning although video continues.
+
+## Sound and USB
+
+| Limit | What is known |
+| --- | --- |
+| Speakers keep playing | The host records the default output and does not mute it. Muting it in software also silences the recording. Whether a hardware mute does depends on the sound card. A separate output for the headset would solve it. |
+| Sound may trail the picture | About 80 ms are buffered on the headset, and nothing aligns sound with video frames. |
+| USB needs debugging | The cable works only with USB debugging allowed and an adb server running on the computer. Restarting that server moves the session to Wi-Fi for a few seconds. |
+| USB tethering is not preferred | A tethered network is found like any other, but treated like Wi-Fi. |
 
 ## Suspected from reading the code
 

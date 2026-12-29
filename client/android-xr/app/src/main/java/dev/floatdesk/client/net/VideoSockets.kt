@@ -9,6 +9,8 @@ import java.net.DatagramSocket
 internal object VideoSockets {
     const val FirstPort = 48000
     const val Count = 6
+    /** Desktop sound. `AudioPlayer` opens it only while there is something to play. */
+    const val AudioPort = 48010
     /** Room for a keyframe burst while the receive thread is not scheduled. */
     const val ReceiveBufferBytes = 8 * 1024 * 1024
 

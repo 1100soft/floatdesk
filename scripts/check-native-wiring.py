@@ -31,7 +31,12 @@ def main():
         raise SystemExit(
             f"HandJointSnapshot is missing required joints: {', '.join(sorted(missing))}"
         )
-    print("PASS native video ownership and required hand-joint coverage")
+
+    # A second activity of the running app cannot open the ports that the first one holds.
+    manifest = (ROOT.parents[3] / "AndroidManifest.xml").read_text()
+    if 'android:launchMode="singleTask"' not in manifest:
+        raise SystemExit("MainActivity can be started twice")
+    print("PASS native video ownership, hand-joint coverage and single activity")
 
 
 if __name__ == "__main__":

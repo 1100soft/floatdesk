@@ -57,7 +57,9 @@ internal class AudioPlayer(private val port: Int) {
         } else if (playback == null) {
             playback =
                 try {
-                    Playback(DatagramSocket(port)).also { it.start() }
+                    // Set here, because close() may come before the thread runs at all.
+                    val socket = DatagramSocket(port).apply { soTimeout = PollMs }
+                    Playback(socket).also { it.start() }
                 } catch (error: IOException) {
                     Log.w("Floatdesk", "Desktop audio port unavailable", error)
                     null
@@ -76,7 +78,6 @@ internal class AudioPlayer(private val port: Int) {
 
         private fun run() {
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
-            socket.soTimeout = PollMs
             var reported = false
             while (!socket.isClosed) {
                 try {

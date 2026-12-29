@@ -1,6 +1,7 @@
 //! Semantic bitrate split. A static monitor should not be funded like the
 //! focused one, and a hidden monitor should not be funded at all.
 
+/// What decides the share of one monitor.
 #[derive(Debug, Clone, Copy)]
 pub struct MonitorLoad {
     pub index: u8,
@@ -47,7 +48,7 @@ pub fn allocate_bitrate(total_bps: u32, loads: &[MonitorLoad]) -> Vec<u32> {
             if weight == 0 {
                 0
             } else {
-                floor_each + remainder * weight / sum
+                floor_each + (u64::from(remainder) * u64::from(weight) / u64::from(sum)) as u32
             }
         })
         .collect()
@@ -86,5 +87,16 @@ mod tests {
         let sum: u32 = bits.iter().sum();
         assert!(sum <= 12_000_000);
         assert!(12_000_000 - sum < 3);
+    }
+
+    #[test]
+    fn large_budgets_do_not_overflow_the_weighted_share() {
+        let load = MonitorLoad {
+            index: 0,
+            focused: true,
+            damaged: false,
+            visible: true,
+        };
+        assert_eq!(allocate_bitrate(u32::MAX, &[load]), vec![u32::MAX]);
     }
 }

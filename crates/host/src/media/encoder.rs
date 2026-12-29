@@ -92,6 +92,7 @@ fn profiles() -> &'static [Profile] {
     ]
 }
 
+/// The encoders whose GStreamer plugin loads, best first.
 pub fn available_encoders() -> Vec<&'static str> {
     profiles()
         .iter()
@@ -110,20 +111,26 @@ fn inspect(name: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Reads encoded access units, on another thread than the one that submits frames.
 pub struct EncodedOutput {
     pipeline: Arc<Pipeline>,
 }
 impl EncodedOutput {
+    /// The next access unit if there is one already.
     pub fn pull(&mut self) -> Result<Option<EncodedAccessUnit>> {
         self.pull_wait(0)
     }
-    pub fn pull_wait(&mut self, timeout: u64) -> Result<Option<EncodedAccessUnit>> {
-        Ok(self
-            .pipeline
-            .pull(timeout)?
-            .map(|bytes| EncodedAccessUnit { bytes }))
+    /// Wait up to `timeout_ns` for the next access unit.
+    pub fn pull_wait(&mut self, timeout_ns: u64) -> Result<Option<EncodedAccessUnit>> {
+        pull_unit(&self.pipeline, timeout_ns)
     }
 }
+fn pull_unit(pipeline: &Pipeline, timeout_ns: u64) -> Result<Option<EncodedAccessUnit>> {
+    let unit = pipeline.pull(timeout_ns)?;
+    Ok(unit.map(|bytes| EncodedAccessUnit { bytes }))
+}
+
+/// A running H.264 encoder. Frames that arrive faster than it encodes replace each other.
 pub struct GstEncoder {
     pipeline: Arc<Pipeline>,
     profile: Profile,
@@ -133,24 +140,22 @@ pub struct GstEncoder {
 }
 
 impl GstEncoder {
+    /// A second handle for reading. The pipeline runs until both are dropped.
     pub fn output(&self) -> EncodedOutput {
         EncodedOutput {
             pipeline: Arc::clone(&self.pipeline),
         }
     }
+    /// Open an encoder for frames of the configured size, at the fastest setting.
     pub fn open(preference: &str, config: EncoderConfig) -> Result<Self> {
-        Self::open_scaled(preference, config, (config.width, config.height))
+        Self::open_quality(preference, config, 0)
     }
-    pub fn open_scaled(
-        preference: &str,
-        config: EncoderConfig,
-        input_size: (u32, u32),
-    ) -> Result<Self> {
-        Self::open_scaled_quality(preference, config, input_size, 0)
-    }
+    /// Like [`Self::open_scaled_quality`] for frames of the configured size.
     pub fn open_quality(preference: &str, config: EncoderConfig, quality: u32) -> Result<Self> {
         Self::open_scaled_quality(preference, config, (config.width, config.height), quality)
     }
+    /// Open the named encoder, or with `auto` the first one that starts. Frames of `input_size` are
+    /// scaled to the configured size. `quality` runs from 0 (fastest) to 2.
     pub fn open_scaled_quality(
         preference: &str,
         config: EncoderConfig,
@@ -216,15 +221,12 @@ impl GstEncoder {
                 profile.format, config.width, config.height
             )
         };
-        let hevc = profile.element == "vah265enc";
-        let parser = if hevc { "h265parse" } else { "h264parse" };
-        let media = if hevc { "video/x-h265" } else { "video/x-h264" };
         let description = format!(
             "{LIVE_SOURCE} max-bytes={max_bytes} \
              ! {conversion} \
              ! {} name=enc \
-             ! {parser} config-interval=-1 \
-             ! {media},stream-format=byte-stream,alignment=au \
+             ! h264parse config-interval=-1 \
+             ! video/x-h264,stream-format=byte-stream,alignment=au \
              ! appsink name=sink emit-signals=false sync=false max-buffers=2 leaky-type=none",
             profile.element
         );
@@ -241,7 +243,7 @@ impl GstEncoder {
         }
         if quality > 0 {
             match profile.element {
-                "vah264enc" | "vaapih264enc" | "vah265enc" => pipeline.set_arg(
+                "vah264enc" | "vaapih264enc" => pipeline.set_arg(
                     Element::Encoder,
                     "target-usage",
                     if quality == 1 { "4" } else { "1" },
@@ -317,10 +319,7 @@ impl EncodeBackend for GstEncoder {
 
 impl GstEncoder {
     pub fn pull_wait(&mut self, timeout_ns: u64) -> Result<Option<EncodedAccessUnit>> {
-        Ok(self
-            .pipeline
-            .pull(timeout_ns)?
-            .map(|bytes| EncodedAccessUnit { bytes }))
+        pull_unit(&self.pipeline, timeout_ns)
     }
 }
 
@@ -399,7 +398,8 @@ mod tests {
             fps: 30,
             bitrate_bps: 2_000_000,
         };
-        let mut encoder = GstEncoder::open_scaled("x264enc", config, (640, 360)).unwrap();
+        let mut encoder =
+            GstEncoder::open_scaled_quality("x264enc", config, (640, 360), 0).unwrap();
         encoder.submit(&synthetic(640, 360)).unwrap();
         assert!(encoder.pull_wait(2_000_000_000).unwrap().is_some());
         assert!(encoder.submit(&synthetic(320, 180)).is_err());
@@ -454,6 +454,18 @@ mod tests {
             observed.len() <= 2,
             "obsolete raw frames accumulated: {observed:?}"
         );
+    }
+
+    #[test]
+    fn a_failed_pipeline_reports_its_error_instead_of_stalling() {
+        let pipeline = Pipeline::launch(&format!(
+            "{LIVE_SOURCE} max-bytes=1024 ! identity name=enc error-after=1 ! appsink name=sink sync=false"
+        ))
+        .expect("failing pipeline");
+        pipeline.play().expect("play");
+        let failed =
+            (0..20).any(|_| pipeline.push(&[0]).is_err() || pipeline.pull(100_000_000).is_err());
+        assert!(failed);
     }
 
     fn synthetic(width: u32, height: u32) -> CapturedFrame {

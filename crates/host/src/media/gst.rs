@@ -244,11 +244,15 @@ impl Pipeline {
         }
     }
 
+    /// Wait up to `timeout_ns` for the next encoded buffer. Fails if the pipeline has failed.
     pub fn pull(&self, timeout_ns: u64) -> Result<Option<Vec<u8>>> {
         unsafe {
             let sample = (self.api.app_pull)(self.sink, timeout_ns);
             if sample.is_null() {
-                return Ok(None);
+                // A pipeline that failed while running also returns no samples, forever.
+                return self
+                    .bus_error(0)
+                    .map_or(Ok(None), |detail| Err(Error::Encoder(detail)));
             }
             let buffer = (self.api.sample_buffer)(sample);
             if buffer.is_null() {

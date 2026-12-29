@@ -64,7 +64,7 @@ internal class MediaFormat {
         fun createVideoFormat(mime: String, width: Int, height: Int) = MediaFormat()
     }
 }
-internal enum class Stage { CONFIGURE, START, INPUT, OUTPUT, STOP }
+internal enum class Stage { CONFIGURE, START, INPUT, OUTPUT, STOP, INPUT_STALL }
 /** Shows one picture for each access unit, and throws in the stages that it was created to fail in. */
 internal class MediaCodec(private val failing: Set<Stage>) {
     class BufferInfo { var size = 0; var offset = 0 }
@@ -84,7 +84,17 @@ internal class MediaCodec(private val failing: Set<Stage>) {
     fun start() = enter(Stage.START)
     fun stop() = enter(Stage.STOP)
     fun release() { released++ }
-    fun dequeueInputBuffer(timeoutUs: Long): Int { enter(Stage.INPUT); return 0 }
+    var inputAttempts = 0
+    fun dequeueInputBuffer(timeoutUs: Long): Int {
+        enter(Stage.INPUT)
+        inputAttempts++
+        if (Stage.INPUT_STALL in failing) {
+            check(inputAttempts < 100) { "test guard: stalled decoder did not time out" }
+            SystemClock.skipped.addAndGet(timeoutUs / 1000)
+            return -1
+        }
+        return 0
+    }
     fun getInputBuffer(index: Int): ByteBuffer = ByteBuffer.allocate(64)
     fun getOutputBuffer(index: Int): ByteBuffer? = null
     fun queueInputBuffer(index: Int, offset: Int, size: Int, time: Long, flags: Int) { if (size > 0) finished++ }
@@ -146,6 +156,7 @@ private fun checkReplacement() {
         bench.feed(keyframe)
         check(MediaCodec.created.size == 1 && bench.reasons.size == 1) { "$stage: ${bench.reasons}" }
         checkReleased(stage)
+        if (stage == Stage.INPUT_STALL) check(MediaCodec.created.single().inputAttempts <= 51)
         bench.skip(300)
         bench.feed(keyframe)
         val asked = bench.asked.get()

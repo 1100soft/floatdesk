@@ -151,9 +151,15 @@ internal class DesktopCodec(
     private fun queue(codec: MediaCodec, accessUnit: ByteArray, keyframe: Boolean): Boolean {
         val presentationTimeUs = System.nanoTime() / 1000
         var index = -1
+        val deadline = SystemClock.elapsedRealtime() + InputDeadlineMs
         while (running() && index < 0) {
             index = codec.dequeueInputBuffer(InputWaitUs)
-            if (index < 0) drain(codec)
+            if (index < 0) {
+                drain(codec)
+                check(!running() || SystemClock.elapsedRealtime() < deadline) {
+                    "decoder input stalled"
+                }
+            }
         }
         if (index < 0) return false
         val input = codec.getInputBuffer(index)
@@ -202,6 +208,8 @@ internal class DesktopCodec(
         const val TAG = "Floatdesk"
         /** Longest single wait for a free input buffer, in microseconds. */
         const val InputWaitUs = 10_000L
+        /** Replace an unresponsive decoder after the same input deadline as a window decoder. */
+        const val InputDeadlineMs = 500L
         const val FramesPerLogLine = 30
     }
 }

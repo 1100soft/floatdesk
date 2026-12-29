@@ -29,7 +29,9 @@ or repeated stress runs.
 - One hour of soak samples with active rendering.
 - Gesture-loop recovery: confirm in ordinary use that a tracking-coordinate failure or missing root ends held input and
   subsequent valid frames resume interaction. JVM checks exercise conversion failure, cancellation and release dispatch.
-- Palm editor: entering and leaving Edit with the palm turned away, and preserving the draft through ordinary resume.
+- Palm editor: entering and leaving Edit with the palm turned away, preserving the draft through ordinary resume, and
+  keeping focus blocked while the edited panel is absent.
+- Child windows of shell panels: confirm that they appear once the parent has presented.
 - Everything the December 2026 restructuring touched in composition, depth, hit areas, native lifetime and wake. It was
   verified by builds and JVM checks only.
 
@@ -65,10 +67,9 @@ Found during the December 2026 restructuring and left unchanged. None has been s
 
 | Where | Suspicion |
 | --- | --- |
-| Children of shell panels | `WorkspaceCompanionPanes` looks up the owner of a shell window under a `system:` key, but shell panels are submitted under `shell:`. A child that is not a shell window itself would not appear. Needs a look on the headset. |
 | Shell slots | They are assigned by list position, so adding or removing a panel can replace several canvases at once. A known crash risk. |
 | Companion depth | The depth scale is always 1. A reused child canvas may sit at the wrong depth. Needs a look on the headset. |
-| Desktop and window decoders | `queue()` repeats without a limit while a codec accepts no input and does not throw. `MonitorDecoder.stop()` waits only 500 ms for each thread. |
+| Desktop decoder shutdown | `MonitorDecoder.stop()` waits only 500 ms for each thread. Codec shutdown itself may take longer. |
 | Main thread of the client | `windowDestination` can wait 5 s, and the first capture waits for its compositor. |
 | Disconnecting | The last, empty cursor map is probably dropped because the epoch has already changed. |
 | Typing observer | Its thread ends on a connection error while `start()` has already returned true. It negotiates XInput 2.0. With 2.2 it could also see keys typed into a screen locker. |
@@ -78,10 +79,6 @@ Found during the December 2026 restructuring and left unchanged. None has been s
 
 ## Known gaps in the code
 
-- During a palm edit, the pause path in `WorkspaceFrameLoop.kt` and the missing scene-root path in
-  `WorkspaceFrameTracking.kt` clear the live palm panel.
-  The edit session and draft remain, and Hand Mouse and window drag are blocked. Focus taps can be unblocked until
-  the live panel is reacquired, because `WorkspaceInputGate.focusReasons` checks the live panel.
 - `store.viewerReference` is still set to the live head pose on every tracked frame. Nothing should be placed from it.
 - Layout edit previews, the first native request of a surface and direct decoding still use authored geometry, because no
   submitted geometry exists at that point.

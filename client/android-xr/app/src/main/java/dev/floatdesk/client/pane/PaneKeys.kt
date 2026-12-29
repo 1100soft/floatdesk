@@ -50,7 +50,8 @@ internal object PaneKeys {
     fun detached(menuKey: String) = "$Detached$menuKey"
 
     /** The key under which an owner's pane is submitted. */
-    fun submitted(ownerKey: String) = ownerKey.removePrefix(Detached)
+    fun submitted(ownerKey: String, windowId: Long): String =
+        presented(ownerKey.removePrefix(Detached), windowId)
 
     /** The name of a pane without a key, for logs and grab targets. */
     fun window(id: Long?) = "window:$id"

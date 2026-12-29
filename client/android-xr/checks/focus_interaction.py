@@ -407,14 +407,14 @@ internal fun checkPaneKeys() {
  check(PaneKeys.detached("menu:44:root")=="detached:menu:44:root")
  check(PaneKeys.window(7)=="window:7" && PaneKeys.window(null)=="window:null")
  check(PaneKeys.presented("system:43",43)=="shell:43" && PaneKeys.presented("system:43",null)=="shell:null")
- check(PaneKeys.submitted("detached:menu:44:root")=="menu:44:root")
+ check(PaneKeys.submitted("detached:menu:44:root",44)=="menu:44:root")
  check(PaneKeys.menuChild("menu:44:shell:43")==44L && PaneKeys.menuChild("menu:x:root")==null)
  val magnifier="0b0e4f5c-menu:1"
  for(key in listOf("reference","window-drag-preview","shell:43","system:43","detached:menu:44:root",magnifier)){
   check(!PaneKeys.isMenu(key) && PaneKeys.menuChild(key)==null)
   check(PaneKeys.isShell(key)==(key=="shell:43") && PaneKeys.isSystem(key)==(key=="system:43"))
   if(!PaneKeys.isSystem(key))check(PaneKeys.presented(key,9)==key)
-  if(!key.startsWith("detached:"))check(PaneKeys.submitted(key)==key)
+  if(!key.startsWith("detached:"))check(PaneKeys.submitted(key,43)==if(PaneKeys.isSystem(key))"shell:43" else key)
  }
 }
 /** A slot that changes windows releases the old window's contacts and leaves all others. */
@@ -724,9 +724,11 @@ fun main() {
 
 
 
- fun gate(thermal:Boolean=false,reserved:Boolean=false,hover:Boolean=false,ambiguous:Boolean=false)=
-    WorkspaceInputGate(thermal,false,false,false,false,false,false,false,hover,false,reserved,false,ambiguous)
+ fun gate(thermal:Boolean=false,reserved:Boolean=false,hover:Boolean=false,ambiguous:Boolean=false,editing:Boolean=false)=
+    WorkspaceInputGate(thermal,false,false,false,false,editing,false,false,hover,false,reserved,false,ambiguous)
  check(gate().focusReasons(true,false).isEmpty())
+ check(gate(editing=true).focusReasons(true,false)=="palm panel")
+ check(gate(editing=true).windowGrabBlocked && gate(editing=true).mouseBlocked(true,true,false))
  check(gate(reserved=true).windowGrabBlocked)
  check(gate(reserved=true).mouseBlocked(false,false,false))
  // Run the production dispatch with stubbed host transport, preserving batch edges and reference ownership.
@@ -1536,6 +1538,7 @@ fun main() {
  val shellSubmission=SubmittedPane("shell:43",43L,null,1,routePane,FocusRect(50f,25f,100f,75f))
  val routeOwner=Any()
  routeRegistry.update(routeOwner,shellSubmission,opaqueContentPresented=true)
+ check(routeRegistry.pane(PaneKeys.submitted(PaneKeys.system(43),43))==shellSubmission)
  fun route(uv:Pair<Float,Float>,id:Long?,key:String)=
     magnifierPointerTarget(uv,id,key,routeRegistry,intArrayOf(0,0,200,100),spaced)
  contacts.update("system:43","LEFT",.5f to .5f,43)

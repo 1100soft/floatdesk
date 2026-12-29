@@ -69,7 +69,7 @@ internal fun WorkspaceCompanionPanes(
         val (ownerKey, requestedOwner, rootKey, assignedPopups) = owners[ownerIndex++]
         key("popup-owner", ownerKey) {
             val submittedOwner =
-                submissions[PaneKeys.submitted(ownerKey)]?.takeIf {
+                submissions[PaneKeys.submitted(ownerKey, requestedOwner.id)]?.takeIf {
                     it.geometry.id == requestedOwner.id
                 }
             val ownerId = requestedOwner.id

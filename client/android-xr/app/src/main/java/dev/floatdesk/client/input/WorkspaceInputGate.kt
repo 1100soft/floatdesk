@@ -28,7 +28,7 @@ internal class WorkspaceInputGate(
         if (desktopReserved) add("two-hand manipulation")
         if (!handsAvailable) add("hands unavailable")
         if (workspacePanel) add("workspace panel")
-        if (palmPanel) add("palm panel")
+        if (palmPanel || editingPalm) add("palm panel")
         if (nativeManipulation) add("native handle")
         if (hostBusy) add("host request pending")
         if (ambiguousHands) add("ambiguous hand identities")

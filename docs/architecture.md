@@ -64,6 +64,10 @@ connection per captured window, asks for each frame, and gets it with metadata t
 children's rectangles in that frame. `WindowCapturePool` shares one capture and one decoder between every pane that shows
 the same window. The desktop can also use a window capture as a sharper patch.
 
+`MonitorDecoder.kt` receives and queues the desktop stream, and `DesktopCodec.kt` owns its codec. A codec that throws is
+released and replaced after a delay of 0.5 to 5 s, starting at a new keyframe. A window stream ends on the first error
+instead, and the panes that show it decide when to try again.
+
 The compositor draws crops, cutouts, the cursor marker, outlines and typing ink into the video. Several producers may ask
 for a redraw, and one frame is drawn per display refresh.
 

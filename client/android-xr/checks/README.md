@@ -17,7 +17,7 @@ python3 client/android-xr/checks/gestures.py /path/to/gradle/lib # directly, wit
 ```
 
 `verify.py` finds the Kotlin compiler in the Gradle cache. Build the client once first, or pass `--gradle-lib`.
-The `workspace_store` check requires Android SDK Sources (the SDK directory from environment or local.properties),
+The `workspace_store` and `decoder_recovery` checks require Android SDK Sources (the SDK directory from environment or local.properties),
 using the actual Android JSON implementation compiled with javac after removing platform annotations.
 
 ## Write or change a check
@@ -53,6 +53,7 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 | | `workspace_regressions` | Desktop framing, depth policy, origin transforms, saved layouts, cutouts and tracking recovery |
 | | `screen_arrangement`, `monitor_management` | Snapping in the arrangement editor; display messages and layout reconciliation |
 | Network and video | `rtp`, `annex_b` | Packet reordering and reassembly; keyframe detection |
+| | `decoder_recovery` | Release and delayed replacement of failed codecs, over loopback; the end of a failed window stream |
 | | `pointer_protocol`, `pointer_dispatch` | Pointer packets against the Rust fixture; outgoing queue and unmappable drag-release fallback over real UDP |
 | | `host_discovery`, `connection_health` | Hosts with two network interfaces; problem messages and the thermal gate |
 | | `display_requests` | Retries and reconciliation of display changes |

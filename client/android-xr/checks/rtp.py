@@ -7,6 +7,7 @@ from kotlin_harness import production, run_check
 code = (
     production(
         "H264Depacketizer.kt",
+        "RtpReorder.kt",
     )
     + """
 fun packet(seq: Int, marker: Boolean, vararg payload: Int): ByteArray {

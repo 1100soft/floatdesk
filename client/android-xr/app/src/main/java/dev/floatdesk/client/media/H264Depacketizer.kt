@@ -1,5 +1,12 @@
 package dev.floatdesk.client.media
 
+/**
+ * Joins the RTP packets of one stream into H.264 access units in Annex-B form. An access unit is
+ * everything up to a packet with the marker bit, which is one encoded picture.
+ *
+ * Packets must arrive in sequence order, see `RtpReorder`. After a gap, the rest of that access
+ * unit is dropped and [consumeLoss] reports it once.
+ */
 internal class H264Depacketizer {
     private var expectedSeq: Int? = null
     private val nals = ArrayList<ByteArray>()
@@ -9,10 +16,12 @@ internal class H264Depacketizer {
     private var lost = false
     private var damaged = false
 
+    /** Whether part of an access unit has arrived. */
     fun incomplete(): Boolean = fuOpen || nals.isNotEmpty()
 
     fun consumeLoss(): Boolean = lost.also { lost = false }
 
+    /** Forget the stream, so that the next packet is accepted whatever its number. */
     fun restart() {
         reset()
         expectedSeq = null
@@ -20,6 +29,7 @@ internal class H264Depacketizer {
         lost = false
     }
 
+    /** Take one packet, and return the access unit that it completes. */
     fun push(packet: ByteArray, length: Int): ByteArray? {
         if (length < 12) return null
         // Byte.toInt() sign-extends. 0x80 is a normal RTP version-2 header, and an
@@ -119,87 +129,5 @@ internal class H264Depacketizer {
         nals.clear()
         fuSize = 0
         fuOpen = false
-    }
-}
-
-/**
- * Wi-Fi delivers RTP a packet or two out of order. Treating that as a lost frame makes the decoder
- * drop everything until the next keyframe, which freezes the picture and the pointer with it.
- */
-internal class RtpReorder {
-    private val held = HashMap<Int, ByteArray>()
-    private var nextSeq = -1
-    private var holeSince = 0L
-    private var source: Int? = null
-    private val retiredSources = linkedSetOf<Int>()
-    private var lastPacketMs = 0L
-    private var restarted = false
-    private var lastRepairMs = 0L
-
-    fun consumeRestart(): Boolean = restarted.also { restarted = false }
-
-    fun push(packet: ByteArray, length: Int, nowMs: Long): List<ByteArray> {
-        if (length < 12) return emptyList()
-        val seq = ((packet[2].toInt() and 0xFF) shl 8) or (packet[3].toInt() and 0xFF)
-        val ssrc =
-            (8..11).fold(0) { value, index -> (value shl 8) or (packet[index].toInt() and 0xFF) }
-        if (ssrc in retiredSources) return emptyList()
-        val behindAfterIdle =
-            nextSeq >= 0 && ((seq - nextSeq) and 0xFFFF) > 0x8000 && nowMs - lastPacketMs >= 1000
-        if (source != ssrc || behindAfterIdle) {
-            if (source != null) {
-                restarted = true
-                if (source != ssrc) {
-                    retiredSources.add(source!!)
-                    if (retiredSources.size > 4) retiredSources.remove(retiredSources.first())
-                }
-            }
-            source = ssrc
-            held.clear()
-            nextSeq = seq
-            holeSince = 0L
-        }
-        lastPacketMs = nowMs
-        if (nextSeq < 0) nextSeq = seq
-        val ahead = (seq - nextSeq) and 0xFFFF
-        if (ahead > 0x8000) return flush(nowMs)
-        if (ahead > 256) {
-            held.clear()
-            nextSeq = seq
-            holeSince = 0L
-        }
-        held[seq] = packet.copyOf(length)
-        return flush(nowMs)
-    }
-
-    fun expiredTail(nowMs: Long) = held.isEmpty() && nextSeq >= 0 && nowMs - lastPacketMs > 200
-
-    fun repair(nowMs: Long, incomplete: Boolean): Pair<Int, Int>? {
-        val id = source ?: return null
-        if (nextSeq < 0 || nowMs - lastRepairMs < 8) return null
-        val gap = held.isNotEmpty() && !held.containsKey(nextSeq)
-        val tail = incomplete && held.isEmpty() && nowMs - lastPacketMs in 20..180
-        if (!gap && !tail) return null
-        lastRepairMs = nowMs
-        return id to nextSeq
-    }
-
-    fun flush(nowMs: Long): List<ByteArray> {
-        val out = ArrayList<ByteArray>()
-        while (true) {
-            val ready = held.remove(nextSeq)
-            if (ready != null) {
-                out.add(ready)
-                nextSeq = (nextSeq + 1) and 0xFFFF
-                holeSince = 0L
-                continue
-            }
-            if (held.isEmpty() || nextSeq < 0) break
-            if (holeSince == 0L) holeSince = nowMs
-            if (nowMs - holeSince < 60 && held.size < 256) break
-            nextSeq = (nextSeq + 1) and 0xFFFF
-            holeSince = nowMs
-        }
-        return out
     }
 }

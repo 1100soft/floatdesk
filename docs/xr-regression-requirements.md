@@ -71,7 +71,7 @@ The wearer may sit, recline, lie on their back or side, and may change position 
   discontinuity during use, the layout keeps its position relative to the last reliable head pose. Both use the head's
   full orientation, roll included.
 - **Reset desktop** moves the seat to the wearer and rotates the whole arrangement about that point until the origin is
-  straight ahead. Authored sizes, radial distances and the arrangement are preserved, and temporary focus is cleared.
+  straight ahead and level. Authored sizes, radial distances and the arrangement are preserved, and temporary focus is cleared.
 - **Reset support objects** places every supporting object around the unmoved desktop, hidden ones included. It uses the
   saved seat, so head position makes no difference:
   - The magnifier goes below the desktop, the desktop reference to the left, and each panel on the edge it occupies on
@@ -98,8 +98,10 @@ The wearer may sit, recline, lie on their back or side, and may change position 
 - During a two-hand grab, both contacts, their tethers and an in-hand wireframe are shown and the single aiming beam is
   hidden. A usable beam stays visible until the two-hand guides are ready.
 - The preview survives short gaps in the pinch samples. Release commits exactly the pose and size last shown.
-- Dragging the origin turns its frame along the viewer-centered sphere. The seat and every object, hidden ones included,
-  keep their place in the world. Moving the desktop moves only the desktop.
+- Dragging the origin turns its frame along the viewer-centered sphere. The frame faces the saved seat and stays upright by
+  the seat's axes, so repeated drags add no roll. The seat and every object, hidden ones included, keep their place in the
+  world. Moving the desktop moves only the desktop.
+- **Reset origin** puts the origin at the desktop's center and levels its frame the same way. No object moves.
 - Origin spheres keep a constant apparent size and stay grabbable. The axes pass through them without stealing aim. Near
   guides are cyan and far guides violet.
 - Corner handles of the desktop and of the panes sit in front of the submitted corners, keep a constant apparent size,

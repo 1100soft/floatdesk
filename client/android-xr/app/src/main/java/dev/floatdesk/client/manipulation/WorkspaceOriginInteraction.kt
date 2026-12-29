@@ -10,6 +10,7 @@ import dev.floatdesk.client.surface.NativeTag
 import dev.floatdesk.client.surface.distance
 import dev.floatdesk.client.workspace.Pose
 import dev.floatdesk.client.workspace.WorkspaceFile
+import dev.floatdesk.client.workspace.workspaceSeat
 
 /** Own the origin handle's pending contact and active manipulation. */
 internal class WorkspaceOriginInteraction {
@@ -65,7 +66,8 @@ internal class WorkspaceOriginInteraction {
             else null
         fun begin(side: String, origin: Pose, view: Pose, hand: FloatArray, unit: Float) {
             pendingDownAt = null
-            grab.begin(side, tracking.nowMs, origin, view, hand, unit)
+            val seat = workspace().workspaceSeat(unit) ?: view
+            grab.begin(side, tracking.nowMs, origin, view, seat, hand, unit)
             if (grab.active) onStarted()
         }
         val pending = pendingDownAt

@@ -1201,23 +1201,53 @@ fun main() {
     check(abs(separation)<.002f){"panel separation=$separation curved=$curved"}
  }
  val originGrab=LayoutOriginGrab()
- originGrab.begin("LEFT",0L,savedOrigin,Pose(),floatArrayOf(0f,0f,-.4f),1f)
+ originGrab.begin("LEFT",0L,savedOrigin,Pose(),Pose(),floatArrayOf(0f,0f,-.4f),1f)
  val movedOrigin=originGrab.advance(mapOf("LEFT" to floatArrayOf(.1f,0f,-.4f)),setOf("LEFT"),150L)!!
  check(movedOrigin.position[0]>savedOrigin.position[0] && abs(distance(movedOrigin.position,FloatArray(3))-distance(savedOrigin.position,FloatArray(3)))<.00001f)
- val sweep=quaternionBetween(savedOrigin.position,movedOrigin.position)
- check(sameRotation(movedOrigin.rotation,multiplyQuaternion(sweep,savedOrigin.rotation)))
+ check(sameRotation(movedOrigin.rotation,levelOriginRotation(movedOrigin.position,Pose())))
  val unchangedLayout=curvedLayout.rebaseLayoutOrigin(movedOrigin,1f)
  val priorSeat=checkNotNull(curvedLayout.workspaceSeat(1f))
  val rebasedSeat=checkNotNull(unchangedLayout.workspaceSeat(1f))
  check(distance(priorSeat.position,rebasedSeat.position)<.0001f && sameRotation(priorSeat.rotation,rebasedSeat.rotation))
  check(originGrab.advance(emptyMap(),emptySet(),160L)==null && !originGrab.active)
  // Pulling the hand toward the body must not carry the origin through the viewer.
- originGrab.begin("LEFT",0L,savedOrigin,Pose(),floatArrayOf(0f,0f,-.4f),1f)
+ originGrab.begin("LEFT",0L,savedOrigin,Pose(),Pose(),floatArrayOf(0f,0f,-.4f),1f)
  for(pull in listOf(.1f,.3f,.6f)){
     val pulled=originGrab.advance(mapOf("LEFT" to floatArrayOf(0f,0f,-.4f+pull)),setOf("LEFT"),150L)
     check(pulled==null || dot(pulled.position,savedOrigin.position)>0f){"origin crossed the viewer pull=$pull"}
  }
  originGrab.clear()
+ // Drags around a loop leave no roll, for a tilted seat and an origin that starts tilted.
+ run {
+    val seat=Pose(floatArrayOf(.1f,-.2f,.3f),normalize4(floatArrayOf(.2f,-.1f,.35f,.9f)))
+    var turning=Pose(transformPoint(seat,floatArrayOf(-.8f,-.3f,-2f)),normalize4(floatArrayOf(.1f,.2f,.3f,.9f)))
+    val hand=transformPoint(seat,floatArrayOf(0f,0f,-.4f))
+    val seatRight=rotateVector(seat.rotation,1f,0f,0f)
+    val seatUp=rotateVector(seat.rotation,0f,1f,0f)
+    for((x,y) in listOf(.15f to 0f,0f to .15f,-.15f to 0f,0f to -.15f,.1f to .1f)){
+        originGrab.begin("LEFT",0L,turning,seat,seat,hand,1f)
+        turning=originGrab.advance(mapOf("LEFT" to FloatArray(3){hand[it]+seatRight[it]*x+seatUp[it]*y}),setOf("LEFT"),150L)!!
+        originGrab.clear()
+        val sight=normalize3(subtract(seat.position,turning.position))
+        check(distance(rotateVector(turning.rotation,0f,0f,1f),sight)<.0001f){"origin does not face its seat"}
+        check(abs(dot(rotateVector(turning.rotation,1f,0f,0f),seatUp))<.0001f){"origin rolled in a drag"}
+        check(dot(rotateVector(turning.rotation,0f,1f,0f),seatUp)>0f){"origin upside down"}
+    }
+    // Reset origin levels a tilted frame, and Reset desktop then shows it level and straight ahead.
+    val tilted=curvedLayout.rebaseLayoutOrigin(turning.copy(rotation=normalize4(floatArrayOf(.1f,.2f,.3f,.9f))),1f)
+    val deskPose=tilted.layouts.getValue(tilted.activeLayout).first().pose
+    val leveled=tilted.rebaseLayoutOrigin(checkNotNull(tilted.levelOriginAt(deskPose.position,1f)),1f)
+    check(distance(leveled.layoutOrigin!!.position,deskPose.position)<.0001f)
+    check(sameRotation(leveled.layouts.getValue(leveled.activeLayout).first().pose.rotation,deskPose.rotation))
+    val head=Pose(floatArrayOf(.4f,.1f,-.2f),normalize4(floatArrayOf(-.1f,.3f,.2f,.9f)))
+    for(position in listOf(deskPose.position,turning.position)){
+        val placed=leveled.rebaseLayoutOrigin(checkNotNull(leveled.levelOriginAt(position,1f)),1f)
+        val shown=placed.resetDesktopAroundSeat(head,1f).layoutOrigin!!
+        check(sameRotation(shown.rotation,head.rotation)){"Reset desktop shows a tilted origin"}
+        val ahead=viewerInMonitor(shown.position,head.position,head.rotation)
+        check(abs(ahead[0])<.0005f && abs(ahead[1])<.0005f && ahead[2]<0f){"origin is not straight ahead"}
+    }
+ }
  run {
     val desk=MonitorPlacement("main","desktop",Pose(floatArrayOf(0f,0f,-ViewLayers.DesktopDistanceM)),1.6f,.9f,0f,1920,1080,60)
     val panel=FixedMagnifierPlacement("panel:eDP-1:bottom",Pose(floatArrayOf(1.3f,.1f,.2f)),1f,.05f)

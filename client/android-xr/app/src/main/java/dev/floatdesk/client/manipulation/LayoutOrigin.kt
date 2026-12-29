@@ -2,9 +2,7 @@ package dev.floatdesk.client.manipulation
 
 import dev.floatdesk.client.geometry.distance
 import dev.floatdesk.client.geometry.dot
-import dev.floatdesk.client.geometry.multiplyQuaternion
 import dev.floatdesk.client.geometry.normalize3
-import dev.floatdesk.client.geometry.quaternionBetween
 import dev.floatdesk.client.geometry.rotateVector
 import dev.floatdesk.client.geometry.subtract
 import dev.floatdesk.client.pane.facingMagnifierRotation
@@ -12,6 +10,7 @@ import dev.floatdesk.client.pane.lateralHandDelta
 import dev.floatdesk.client.surface.distance
 import dev.floatdesk.client.surface.dot
 import dev.floatdesk.client.workspace.Pose
+import dev.floatdesk.client.workspace.levelOriginRotation
 
 /**
  * Where the marker of the layout origin and its axes are drawn, in the space of the workspace root.
@@ -95,6 +94,7 @@ internal class LayoutOriginGrab {
         val gain: Float,
         val sight: FloatArray,
         val viewer: Pose,
+        val seat: Pose,
     )
 
     private var hold: Hold? = null
@@ -106,8 +106,17 @@ internal class LayoutOriginGrab {
 
     /**
      * Hold the origin with one hand. [hand] and the poses are in scene units, [units] per meter.
+     * The origin turns about the [viewer] and stays level for the saved [seat].
      */
-    fun begin(side: String, now: Long, origin: Pose, viewer: Pose, hand: FloatArray, units: Float) {
+    fun begin(
+        side: String,
+        now: Long,
+        origin: Pose,
+        viewer: Pose,
+        seat: Pose,
+        hand: FloatArray,
+        units: Float,
+    ) {
         if (active) return
         val range = distance(hand, viewer.position)
         val originRange = distance(origin.position, viewer.position)
@@ -121,6 +130,7 @@ internal class LayoutOriginGrab {
                 originRange / range,
                 normalize3(subtract(origin.position, viewer.position)),
                 viewer,
+                seat,
             )
     }
 
@@ -144,8 +154,7 @@ internal class LayoutOriginGrab {
         val gain = distance(start.origin.position, viewer.position) / range
         val target = FloatArray(3) { viewer.position[it] + ray[it] * gain }
         if (!target.all(Float::isFinite)) return null
-        val sweep = quaternionBetween(start.sight, subtract(target, viewer.position))
-        return Pose(target, multiplyQuaternion(sweep, start.origin.rotation))
+        return Pose(target, levelOriginRotation(target, start.seat))
     }
 
     /** End the grab if this side holds it. */

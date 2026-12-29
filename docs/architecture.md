@@ -212,7 +212,7 @@ origin-relative records and history snapshots. `WorkspaceStore.kt` owns persiste
 `LayoutRecordJson.kt` and `WorkspaceMigration.kt` for encoding, decoding and migration.
 
 - `ViewLayers.kt` owns viewing distances, diopter spacing, desktop depth and redistribution over a changed range.
-  `OriginTransforms.kt` converts poses, seats or recovers the origin, and rebases supporting records.
+  `OriginTransforms.kt` converts poses, seats, levels or recovers the origin, and rebases supporting records.
   `WorkspacePlacement.kt` fits, focuses, restores and validates the desktop framing.
 - `PinchPolicy.kt` provides shared contact thresholds. `PinchFrameBuffer.kt` preserves sampled edges across UI
   ticks, and `MouseGestures.kt` processes contacts, blocked input, held gestures, scroll and release in order.
@@ -345,6 +345,11 @@ the wearer's agreement.
 
 The wearer may be lying down. Up, level and horizontal mean the origin's axes, or the head's for head-relative UI. A
 world-up vector or a yaw-only rotation in placement code is a bug.
+
+The origin itself is level when it faces the saved seat and is upright by the seat's axes. `levelOriginRotation` in
+`OriginTransforms.kt` is the only rule for that, used by origin drags, Reset origin and Reset desktop. Drags used to add the
+shortest turn to the previous rotation, and the frame rolled a little more with each one. The origin is not tied to the
+desktop, which is an object like any other.
 
 ### Presented geometry is the truth
 

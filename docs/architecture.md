@@ -45,7 +45,7 @@ docs/                     This guide, requirements, open issues, crash routes; h
 ### Startup
 
 1. `floatdesk serve --existing` opens the X11 display, reads the active outputs, binds the control socket and starts the
-   stream, cursor, topology and window-capture threads (`session.rs`).
+   stream, cursor, topology and window-capture threads (`session/control.rs`).
 2. `MainActivity` creates the `WorkspaceStore` and shows `FloatdeskApp` in `WorkspaceRuntime.kt`. `DeskConnection.start`
    opens the sockets.
 3. The host broadcasts a beacon. The client answers with a hello, and the host replies with its monitors and a session ID.
@@ -225,8 +225,12 @@ entry points use these same rendering types.
 
 | Module | Responsibility |
 | --- | --- |
-| `session.rs` | Accepts the client, handles control packets, restarts streams when outputs change |
-| `session/streaming.rs`, `transport.rs` | Desktop stream: capture, encode, packetize, pace, resend |
+| `session.rs`, `session/control.rs` | Start, the control loop that owns the socket, input devices and displays, and shutdown |
+| `session/shared.rs` | State shared with the workers, the current client and the lock order |
+| `session/datagrams.rs`, `pointer.rs` | Binary packets: hello, goodbye, pointer, touchpad, resends |
+| `session/messages.rs` | JSON messages, and the replies kept for retried requests |
+| `session/display.rs`, `topology.rs` | Display changes by the client and by others, and the stream restart after them |
+| `session/streaming.rs`, `transport.rs` | Desktop stream: capture, encode, packetize, pace; outgoing control packets and the beacon |
 | `session/window.rs` | Window streams over TCP, with children composed into the owner's frame |
 | `session/cursor.rs`, `cursor_map.rs` | Cursor image, and the logical map that decides where the real cursor goes |
 | `session/receiver.rs` | Test receiver behind `floatdesk recv` |

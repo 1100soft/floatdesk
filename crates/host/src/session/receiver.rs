@@ -1,5 +1,10 @@
 //! Standalone diagnostic stream receiver.
-use super::*;
+use crate::error::{Error, Result};
+use floatdesk_protocol::{ControlPacket, Depacketized, RtpH264Depacketizer};
+use std::io::Write;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
+use std::thread;
+use std::time::{Duration, Instant};
 
 pub fn receive(host: SocketAddr, output: &std::path::Path, seconds: u64) -> Result<()> {
     let control = UdpSocket::bind(SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0)))?;
@@ -24,14 +29,12 @@ pub fn receive(host: SocketAddr, output: &std::path::Path, seconds: u64) -> Resu
         video_port: 48000,
     };
     let mut file = std::fs::File::create(output)?;
-    let mut depacketizers: Vec<floatdesk_protocol::RtpH264Depacketizer> = (0..6)
-        .map(|_| floatdesk_protocol::RtpH264Depacketizer::new())
-        .collect();
+    let mut depacketizers: Vec<RtpH264Depacketizer> =
+        (0..6).map(|_| RtpH264Depacketizer::new()).collect();
     let deadline = Instant::now() + Duration::from_secs(seconds);
     let mut access_units = 0u64;
     let mut buf = [0u8; 2048];
     let mut last_hello = Instant::now() - Duration::from_secs(2);
-    use std::io::Write;
     while Instant::now() < deadline {
         if last_hello.elapsed() >= Duration::from_secs(1) {
             let _ = control.send_to(&hello.encode(), host);
@@ -42,7 +45,7 @@ pub fn receive(host: SocketAddr, output: &std::path::Path, seconds: u64) -> Resu
             loop {
                 match socket.recv_from(&mut buf) {
                     Ok((size, _)) => {
-                        if let Ok(floatdesk_protocol::Depacketized::AccessUnit(_)) =
+                        if let Ok(Depacketized::AccessUnit(_)) =
                             depacketizers[index].push(&buf[..size])
                         {
                             let unit = depacketizers[index].take_access_unit();

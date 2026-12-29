@@ -1,5 +1,15 @@
-//! Cursor capture and compositing shared by streaming modes.
-use super::*;
+//! Cursor polling, routing through the headset's topology, and compositing.
+use super::cursor_map::Router;
+use super::shared::{lock, read, CursorMap, CursorSprite, Shared};
+use super::transport::send_json;
+use crate::core::{CapturedFrame, CursorBackend, CursorSample, MonitorRect};
+use crate::platform::x11::X11Cursor;
+use serde_json::json;
+use std::net::UdpSocket;
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
 
 pub(super) fn cursor_loop(shared: Arc<Shared>, socket: UdpSocket) {
     let mut cursor = match X11Cursor::open() {
@@ -9,163 +19,13 @@ pub(super) fn cursor_loop(shared: Arc<Shared>, socket: UdpSocket) {
             return;
         }
     };
-    let mut router = cursor_map::Router::default();
-    let mut last_root = None;
-    let mut last_mirror = None;
-    let mut pending_mirror = None;
-    let mut client_generation = None;
-    let mut owner_sent = Instant::now() - Duration::from_secs(1);
-    let mut map_available = None;
-    let mut last_owner: Option<String> = None;
-    while !shared.stop.load(Ordering::Relaxed) {
+    let mut tracker = CursorTracker::new();
+    while !shared.stopping() {
         match cursor.poll() {
             Ok(sample) => {
                 let motion = cursor.take_motion();
-                let expected_root = pending_mirror.take();
-                let generation = shared
-                    .client
-                    .read()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .as_ref()
-                    .map(|client| client.generation);
-                if generation != client_generation {
-                    router.reset();
-                    last_mirror = None;
-                    client_generation = generation;
-                }
-                if let Ok(map) = shared.cursor_map.lock() {
-                    let map_age = map.2.elapsed();
-                    let available = map_age < Duration::from_secs(2) && !map.0.is_empty();
-                    if map_available != Some(available) {
-                        tracing::info!(
-                            available,
-                            map_age_ms = map_age.as_millis(),
-                            surfaces = map.0.len(),
-                            keys = ?map.0.iter().map(|surface| surface.key.as_str()).collect::<Vec<_>>(),
-                            "Physical cursor topology lease changed"
-                        );
-                        map_available = Some(available);
-                        if !available {
-                            last_owner = None;
-                        }
-                    }
-                    if available {
-                        let root = [f64::from(sample.root_x), f64::from(sample.root_y)];
-                        let driving = shared
-                            .cursor_hand_at
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner());
-                        let hand_driven =
-                            driving.is_some_and(|at| at.elapsed() < Duration::from_millis(200));
-                        let claim = shared
-                            .cursor_claim
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner())
-                            .take();
-                        let claimed = claim.is_some_and(|(key, point)| {
-                            if hand_driven {
-                                router.claim_exact(&map.0, &key, point)
-                            } else {
-                                router.claim(&map.0, &key, point)
-                            }
-                        });
-                        // Root coordinates can be clamped or moved by the window manager.
-                        // While a pane owns the cursor, those coordinates are only its mirror.
-                        if !hand_driven
-                            && !claimed
-                            && motion == [0.0, 0.0]
-                            && last_root.is_some_and(|old| old != root)
-                        {
-                            router.observe_root_warp(root, expected_root);
-                        }
-                        if !hand_driven && (motion != [0.0, 0.0] || router.has_point()) {
-                            if let Some(target) =
-                                router.advance(&map.0, last_root.unwrap_or(root), motion, map.1)
-                            {
-                                let x = target[0].round() as i32;
-                                let y = target[1].round() as i32;
-                                let mirror = (x, y);
-                                let changed = last_mirror != Some(mirror);
-                                if (changed
-                                    || claimed
-                                    || motion != [0.0, 0.0]
-                                    || last_root != Some(root))
-                                    && (x, y) != (sample.root_x, sample.root_y)
-                                    && cursor.move_to(x, y).is_ok()
-                                {
-                                    pending_mirror = Some([f64::from(x), f64::from(y)]);
-                                }
-                                last_mirror = Some(mirror);
-                            }
-                        }
-                        drop(driving);
-                        if owner_sent.elapsed() >= Duration::from_millis(33) {
-                            let location = router.location(&map.0);
-                            let owner = location.as_ref().map(|(key, _, _)| key.clone());
-                            if owner != last_owner {
-                                tracing::info!(
-                                    owner = owner.as_deref().unwrap_or(""),
-                                    root_x = sample.root_x,
-                                    root_y = sample.root_y,
-                                    hand_driven,
-                                    "Physical cursor owner changed"
-                                );
-                                last_owner = owner;
-                            }
-                            let value = if let Some((key, uv, root)) = location {
-                                {
-                                    let point = router.virtual_position().unwrap_or(root);
-                                    serde_json::json!({"type":"cursorOwner","key":key,"u":uv[0],"v":uv[1],"x":point[0],"y":point[1],"sourceX":root[0],"sourceY":root[1]})
-                                }
-                            } else {
-                                serde_json::json!({"type":"cursorOwner","key":""})
-                            };
-                            if let Ok(client) = shared.client.read() {
-                                if let Some(client) = client.as_ref() {
-                                    let packet = ControlPacket::Workspace {
-                                        json: value.to_string(),
-                                    }
-                                    .encode();
-                                    let _ = socket.send_to(&packet, client.control);
-                                }
-                            }
-                            owner_sent = Instant::now();
-                        }
-                    } else {
-                        last_mirror = None;
-                        shared
-                            .cursor_claim
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner())
-                            .take();
-                        if last_root.is_some_and(|old| {
-                            old != [f64::from(sample.root_x), f64::from(sample.root_y)]
-                        }) {
-                            router.reset();
-                        } else {
-                            router.inactive(motion);
-                        }
-                    }
-                }
-                last_root = Some([f64::from(sample.root_x), f64::from(sample.root_y)]);
-
-                let changed = if let Ok(mut slot) = shared.cursor.lock() {
-                    let moved = slot.root_x != sample.root_x || slot.root_y != sample.root_y;
-                    let reshaped = !sample.argb.is_empty();
-                    slot.root_x = sample.root_x;
-                    slot.root_y = sample.root_y;
-                    if reshaped {
-                        slot.hotspot_x = sample.hotspot_x;
-                        slot.hotspot_y = sample.hotspot_y;
-                        slot.width = sample.width;
-                        slot.height = sample.height;
-                        slot.pixels = argb_to_bgra(&sample.argb);
-                    }
-                    moved || reshaped
-                } else {
-                    false
-                };
-                if changed {
+                tracker.follow(&shared, &socket, &cursor, &sample, motion);
+                if update_sprite(&mut lock(&shared.cursor), &sample) {
                     shared.cursor_generation.fetch_add(1, Ordering::Relaxed);
                 }
             }
@@ -175,8 +35,197 @@ pub(super) fn cursor_loop(shared: Arc<Shared>, socket: UdpSocket) {
     }
 }
 
+/// Returns whether the cursor moved or changed shape.
+fn update_sprite(sprite: &mut CursorSprite, sample: &CursorSample) -> bool {
+    let moved = sprite.root_x != sample.root_x || sprite.root_y != sample.root_y;
+    let reshaped = !sample.argb.is_empty();
+    sprite.root_x = sample.root_x;
+    sprite.root_y = sample.root_y;
+    if reshaped {
+        sprite.hotspot_x = sample.hotspot_x;
+        sprite.hotspot_y = sample.hotspot_y;
+        sprite.width = sample.width;
+        sprite.height = sample.height;
+        sprite.pixels = argb_to_bgra(&sample.argb);
+    }
+    moved || reshaped
+}
+
+/// Follows the physical mouse through the client's cursor map while that map is leased.
+/// The OS cursor then mirrors the position on the owning surface.
+struct CursorTracker {
+    router: Router,
+    client_generation: Option<u64>,
+    /// OS cursor position at the previous poll.
+    last_root: Option<[f64; 2]>,
+    /// Last position the router asked for, whether or not the OS cursor had to move.
+    last_mirror: Option<(i32, i32)>,
+    /// Position the OS cursor was just moved to. The next poll must not read it as a warp.
+    pending_mirror: Option<[f64; 2]>,
+    /// Lease state at the previous poll, once known.
+    map_available: Option<bool>,
+    last_owner: Option<String>,
+    owner_sent: Instant,
+}
+impl CursorTracker {
+    const OWNER_INTERVAL: Duration = Duration::from_millis(33);
+    /// How long after Hand Mouse input the physical mouse stays out of the way.
+    const HAND_HOLD: Duration = Duration::from_millis(200);
+
+    fn new() -> Self {
+        Self {
+            router: Router::default(),
+            client_generation: None,
+            last_root: None,
+            last_mirror: None,
+            pending_mirror: None,
+            map_available: None,
+            last_owner: None,
+            owner_sent: Instant::now() - Duration::from_secs(1),
+        }
+    }
+
+    fn follow(
+        &mut self,
+        shared: &Shared,
+        socket: &UdpSocket,
+        cursor: &X11Cursor,
+        sample: &CursorSample,
+        motion: [f64; 2],
+    ) {
+        let root = [f64::from(sample.root_x), f64::from(sample.root_y)];
+        let expected_root = self.pending_mirror.take();
+        let generation = read(&shared.client).as_ref().map(|c| c.generation);
+        if generation != self.client_generation {
+            self.router.reset();
+            self.last_mirror = None;
+            self.client_generation = generation;
+        }
+        let map = lock(&shared.cursor_map);
+        if self.note_lease(&map) {
+            let hand_driven = self.route(shared, &map, cursor, root, expected_root, motion);
+            if self.owner_sent.elapsed() >= Self::OWNER_INTERVAL {
+                self.publish_owner(shared, socket, &map, root, hand_driven);
+                self.owner_sent = Instant::now();
+            }
+        } else {
+            self.last_mirror = None;
+            lock(&shared.cursor_claim).take();
+            if self.last_root.is_some_and(|old| old != root) {
+                self.router.reset();
+            } else {
+                self.router.inactive(motion);
+            }
+        }
+        self.last_root = Some(root);
+    }
+
+    fn note_lease(&mut self, map: &CursorMap) -> bool {
+        let available = map.available();
+        if self.map_available != Some(available) {
+            tracing::info!(
+                available,
+                map_age_ms = map.received.elapsed().as_millis(),
+                surfaces = map.surfaces.len(),
+                keys = ?map.surfaces.iter().map(|surface| surface.key.as_str()).collect::<Vec<_>>(),
+                "Physical cursor topology lease changed"
+            );
+            self.map_available = Some(available);
+            if !available {
+                self.last_owner = None;
+            }
+        }
+        available
+    }
+
+    /// Advance the virtual cursor and mirror it to the OS cursor. Returns whether Hand Mouse
+    /// is driving instead. `cursor_hand_at` stays locked so that the two cannot interleave.
+    fn route(
+        &mut self,
+        shared: &Shared,
+        map: &CursorMap,
+        cursor: &X11Cursor,
+        root: [f64; 2],
+        expected_root: Option<[f64; 2]>,
+        motion: [f64; 2],
+    ) -> bool {
+        let driving = lock(&shared.cursor_hand_at);
+        let hand_driven = driving.is_some_and(|at| at.elapsed() < Self::HAND_HOLD);
+        let claim = lock(&shared.cursor_claim).take();
+        let claimed = claim.is_some_and(|claim| {
+            if hand_driven {
+                self.router
+                    .claim_exact(&map.surfaces, &claim.key, claim.root)
+            } else {
+                self.router.claim(&map.surfaces, &claim.key, claim.root)
+            }
+        });
+        if hand_driven {
+            return true;
+        }
+        let moving = motion != [0.0, 0.0];
+        // Root coordinates can be clamped or moved by the window manager.
+        // While a pane owns the cursor, those coordinates are only its mirror.
+        if !claimed && !moving && self.last_root.is_some_and(|old| old != root) {
+            self.router.observe_root_warp(root, expected_root);
+        }
+        if !moving && !self.router.has_point() {
+            return false;
+        }
+        let from = self.last_root.unwrap_or(root);
+        let Some(target) = self.router.advance(&map.surfaces, from, motion, map.scale) else {
+            return false;
+        };
+        let mirror = (target[0].round() as i32, target[1].round() as i32);
+        let position = [f64::from(mirror.0), f64::from(mirror.1)];
+        let changed = self.last_mirror != Some(mirror);
+        if (changed || claimed || moving || self.last_root != Some(root)) && position != root {
+            match cursor.move_to(mirror.0, mirror.1) {
+                Ok(()) => self.pending_mirror = Some(position),
+                Err(error) => tracing::debug!(%error, "cursor mirror failed"),
+            }
+        }
+        self.last_mirror = Some(mirror);
+        false
+    }
+
+    fn publish_owner(
+        &mut self,
+        shared: &Shared,
+        socket: &UdpSocket,
+        map: &CursorMap,
+        root: [f64; 2],
+        hand_driven: bool,
+    ) {
+        let location = self.router.location(&map.surfaces);
+        let owner = location.as_ref().map(|(key, _, _)| key.clone());
+        if owner != self.last_owner {
+            tracing::info!(
+                owner = owner.as_deref().unwrap_or(""),
+                root_x = root[0] as i32,
+                root_y = root[1] as i32,
+                hand_driven,
+                "Physical cursor owner changed"
+            );
+            self.last_owner = owner;
+        }
+        let value = if let Some((key, uv, source)) = location {
+            let point = self.router.virtual_position().unwrap_or(source);
+            json!({
+                "type": "cursorOwner", "key": key, "u": uv[0], "v": uv[1],
+                "x": point[0], "y": point[1], "sourceX": source[0], "sourceY": source[1],
+            })
+        } else {
+            json!({"type": "cursorOwner", "key": ""})
+        };
+        if let Some(client) = shared.client_address() {
+            send_json(socket, &value, client);
+        }
+    }
+}
+
 pub(super) fn paint_cursor_scaled(
-    frame: &mut crate::core::CapturedFrame,
+    frame: &mut CapturedFrame,
     rect: MonitorRect,
     cursor: &CursorSprite,
 ) {
@@ -184,7 +233,7 @@ pub(super) fn paint_cursor_scaled(
     paint_cursor_scaled_at(frame, rect, cursor, destination);
 }
 pub(super) fn paint_cursor_scaled_at(
-    frame: &mut crate::core::CapturedFrame,
+    frame: &mut CapturedFrame,
     rect: MonitorRect,
     cursor: &CursorSprite,
     destination: (u32, u32, u32, u32),
@@ -234,8 +283,8 @@ pub(super) fn paint_cursor_scaled_at(
     paint_cursor_clipped(frame, 0, 0, &scaled, clip);
 }
 
-pub(super) fn paint_cursor_clipped(
-    frame: &mut crate::core::CapturedFrame,
+fn paint_cursor_clipped(
+    frame: &mut CapturedFrame,
     origin_x: i32,
     origin_y: i32,
     cursor: &CursorSprite,
@@ -289,7 +338,7 @@ pub(super) fn paint_cursor_clipped(
     }
 }
 
-pub(super) fn argb_to_bgra(pixels: &[u32]) -> Vec<u8> {
+fn argb_to_bgra(pixels: &[u32]) -> Vec<u8> {
     let mut out = Vec::with_capacity(pixels.len() * 4);
     for pixel in pixels {
         out.push(*pixel as u8);
@@ -298,4 +347,83 @@ pub(super) fn argb_to_bgra(pixels: &[u32]) -> Vec<u8> {
         out.push((pixel >> 24) as u8);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn cursor_is_offset_into_its_atlas_tile_and_clipped_at_the_tile_edge() {
+        let mut frame = CapturedFrame {
+            width: 12,
+            height: 8,
+            stride: 48,
+            bgra: vec![0; 384],
+            monotonic_ns: 0,
+            damage_generation: 0,
+        };
+        let rect = MonitorRect {
+            index: 0,
+            x: 0,
+            y: 0,
+            width: 8,
+            height: 8,
+        };
+        let cursor = CursorSprite {
+            root_x: 6,
+            root_y: 4,
+            hotspot_x: 0,
+            hotspot_y: 0,
+            width: 4,
+            height: 4,
+            pixels: [0, 255, 0, 255].repeat(16),
+        };
+        paint_cursor_scaled_at(&mut frame, rect, &cursor, (4, 2, 4, 4));
+        for y in 0..8 {
+            for x in 0..12 {
+                assert_eq!(
+                    frame.bgra[y * 48 + x * 4 + 1],
+                    if x == 7 && (4..6).contains(&y) {
+                        255
+                    } else {
+                        0
+                    }
+                );
+            }
+        }
+    }
+    #[test]
+    fn scaled_cursor_tracks_full_desktop_coordinates() {
+        let mut frame = CapturedFrame {
+            width: 100,
+            height: 50,
+            stride: 400,
+            bgra: vec![0; 20000],
+            monotonic_ns: 0,
+            damage_generation: 0,
+        };
+        let rect = MonitorRect {
+            index: 0,
+            x: 200,
+            y: 300,
+            width: 200,
+            height: 100,
+        };
+        let cursor = CursorSprite {
+            root_x: 300,
+            root_y: 350,
+            hotspot_x: 0,
+            hotspot_y: 0,
+            width: 2,
+            height: 2,
+            pixels: vec![
+                0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255,
+            ],
+        };
+        paint_cursor_scaled(&mut frame, rect, &cursor);
+        assert_eq!(
+            frame.bgra[25 * 400 + 50 * 4..25 * 400 + 50 * 4 + 3],
+            [0, 255, 0]
+        );
+    }
 }

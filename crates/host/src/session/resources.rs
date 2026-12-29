@@ -1,7 +1,9 @@
 //! One-Hz process telemetry. GPU values are per-process DRM engine counters, not system-wide guesses.
-use super::*;
+use super::shared::Shared;
 use std::collections::HashMap;
 use std::fs;
+use std::sync::atomic::Ordering;
+use std::time::Instant;
 
 fn cpu_ticks(text: &str) -> Option<u64> {
     let fields = text
@@ -11,7 +13,10 @@ fn cpu_ticks(text: &str) -> Option<u64> {
         .collect::<Vec<_>>();
     Some(fields.get(11)?.parse::<u64>().ok()? + fields.get(12)?.parse::<u64>().ok()?)
 }
-fn gpu_counters() -> HashMap<(String, String), (u64, u64)> {
+/// Busy nanoseconds and engine capacity, by DRM client ID and engine name.
+type GpuCounters = HashMap<(String, String), (u64, u64)>;
+
+fn gpu_counters() -> GpuCounters {
     let mut counters = HashMap::new();
     let Ok(files) = fs::read_dir("/proc/self/fdinfo") else {
         return counters;
@@ -56,15 +61,13 @@ fn gpu_counters() -> HashMap<(String, String), (u64, u64)> {
     }
     counters
 }
+/// Counter values at the previous sample; each report covers the time since then.
 pub(super) struct Sampler {
     at: Instant,
     ticks: u64,
     bytes: u64,
     frames: u64,
-    samples: u64,
-    capture: u64,
-    encode: u64,
-    gpu: HashMap<(String, String), (u64, u64)>,
+    gpu: GpuCounters,
 }
 impl Sampler {
     pub fn new() -> Self {
@@ -76,9 +79,6 @@ impl Sampler {
                 .unwrap_or(0),
             bytes: 0,
             frames: 0,
-            samples: 0,
-            capture: 0,
-            encode: 0,
             gpu: gpu_counters(),
         }
     }
@@ -118,30 +118,26 @@ impl Sampler {
             .values()
             .map(|(ns, cap)| (*ns as f64 / (elapsed * 1e9 * *cap as f64) * 100.0).clamp(0.0, 100.0))
             .reduce(f64::max);
-        let bytes = shared.bytes.load(Ordering::Relaxed);
-        let frames = shared.encoded_frames.load(Ordering::Relaxed);
-        let samples = shared.view_samples.load(Ordering::Relaxed);
-        let capture = shared.view_capture_ns.load(Ordering::Relaxed);
-        let encode = shared.view_encode_ns.load(Ordering::Relaxed);
-        let count = samples.saturating_sub(self.samples);
-        let cap_ms = if count > 0 {
-            Some(capture.saturating_sub(self.capture) as f64 / count as f64 / 1e6)
-        } else {
-            None
-        };
-        let enc_ms = if count > 0 {
-            Some(encode.saturating_sub(self.encode) as f64 / count as f64 / 1e6)
-        } else {
-            None
-        };
-        let value = serde_json::json!({"type":"resourceStats","cpuPct":ticks.saturating_sub(self.ticks) as f64/hz/elapsed*100.0,"rssMiB":rss,"availableMiB":available,"gpuPct":gpu_pct,"fps":frames.saturating_sub(self.frames) as f64/elapsed,"mbps":bytes.saturating_sub(self.bytes) as f64*8.0/elapsed/1e6,"captureMs":cap_ms,"encodeMs":enc_ms,"quality":shared.encoder_quality.load(Ordering::Relaxed),"bitrate":shared.encoder_bitrate.load(Ordering::Relaxed)});
+        let bytes = shared.video.bytes.load(Ordering::Relaxed);
+        let frames = shared.video.encoded.load(Ordering::Relaxed);
+        let value = serde_json::json!({
+            "type": "resourceStats",
+            "cpuPct": ticks.saturating_sub(self.ticks) as f64 / hz / elapsed * 100.0,
+            "rssMiB": rss,
+            "availableMiB": available,
+            "gpuPct": gpu_pct,
+            "fps": frames.saturating_sub(self.frames) as f64 / elapsed,
+            "mbps": bytes.saturating_sub(self.bytes) as f64 * 8.0 / elapsed / 1e6,
+            // No longer measured. Clients expect the fields.
+            "captureMs": null,
+            "encodeMs": null,
+            "quality": shared.encoder.quality.load(Ordering::Relaxed),
+            "bitrate": shared.encoder.bitrate.load(Ordering::Relaxed),
+        });
         self.at = Instant::now();
         self.ticks = ticks;
         self.bytes = bytes;
         self.frames = frames;
-        self.samples = samples;
-        self.capture = capture;
-        self.encode = encode;
         self.gpu = gpu;
         value
     }

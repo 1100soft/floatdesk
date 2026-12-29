@@ -116,10 +116,6 @@ pub struct EncodedOutput {
     pipeline: Arc<Pipeline>,
 }
 impl EncodedOutput {
-    /// The next access unit if there is one already.
-    pub fn pull(&mut self) -> Result<Option<EncodedAccessUnit>> {
-        self.pull_wait(0)
-    }
     /// Wait up to `timeout_ns` for the next access unit.
     pub fn pull_wait(&mut self, timeout_ns: u64) -> Result<Option<EncodedAccessUnit>> {
         pull_unit(&self.pipeline, timeout_ns)

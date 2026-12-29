@@ -8,7 +8,16 @@ mod time;
 pub use time::{epoch_ns, monotonic_ns};
 
 use crate::error::Result;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+/// Root of the installed scripts, or of the source tree when run from a checkout.
+pub fn data_dir() -> PathBuf {
+    std::env::var_os("FLOATDESK_DATA_DIR").map_or_else(
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."),
+        PathBuf::from,
+    )
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MonitorRect {

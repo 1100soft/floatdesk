@@ -1,7 +1,16 @@
 //! A bounded, authenticated focused-window stream. No window is raised or resized.
-use super::*;
+use super::cursor::paint_cursor_scaled_at;
+use super::shared::{lock, Shared};
+use crate::core::{EncodeBackend, MonitorRect};
+use crate::error::{Error, Result};
+use crate::media::GstEncoder;
+use crate::platform::x11::X11Capture;
 use std::io::{Read, Write};
-use std::net::TcpListener;
+use std::net::{SocketAddr, TcpListener};
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
 use x11rb::connection::Connection as _;
 use x11rb::protocol::xproto::{ChangeWindowAttributesAux, ConnectionExt as _, EventMask};
 use x11rb::protocol::Event;
@@ -22,7 +31,6 @@ pub(super) fn start(
     address: SocketAddr,
     encoder_name: String,
     fps: u32,
-    _bitrate: u32,
 ) -> Option<thread::JoinHandle<()>> {
     let listener = match TcpListener::bind(address) {
         Ok(v) => v,
@@ -34,7 +42,7 @@ pub(super) fn start(
     listener.set_nonblocking(true).ok()?;
     Some(thread::spawn(move || {
         let active = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        while !shared.stop.load(Ordering::Relaxed) {
+        while !shared.stopping() {
             let (mut socket, peer) = match listener.accept() {
                 Ok(v) => v,
                 Err(_) => {
@@ -42,13 +50,7 @@ pub(super) fn start(
                     continue;
                 }
             };
-            if !shared
-                .client
-                .read()
-                .unwrap_or_else(|e| e.into_inner())
-                .as_ref()
-                .is_some_and(|c| c.control.ip() == peer.ip())
-            {
+            if !shared.is_client_ip(peer.ip()) {
                 continue;
             }
             let _ = socket.set_read_timeout(Some(Duration::from_millis(700)));
@@ -86,7 +88,7 @@ pub(super) fn start(
                     let mut pending_tail = false;
                     let mut watched_preview = 0;
                     let mut last = Instant::now() - Duration::from_secs(1);
-                    while !shared.stop.load(Ordering::Relaxed) {
+                    while !shared.stopping() {
                         let mut size = [0u8; 4];
                         socket.read_exact(&mut size)?;
                         let n = u32::from_be_bytes(size) as usize;
@@ -98,12 +100,7 @@ pub(super) fn start(
                         let request: serde_json::Value =
                             serde_json::from_slice(&data).map_err(|e| Error::Msg(e.to_string()))?;
                         if request["sessionId"].as_u64() != Some(shared.session_id)
-                            || !shared
-                                .client
-                                .read()
-                                .unwrap_or_else(|e| e.into_inner())
-                                .as_ref()
-                                .is_some_and(|c| c.control.ip() == peer.ip())
+                            || !shared.is_client_ip(peer.ip())
                         {
                             return Err(Error::Msg("Window stream session expired".into()));
                         }
@@ -297,7 +294,7 @@ pub(super) fn start(
                             .min(dimension / source_width as f64)
                             .min(dimension / source_height as f64)
                             .min((pixels / (source_width as f64 * source_height as f64)).sqrt());
-                        let live_generation = shared.encoder_generation.load(Ordering::Relaxed);
+                        let live_generation = shared.encoder.generation();
                         let size_changed = capture.is_none()
                             || preview_remapped
                             || (root_capture && native != (source_width, source_height))
@@ -314,7 +311,7 @@ pub(super) fn start(
                         }
                         let (w, h) = coded;
                         let live_bitrate = window_stream_bitrate(
-                            shared.encoder_bitrate.load(Ordering::Relaxed),
+                            shared.encoder.bitrate.load(Ordering::Relaxed),
                             u32::from(w),
                             u32::from(h),
                         );
@@ -356,7 +353,7 @@ pub(super) fn start(
                                     &encoder_name
                                 },
                                 config,
-                                shared.encoder_quality.load(Ordering::Relaxed),
+                                shared.encoder.quality.load(Ordering::Relaxed),
                             )?);
                             native = (source_width, source_height);
                             current_id = id;
@@ -521,7 +518,8 @@ pub(super) fn start(
                                 Err(error) => return Err(error),
                             }
                         };
-                        if let Ok(cursor) = shared.cursor.lock() {
+                        {
+                            let cursor = lock(&shared.cursor);
                             let contains = |x: i32, y: i32, width: u32, height: u32| {
                                 cursor.root_x >= x
                                     && cursor.root_y >= y

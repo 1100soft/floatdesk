@@ -27,7 +27,8 @@ or repeated stress runs.
 - The first Reset support press sizing a vertical panel correctly.
 - Hands off ending a fist-driven Follow, and rearming afterwards.
 - One hour of soak samples with active rendering.
-- Pan: that the desktop keeps its orientation up to the edges, and that the curves made on the way do not show as steps.
+- Pan: that a curved desktop no longer flickers while it is held, that its far edges do not tilt noticeably on a long pan,
+  and that the release does not jump.
 - Zoom: that the release neither flashes nor jumps, flat and curved.
 - The gaze check at 25°: that ordinary clicks are never refused. `gaze check` lines in the `FloatdeskPinch` log have the
   measured angle of every pinch.

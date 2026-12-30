@@ -160,6 +160,7 @@ Distances are between tracked joints, not skin. Do not change these values as a 
 - Thumb and middle: pull the hand closer to zoom in and push it away to zoom out, around the held point. The size is previewed
   while the pinch is held, and release keeps the size last shown. The desktop becomes neither smaller than authored nor
   larger than eight times that.
+- While a pan or zoom is held, the holes in a curved desktop move with the image. Release puts them back under their panes.
 - A quick middle pinch without movement returns to the authored view. It also ends a Focus framing.
 - Both start after 8 mm of palm movement and use the shared contact distances. An open sample never moves the view.
 - The result is temporary, like Focus. It is never saved, and Reset desktop, Layout and Focus replace it.

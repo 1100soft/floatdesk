@@ -411,12 +411,13 @@ suspend fun main() {
     check(shown.getScale()==restScale*2f)
     input.setScale(restScale);step(zoomedScreen,false)
     check(shown.shape===kept && shown.getScale()==restScale && warp.submittedGeometry()!!.mesh===warp.mesh)
-    // During a pan the canvas follows the image without an upload until the slide is visible.
+    // During a pan the canvas follows the image without an upload, however far, and whatever the
+    // panes in front of it cover. The release makes one exact curve.
     fun slid(u:Float)=zoomedScreen.copy(viewCenterU=u,pose=WorkspacePose(floatArrayOf(.1f-(u-.5f)*zoomedScreen.physicalWidthM,0f,-1f)))
-    fun pan(target:MonitorPlacement,panning:Boolean=true,accept:Boolean=true) {
+    fun pan(target:MonitorPlacement,panning:Boolean=true,accept:Boolean=true,cutouts:List<VideoCutout> =emptyList()) {
         SystemClock.now+=100
         warp.update(session,root,floatArrayOf(0f,0f,0f),target,true,false,freezeProjection=panning,
-            submitShape={_,submit->if(accept)submit();accept},panning=panning)
+            submitShape={_,submit->if(accept)submit();accept},cutouts=cutouts,panning=panning)
     }
     fun middle(target:MonitorPlacement)=warp.submittedGeometry()!!.let{
         val at=it.mesh!!.project(monitorProjectionCenter(it.width,it.height,target.viewCenterU,target.viewCenterV))
@@ -427,15 +428,20 @@ suspend fun main() {
     val still=shown.shape
     pan(slid(.51f))
     check(shown.shape===still && distance(middle(slid(.51f)),home)<.01f)
-    pan(slid(.6f),accept=false)
-    check(shown.shape===still && distance(middle(slid(.6f)),home)<.01f) // The gate may refuse meanwhile.
-    pan(slid(.6f))
-    check(shown.shape!==still && warp.matchesSize(slid(.6f)) && distance(middle(slid(.6f)),home)<.01f)
-    val during=shown.shape
-    pan(slid(.605f))
-    check(shown.shape===during)
-    pan(slid(.605f),panning=false) // Release makes the exact curve.
-    check(shown.shape!==during && warp.matchesSize(slid(.605f)))
+    fun covered(x:Float)=listOf(foregroundCutout(warp.mesh!!.eye,
+        listOf(-.1f to -.1f,.1f to -.1f,.1f to .1f,-.1f to .1f).map{(a,b)->floatArrayOf(x+a,b,0f)})!!)
+    for(u in listOf(.6f,.75f,.9f)) {
+        pan(slid(u),cutouts=covered(u-.5f))
+        check(shown.shape===still && distance(middle(slid(u)),home)<.01f){"a held pan at $u made a shape or left its place"}
+    }
+    val last=covered(.4f)
+    pan(slid(.9f),panning=false,accept=false,cutouts=last)
+    check(shown.shape===still && distance(middle(slid(.9f)),home)<.01f){"a refused release moved the image"}
+    pan(slid(.9f),panning=false,cutouts=last)
+    check(shown.shape!==still && warp.matchesSize(slid(.9f)) && distance(middle(slid(.9f)),home)<.01f){"the release made no exact shape"}
+    val released=shown.shape
+    pan(slid(.9f),panning=false,cutouts=last)
+    check(shown.shape===released){"the release made a second shape"}
     val finalOutput=checkNotNull(warp.outputSurface)
     warp.noteOutputBound(finalOutput)
     warp.notePresented(finalOutput)

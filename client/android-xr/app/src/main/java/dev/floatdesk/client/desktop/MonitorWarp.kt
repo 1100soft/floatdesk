@@ -450,8 +450,8 @@ internal class MonitorWarp(
      * image coordinates. [enabled] selects the curved mode. While [held] the shape stays rigid,
      * unless [forceUpdate] asks for the new size or the mode changes. [freezeProjection] keeps the
      * curve's focus. [previewing] says that Compose scales the flat surface to preview a zoom; see
-     * [CanvasPreview]. While [panning] the present curve follows the image, and a new one is made
-     * only after a visible slide; see [CanvasFit]. [root] is only used for the log.
+     * [CanvasPreview]. While [panning] the present curve follows the image, holes included, and a
+     * new one is made only afterwards; see [CanvasFit]. [root] is only used for the log.
      *
      * [submitShape] decides whether native code may take a new shape now. After a refusal nothing
      * changes, and the next call tries again. Curves are at least [minGeometryIntervalMs] apart.
@@ -499,7 +499,9 @@ internal class MonitorWarp(
         val viewer = usableViewer(eye, placement) ?: mesh?.eye?.takeIf { forceUpdate } ?: return
         if (live !== original) live?.let { applyPixels(it, placement) }
         val previous = mesh
-        if (panning && cutouts == appliedCutouts && previous?.nearlyFits(placement) == true) return
+        // A new shape also needs a new pose, and native code may show the two in different frames.
+        // Making shapes during a pan therefore flickers.
+        if (panning && previous != null) return
         val now = android.os.SystemClock.uptimeMillis()
         // Coalesce size/focus updates before allocating another native shape.
         if (

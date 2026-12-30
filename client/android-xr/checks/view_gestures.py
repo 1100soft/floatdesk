@@ -324,8 +324,6 @@ private fun checkFit(level: FloatArray) {
     for (focus in listOf(floatArrayOf(0f, 0f), floatArrayOf(.7f, -.4f))) {
         val old = meshOf(large, eye, focus)
         check(old.fitTo(large).let { it.position === home.position && it.rotation === level })
-        check(old.nearlyFits(slide(.51f, .5f)) && !old.nearlyFits(slide(.55f, .5f)))
-        check(!old.nearlyFits(large.copy(physicalWidthM = 4.1f)))
         for ((u, v) in listOf(.51f to .49f, .6f to .6f, .3f to .8f, .85f to .15f)) {
             val next = slide(u, v)
             val fit = old.fitTo(next).let { Pose(it.position, it.rotation) }
@@ -346,9 +344,8 @@ private fun checkFit(level: FloatArray) {
             check(kotlin.math.abs(turn) < .02f) { "the stand-in is tilted by $turn" }
             check(kotlin.math.abs(distance(transformPoint(fit, old.eye), eye)) < 5e-3f) { "it left the eye" }
         }
-        // A new curve takes over after a small slide, where the difference is hard to see.
+        // After a small slide a new curve looks the same.
         val next = slide(.514f, .5f)
-        check(old.nearlyFits(next))
         val fit = old.fitTo(next).let { Pose(it.position, it.rotation) }
         val new = meshOf(next, eye, floatArrayOf(focus[0], focus[1]))
         for ((u, v) in listOf(.4f to .4f, .6f to .6f, .5f to .3f)) {

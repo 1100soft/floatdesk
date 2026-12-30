@@ -229,15 +229,15 @@ Compose owns the flat surface of a desktop, and everything else follows it once 
 | `DesktopCutouts.kt` | The holes in a curved desktop under the panes in front |
 | `MonitorWarp.kt` | The flat and the curved native surface; `CurveFocus.kt`, `DesktopVideoShape.kt` and `MonitorInputListener.kt` belong to it |
 | `ViewFraming.kt` | The math of pan and zoom: which image point is in the middle of the view, size limits, the preview |
-| `CanvasFit.kt` | Where the present curve stands in for the next one during a pan, and when a new one is due |
+| `CanvasFit.kt` | Where the present curve stands in for the next one during a pan |
 | `CanvasPreview.kt` | What the canvas shows during a zoom, and until the mesh of the new size is accepted |
 | `FrozenMonitor.kt` | The still image that is shown during a two-hand grab |
 
 Pan and zoom produce the same placement as Focus: the home orientation, with another image point in the middle of the
 view. `unfocusedDesktop` keeps the authored placement, and nothing is saved. Repeated mesh uploads are a
-[crash route](xr-crash-routes.md), so both make few of them. During a pan the present curve turns around the eye to stand
-in for the right one, and a new one is made after about 3° or when a cutout changes. A zoom scales the live surface while
-the pinch is held, cutouts included, and only its release makes a mesh.
+[crash route](xr-crash-routes.md). They also flicker during a pan: each needs a new pose too, and SceneCore sends pose and
+mesh along separate paths. So both gestures make a mesh only on release. Until then a pan turns the present curve around
+the eye to stand in for the right one, and a zoom scales the live surface. The cutouts move with the image meanwhile.
 
 A grab with both hands is the same for desktops and panes. `TwoHandManipulation.kt` owns it, `TwoHandState.kt` decides
 when it starts and ends, and `GrabPlacement.kt` is the math of the held surface. `GrabTracking.kt` carries the hands of

@@ -47,7 +47,7 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 | | `curved_resize` | The resize frame around a curved screen |
 | | `diagnostics_geometry` | Placement of the diagnostics overlay and screen spacing |
 | | `frozen_frame` | The frozen image written as GLB |
-| Native lifetime | `monitor_warp` | Flat and curved desktop surfaces, ownership and mode switches, zoom preview until the new mesh is accepted, few uploads during a pan |
+| Native lifetime | `monitor_warp` | Flat and curved desktop surfaces, ownership and mode switches, zoom preview until the new mesh is accepted, no upload during a pan and one after it |
 | | `desktop_surface_ticket` | The turn of a desktop to create a canvas: held until its first frame, returned after every outcome |
 | | `magnifier_transition` | Reuse of pane canvases, child slots and colliders |
 | | `native_surface_lifecycle` | The enforced order of allocation, attachment and retirement |

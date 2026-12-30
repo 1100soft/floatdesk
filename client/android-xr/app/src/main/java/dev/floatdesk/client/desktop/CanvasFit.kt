@@ -10,13 +10,6 @@ import dev.floatdesk.client.geometry.rotateVector
 import dev.floatdesk.client.geometry.subtract
 import dev.floatdesk.client.geometry.transformPoint
 import dev.floatdesk.client.workspace.MonitorPlacement
-import kotlin.math.hypot
-
-/**
- * Farthest the image may slide during a pan before the curve is made again, in radians at the eye.
- * Up to here the old curve looks the same as a new one. Far from the center it slowly tilts.
- */
-private const val MaxSlide = .05f
 
 /** Where to put a curve, in desk space: a position in scene units and a unit quaternion. */
 internal class CanvasFit(val position: FloatArray, val rotation: FloatArray)
@@ -27,7 +20,8 @@ internal class CanvasFit(val position: FloatArray, val rotation: FloatArray)
  *
  * That point is put where the placement has it, facing the eye, and with its axes along the
  * placement's. The curve turns around the eye for that, so its distance stays the same. The result
- * is the pose of the placement itself if the curve is already centered there.
+ * is the pose of the placement itself if the curve is already centered there. After a long slide
+ * the parts far from that point are tilted a little against a new curve.
  */
 internal fun MonitorMesh.fitTo(placement: MonitorPlacement): CanvasFit {
     val target = placement.flatCenter()
@@ -46,13 +40,6 @@ internal fun MonitorMesh.fitTo(placement: MonitorPlacement): CanvasFit {
     val rotation = multiplyQuaternion(pose.rotation, back)
     val offset = rotateVector(rotation, point[0], point[1], point[2])
     return CanvasFit(subtract(transformPoint(pose, target), offset), rotation)
-}
-
-/** Whether the [placement] differs from this curve only by a slide too small to see. */
-internal fun MonitorMesh.nearlyFits(placement: MonitorPlacement): Boolean {
-    if (width != placement.physicalWidthM || height != placement.physicalHeightM) return false
-    val target = placement.flatCenter()
-    return hypot(target[0] - center[0], target[1] - center[1]) * radiansPerMeter <= MaxSlide
 }
 
 /** The flat point on the sphere, local to the desktop. */

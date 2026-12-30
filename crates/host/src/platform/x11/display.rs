@@ -5,18 +5,20 @@
 //! The framebuffer is restored from a snapshot on drop, including after a crash
 //! on the next `floatdesk restore`.
 
-use super::{state_dir, FrameBuffer, X11Link};
+use super::{user_state_dir, FrameBuffer, X11Link};
 use crate::core::{DisplayBackend, MonitorRect};
 use crate::error::{Error, Result};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
-use x11rb::protocol::randr::{self, ConnectionExt as _, MonitorInfo};
+use x11rb::protocol::randr::{ConnectionExt as _, MonitorInfo};
 use x11rb::protocol::xproto::ConnectionExt as _;
 use x11rb::CURRENT_TIME;
 
 const PREFIX: &str = "Floatdesk-";
 
+/// The root window before it was enlarged, in pixels and millimetres. Stored on disk, so its
+/// field names must not change.
 #[derive(Debug, Serialize, Deserialize)]
 struct ScreenSnapshot {
     width: u16,
@@ -25,9 +27,13 @@ struct ScreenSnapshot {
     height_mm: u32,
 }
 
+/// The outputs and logical monitors of the display. Dropping it restores the root window if this
+/// value enlarged it.
 pub struct X11Display {
     link: X11Link,
+    /// Name atoms of the monitors this value created.
     created: Vec<u32>,
+    /// The root window was enlarged and has not been restored yet.
     armed: bool,
 }
 
@@ -45,7 +51,10 @@ impl X11Display {
     }
 
     fn snapshot_path() -> PathBuf {
-        state_dir().join("x11-screen.json")
+        // Without a home directory, use the working directory rather than no record at all.
+        user_state_dir()
+            .unwrap_or_else(|| ".local/state/floatdesk".into())
+            .join("x11-screen.json")
     }
 
     fn read_snapshot() -> Result<Option<ScreenSnapshot>> {
@@ -59,6 +68,7 @@ impl X11Display {
         })?))
     }
 
+    /// Record the size to restore. Keeps an existing file: it holds the older, original size.
     fn write_snapshot(fb: &FrameBuffer) -> Result<()> {
         let path = Self::snapshot_path();
         if let Some(parent) = path.parent() {
@@ -77,14 +87,13 @@ impl X11Display {
         Ok(())
     }
 
+    /// All RandR 1.5 monitors by name, with outputs or without.
     pub fn list_monitors(&self) -> Result<Vec<(String, MonitorInfo)>> {
         let reply = self
             .link
             .conn
-            .randr_get_monitors(self.link.root, false)
-            .map_err(Error::x11)?
-            .reply()
-            .map_err(Error::x11)?;
+            .randr_get_monitors(self.link.root, false)?
+            .reply()?;
         let mut out = Vec::new();
         for monitor in reply.monitors {
             let name = atom_name(&self.link, monitor.name)?;
@@ -93,23 +102,20 @@ impl X11Display {
         Ok(out)
     }
 
+    /// The rectangle and physical size of every active CRTC.
     pub fn outputs(&self) -> Result<Vec<CrtcBox>> {
         let resources = self
             .link
             .conn
-            .randr_get_screen_resources_current(self.link.root)
-            .map_err(Error::x11)?
-            .reply()
-            .map_err(Error::x11)?;
+            .randr_get_screen_resources_current(self.link.root)?
+            .reply()?;
         let mut boxes = Vec::new();
         for crtc in resources.crtcs {
             let info = self
                 .link
                 .conn
-                .randr_get_crtc_info(crtc, CURRENT_TIME)
-                .map_err(Error::x11)?
-                .reply()
-                .map_err(Error::x11)?;
+                .randr_get_crtc_info(crtc, CURRENT_TIME)?
+                .reply()?;
             if info.mode == 0 || info.width == 0 || info.height == 0 {
                 continue;
             }
@@ -174,17 +180,9 @@ impl DisplayBackend for X11Display {
         let range = self
             .link
             .conn
-            .randr_get_screen_size_range(self.link.root)
-            .map_err(Error::x11)?
-            .reply()
-            .map_err(Error::x11)?;
-        let version = self
-            .link
-            .conn
-            .randr_query_version(1, 5)
-            .map_err(Error::x11)?
-            .reply()
-            .map_err(Error::x11)?;
+            .randr_get_screen_size_range(self.link.root)?
+            .reply()?;
+        let version = self.link.conn.randr_query_version(1, 5)?.reply()?;
         if version.major_version == 0 || (version.major_version == 1 && version.minor_version < 5) {
             return Err(Error::X11(format!(
                 "RandR {}.{} is older than 1.5, so logical monitors without outputs are unavailable",
@@ -234,9 +232,8 @@ impl DisplayBackend for X11Display {
         };
         self.link
             .conn
-            .randr_set_screen_size(self.link.root, new_w, new_h, new_mm_w, new_mm_h)
-            .map_err(Error::x11)?;
-        self.link.roundtrip()?;
+            .randr_set_screen_size(self.link.root, new_w, new_h, new_mm_w, new_mm_h)?
+            .check()?;
         let grown = self.link.geometry()?;
         if grown.width < new_w || grown.height < new_h {
             return Err(Error::X11(format!(
@@ -254,10 +251,8 @@ impl DisplayBackend for X11Display {
             let atom = self
                 .link
                 .conn
-                .intern_atom(false, name.as_bytes())
-                .map_err(Error::x11)?
-                .reply()
-                .map_err(Error::x11)?
+                .intern_atom(false, name.as_bytes())?
+                .reply()?
                 .atom;
             let info = MonitorInfo {
                 name: atom,
@@ -275,8 +270,8 @@ impl DisplayBackend for X11Display {
             };
             self.link
                 .conn
-                .randr_set_monitor(self.link.root, info)
-                .map_err(Error::x11)?;
+                .randr_set_monitor(self.link.root, info)?
+                .check()?;
             self.created.push(atom);
             created.push(MonitorRect {
                 index,
@@ -286,7 +281,6 @@ impl DisplayBackend for X11Display {
                 height: u32::from(height),
             });
         }
-        self.link.roundtrip()?;
 
         let present = self.list_monitors()?;
         let missing = created.iter().any(|rect| {
@@ -311,20 +305,25 @@ impl DisplayBackend for X11Display {
         let monitors = self.list_monitors()?;
         for (name, info) in &monitors {
             if name.starts_with(PREFIX) || self.created.contains(&info.name) {
-                self.link
+                let deleted = self
+                    .link
                     .conn
-                    .randr_delete_monitor(self.link.root, info.name)
-                    .map_err(Error::x11)?;
+                    .randr_delete_monitor(self.link.root, info.name)?
+                    .check();
+                if let Err(error) = deleted {
+                    // Another client may have deleted it since the list was read.
+                    tracing::warn!(%error, name, "Could not delete a logical monitor");
+                }
             }
         }
-        self.link.roundtrip().ok();
         self.created.clear();
 
         let Some(snapshot) = Self::read_snapshot()? else {
             self.armed = false;
             return Ok(());
         };
-        self.link
+        let resized = self
+            .link
             .conn
             .randr_set_screen_size(
                 self.link.root,
@@ -332,9 +331,9 @@ impl DisplayBackend for X11Display {
                 snapshot.height,
                 snapshot.width_mm,
                 snapshot.height_mm,
-            )
-            .map_err(Error::x11)?;
-        match self.link.roundtrip() {
+            )?
+            .check();
+        match resized {
             Ok(()) => {
                 let _ = fs::remove_file(Self::snapshot_path());
                 self.armed = false;
@@ -367,6 +366,7 @@ impl Drop for X11Display {
     }
 }
 
+/// One active CRTC in root coordinates. The millimetres are those of its first output, or 0.
 #[derive(Debug, Clone, Copy)]
 pub struct CrtcBox {
     pub x: i32,
@@ -378,25 +378,19 @@ pub struct CrtcBox {
 }
 
 fn atom_name(link: &X11Link, atom: u32) -> Result<String> {
-    let reply = link
-        .conn
-        .get_atom_name(atom)
-        .map_err(Error::x11)?
-        .reply()
-        .map_err(Error::x11)?;
+    let reply = link.conn.get_atom_name(atom)?.reply()?;
     Ok(String::from_utf8_lossy(&reply.name).into_owned())
 }
 
 fn output_mm(link: &X11Link, output: u32) -> Result<(u32, u32)> {
     let info = link
         .conn
-        .randr_get_output_info(output, CURRENT_TIME)
-        .map_err(Error::x11)?
-        .reply()
-        .map_err(Error::x11)?;
+        .randr_get_output_info(output, CURRENT_TIME)?
+        .reply()?;
     Ok((info.mm_width, info.mm_height))
 }
 
+/// Pixels per millimetre, from the first output with a known size, then the root, then 96 dpi.
 fn dpi_of(outputs: &[CrtcBox], fb: &FrameBuffer) -> (f32, f32) {
     if let Some(output) = outputs
         .iter()
@@ -416,6 +410,7 @@ fn dpi_of(outputs: &[CrtcBox], fb: &FrameBuffer) -> (f32, f32) {
     }
 }
 
+/// The millimetres that keep the pixel density when a side grows from `old_px` to `new_px`.
 fn scale_mm(old_mm: u32, old_px: u32, new_px: u32) -> u32 {
     if old_px == 0 {
         return old_mm.max(1);
@@ -423,8 +418,39 @@ fn scale_mm(old_mm: u32, old_px: u32, new_px: u32) -> u32 {
     (u64::from(old_mm) * u64::from(new_px) / u64::from(old_px)).max(1) as u32
 }
 
-// Silence an unused import if randr is only referenced through the trait.
-#[allow(dead_code)]
-fn _randr_module() {
-    let _ = randr::X11_EXTENSION_NAME;
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The server refuses a size outside its range. The snapshot must then stay on disk, because it
+    /// is the only record of the original size.
+    #[test]
+    #[ignore = "requires a private Xvfb and FLOATDESK_SYNTHETIC_DISPLAY=1"]
+    fn rejected_restore_keeps_the_snapshot() {
+        assert_eq!(
+            std::env::var("FLOATDESK_SYNTHETIC_DISPLAY").as_deref(),
+            Ok("1")
+        );
+        let path = X11Display::snapshot_path();
+        assert!(!path.exists(), "a snapshot of another run is present");
+        let mut display = X11Display::open().unwrap();
+        let before = display.link.geometry().unwrap();
+        X11Display::write_snapshot(&FrameBuffer {
+            width: 0,
+            height: 0,
+            width_mm: 1,
+            height_mm: 1,
+        })
+        .unwrap();
+        let result = display.restore();
+        let kept = path.exists();
+        let _ = fs::remove_file(&path);
+        assert!(result.is_err(), "a refused size was reported as restored");
+        assert!(
+            kept,
+            "the snapshot was deleted although nothing was restored"
+        );
+        let after = display.link.geometry().unwrap();
+        assert_eq!((before.width, before.height), (after.width, after.height));
+    }
 }

@@ -2,11 +2,15 @@
 
 use super::display::X11Display;
 use super::X11Link;
-use crate::error::{Error, Result};
+use crate::error::Result;
+use x11rb::cookie::Cookie;
+use x11rb::errors::{ConnectionError, ReplyError};
 use x11rb::protocol::damage::ConnectionExt as _;
 use x11rb::protocol::randr::ConnectionExt as _;
 use x11rb::protocol::shm::ConnectionExt as _;
 use x11rb::protocol::xfixes::ConnectionExt as _;
+use x11rb::rust_connection::RustConnection;
+use x11rb::x11_utils::TryParse;
 
 const ENCODERS: &[&str] = &[
     "nvh264enc",
@@ -16,23 +20,29 @@ const ENCODERS: &[&str] = &[
     "openh264enc",
 ];
 
+/// What `floatdesk doctor` prints. `ok` is false if something needed for streaming is missing.
 #[derive(Debug)]
 pub struct DoctorReport {
     pub lines: Vec<String>,
     pub ok: bool,
 }
 
+/// The version an extension answered with. A missing extension fails when the request is sent and
+/// any other problem fails in the reply. Both mean that it cannot be used.
+fn version<R: TryParse>(
+    request: std::result::Result<Cookie<'_, RustConnection, R>, ConnectionError>,
+    read: impl Fn(R) -> (u32, u32),
+) -> std::result::Result<(u32, u32), ReplyError> {
+    Ok(read(request?.reply()?))
+}
+
+/// Describe the display, its extensions, outputs, monitors and the available encoders.
 pub fn doctor_report() -> Result<DoctorReport> {
     let link = X11Link::open()?;
     let mut lines = Vec::new();
     let mut ok = true;
 
-    let randr = link
-        .conn
-        .randr_query_version(1, 5)
-        .map_err(Error::x11)?
-        .reply()
-        .map_err(Error::x11)?;
+    let randr = link.conn.randr_query_version(1, 5)?.reply()?;
     let randr_ok =
         randr.major_version > 1 || (randr.major_version == 1 && randr.minor_version >= 5);
     lines.push(format!(
@@ -43,12 +53,7 @@ pub fn doctor_report() -> Result<DoctorReport> {
     ));
     ok &= randr_ok;
 
-    let range = link
-        .conn
-        .randr_get_screen_size_range(link.root)
-        .map_err(Error::x11)?
-        .reply()
-        .map_err(Error::x11)?;
+    let range = link.conn.randr_get_screen_size_range(link.root)?.reply()?;
     let fb = link.geometry()?;
     lines.push(format!(
         "Framebuffer: {}x{} mm {}x{}, range {}x{} .. {}x{}",
@@ -73,44 +78,22 @@ pub fn doctor_report() -> Result<DoctorReport> {
         }
     }
 
-    match link.conn.shm_query_version().map_err(Error::x11)?.reply() {
-        Ok(ver) => lines.push(format!(
-            "MIT-SHM: {}.{}",
-            ver.major_version, ver.minor_version
-        )),
-        Err(err) => {
-            ok = false;
-            lines.push(format!("MIT-SHM: unavailable ({err})"));
-        }
-    }
-    match link
-        .conn
-        .damage_query_version(1, 1)
-        .map_err(Error::x11)?
-        .reply()
-    {
-        Ok(ver) => lines.push(format!(
-            "XDamage: {}.{}",
-            ver.major_version, ver.minor_version
-        )),
-        Err(err) => {
-            ok = false;
-            lines.push(format!("XDamage: unavailable ({err})"));
-        }
-    }
-    match link
-        .conn
-        .xfixes_query_version(5, 0)
-        .map_err(Error::x11)?
-        .reply()
-    {
-        Ok(ver) => lines.push(format!(
-            "XFixes: {}.{}",
-            ver.major_version, ver.minor_version
-        )),
-        Err(err) => {
-            ok = false;
-            lines.push(format!("XFixes: unavailable ({err})"));
+    let shm = version(link.conn.shm_query_version(), |v| {
+        (v.major_version.into(), v.minor_version.into())
+    });
+    let damage = version(link.conn.damage_query_version(1, 1), |v| {
+        (v.major_version, v.minor_version)
+    });
+    let fixes = version(link.conn.xfixes_query_version(5, 0), |v| {
+        (v.major_version, v.minor_version)
+    });
+    for (name, version) in [("MIT-SHM", shm), ("XDamage", damage), ("XFixes", fixes)] {
+        match version {
+            Ok((major, minor)) => lines.push(format!("{name}: {major}.{minor}")),
+            Err(err) => {
+                ok = false;
+                lines.push(format!("{name}: unavailable ({err})"));
+            }
         }
     }
 

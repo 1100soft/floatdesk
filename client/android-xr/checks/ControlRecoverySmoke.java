@@ -17,9 +17,11 @@ public final class ControlRecoverySmoke {
         DatagramSocket first=new DatagramSocket();first.setBroadcast(true);
         DatagramSocket host=new DatagramSocket(0,InetAddress.getLoopbackAddress());
         field("control").set(connection,first);field("pendingRemote").set(connection,new InetSocketAddress(InetAddress.getLoopbackAddress(),host.getLocalPort()));field("running").set(connection,true);
-        Method loop=DeskConnection.class.getDeclaredMethod("controlLoop");loop.setAccessible(true);
+        Method loop=DeskConnection.class.getDeclaredMethod("controlLoop",int.class);loop.setAccessible(true);
+        Object owner=field("controlOwner").get(connection);
+        int epoch=(Integer)owner.getClass().getMethod("claim").invoke(owner);
         AtomicReference<Throwable> failure=new AtomicReference<>();
-        Thread worker=new Thread(()->{try{loop.invoke(connection);}catch(Throwable error){failure.set(error);}},"control-recovery-test");
+        Thread worker=new Thread(()->{try{loop.invoke(connection,epoch);}catch(Throwable error){failure.set(error);}},"control-recovery-test");
         worker.start();
         try{
             for(int i=0;i<40&&!stats(connection,"11");i++){send(host,first,Protocol.INSTANCE.workspace("{\"type\":\"resourceStats\",\"cpuPct\":11}"));SystemClock.sleep(25);}
@@ -49,21 +51,21 @@ public final class ControlRecoverySmoke {
             DatagramSocket video=new DatagramSocket();field("videos").set(connection,java.util.List.of(video));
             MonitorHello monitor=new MonitorHello(0,64,48,video.getLocalPort(),123,"test");
             field("currentMonitors").set(connection,java.util.List.of(monitor));
-            Method hello=DeskConnection.class.getDeclaredMethod("onHello",Packet.HostHello.class,InetSocketAddress.class);hello.setAccessible(true);
+            Method hello=DeskConnection.class.getDeclaredMethod("onHello",Packet.HostHello.class,InetSocketAddress.class,boolean.class);hello.setAccessible(true);
             Packet.HostHello packet=new Packet.HostHello(42,java.util.List.of(monitor));
-            hello.invoke(connection,packet,new InetSocketAddress(InetAddress.getLoopbackAddress(),host.getLocalPort()));
+            hello.invoke(connection,packet,new InetSocketAddress(InetAddress.getLoopbackAddress(),host.getLocalPort()),false);
             Object recovered=decoders.get(0);
             if(recovered==dead)throw new AssertionError("Dead decoder retained by identical-format handshake");
             for(int i=0;i<80&&!(Boolean)decoderType.getMethod("isHealthy").invoke(recovered);i++)SystemClock.sleep(25);
             if(!(Boolean)decoderType.getMethod("isHealthy").invoke(recovered))throw new AssertionError("Replacement decoder not healthy");
-            hello.invoke(connection,packet,new InetSocketAddress(InetAddress.getLoopbackAddress(),host.getLocalPort()));
+            hello.invoke(connection,packet,new InetSocketAddress(InetAddress.getLoopbackAddress(),host.getLocalPort()),false);
             if(decoders.get(0)!=recovered)throw new AssertionError("Healthy decoder unnecessarily replaced");
             DatagramSocket beforeSilence=(DatagramSocket)field("control").get(connection),afterSilence=beforeSilence;
             for(int i=0;i<600;i++){afterSilence=(DatagramSocket)field("control").get(connection);if(afterSilence!=beforeSilence)break;SystemClock.sleep(25);}
             if(afterSilence==beforeSilence)throw new AssertionError("Silent host did not trigger transport recovery");
             for(int i=0;i<40&&!stats(connection,"33");i++){send(host,afterSilence,Protocol.INSTANCE.workspace("{\"type\":\"resourceStats\",\"cpuPct\":33}"));SystemClock.sleep(25);}
             if(!stats(connection,"33"))throw new AssertionError("Telemetry did not recover after silence");
-        }finally{for(Object decoder:((java.util.Map<?,?>)field("decoders").get(connection)).values())decoder.getClass().getMethod("stop").invoke(decoder);field("running").set(connection,false);((DatagramSocket)field("control").get(connection)).close();host.close();worker.join(1500);}
+        }finally{for(Object decoder:((java.util.Map<?,?>)field("decoders").get(connection)).values())decoder.getClass().getMethod("stop").invoke(decoder);owner.getClass().getMethod("revoke").invoke(owner);field("running").set(connection,false);((DatagramSocket)field("control").get(connection)).close();host.close();worker.join(1500);}
         if(worker.isAlive()||failure.get()!=null)throw new AssertionError("Control worker failed shutdown",failure.get());
         System.out.println("PASS actual control recovery, resumed telemetry, decoder reconciliation and immediate shutdown");
     }

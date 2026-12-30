@@ -1,24 +1,40 @@
 #!/usr/bin/env python3
 """Verify opaque geometry holes and viewer-relative restart persistence math."""
-from pathlib import Path
-import subprocess,sys,tempfile
-from production_sources import kotlin_body,marker
-root=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client'
-source=(root/'MonitorMesh.kt').read_text().split('\n',1)[1]+'\n'+(root/'VideoGeometry.kt').read_text().split('\n',1)[1]
-w=(root/'workspace/Workspace.kt').read_text()
-source+='\n'+(root/'PinchPolicy.kt').read_text().split('\n',1)[1]
-source+='\n'+w[marker(w,'internal data class Pose'):marker(w,'internal class WorkspaceStore')]
-source += '\n' + kotlin_body('workspace/DeskLayout.kt').replace('max(', 'kotlin.math.max(')
-source+='\n'+'\n'.join(line for line in (root/'workspace/WorkspacePlacement.kt').read_text().splitlines() if not line.startswith(('package ','import ')))
-source+='\n'+(root/'workspace/LayoutRecords.kt').read_text().split('\n',1)[1]
-interaction=(root/'WorkspaceInteraction.kt').read_text()
-for name in ('quaternionBetween','normalize3'):
-    start=marker(interaction,f'internal fun {name}(')
-    source+='\n'+interaction[start:interaction.index('\n}',start)+2]
-for name in ('dot(a: FloatArray','cross3('):
-    start=marker(interaction,f'internal fun {name}')
-    source+='\n'+interaction[start:interaction.index('\n',start)]
-code=source+'''
+
+from kotlin_harness import production, run_check
+
+
+code = (
+    production(
+        "MonitorMesh.kt",
+        "ViewProjection.kt",
+        "ViewerGeometry.kt",
+        "VideoGeometry.kt",
+        "PinchPolicy.kt",
+        "ViewGestureSettings.kt",
+        "WorkspaceModel.kt",
+        "DeskLayout.kt",
+        "WorkspacePlacement.kt",
+        "ViewLayers.kt",
+        "OriginTransforms.kt",
+        "LayoutRecords.kt",
+        "PoseMath.kt",
+        "VectorMath.kt",
+        "TrackingGuard.kt",
+        "WorkspaceTrackingPlacement.kt",
+        "WorkspaceEdits.kt",
+    )
+    + """
+internal object Log { fun i(tag:String,message:String){};fun w(tag:String,message:String){} }
+internal class WorkspaceStore {
+ var viewerReference:Pose?=null
+ var viewerUnitsPerMeter=1f
+ var saved:WorkspaceFile?=null
+ val reasons=mutableListOf<String>()
+ fun save(workspace:WorkspaceFile){saved=workspace}
+ fun recordLayout(workspace:WorkspaceFile,reason:String){reasons.add(reason)}
+ fun hasLayoutHistory()=reasons.isNotEmpty()
+}
 fun main() {
  val seat=LayoutSeat()
  fun near(a:Float,b:Float)=kotlin.math.abs(a-b)<.00001f
@@ -45,6 +61,29 @@ fun main() {
  val migrationInput=WorkspaceFile(layoutOrigin=migrationOrigin,referenceUnitsPerMeter=2f,
     layouts=mutableMapOf("Desk" to mutableListOf(legacyScreen)),
     fixedMagnifiers=listOf(legacySupport))
+ // Verify the runtime coordinator waits for stable tracking and seats on explicit launch/wake.
+ val trackingStore=WorkspaceStore()
+ val trackingPlacement=WorkspaceTrackingPlacement(trackingStore)
+ var trackedWorkspace=migrationInput
+ var pendingSeat:String?="launch"
+ var seatCount=0
+ val rolledHead=Pose(floatArrayOf(.2f,.4f,1f),floatArrayOf(0f,0f,.70710677f,.70710677f))
+ fun track(at:Long,head:Pose?)=trackingPlacement.update(at,head,head!=null,2f,{floatArrayOf(.65f,.5f)},
+    {trackedWorkspace},{pendingSeat},{trackedWorkspace=it},{error("Valid desktop must not be repaired")},
+    {seatCount++;pendingSeat=null})
+ for(at in 100L..300L step 100)check(!track(at,rolledHead))
+ check(seatCount==0 && track(400,rolledHead) && seatCount==1)
+ check(trackedWorkspace.workspaceSeat(2f)!!.rotation.indices.all{near(trackedWorkspace.workspaceSeat(2f)!!.rotation[it],rolledHead.rotation[it])})
+ val launchOrigin=trackedWorkspace.layoutOrigin!!
+ check(track(500,rolledHead) && trackedWorkspace.layoutOrigin===launchOrigin)
+ check(!track(600,null))
+ val upwardHead=Pose(floatArrayOf(.2f,.4f,1f),floatArrayOf(.70710677f,0f,0f,.70710677f))
+ for(at in 700L..1000L step 100)track(at,upwardHead)
+ check(seatCount==2 && trackingStore.viewerReference!!.rotation.contentEquals(upwardHead.rotation))
+ trackingPlacement.reacquire();pendingSeat="wake"
+ for(at in 1100L..1400L step 100)track(at,rolledHead)
+ check(seatCount==3 && pendingSeat==null && trackingStore.reasons==listOf("restore layout"))
+ check(trackedWorkspace.workspaceSeat(2f)!!.rotation.indices.all{near(trackedWorkspace.workspaceSeat(2f)!!.rotation[it],rolledHead.rotation[it])})
  val migrated=migrationInput.toLayoutRecords()
  val migratedScreen=migrated.desktops.getValue("Desk").single().resolve(migrated.seat,.9f,1.2f)
  check((0..2).all{near(migratedScreen.pose.position[it],floatArrayOf(1f,0f,0f)[it])})
@@ -172,6 +211,13 @@ fun main() {
  check(layoutOpen.copy(layoutMode=false,handMouse=false).focusMode)
 
  val old=WorkspaceFile(layoutOrigin=original.pose,layouts=mutableMapOf("Desk" to mutableListOf(original)))
+ val explicitlyScaled=original.copy(physicalWidthM=2.4f,physicalHeightM=1.6f)
+ val editStore=WorkspaceStore()
+ val edited=old.copy(layoutMode=true).monitorPlaced(0,explicitlyScaled,editStore,true)
+ check(editStore.saved===edited && edited.desktopHome===explicitlyScaled.pose)
+ val reloadedSize=edited.copy(layouts=mutableMapOf("Desk" to mutableListOf(original))).withLayoutRecords(edited.toLayoutRecords())
+ check(near(reloadedSize.layouts.getValue("Desk").single().physicalWidthM,explicitlyScaled.physicalWidthM))
+ check(near(reloadedSize.layouts.getValue("Desk").single().physicalHeightM,explicitlyScaled.physicalHeightM))
  val localOld=old.copy(referenceUnitsPerMeter=2f).inOriginFrame()
  check(localOld.layoutOrigin!!.position.contentEquals(floatArrayOf(0f,0f,0f)))
  check(localOld.layouts.getValue("Desk").single().pose.position.contentEquals(floatArrayOf(0f,0f,0f)))
@@ -243,6 +289,13 @@ fun main() {
  for(headRotation in listOf(Pose().rotation,floatArrayOf(.5f,0f,0f,.8660254f),
      floatArrayOf(0f,0f,.70710677f,.70710677f),floatArrayOf(.70710677f,0f,0f,.70710677f))){
     val head=Pose(floatArrayOf(.1f,-.2f,.3f),headRotation)
+    val previousViewer=Pose(floatArrayOf(-.3f,.6f,.2f),floatArrayOf(0f,0f,.70710677f,.70710677f))
+    val recovered=angularStart.recoverOrigin(previousViewer,head,3f,2f)
+    val priorRelative=originTransform(previousViewer,Pose(),.5f)(startOrigin)
+    val nextRelative=originTransform(head,Pose(),1f/3f)(recovered.layoutOrigin!!)
+    check(priorRelative.position.indices.all{near(priorRelative.position[it],nextRelative.position[it])})
+    check(priorRelative.rotation.indices.all{near(priorRelative.rotation[it],nextRelative.rotation[it])})
+    check(recovered.toLayoutRecords().samePlacement(angularStart.toLayoutRecords()))
     val seated=angularStart.seatOrigin(head,3f,2f)
     val seatedEye=checkNotNull(seated.workspaceSeat(3f))
     check(head.position.indices.all{near(head.position[it],seatedEye.position[it])})
@@ -301,6 +354,27 @@ fun main() {
      pose=Pose(floatArrayOf(-2f,-2f,-2f)),viewCenterU=.75f)
  val transientFocus=old.copy(unfocusedDesktop=authoredScreen,layouts=mutableMapOf("Desk" to mutableListOf(focusScreen)))
  val clear=transientFocus.withoutDesktopFocus()
+ val resetSources=listOf(Triple("desktop",1920,1080))
+ val resetViewer=Pose(floatArrayOf(.2f,-.3f,.1f),floatArrayOf(0f,0f,.70710677f,.70710677f))
+ val resetAngles=floatArrayOf(.65f,.4f)
+ val resetModern=transientFocus.resetDesktopForViewer(resetSources,resetViewer,resetAngles,1f)
+ check(resetModern.toLayoutRecords().samePlacement(clear.resetDesktopAroundSeat(resetViewer,1f).toLayoutRecords()))
+ val resizedFocus=transientFocus.copy(unfocusedDesktop=explicitlyScaled)
+ val resetResized=resizedFocus.resetDesktopForViewer(resetSources,resetViewer,resetAngles,1f)
+ check(near(resetResized.layouts.getValue("Desk").single().physicalWidthM,explicitlyScaled.physicalWidthM))
+ check(near(resetResized.layouts.getValue("Desk").single().physicalHeightM,explicitlyScaled.physicalHeightM))
+ val focusRect=floatArrayOf(.45f,.45f,.55f,.55f)
+ val cappedFocus=focusDesktopRegion(original,focusRect,resetViewer,.65f,.4f,1f,true,original.pose,original)
+ val expandedFocus=focusDesktopRegion(original,focusRect,resetViewer,.65f,.4f,1f,true,original.pose,explicitlyScaled)
+ check(expandedFocus.physicalWidthM>cappedFocus.physicalWidthM)
+ check(expandedFocus.physicalWidthM*(focusRect[2]-focusRect[0])<=explicitlyScaled.physicalWidthM+.00001f)
+ check(expandedFocus.physicalHeightM*(focusRect[3]-focusRect[1])<=explicitlyScaled.physicalHeightM+.00001f)
+ val legacyFocused=transientFocus.copy(unfocusedDesktop=null)
+ val resetLegacy=legacyFocused.resetDesktopForViewer(resetSources,resetViewer,resetAngles,1f)
+ val legacyDesktop=resetLegacy.layouts.getValue(resetLegacy.activeLayout).first()
+ check(legacyDesktop.viewCenterU==.5f && legacyDesktop.viewCenterV==.5f)
+ check(resetLegacy.fixedMagnifiers==transientFocus.fixedMagnifiers)
+
  check(clear.layouts.getValue("Desk").single()===authoredScreen && clear.unfocusedDesktop==null)
  val focusedReSeated=transientFocus.seatOrigin(Pose(floatArrayOf(1f,2f,3f)),2f,1f).withoutDesktopFocus()
  check(focusedReSeated.toLayoutRecords().samePlacement(old.toLayoutRecords()))
@@ -347,10 +421,9 @@ fun main() {
  val back=relayered.withViewingDistances(.9f,1.5f)
  check(kotlin.math.abs(back.layouts["Desk"]!!.single().physicalWidthM-.6f)<.0001f && kotlin.math.abs(back.fixedMagnifiers.single().widthM-.3f)<.0001f)
 }
-'''
-lib=Path(sys.argv[1]);stdlib=next(lib.glob('kotlin-stdlib-*.jar'))
-with tempfile.TemporaryDirectory(prefix='floatdesk-workspace-regressions-') as temp:
- p=Path(temp)/'WorkspaceChecks.kt';p.write_text(code)
- subprocess.run(['java','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(p)],check=True)
- subprocess.run(['java','-cp',temp+':'+str(stdlib),'WorkspaceChecksKt'],check=True)
-print('PASS opaque video coverage, exact flat/curved mesh holes, full-coverage fast path, viewer-relative restart rotation/translation and retained dimensions')
+"""
+)
+run_check("WorkspaceRegressionsCheck", code)
+print(
+    "PASS opaque video coverage, exact flat/curved mesh holes, full-coverage fast path, viewer-relative restart rotation/translation and retained dimensions"
+)

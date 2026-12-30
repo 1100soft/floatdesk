@@ -5,16 +5,20 @@
 
 use super::X11Link;
 use crate::core::{CursorBackend, CursorSample};
-use crate::error::{Error, Result};
+use crate::error::Result;
 use x11rb::connection::Connection;
 use x11rb::protocol::xfixes::{ConnectionExt as _, CursorNotifyMask};
 use x11rb::protocol::xproto::ConnectionExt as _;
 use x11rb::protocol::Event;
 
+/// The pointer position and shape, and the raw motion since the last read.
 pub struct X11Cursor {
     link: X11Link,
+    /// Server serial of the shape read last.
     last_serial: u64,
+    /// Relative mouse motion not yet taken, in device units.
     motion: [f64; 2],
+    /// The shape changed and its image must be read with the next poll.
     shape_pending: bool,
     hotspot_x: i16,
     hotspot_y: i16,
@@ -23,17 +27,14 @@ pub struct X11Cursor {
 }
 
 impl X11Cursor {
+    /// Subscribe to shape changes and raw motion. Works without raw motion if XInput 2 is missing.
     pub fn open() -> Result<Self> {
         let link = X11Link::open()?;
         use x11rb::protocol::xinput::{ConnectionExt as _, EventMask, XIEventMask};
         let motion_setup = (|| -> Result<()> {
             // XI 2.0 withholds root raw events while any client holds a pointer grab,
             // including the implicit grab of every button drag; 2.1+ always delivers them.
-            link.conn
-                .xinput_xi_query_version(2, 2)
-                .map_err(Error::x11)?
-                .reply()
-                .map_err(Error::x11)?;
+            link.conn.xinput_xi_query_version(2, 2)?.reply()?;
             link.conn
                 .xinput_xi_select_events(
                     link.root,
@@ -41,25 +42,17 @@ impl X11Cursor {
                         deviceid: 1,
                         mask: vec![XIEventMask::RAW_MOTION],
                     }],
-                )
-                .map_err(Error::x11)?
-                .check()
-                .map_err(Error::x11)?;
+                )?
+                .check()?;
             Ok(())
         })();
         if let Err(error) = motion_setup {
             tracing::warn!(%error,"Raw mouse routing unavailable; native cursor capture remains active");
         }
+        link.conn.xfixes_query_version(5, 0)?.reply()?;
         link.conn
-            .xfixes_query_version(5, 0)
-            .map_err(Error::x11)?
-            .reply()
-            .map_err(Error::x11)?;
-        link.conn
-            .xfixes_select_cursor_input(link.root, CursorNotifyMask::DISPLAY_CURSOR)
-            .map_err(Error::x11)?
-            .check()
-            .map_err(Error::x11)?;
+            .xfixes_select_cursor_input(link.root, CursorNotifyMask::DISPLAY_CURSOR)?
+            .check()?;
         Ok(Self {
             link,
             last_serial: u64::MAX,
@@ -72,12 +65,17 @@ impl X11Cursor {
         })
     }
 
+    /// Take the raw motion collected so far and start again from zero.
     pub fn take_motion(&mut self) -> [f64; 2] {
         std::mem::replace(&mut self.motion, [0.0, 0.0])
     }
+
+    /// Move the real pointer to root coordinates.
     pub fn move_to(&self, x: i32, y: i32) -> Result<()> {
         self.link.move_pointer(x, y)
     }
+
+    /// Read the queued events: mark a changed shape and add up raw motion.
     fn note_shape_events(&mut self) {
         loop {
             match self.link.conn.poll_for_event() {
@@ -87,6 +85,7 @@ impl X11Cursor {
                     }
                 }
                 Ok(Some(Event::XinputRawMotion(event))) => {
+                    // Values are packed: one per set bit in the mask. Bits 0 and 1 are x and y.
                     let mut index = 0;
                     for (word, mask) in event.valuator_mask.iter().enumerate() {
                         for bit in 0..32 {
@@ -116,26 +115,14 @@ impl X11Cursor {
 impl CursorBackend for X11Cursor {
     fn poll(&mut self) -> Result<CursorSample> {
         self.note_shape_events();
-        let pointer = self
-            .link
-            .conn
-            .query_pointer(self.link.root)
-            .map_err(Error::x11)?
-            .reply()
-            .map_err(Error::x11)?;
+        let pointer = self.link.conn.query_pointer(self.link.root)?.reply()?;
         // QueryPointer can read a raw motion event into the connection's queue
         // before returning the new coordinates. Drain it before the router
         // decides whether a root change without motion was an external warp.
         self.note_shape_events();
         let mut argb = Vec::new();
         if self.shape_pending {
-            let image = self
-                .link
-                .conn
-                .xfixes_get_cursor_image()
-                .map_err(Error::x11)?
-                .reply()
-                .map_err(Error::x11)?;
+            let image = self.link.conn.xfixes_get_cursor_image()?.reply()?;
             let serial = u64::from(image.cursor_serial);
             self.last_serial = serial;
             self.hotspot_x = image.xhot as i16;

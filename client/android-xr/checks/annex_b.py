@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """Compare zero-copy AVC keyframe classification with the full NAL splitter."""
-from pathlib import Path
-import subprocess,sys,tempfile
-root=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client'
-source=(root/'media/AnnexB.kt').read_text().split('\n',1)[1]
-code=source+r'''
+
+from kotlin_harness import production, run_check
+
+
+code = (
+    production(
+        "AnnexB.kt",
+    )
+    + r"""
 fun main(){
  val random=kotlin.random.Random(142)
  val cases=mutableListOf(byteArrayOf(),byteArrayOf(0,0,1),byteArrayOf(0,0,0,1),byteArrayOf(0,0,1,0x65),byteArrayOf(0,0,0,1,0x65),byteArrayOf(0,0,1,0x67,0,0,1,0x68,0,0,1,0x61))
@@ -28,9 +32,6 @@ fun main(){
  repeat(100){check(isKeyframe(key))}
  println("PASS zero-copy AVC IDR detection, 3/4-byte prefixes, empty/truncated headers and seeded splitter equivalence")
 }
-'''
-lib=Path(sys.argv[1]);stdlib=next(lib.glob('kotlin-stdlib-*.jar'))
-with tempfile.TemporaryDirectory(prefix='floatdesk-annex-') as tmp:
- file=Path(tmp)/'AnnexCheck.kt';file.write_text(code)
- subprocess.run(['java','-Xmx512m','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',tmp,str(file)],check=True)
- subprocess.run(['java','-cp',tmp+':'+str(stdlib),'AnnexCheckKt'],check=True)
+"""
+)
+run_check("AnnexBCheck", code)

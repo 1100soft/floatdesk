@@ -34,6 +34,7 @@ type ErrorFree = unsafe extern "C" fn(*mut GError);
 type ForceKey = unsafe extern "C" fn(u64, u64, u64, c_int, u32) -> *mut c_void;
 type SendEvent = unsafe extern "C" fn(*mut c_void, *mut c_void) -> c_int;
 
+/// `GError` of GLib. The layout must match the C header.
 #[repr(C)]
 struct GError {
     domain: u32,
@@ -41,6 +42,7 @@ struct GError {
     message: *mut c_char,
 }
 
+/// `GstMapInfo` of GStreamer. The layout must match the C header.
 #[repr(C)]
 struct GstMapInfo {
     memory: *mut c_void,
@@ -53,6 +55,8 @@ struct GstMapInfo {
     reserved: [*mut c_void; 8],
 }
 
+/// The functions used from the GStreamer libraries. They are loaded at run time, so that the host
+/// starts without GStreamer and can report that it is missing.
 struct Api {
     _libs: Vec<Library>,
     gst_init: GstInit,
@@ -88,6 +92,7 @@ fn api() -> Result<&'static Api> {
     Ok(API.get().expect("gstreamer api"))
 }
 
+/// Load the libraries and initialize GStreamer.
 fn load_api() -> std::result::Result<Api, String> {
     unsafe {
         let gst = Library::new("libgstreamer-1.0.so.0").map_err(|err| err.to_string())?;
@@ -156,6 +161,7 @@ fn error_message(api: &Api, error: *mut GError) -> String {
     }
 }
 
+/// A running pipeline with a source, an encoder and a sink. It holds a reference to each.
 pub struct Pipeline {
     api: &'static Api,
     pipeline: *mut c_void,
@@ -171,6 +177,8 @@ unsafe impl Send for Pipeline {}
 unsafe impl Sync for Pipeline {}
 
 impl Pipeline {
+    /// Build a pipeline from a `gst-launch` description that names its elements `src`, `enc` and
+    /// `sink`.
     pub fn launch(description: &str) -> Result<Self> {
         let api = api()?;
         let desc = cstr(description)?;
@@ -220,6 +228,7 @@ impl Pipeline {
         }
     }
 
+    /// Copy one raw picture into the source.
     pub fn push(&self, bytes: &[u8]) -> Result<()> {
         unsafe {
             let buffer =
@@ -244,11 +253,15 @@ impl Pipeline {
         }
     }
 
+    /// Wait up to `timeout_ns` for the next encoded buffer. Fails if the pipeline has failed.
     pub fn pull(&self, timeout_ns: u64) -> Result<Option<Vec<u8>>> {
         unsafe {
             let sample = (self.api.app_pull)(self.sink, timeout_ns);
             if sample.is_null() {
-                return Ok(None);
+                // A pipeline that failed while running also returns no samples, forever.
+                return self
+                    .bus_error(0)
+                    .map_or(Ok(None), |detail| Err(Error::Encoder(detail)));
             }
             let buffer = (self.api.sample_buffer)(sample);
             if buffer.is_null() {
@@ -268,6 +281,7 @@ impl Pipeline {
         }
     }
 
+    /// Ask the encoder for a keyframe. It is only a request, and a refusal is logged.
     pub fn force_keyframe(&self) {
         unsafe {
             let event = (self.api.force_key)(
@@ -293,6 +307,7 @@ impl Pipeline {
         }
     }
 
+    /// The next error the pipeline reported, waiting up to `timeout_ns` for it.
     fn bus_error(&self, timeout_ns: u64) -> Option<String> {
         unsafe {
             let bus = (self.api.get_bus)(self.pipeline);
@@ -324,6 +339,7 @@ impl Drop for Pipeline {
     }
 }
 
+/// An element whose properties can be set.
 pub enum Element {
     Source,
     Encoder,

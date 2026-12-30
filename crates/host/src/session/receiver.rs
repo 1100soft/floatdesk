@@ -1,11 +1,17 @@
-//! Standalone diagnostic stream receiver.
-use super::*;
+//! Standalone diagnostic stream receiver. It acts as a client, so it replaces a connected headset.
+use crate::error::{Error, Result};
+use floatdesk_protocol::{ControlPacket, Depacketized, RtpH264Depacketizer, HEADSET_VIDEO_PORT};
+use std::io::Write;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
+use std::thread;
+use std::time::{Duration, Instant};
 
+/// Write the H.264 stream of `host` to `output` for some seconds. Fails if none arrives.
 pub fn receive(host: SocketAddr, output: &std::path::Path, seconds: u64) -> Result<()> {
     let control = UdpSocket::bind(SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0)))?;
     control.set_read_timeout(Some(Duration::from_millis(200)))?;
     let mut videos = Vec::new();
-    for port in 48000..48006 {
+    for port in HEADSET_VIDEO_PORT..HEADSET_VIDEO_PORT + 6 {
         match UdpSocket::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), port)) {
             Ok(socket) => {
                 socket.set_nonblocking(true)?;
@@ -21,17 +27,16 @@ pub fn receive(host: SocketAddr, output: &std::path::Path, seconds: u64) -> Resu
     }
     let hello = ControlPacket::ClientHello {
         name: "floatdesk-recv".into(),
-        video_port: 48000,
+        video_port: HEADSET_VIDEO_PORT,
+        audio_port: None,
     };
     let mut file = std::fs::File::create(output)?;
-    let mut depacketizers: Vec<floatdesk_protocol::RtpH264Depacketizer> = (0..6)
-        .map(|_| floatdesk_protocol::RtpH264Depacketizer::new())
-        .collect();
+    let mut depacketizers: Vec<RtpH264Depacketizer> =
+        (0..6).map(|_| RtpH264Depacketizer::new()).collect();
     let deadline = Instant::now() + Duration::from_secs(seconds);
     let mut access_units = 0u64;
     let mut buf = [0u8; 2048];
     let mut last_hello = Instant::now() - Duration::from_secs(2);
-    use std::io::Write;
     while Instant::now() < deadline {
         if last_hello.elapsed() >= Duration::from_secs(1) {
             let _ = control.send_to(&hello.encode(), host);
@@ -42,7 +47,7 @@ pub fn receive(host: SocketAddr, output: &std::path::Path, seconds: u64) -> Resu
             loop {
                 match socket.recv_from(&mut buf) {
                     Ok((size, _)) => {
-                        if let Ok(floatdesk_protocol::Depacketized::AccessUnit(_)) =
+                        if let Ok(Depacketized::AccessUnit(_)) =
                             depacketizers[index].push(&buf[..size])
                         {
                             let unit = depacketizers[index].take_access_unit();

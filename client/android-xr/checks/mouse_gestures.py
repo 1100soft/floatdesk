@@ -1,19 +1,37 @@
 #!/usr/bin/env python3
 """Run actual gaze filtering and mouse gesture state machines without Android."""
-from pathlib import Path
-import subprocess
-import sys
-import tempfile
 
-folder=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client'
-sources=[]
-imports=[]
-for name in ['MonitorMesh.kt','PointerControl.kt','GazeStabilizer.kt','PinchPolicy.kt','MouseGestures.kt']:
-    lines=(folder/name).read_text().splitlines()[1:]
-    imports.extend(line for line in lines if line.startswith('import '))
-    sources.append('\n'.join(line for line in lines if not line.startswith('import ')))
-checks='''
+from kotlin_harness import production, run_check
+
+
+code = (
+    production(
+        "MonitorMesh.kt",
+        "VectorMath.kt",
+        "ViewProjection.kt",
+        "PointerControl.kt",
+        "GazeStabilizer.kt",
+        "PinchPolicy.kt",
+        "MouseGestures.kt",
+        "PinchFrameBuffer.kt",
+        "MouseDragBeam.kt",
+    )
+    + """
 fun main() {
+    val beam=MouseDragBeam()
+    val aim=PointerTarget(0,.5f,.5f,FloatArray(3))
+    val held=floatArrayOf(1f,2f,3f)
+    val idle=floatArrayOf(4f,5f,6f)
+    beam.beginFrame()
+    check(beam.sample(MouseGestureOutput(aim,dragging=true),aim,held))
+    check(beam.endpoint(idle)===held)
+    check(beam.sample(MouseGestureOutput(null),aim,idle))
+    check(beam.releasedThisFrame && beam.endpoint(idle)===held)
+    beam.beginFrame()
+    check(!beam.releasedThisFrame && beam.endpoint(idle)===idle)
+    check(beam.sample(MouseGestureOutput(aim.copy(),dragging=true),aim,idle))
+    check(beam.endpoint(idle)==null)
+
     val target=PointerTarget(0,.5f,.5f,floatArrayOf(0f,0f,0f))
     check(lockedMouseContact(target,target.copy(u=.7f))?.u==.7f)
     check(lockedMouseContact(target,target.copy(spaceKey="shell:panel"))==null)
@@ -95,6 +113,20 @@ fun main() {
     stalled.push(180,mapOf("RIGHT" to open));stalled.push(185,mapOf("RIGHT" to index));stalled.push(190,mapOf("RIGHT" to open))
     val resumed=MouseGestures()
     check(stalled.drain(200).map{resumed.update(it.at,true,false,it.samples,target)}.count{it.click!=null}==1)
+    val traced=PinchFrameBuffer()
+    traced.offerHand("LEFT",open,10,"sdk")
+    traced.offerHand("LEFT",index,11,"poll")
+    val traceBatch=traced.drainWithStats(12)
+    check(traceBatch.overwritten==0 && traceBatch.stale==0)
+    check(traceBatch.frames.last().sources["LEFT"]=="poll" && traceBatch.frames.last().samples["LEFT"]==index)
+    val bounded=PinchFrameBuffer()
+    repeat(66) { bounded.push(it.toLong(),mapOf("LEFT" to open)) }
+    val boundedBatch=bounded.drainWithStats(66)
+    check(boundedBatch.overwritten==2 && boundedBatch.frames.size==64)
+    val aged=PinchFrameBuffer()
+    aged.push(0,mapOf("LEFT" to index));aged.push(200,mapOf("LEFT" to open))
+    val agedBatch=aged.drainWithStats(210)
+    check(agedBatch.stale==1 && agedBatch.frames.first().samples.isEmpty() && agedBatch.frames.last().samples["LEFT"]==open)
     val gated=MouseGestures()
     gated.update(0,true,true,mapOf("RIGHT" to open),target)
     gated.update(1,true,false,mapOf("RIGHT" to index),target)
@@ -142,7 +174,7 @@ fun main() {
     }
     for(side in listOf("LEFT","RIGHT")) {
         val repeats=MouseGestures()
-        val threshold=mouseMiddleContactMetres(side)
+        val threshold=PinchThresholds.Default.middleMetres(side)
         val apart=FingerPinch(.033f,threshold+.0001f)
         val touching=apart.copy(middleMetres=threshold)
         repeats.update(0,true,false,mapOf(side to apart),target)
@@ -154,7 +186,7 @@ fun main() {
     // Repeated combined pinches need only release ONE participating finger.
     for(side in listOf("LEFT","RIGHT")) for(releaseIndex in listOf(false,true)) {
         val independent=MouseGestures()
-        val i=mouseIndexContactMetres(side);val m=mouseMiddleContactMetres(side)
+        val i=PinchThresholds.Default.indexMetres(side);val m=PinchThresholds.Default.middleMetres(side)
         val both=FingerPinch(i-.0001f,m-.0001f)
         val partial=if(releaseIndex) both.copy(indexMetres=i+.0001f) else both.copy(middleMetres=m+.0001f)
         independent.update(0,true,false,mapOf(side to open),target)
@@ -165,8 +197,8 @@ fun main() {
     }
     for(side in listOf("LEFT","RIGHT")) {
         val instant=MouseGestures()
-        val up=FingerPinch(.05f,mouseMiddleContactMetres(side)+.0001f,position=floatArrayOf(0f,0f,0f))
-        val down=up.copy(middleMetres=mouseMiddleContactMetres(side)-.0001f)
+        val up=FingerPinch(.05f,PinchThresholds.Default.middleMetres(side)+.0001f,position=floatArrayOf(0f,0f,0f))
+        val down=up.copy(middleMetres=PinchThresholds.Default.middleMetres(side)-.0001f)
         instant.update(0,true,false,mapOf(side to up),target)
         instant.update(1,true,false,mapOf(side to down),target)
         check(instant.update(2,true,false,mapOf(side to up),target).click!!.button==3)
@@ -178,8 +210,8 @@ fun main() {
     for(side in listOf("LEFT","RIGHT")) for(button in listOf(1,3)) {
         val events=PinchFrameBuffer()
         val repeated=MouseGestures()
-        val touching=if(button==1) FingerPinch(mouseIndexContactMetres(side),.07f)
-            else FingerPinch(.07f,mouseMiddleContactMetres(side))
+        val touching=if(button==1) FingerPinch(PinchThresholds.Default.indexMetres(side),.07f)
+            else FingerPinch(.07f,PinchThresholds.Default.middleMetres(side))
         events.offerHand(side,open,0)
         for(n in 0L..2L) {
             events.offerHand(side,touching,n*10+1)
@@ -232,6 +264,21 @@ fun main() {
     sf(860,middle.copy(position=floatArrayOf(.02f,0f,0f)))
     check(sf(880,middle.copy(position=floatArrayOf(.3f,0f,0f))).scroll!!.fingers==0)
     check(sf(900,open).click==null)
+    // A pinch that aims away from the gaze stays without effect until it opens. A held one goes on.
+    val gazed=MouseGestures()
+    var allowed=false
+    var asked=0
+    fun gazeStep(t:Long,sample:FingerPinch)=
+        gazed.update(t,true,false,mapOf("RIGHT" to sample),target){asked++;allowed}
+    gazeStep(0,open)
+    for(t in 1L..30L)check(!gazeStep(t*20,index).dragging && !gazed.engaged)
+    allowed=true
+    check(!gazeStep(620,index).dragging && asked==1)
+    check(gazeStep(640,open).click==null)
+    gazeStep(660,index)
+    allowed=false
+    check(gazeStep(1100,index).dragging && gazeStep(1120,index).dragging && asked==2)
+    check(!gazeStep(1140,open).dragging)
     for(sample in listOf(FingerPinch(.016f,.07f),FingerPinch(.07f,.0195f))) {
         val contact=MouseGestures()
         contact.update(0,true,false,mapOf("LEFT" to open),target)
@@ -259,10 +306,6 @@ fun main() {
     check(filter.update(target.copy(monitor=1,u=.1f),2220)!!.u==.1f)
     println("Passed: gaze jitter reduction/outlier rejection/fast shifts/reset, click/double pinch/right-click/drag, cross-hand target, disabled/preview/tracking-loss cancellation")
 }
-'''
-lib=Path(sys.argv[1]); stdlib=next(lib.glob('kotlin-stdlib-*.jar'))
-with tempfile.TemporaryDirectory(prefix='floatdesk-mouse-') as temp:
-    file=Path(temp)/'MouseGestureChecks.kt'
-    file.write_text('\n'.join(sorted(set(imports)))+'\n'+'\n'.join(sources)+checks)
-    subprocess.run(['java','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(file)],check=True)
-    subprocess.run(['java','-cp',temp+':'+str(stdlib),'MouseGestureChecksKt'],check=True)
+"""
+)
+run_check("MouseGesturesCheck", code)

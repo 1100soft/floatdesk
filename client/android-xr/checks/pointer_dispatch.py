@@ -1,14 +1,11 @@
 #!/usr/bin/env python3
 """Exercise production outgoing methods with real UDP and a UI-thread-rejecting socket."""
-from pathlib import Path
-import subprocess
-import sys
-import tempfile
-from production_sources import kotlin_body
 
-protocol = kotlin_body('net/Protocol.kt')
-dispatch = kotlin_body('net/PointerDispatch.kt')
-stub = '''
+from kotlin_harness import production, run_check
+
+platform = """
+import java.net.*
+import java.util.concurrent.atomic.*
 private val uiThread = Thread.currentThread()
 private object Looper {
     private val main = Any()
@@ -34,17 +31,26 @@ private class Sender(port: Int) {
     val control: java.net.DatagramSocket = CheckedSocket()
     val inputEpoch = java.util.concurrent.atomic.AtomicInteger()
     var running = true
+    var monitors = setOf(0)
     private val dispatch = PointerDispatch(
-        {outgoing}, {true}, {it==0}, inputEpoch, {running}, {control},
+        {outgoing}, {true}, {it in monitors}, inputEpoch, {running}, {control},
         {java.net.InetSocketAddress("127.0.0.1",port)},
     )
     fun movePointer(monitor:Int,u:Float,v:Float,dragging:Boolean=false,spaceKey:String?=null) =
         dispatch.movePointer(monitor,u,v,dragging,spaceKey)
-    fun clickPointer(monitor:Int,u:Float,v:Float,button:Int) = dispatch.clickPointer(monitor,u,v,button)
+    fun releasePointer() = dispatch.releasePointer()
+    fun clickPointer(monitor:Int,u:Float,v:Float,button:Int,target:Long?=null,owner:Long?=null) = dispatch.clickPointer(monitor,u,v,button,target,owner)
     fun touchpad(fingers:Int,x:Float,y:Float) = dispatch.touchpad(fingers,x,y)
     fun requestKeyframe() { dispatch.send(Protocol.keyframeRequest(0)) }
 }
-'''
+"""
+sources = production(
+    "Protocol.kt",
+    "Packet.kt",
+    "MonitorStatusDecoder.kt",
+    "CursorAssembler.kt",
+    "PointerDispatch.kt",
+)
 checks = '''
 fun main() {
     java.net.DatagramSocket(0).use { receiver ->
@@ -105,6 +111,19 @@ fun main() {
         receiver.soTimeout=3000
         val sender=Sender(receiver.localPort)
         try {
+            sender.clickPointer(0,.25f,.75f,1,44L,42L)
+            sender.outgoing.gate.countDown()
+            repeat(3) {
+                val packet=java.net.DatagramPacket(ByteArray(256),256);receiver.receive(packet)
+                check(packet.data[5].toInt()==15)
+                check(packet.data.decodeToString(16,packet.length)=="""{"type":"windowClick","windowId":44,"ownerId":42,"monitor":0,"u":0.25,"v":0.75,"button":1,"sequence":1}""")
+            }
+        } finally {sender.running=false;sender.control.close();sender.outgoing.pool.shutdownNow()}
+    }
+    java.net.DatagramSocket(0).use { receiver ->
+        receiver.soTimeout=3000
+        val sender=Sender(receiver.localPort)
+        try {
             sender.touchpad(2,.6f,.5f)
             repeat(1000) { sender.touchpad(2,.6f,.6f) }
             sender.touchpad(0,.6f,.6f)
@@ -125,6 +144,7 @@ fun main() {
             sender.movePointer(0,.1f,.2f,true)
             sender.touchpad(2,.1f,.2f)
             sender.inputEpoch.incrementAndGet()
+            sender.releasePointer()
             sender.requestKeyframe()
             sender.outgoing.pool.shutdown()
             sender.outgoing.gate.countDown()
@@ -152,17 +172,51 @@ fun main() {
             }
         } finally { sender.running=false; sender.control.close(); sender.outgoing.pool.shutdownNow() }
     }
+    java.net.DatagramSocket(0).use { receiver ->
+        receiver.soTimeout=3000
+        val sender=Sender(receiver.localPort)
+        try {
+            sender.movePointer(0,.2f,.3f,true,"desktop")
+            sender.movePointer(0,.6f,.7f,true,"desktop")
+            sender.movePointer(0,2f,.7f,true,"desktop") // Host rejects out-of-range positions.
+            sender.movePointer(0,Float.NaN,.7f,false,"desktop") // Release at last valid position.
+            sender.releasePointer() // A repeated skip must not produce another release.
+            sender.outgoing.pool.shutdown()
+            sender.outgoing.gate.countDown()
+            check(sender.outgoing.pool.awaitTermination(3,java.util.concurrent.TimeUnit.SECONDS))
+            for((index,down) in listOf(true,false).withIndex()){
+                val packet=java.net.DatagramPacket(ByteArray(256),256)
+                receiver.receive(packet)
+                val json=packet.data.decodeToString(16,packet.length)
+                check(json=="""{"type":"handPointer","monitor":0,"u":${if(index==0)0.2f else 0.6f},"v":${if(index==0)0.3f else 0.7f},"sequence":${if(index==0)1 else 3},"dragging":$down,"key":"desktop"}""")
+            }
+            receiver.soTimeout=100
+            val extra=java.net.DatagramPacket(ByteArray(256),256)
+            check(runCatching{receiver.receive(extra)}.exceptionOrNull() is java.net.SocketTimeoutException)
+        } finally { sender.running=false;sender.control.close();sender.outgoing.pool.shutdownNow() }
+    }
+    java.net.DatagramSocket(0).use { receiver ->
+        receiver.soTimeout=3000
+        val sender=Sender(receiver.localPort)
+        try {
+            sender.monitors=setOf(0,1)
+            sender.movePointer(1,.2f,.3f,true)
+            sender.monitors=setOf(0)
+            sender.releasePointer()
+            sender.outgoing.gate.countDown()
+            for((index,down) in listOf(1,0).withIndex()) {
+                val packet=java.net.DatagramPacket(ByteArray(256),256)
+                receiver.receive(packet)
+                check(packet.data[29].toInt()==down)
+                check(packet.data[16].toInt()==if(index==0)1 else 0)
+            }
+        } finally { sender.running=false;sender.control.close();sender.outgoing.pool.shutdownNow() }
+    }
     println("Passed: real UDP pointer/keyframe dispatch off UI thread, bounded coalescing, latest target delivery, uncoalesced drag edges, atomic click retries, old input discarded on reconnect")
 }
 '''
-lib = Path(sys.argv[1])
-stdlib = next(lib.glob('kotlin-stdlib-*.jar'))
-with tempfile.TemporaryDirectory(prefix='floatdesk-dispatch-') as temp:
-    source = Path(temp)/'PointerDispatchCheck.kt'
-    source.write_text('import java.net.*\nimport java.nio.ByteBuffer\nimport java.nio.ByteOrder\nimport java.util.concurrent.atomic.*\n'+protocol+stub+dispatch+checks)
-    # Android supplies JSONObject at runtime. Substitute the scalar values used by this check.
-    json_stub = Path(temp)/'JSONObject.kt'
-    json_stub.write_text(r"""
+# Android supplies JSONObject at runtime. Substitute the scalar values used by this check.
+json_object = r"""
 package org.json
 class JSONObject {
     private val fields = linkedMapOf<String,Any>()
@@ -172,7 +226,9 @@ class JSONObject {
         "\"$key\":$encoded"
     }
 }
-""")
-    subprocess.run(['java','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
-                    '-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(source),str(json_stub)],check=True)
-    subprocess.run(['java','-cp',temp+':'+str(stdlib),'PointerDispatchCheckKt'],check=True)
+"""
+run_check(
+    "PointerDispatchCheck",
+    platform + sources + checks,
+    extra_sources={"JSONObject.kt": json_object},
+)

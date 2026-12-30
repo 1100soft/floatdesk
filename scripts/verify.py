@@ -13,6 +13,10 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 CLIENT = ROOT / "client/android-xr"
+PYTHON_SOURCES = ["scripts", "client/android-xr/checks"]
+# Modules in checks/ that are not standalone JVM checks: the shared harness, and the
+# compositor smoke test that needs a connected headset.
+NOT_JVM_CHECKS = {"fake_gl", "kotlin_harness", "video_compositor_device"}
 
 
 def kotlin_lib(explicit: str | None) -> Path:
@@ -60,14 +64,23 @@ def checks(groups: list[str], lib: str | None):
             ],
         )
     if "python" in groups:
-        yield "python-lint", ["ruff", "check", "scripts"]
-        yield "python-format", ["ruff", "format", "--check", "scripts"]
+        yield "python-lint", ["ruff", "check", *PYTHON_SOURCES]
+        yield "python-format", ["ruff", "format", "--check", *PYTHON_SOURCES]
+        yield (
+            "python-native-wiring",
+            [sys.executable, str(ROOT / "scripts/check-native-wiring.py")],
+        )
     if "jvm" in groups:
         library = kotlin_lib(lib)
         for path in sorted((CLIENT / "checks").glob("*.py")):
-            if path.stem not in {"production_sources", "video_compositor_device"}:
+            if path.stem not in NOT_JVM_CHECKS:
                 yield f"jvm-{path.stem}", [sys.executable, str(path), str(library)]
     if "android" in groups:
+        # Not in the default groups, because the first run downloads the formatter.
+        yield (
+            "kotlin-format",
+            [sys.executable, str(ROOT / "scripts/format-kotlin.py"), "--check"],
+        )
         yield (
             "android-build-lint",
             [
@@ -76,10 +89,19 @@ def checks(groups: list[str], lib: str | None):
                 str(CLIENT),
                 "--offline",
                 "--max-workers=2",
-                "-Dorg.gradle.jvmargs=-Xmx512m",
+                "-Dorg.gradle.jvmargs=-Xmx1536m",
                 "-Pkotlin.daemon.jvmargs=-Xmx512m",
                 ":app:assembleDebug",
                 ":app:lintDebug",
+            ],
+        )
+        # Without a headset this only compiles them, against the classes that were just built.
+        yield (
+            "android-smokes",
+            [
+                sys.executable,
+                str(CLIENT / "checks/video_compositor_device.py"),
+                "--compile-only",
             ],
         )
     if "integration" in groups:
@@ -89,8 +111,10 @@ def checks(groups: list[str], lib: str | None):
         )
         for name in (
             "check-gaze-focus",
+            "check-x11-private",
             "check-display-worker",
             "check-render-pause",
+            "check-usb-relay",
             "check-tray-polling",
             "check-serve-existing",
             "check-virtual-screen-power",

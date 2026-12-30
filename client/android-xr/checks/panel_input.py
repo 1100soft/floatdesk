@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Check deliberate discrete one-hand panel gaze activation."""
-from pathlib import Path
-import subprocess
-import sys
-import tempfile
-folder=Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client'
-source='\n'.join((folder/name).read_text().split('\n',1)[1] for name in ['PanelGazeInput.kt','EyeTrackingLifecycle.kt'])
-checks='''
+
+from kotlin_harness import production, run_check
+
+
+code = (
+    production(
+        "PanelGazeInput.kt",
+        "EyeTrackingLifecycle.kt",
+    )
+    + """
 internal data class PointerTarget(val monitor:Int,val u:Float,val v:Float,val local:FloatArray)
 fun main() {
     val target=PointerTarget(0,.5f,.5f,floatArrayOf(0f,0f,0f))
@@ -51,9 +54,6 @@ fun main() {
     check(p(1160,thumb=.025f)==null) // Folded thumb on panel entry never arms.
     println("Passed: warm eye lifecycle, stalled-resource/mode recovery, resume and permission handling; panel dwell, sticky focus, fresh middle pinch and stale-gaze rejection")
 }
-'''
-lib=Path(sys.argv[1]);stdlib=next(lib.glob('kotlin-stdlib-*.jar'))
-with tempfile.TemporaryDirectory(prefix='floatdesk-air-panel-') as temp:
-    file=Path(temp)/'AirPanelChecks.kt';file.write_text(source+checks)
-    subprocess.run(['java','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(file)],check=True)
-    subprocess.run(['java','-cp',temp+':'+str(stdlib),'AirPanelChecksKt'],check=True)
+"""
+)
+run_check("PanelInputCheck", code)

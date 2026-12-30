@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Exercise the actual multi-producer frame gate without Android display dependencies."""
-from pathlib import Path
-import subprocess
-import sys
-import tempfile
 
-root = Path(__file__).parents[1] / 'app/src/main/java/dev/floatdesk/client'
-source = (root / 'media/CoalescedFrame.kt').read_text().split('\n', 1)[1]
-code = source + r'''
+from kotlin_harness import production, run_check
+
+
+code = (
+    production(
+        "CoalescedFrame.kt",
+    )
+    + r"""
 fun main() {
     val queue = java.util.concurrent.ConcurrentLinkedQueue<() -> Unit>()
     var latest = 0
@@ -33,11 +34,6 @@ fun main() {
     check(rendered.size == 4 && queue.isEmpty())
     println("PASS concurrent redraw coalescing, latest-state rendering and updates during rendering")
 }
-'''
-lib = Path(sys.argv[1])
-stdlib = next(lib.glob('kotlin-stdlib-*.jar'))
-with tempfile.TemporaryDirectory(prefix='floatdesk-frame-') as tmp:
-    file = Path(tmp) / 'FrameCheck.kt'
-    file.write_text(code)
-    subprocess.run(['java', '-Xmx512m', '-cp', str(lib / '*'), 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler', '-no-stdlib', '-no-reflect', '-classpath', str(stdlib), '-d', tmp, str(file)], check=True)
-    subprocess.run(['java', '-cp', tmp + ':' + str(stdlib), 'FrameCheckKt'], check=True)
+"""
+)
+run_check("FrameCoalescingCheck", code)

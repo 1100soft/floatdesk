@@ -1,0 +1,63 @@
+package dev.floatdesk.client.surface
+
+import dev.floatdesk.client.geometry.FocusRect
+import dev.floatdesk.client.media.ScreenPresentation
+import dev.floatdesk.client.pane.MagnifiedWindow
+
+/** Submitted pane geometry includes the visible aperture in pane coordinates. */
+internal data class SubmittedPane(
+    val key: String,
+    val ownerId: Long,
+    val childId: Long?,
+    val surfaceGeneration: Int,
+    val geometry: MagnifiedWindow,
+    val source: FocusRect? = null,
+    val framePts: Long? = null,
+    val sourceMapping: ScreenPresentation? = null,
+)
+
+/** Scene-thread registry. A native owner publishes only after its producer presents. */
+internal class SubmittedSurfaces(private val onGeometryChanged: () -> Unit = {}) {
+    private val presented = mutableMapOf<Any, SubmittedPane>()
+
+    private val desktops = mutableMapOf<Int, Pair<Any, SubmittedDesktop>>()
+
+    /** [owner] presents the desktop at [index] with this geometry. */
+    fun publishDesktop(index: Int, owner: Any, geometry: SubmittedDesktop) {
+        desktops[index] = owner to geometry
+    }
+
+    /** The desktop is no longer visible. Does nothing if another owner has published it since. */
+    fun withdrawDesktop(index: Int, owner: Any) {
+        if (desktops[index]?.first === owner) desktops.remove(index)
+    }
+
+    /** The presented geometry of one desktop, or null while it is not visible. */
+    fun desktop(index: Int): SubmittedDesktop? = desktops[index]?.second
+
+    /** The presented desktops, by index. */
+    fun visibleDesktops(): Map<Int, SubmittedDesktop> = desktops.mapValues { it.value.second }
+
+    /** Publish the [pane] of [owner], or withdraw it while it has no visible opaque frame. */
+    fun update(owner: Any, pane: SubmittedPane?, opaqueContentPresented: Boolean) {
+        if (pane == null || !opaqueContentPresented) withdraw(owner)
+        else {
+            val previous = presented.put(owner, pane)
+            if (previous?.copy(framePts = pane.framePts) != pane) onGeometryChanged()
+        }
+    }
+
+    /** The pane of [owner] is no longer visible. */
+    fun withdraw(owner: Any) {
+        if (presented.remove(owner) != null) onGeometryChanged()
+    }
+
+    /** The visible pane with this slot key. */
+    fun pane(key: String): SubmittedPane? = presented.values.firstOrNull { it.key == key }
+
+    /** All visible panes, in the order in which they appeared. */
+    fun visiblePanes(): List<SubmittedPane> = presented.values.toList()
+
+    /** The geometry of all visible panes, for cutting them out of a curved desktop. */
+    fun cutoutGeometry(): List<MagnifiedWindow> = presented.values.map { it.geometry }
+}

@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Exercise the production arrangement snap rules without XR dependencies."""
-from pathlib import Path
-import subprocess
-import sys
-import tempfile
-from production_sources import kotlin_body
-source='import kotlin.math.abs\nimport kotlin.math.round\n'+kotlin_body('ScreenArrangement.kt')+kotlin_body('media/ScreenPresentation.kt')
-source += kotlin_body('FocusRect.kt')
-code=source.replace('dev.floatdesk.client.FocusRect','FocusRect')+'''
+
+from kotlin_harness import production, run_check
+
+
+code = (
+    production(
+        "ScreenArrangement.kt",
+        "ScreenPresentation.kt",
+        "FocusRect.kt",
+    )
+    + """
 fun main() {
  val drop=ArrangementDropHistory()
  val a=DesktopScreen(100,0,100,100);val b=a.copy(x=150);val jitter=b.copy(x=158,y=8)
@@ -28,6 +31,12 @@ fun main() {
  check(kotlin.math.abs(mapped.first-.125f)<.00001f)
  check(kotlin.math.abs(mapped.second-.25f)<.00001f)
  check(inset.desktopPoint(Float.NaN,.5f)==null)
+ val outline=inset.displayPieces(FocusRect(.25f,.25f,.75f,.75f))
+ check(outline.size==2)
+ check(abs(outline[0].right-.475f)<.00001f && abs(outline[0].bottom-.475f)<.00001f)
+ check(abs(outline[1].left-.525f)<.00001f && abs(outline[1].top-.525f)<.00001f)
+ check(inset.displayPixelPieces(FocusRect(-50f,100f,50f,200f))==outline)
+ check(full.displayPixelPieces(FocusRect(0f,0f,100f,100f)).isEmpty())
  val chain=listOf(DesktopScreen(0,0,100,100),DesktopScreen(100,0,100,100),DesktopScreen(200,0,100,100))
  check(connectedScreens(chain,2).all {it})
  check(!canMoveScreen(chain,1,DesktopScreen(100,100,100,100),0))
@@ -59,10 +68,6 @@ fun main() {
  check(snapScreen(DesktopScreen(-20,-40,1920,1080),emptyList(),64)==DesktopScreen(-20,-40,1920,1080))
  check(snapScreen(DesktopScreen(20000,20000,1920,1080),emptyList(),64)==DesktopScreen(20000,20000,1920,1080))
 }
-'''
-lib=Path(sys.argv[1]);stdlib=next(lib.glob('kotlin-stdlib-*.jar'))
-with tempfile.TemporaryDirectory(prefix='floatdesk-arrangement-') as temp:
- file=Path(temp)/'ArrangementCheck.kt';file.write_text(code)
- subprocess.run(['java','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(file)],check=True)
- subprocess.run(['java','-cp',temp+':'+str(stdlib),'ArrangementCheckKt'],check=True)
-print('Passed: edge/centre/adjacency snapping, free movement outside snap range and desktop bounds')
+"""
+)
+run_check("ScreenArrangementCheck", code)

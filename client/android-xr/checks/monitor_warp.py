@@ -1,24 +1,10 @@
 #!/usr/bin/env python3
 """Exercise production monitor display/input lifecycle with SceneCore value/entity substitutes."""
-from pathlib import Path
-import subprocess
-import sys
-import tempfile
-from production_sources import kotlin_body,native_journal,submitted_desktop
 
-folder = Path(__file__).parents[1] / 'app/src/main/java/dev/floatdesk/client'
-mesh = (folder/'MonitorMesh.kt').read_text().split('\n', 1)[1]+'\n'+(folder/'VideoGeometry.kt').read_text().split('\n',1)[1]
-mesh+='\n'+''.join('\n'.join(l for l in (folder/n).read_text().splitlines() if not l.startswith(('package ','import ','@android.annotation.SuppressLint')))+'\n' for n in ('BoundedHistory.kt','NativeSurfaceResources.kt','NativeNodeState.kt'))
-surface_input = kotlin_body('SurfaceInput.kt')
-for namespace in ('androidx.xr.runtime.math.', 'androidx.xr.runtime.', 'androidx.xr.scenecore.'):
-    surface_input = surface_input.replace(namespace, '')
-mesh += '\n' + surface_input + kotlin_body('SurfaceHit.kt').replace('dev.floatdesk.client.workspace.Pose', 'WorkspacePose')
-mesh += '\n' + native_journal() + (folder/'NativeVideoSurface.kt').read_text().split('\n',1)[1]
-mesh += submitted_desktop("WorkspacePose")
-warp = kotlin_body('MonitorWarp.kt')
-warp = warp.replace('@OptIn(androidx.xr.scenecore.ExperimentalSurfaceEntityPixelDimensionsApi::class)', '')
-warp = warp.replace('@SuppressLint("RestrictedApi")', '').replace('androidx.xr.runtime.math.IntSize2d','IntSize2d').replace('android.os.SystemClock','SystemClock')
-stubs = '''
+from kotlin_harness import production, run_check
+
+# SceneCore's Pose and the workspace Pose are both used here, so the latter is renamed.
+platform = """
 internal object RenderPolicy {var CustomMeshes=true}
 
 internal class Texture { fun close() {}; companion object { suspend fun create(session: Session,path: java.nio.file.Path)=Texture() } }
@@ -47,8 +33,6 @@ internal data class FloatSize2d(val width: Float, val height: Float)
 internal data class WorkspacePose(val position: FloatArray=floatArrayOf(.1f,0f,-1f),val rotation: FloatArray=floatArrayOf(0f,0f,0f,1f))
 internal fun Pose.toWorkspacePose()=WorkspacePose(floatArrayOf(translation.x,translation.y,translation.z),
     floatArrayOf(rotation.x,rotation.y,rotation.z,rotation.w))
-internal fun add(a:FloatArray,b:FloatArray)=FloatArray(3){a[it]+b[it]}
-internal fun subtract(a:FloatArray,b:FloatArray)=FloatArray(3){a[it]-b[it]}
 internal data class MonitorPlacement(val physicalWidthM: Float, val physicalHeightM: Float,val pose: WorkspacePose=WorkspacePose(),val pixelWidth: Int=2560,val pixelHeight: Int=1600,val viewCenterU:Float=.5f,val viewCenterV:Float=.5f)
 internal class NativeHit(val hitPosition: Vector3,val distance: Float)
 internal open class Entity {
@@ -110,6 +94,11 @@ internal class SurfaceEntity(var shape: Shape): Entity() {
     fun getSurface() = surface
     var primaryAlphaMaskTexture: Texture? = null
     var mediaBlendingMode = MediaBlendingMode.TRANSPARENT
+        set(value) {
+            if(attached) check(NativeJournal.recent().last().contains("op=blending target=flat")) // The flat surface is Compose's.
+            field=value
+        }
+    var attached=false
     enum class SuperSampling { NONE }
     enum class MediaBlendingMode { TRANSPARENT, OPAQUE }
     interface Shape {
@@ -118,11 +107,12 @@ internal class SurfaceEntity(var shape: Shape): Entity() {
         class CustomMesh(val mesh: TriangleMesh, val rightEye: TriangleMesh? = null): Shape {val leftEye get()=mesh}
     }
     companion object {
-        fun create(session: Session, shape: Shape,pose: Pose=Pose(),parent: Entity?=null,superSampling: SuperSampling=SuperSampling.NONE,mediaBlendingMode:MediaBlendingMode=MediaBlendingMode.TRANSPARENT) = SurfaceEntity(shape).also { it.mediaBlendingMode=mediaBlendingMode;it.setPose(pose); it.parent=parent; session.scene.entities.add(it) }
+        fun create(session: Session, shape: Shape,pose: Pose=Pose(),parent: Entity?=null,superSampling: SuperSampling=SuperSampling.NONE,mediaBlendingMode:MediaBlendingMode=MediaBlendingMode.TRANSPARENT) = SurfaceEntity(shape).also { it.mediaBlendingMode=mediaBlendingMode;it.attached=true;it.setPose(pose); it.parent=parent; session.scene.entities.add(it) }
     }
 }
-'''
-stubs += """
+internal class ScreenPresentation
+"""
+platform += """
 internal class CurvedMonitorInput(var mesh: MonitorMesh,val entity: Entity) {
     fun update(next:MonitorMesh) {mesh=next}
     fun close() { entity.dispose() }
@@ -138,7 +128,42 @@ internal class CurvedMonitorInput(var mesh: MonitorMesh,val entity: Entity) {
     }
 }
 """
-checks = '''
+sources = production(
+    "NativeJournal.kt",
+    "MonitorMesh.kt",
+    "MonitorRayHit.kt",
+    "VectorMath.kt",
+    "ViewProjection.kt",
+    "ViewerGeometry.kt",
+    "VideoGeometry.kt",
+    "BoundedHistory.kt",
+    "NativeSurfaceResources.kt",
+    "NativeNodeState.kt",
+    "NativeVideoSurface.kt",
+    "SurfaceInput.kt",
+    "MonitorWarp.kt",
+    "CanvasPreview.kt",
+    "CanvasFit.kt",
+    "MonitorInputListener.kt",
+    "CurveFocus.kt",
+    "DesktopVideoShape.kt",
+)
+sources += production(
+    "SurfaceHit.kt",
+    rename={"pose: Pose,": "pose: WorkspacePose,"},
+)
+sources += production("PoseMath.kt").replace(": Pose", ": WorkspacePose")
+sources += production(
+    "SubmittedDesktop.kt", rename={"val pose: Pose": "val pose: WorkspacePose"}
+)
+for namespace in (
+    "androidx.xr.runtime.math.",
+    "androidx.xr.runtime.",
+    "androidx.xr.scenecore.",
+    "android.os.",
+):
+    sources = sources.replace(namespace, "")
+checks = """
 suspend fun main() {
     val geometry=VideoGeometry(floatArrayOf(0f,0f,0f,1f,0f,0f,0f,1f,0f),floatArrayOf(0f,0f,1f,0f,0f,1f),intArrayOf(2,0,1))
     val triangles=(nativeVideoMesh(geometry) as SurfaceEntity.Shape.CustomMesh).leftEye
@@ -355,6 +380,76 @@ suspend fun main() {
     check(submitted.mesh===prior && submitted.width==prior!!.width && submitted.height==prior.height)
     warp.update(session,root,floatArrayOf(0f,0f,0f),larger,true,false,submitShape={ bytes,submit->check(bytes>0);submit();true })
     check(warp.matchesSize(larger) && shown.pixelDimensions==originalPixels)
+    // A zoom preview scales the shown canvas without any upload, and the last preview stays until
+    // Compose has laid out the final size and the gate has taken the new mesh.
+    val beforeZoom=warp.mesh!!;val zoomShape=shown.shape
+    val restPose=input.getPose();val restScale=input.getScale()
+    val previewPose=Pose(Vector3(.2f,.1f,-1f))
+    fun step(target:MonitorPlacement,previewing:Boolean,accept:Boolean=true) {
+        SystemClock.now+=100
+        warp.update(session,root,floatArrayOf(0f,0f,0f),target,true,false,
+            submitShape={_,submit->if(accept)submit();accept},previewing=previewing)
+    }
+    fun showsPreview()=shown.shape===zoomShape && kotlin.math.abs(shown.getScale()-restScale*1.5f)<1e-5f &&
+        kotlin.math.abs(warp.submittedGeometry()!!.width-beforeZoom.width*1.5f)<1e-4f &&
+        kotlin.math.abs(warp.submittedGeometry()!!.mesh!!.width-beforeZoom.width*1.5f)<1e-4f
+    input.setScale(restScale*1.5f);input.setPose(previewPose)
+    step(larger,true)
+    check(showsPreview() && warp.submittedGeometry()!!.pose.position[0]==.2f)
+    val zoomedScreen=larger.copy(physicalWidthM=larger.physicalWidthM*1.5f,physicalHeightM=larger.physicalHeightM*1.5f)
+    step(zoomedScreen,false) // Compose still shows the preview.
+    check(showsPreview())
+    input.setScale(restScale);input.setPose(restPose)
+    step(zoomedScreen,false,accept=false)
+    check(showsPreview() && warp.submittedGeometry()!!.pose.position[0]==.2f) // No flash at the old size.
+    step(zoomedScreen,false)
+    check(shown.shape!==zoomShape && warp.matchesSize(zoomedScreen) && shown.getScale()==restScale)
+    check(warp.submittedGeometry()!!.let{it.width==zoomedScreen.physicalWidthM && it.mesh===warp.mesh})
+    // A preview that is given up returns to the mesh it had.
+    val kept=shown.shape
+    input.setScale(restScale*2f);step(zoomedScreen,true)
+    check(shown.getScale()==restScale*2f)
+    input.setScale(restScale);step(zoomedScreen,false)
+    check(shown.shape===kept && shown.getScale()==restScale && warp.submittedGeometry()!!.mesh===warp.mesh)
+    // During a pan the canvas follows the image without an upload, whatever the panes in
+    // front of it cover. The release makes one exact curve. So does a slide that is too long for one.
+    fun slid(u:Float)=zoomedScreen.copy(viewCenterU=u,pose=WorkspacePose(floatArrayOf(.1f-(u-.5f)*zoomedScreen.physicalWidthM,0f,-1f)))
+    fun pan(target:MonitorPlacement,panning:Boolean=true,accept:Boolean=true,cutouts:List<VideoCutout> =emptyList()) {
+        SystemClock.now+=100
+        warp.update(session,root,floatArrayOf(0f,0f,0f),target,true,false,freezeProjection=panning,
+            submitShape={_,submit->if(accept)submit();accept},cutouts=cutouts,panning=panning)
+    }
+    fun middle(target:MonitorPlacement)=warp.submittedGeometry()!!.let{
+        val at=it.mesh!!.project(monitorProjectionCenter(it.width,it.height,target.viewCenterU,target.viewCenterV))
+        val turned=rotateVector(it.pose.rotation,at[0],at[1],at[2])
+        FloatArray(3){axis->it.pose.position[axis]+turned[axis]}
+    }
+    val home=floatArrayOf(.1f,0f,-1f)
+    val still=shown.shape
+    pan(slid(.51f))
+    check(shown.shape===still && distance(middle(slid(.51f)),home)<.01f)
+    fun covered(x:Float)=listOf(foregroundCutout(warp.mesh!!.eye,
+        listOf(-.1f to -.1f,.1f to -.1f,.1f to .1f,-.1f to .1f).map{(a,b)->floatArrayOf(x+a,b,0f)})!!)
+    fun share(angle:Float)=.5f+angle/(zoomedScreen.physicalWidthM*warp.mesh!!.radiansPerMeter)
+    val end=share(.68f)
+    for(u in listOf(share(.3f),share(.5f),end)) {
+        pan(slid(u),cutouts=covered(u-.5f))
+        check(shown.shape===still && distance(middle(slid(u)),home)<.01f){"a held pan at $u made a shape or left its place"}
+    }
+    val last=covered(end-.5f)
+    pan(slid(end),panning=false,accept=false,cutouts=last)
+    check(shown.shape===still && distance(middle(slid(end)),home)<.01f){"a refused release moved the image"}
+    pan(slid(end),panning=false,cutouts=last)
+    check(shown.shape!==still && warp.matchesSize(slid(end)) && distance(middle(slid(end)),home)<.01f){"the release made no exact shape"}
+    val released=shown.shape
+    pan(slid(end),panning=false,cutouts=last)
+    check(shown.shape===released){"the release made a second shape"}
+    val back=end-1.05f/(zoomedScreen.physicalWidthM*warp.mesh!!.radiansPerMeter)
+    pan(slid(back))
+    check(shown.shape!==released && warp.matchesSize(slid(back))){"a slide too long for one curve kept it"}
+    val onward=shown.shape
+    pan(slid(back+.02f))
+    check(shown.shape===onward){"the new curve did not stand in"}
     val finalOutput=checkNotNull(warp.outputSurface)
     warp.noteOutputBound(finalOutput)
     warp.notePresented(finalOutput)
@@ -365,10 +460,5 @@ suspend fun main() {
     check(journal.indexOfLast{it.contains("op=parent") && it.contains("target=curved attached=false")}>journal.indexOfLast{it.contains("op=create") && it.contains("target=curved")})
     println("Passed: native matrix localization and independent left/right sequences, flat Compose surface/input/alpha/parent preserved, separate curved video and interaction ownership, mode-switch surface restoration, curvature freezes while held, video UVs, cleanup")
 }
-'''
-code = 'import java.nio.FloatBuffer\nimport java.nio.IntBuffer\n' + mesh + stubs + warp + checks
-lib = Path(sys.argv[1]); stdlib = next(lib.glob('kotlin-stdlib-*.jar'))
-with tempfile.TemporaryDirectory(prefix='floatdesk-warp-') as temp:
-    test = Path(temp)/'MonitorWarpChecks.kt'; test.write_text(code)
-    subprocess.run(['java','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(test)],check=True)
-    subprocess.run(['java','-cp',temp+':'+str(stdlib),'MonitorWarpChecksKt'],check=True)
+"""
+run_check("MonitorWarpCheck", platform + sources + checks)

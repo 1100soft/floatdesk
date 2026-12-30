@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
 """Compile the production native lifecycle journal whole and check ordering, bounds and rate limits."""
-from pathlib import Path
-import subprocess
-import sys
-import tempfile
 
-source=(Path(__file__).parents[1]/'app/src/main/java/dev/floatdesk/client/NativeJournal.kt').read_text()
-assert 'import android' not in source and 'import androidx' not in source, 'NativeJournal must stay platform-free'
-main='''
+from kotlin_harness import production, run_check
+
+code = (
+    production("NativeJournal.kt")
+    + """
 fun main() {
     var now=1000L
     val lines=mutableListOf<String>()
@@ -28,9 +26,12 @@ fun main() {
     check(lines.count{it.contains("op=enabled")}==3) // A new surface generation logs its first state.
 
     val before=lines.size
-    NativeJournal.shape(tag,"mesh",960)
+    var details=0
+    NativeJournal.shape(tag,"mesh",960){details++; "cutouts=0->1"}
     check(lines.size==before+1 && lines.last().contains("op=shape") && lines.last().contains("vertices=960"))
-    repeat(100){NativeJournal.shape(tag,"mesh",960)}
+    check(lines.last().endsWith("cutouts=0->1"))
+    repeat(100){NativeJournal.shape(tag,"mesh",960){details++; "unexpected"}}
+    check(details==1)
     check(lines.size==before+2 && lines.last().contains("op=shape-summary") && lines.last().contains("pane:7=1"))
     now+=NativeJournal.SummaryIntervalMs-1
     repeat(50){NativeJournal.shape(tag,"mesh",960)}
@@ -46,11 +47,13 @@ fun main() {
     val retire=NativeJournal.videoAllocated(tag)
     val release=NativeJournal.videoAllocated(tag.copy(generation=4))
     check(lines.last().contains("live=2 retired=0 released=0"))
+    check(NativeJournal.videoCounts()==NativeVideoCounts(2,0,0))
     retire(true)
     check(lines.last().contains("live=1 retired=1 released=0"))
     release(false)
     val counts=lines.last()
     check(counts.contains("live=0 retired=1 released=1"))
+    check(NativeJournal.videoCounts()==NativeVideoCounts(0,1,1))
     val countLines=lines.size
     retire(true);release(false)
     check(lines.size==countLines)
@@ -60,10 +63,6 @@ fun main() {
     check(recent.size==NativeJournal.Capacity && recent.last().endsWith("i=${NativeJournal.Capacity*3-1}"))
     println("Passed: journal records before native calls, carries pane/owner/child/generation/mode, logs visibility and shape changes only, summarizes repeats once per interval and keeps a bounded ring")
 }
-'''
-lib=Path(sys.argv[1]);stdlib=next(lib.glob('kotlin-stdlib-*.jar'))
-with tempfile.TemporaryDirectory(prefix='floatdesk-journal-') as temp:
-    code=Path(temp)/'NativeJournalCheck.kt';code.write_text(source.split('\n',1)[1]+main)
-    subprocess.run(['java','-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',str(stdlib),'-d',temp,str(code)],check=True)
-    subprocess.run(['java','-cp',temp+':'+str(stdlib),'NativeJournalCheckKt'],check=True)
-print('Passed: native journal')
+"""
+)
+run_check("NativeJournalCheck", code)

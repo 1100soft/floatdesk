@@ -293,6 +293,26 @@ Its journal shows 489 desktop shapes in the last 102 seconds, about five per sec
 
 PID 546, the build with Hand Mouse on the native ray, crashed on the same route at 18:10:28 headset time after 38 minutes. The last journal line is a curved desktop shape. Report: `.agent-artifacts/crash-reports/xr-crash-20261230-151029-pid546.txt`.
 
+### Cause of the desktop mesh SIGSEGV and the command-stream overflow, 30 December 2026
+
+Two more processes crashed on the desktop mesh route on this day: PID 8395 at 20:31:11 headset time (17:31:11 Europe/Oslo), after 141 minutes and about 10,300 desktop shapes, and PID 14290 at 21:10:10, after 39 minutes and about 10,300 shapes. Reports: `.agent-artifacts/crash-reports/xr-crash-20261230-173114-pid8395.txt` and `xr-crash-20261230-181013-pid14290.txt`.
+
+Both signatures have one cause. SceneCore 1.0.0 runs a Filament engine in the app process, and nothing regularly flushes its command buffer, because the picture is drawn by another process. The buffer (`filament::CircularBuffer`) has 3 MB and a spare part of the same size, followed by a protected page.
+
+- Between 3 and 6 MB, any flush aborts with `Backend CommandStream overflow`. The reports show 3.4 to 5.9 MB in use. Creating a surface or collider is what usually causes that flush.
+- Without a flush, the first command past 6 MB is written into the protected page. In ordinary use of a curved desktop this is a shape. The faulting instruction in the library writes a command right after an allocation that is not checked, and the fault addresses lie in the first bytes of a page.
+
+Evidence:
+
+| Observation | Result |
+| --- | --- |
+| Crashed processes with a complete journal, 28 to 30 December | SIGSEGV after about 9,100 to 15,500 desktop shapes, whether that took 31 or 141 minutes |
+| Buffer of the running app, PID 21935, read three times 26 seconds apart | Filled to 2,111,136, then 2,184,088, then 2,257,048 bytes, at about 4.7 shapes per second. Never emptied |
+| The same app with a flush every 2 seconds, PID 23652, read 14 times in 36 seconds at the same rate of shapes | 0 to 5,472 bytes waiting. The start of the queue follows its end. No flush took 8 ms or longer |
+| The same process after 18 minutes | At 3 MB the queue went back to the beginning of the buffer, as intended |
+
+PID 9991 has only 0.4 minutes of journal, but its report gives an uptime of 1,838 seconds, which fits. The unknown-material aborts are a different problem.
+
 ### Five unknown-material aborts and an X server crash during the ring and ray recording, 30 December 2026
 
 The build added temporary log lines for the fingers and the native rays to the pan and zoom work. They have been removed since. In 19 minutes five processes aborted with SplitEngine `unknown material instance id` on `imp_bg_wk`: PIDs 23724 (16:41:24 headset time), 24960 (16:42:22), 25236 (16:55:43), 27332 (16:56:20) and 27727 (17:00:27).

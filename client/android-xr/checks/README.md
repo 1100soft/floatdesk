@@ -52,6 +52,7 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 | | `magnifier_transition` | Reuse of pane canvases, child slots and colliders |
 | | `native_surface_lifecycle` | The enforced order of allocation, attachment and retirement |
 | | `native_journal`, `native_updates` | Journal lines before native calls; suppression of repeated updates |
+| | `renderer_queue` | Emptying the renderer's command queue: pace, waiting for surface transactions, journal line, failures |
 | | `guide_renderer` | Grab guides, layout marker and axes: gated allocation, visibility, journal lines, teardown |
 | | `gltf_lifecycle` | Teardown of collider models |
 | Workspace | `workspace_store` | JSON recovery, legacy migration, archive contents, history and slot isolation, failed writes and retries |

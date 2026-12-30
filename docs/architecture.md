@@ -442,6 +442,14 @@ Creating or replacing surfaces is the main crash route. A curved pane keeps one 
 inside it. Allocations wait for a shared ticket, meshes go through one gate, and retired surfaces are never disposed. The
 full rules are in [crash routes](xr-crash-routes.md#rules).
 
+### The renderer's command queue is emptied by the app
+
+SceneCore runs a copy of the Filament renderer in this process, but another process draws. Nothing here empties the
+copy's command queue in ordinary use. Every new desktop shape adds about 600 bytes to it, and past 6 MB the app dies.
+`surface/RendererQueue.kt` calls the renderer's public `flushAndWait` every 2 seconds from the frame loop, between surface
+transactions. SceneCore 1.0.0 offers no way to that object, so it is found by reflection. This is the only such use in the
+client. If a newer SceneCore flushes by itself or offers a call, use that and remove the file.
+
 ### Four identities
 
 A layout slot or pane key, an X11 window ID, a captured region and a native surface have different lifetimes. Never use one
@@ -534,6 +542,7 @@ the client alone decides which way it uses. Do not add a check for USB to a send
 | Change panning or zooming | `input/ViewGestures.kt` for the pinches, `desktop/ViewFraming.kt` for the movement |
 | Change how far a pinch, an aiming hand or an open palm may be from the gaze | `input/GazeCheck.kt` |
 | Change how a double click holds its point | `input/ClickPause.kt`; its time is in `input/MouseGestures.kt` |
+| Change when the renderer's command queue is emptied | `surface/RendererQueue.kt` |
 | Change what a hand or gaze targets | `input/WorkspacePointerRouting.kt` |
 | Change the curve or its input | `geometry/MonitorMesh.kt` for the shape, `MonitorRayHit.kt` for contacts, `InteractionPatches.kt` for the collider. Run the geometry, gesture and warp checks. |
 | Change what is drawn into the video | `desktop/WorkspaceVideoOverlays.kt` for the content, `media/VideoPass.kt`, `InkPass.kt` and `KeyLabelPass.kt` for the drawing |

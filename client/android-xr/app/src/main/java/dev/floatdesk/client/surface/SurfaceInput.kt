@@ -1,17 +1,13 @@
 package dev.floatdesk.client.surface
 
 import android.util.Log
-import androidx.xr.runtime.Session
-import androidx.xr.runtime.math.Pose
 import androidx.xr.runtime.math.Vector3
 import androidx.xr.scenecore.Entity
 import androidx.xr.scenecore.InputEvent
+import androidx.xr.scenecore.Space
 import androidx.xr.scenecore.SpatialPointerComponent
 import androidx.xr.scenecore.SpatialPointerIcon
 import androidx.xr.scenecore.SurfaceEntity
-import androidx.xr.scenecore.scene
-import dev.floatdesk.client.geometry.MonitorMesh
-import dev.floatdesk.client.geometry.subtract
 import java.lang.reflect.Method
 
 /** SceneCore 1.0 omits the surface collider switch from the public wrapper. */
@@ -38,18 +34,18 @@ internal object SurfaceInput {
         }
 }
 
-/** SceneCore may omit HitInfo after DOWN. The captured event still carries the ray. */
-internal fun surfaceInputRay(
-    session: Session,
-    root: Entity,
-    event: InputEvent,
-): Pair<FloatArray, FloatArray> {
-    fun point(v: Vector3): FloatArray {
-        val p = session.scene.activitySpace.transformPoseTo(Pose(v), root).translation
-        return floatArrayOf(p.x, p.y, p.z)
-    }
-    val origin = point(event.origin)
-    return origin to subtract(point(event.origin + event.direction), origin)
+/**
+ * The origin and direction of the ray of an [event], in the space of the workspace [root].
+ *
+ * SceneCore may omit HitInfo or its position after DOWN, but every event carries the ray. An event
+ * is already oriented like the root and only has the root's scale in its lengths, like its hit
+ * position. Never convert it with `ActivitySpace.transformPoseTo`: that also applies the turn
+ * between the two spaces, which is large when the wearer reclines, and the ray then misses.
+ */
+internal fun surfaceInputRay(root: Entity, event: InputEvent): Pair<FloatArray, FloatArray> {
+    val scale = root.getScale(Space.ACTIVITY)
+    fun lengths(v: Vector3) = floatArrayOf(v.x / scale, v.y / scale, v.z / scale)
+    return lengths(event.origin) to lengths(event.direction)
 }
 
 /** Hide the system pointer on [entity] while the wearer aims by [gaze], and show it otherwise. */
@@ -69,36 +65,19 @@ internal fun pointerEventContinues(action: InputEvent.Action) =
         else -> false
     }
 
-/** Describe a presented surface in desk space for [traceNativeHand]. */
-internal fun tracedShape(
-    position: FloatArray,
-    rotation: FloatArray,
-    width: Float,
-    height: Float,
-    mesh: MonitorMesh?,
-) =
-    "position=${position.contentToString()} rotation=${rotation.contentToString()} size=${width}x$height " +
-        "eye=${mesh?.eye?.contentToString()} center=${mesh?.center?.contentToString()}"
-
-/**
- * Log one native event of a hand. [u] and [v] are the contact on the image, from 0 to 1. [ray] is
- * the origin and direction in desk space, and [shape] is the surface it was tested against. With
- * them the log can tell a ray that left the surface from a hit that was lost.
- */
-internal fun traceNativeHand(
+/** Log one event of a drag. [u] and [v] are the contact on the image, from 0 to 1. */
+internal fun traceNativeDrag(
     surface: String,
     side: String,
-    event: InputEvent,
-    hit: InputEvent.HitInfo?,
+    action: String,
+    eventTime: String,
+    hasHit: Boolean,
+    hasHitPosition: Boolean,
     u: Float?,
     v: Float?,
-    ray: Pair<FloatArray, FloatArray>?,
-    shape: String,
 ) {
     Log.i(
         "FloatdeskDrag",
-        "native surface=$surface side=$side action=${event.action} event_time=${event.timestamp} " +
-            "hit=${hit != null} position=${hit?.hitPosition != null} uv=$u,$v " +
-            "origin=${ray?.first?.contentToString()} direction=${ray?.second?.contentToString()} $shape",
+        "native surface=$surface side=$side action=$action event_time=$eventTime hit=$hasHit position=$hasHitPosition uv=$u,$v",
     )
 }

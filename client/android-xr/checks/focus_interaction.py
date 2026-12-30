@@ -102,6 +102,7 @@ code = (
         "RetainedPaneAperture.kt",
         "CompanionPanePlacement.kt",
         "HandMouseAim.kt",
+        "HandRays.kt",
         "MagnifierPointerRouting.kt",
         "ShellPanelPlacement.kt",
         "SupportResetInputs.kt",
@@ -376,27 +377,51 @@ internal fun checkDragContinuity() {
  val aim=HandMouseAim()
  val surface=MouseAimSurface(Pose(floatArrayOf(0f,0f,-1f)),1f,1f,null)
  val start=PointerTarget(0,.5f,.5f,FloatArray(3))
- var wrist:FloatArray?=floatArrayOf(0f,0f,-.5f)
+ val rays=HandRays()
  var native=start
+ /** Report a ray from the head to the image point [u], [v]. */
+ fun aimAt(u:Float,v:Float,now:Long,press:Boolean=false)=
+    rays.update("LEFT",FloatArray(3) to floatArrayOf(u-.5f,.5f-v,-1f),press,now)
  fun sample(now:Long,held:PointerTarget?)=aim.resolve(true,held!=null,PointerMode.HAND,held,
-    mapOf("LEFT" to native),now,1f,FloatArray(3),{wrist},{surface},
+    mapOf("LEFT" to native),now,{rays.fresh(it,now)},{surface},
     {_,target->transformPoint(surface.pose,pointerSurfacePoint(target,1f,1f,null))},{_,_->now},{_,_,_->null})
+ /** Hold the ray still for some frames, so that no step limit is left. */
+ fun settle(from:Long,u:Float,v:Float):PointerTarget {
+    var last:PointerTarget?=null
+    for(t in from..from+1000 step 10){aimAt(u,v,t);last=sample(t,start).target}
+    return last!!
+ }
  check(sample(0,null).target===start)
- check(sample(10,start).target?.u==.5f)
- wrist=floatArrayOf(.1f,0f,-.5f)
- val moved=sample(20,start).target!!
- check(moved.u>.5f && moved.u<=.52501f)
- wrist=null
- check(sample(30,start).target==null)
- wrist=floatArrayOf(-.15f,0f,-.5f)
- check(sample(100,start).target?.u==moved.u)
- aim.releaseDrag(110,moved)
+ // The closing fingers move the ray. Until the system reports the pinch the pressed point stays.
+ aimAt(.53f,.5f,10)
+ check(sample(10,start).run{path=="press" && target?.u==.5f})
+ aimAt(.54f,.5f,40,press=true)
+ check(sample(40,start).run{path=="ray" && target?.u==.5f})
+ aimAt(.60f,.5f,60)
+ val moved=sample(60,start).target!!
+ check(moved.u>.5f && moved.u<=.55001f)
+ check(abs(settle(70,.60f,.45f).u-.56f)<.0001f)
+ // Past an edge only that axis stops. The other one goes on, and the way back starts at once.
+ val edge=settle(1100,1.6f,.7f)
+ check(edge.u==1f && abs(edge.v-.7f)<.0001f)
+ check(abs(settle(2200,1.0f,.7f).u-.96f)<.0001f)
+ // Without a recent ray the last point stays. The drag then catches up in limited steps.
+ check(sample(3300,start).target==null)
+ aimAt(.2f,.7f,3310)
+ val back=sample(3310,start).target!!
+ check(back.u<.96f && .96f-back.u<=.05001f)
+ aim.releaseDrag(3320,back)
  native=start.copy(u=.1f)
- check(sample(120,null).target===moved)
- val first=sample(130,null)
- check(first.path=="release" && first.target!!.u<moved.u && moved.u-first.target.u<=.02501f)
- for(t in 140L..400L step 10L)sample(t,null)
- check(sample(410,null).target===native)
+ check(sample(3330,null).target===back)
+ val first=sample(3340,null)
+ check(first.path=="release" && first.target!!.u<back.u && back.u-first.target.u<=.02501f)
+ for(t in 3350L..4400L step 10L)sample(t,null)
+ check(sample(4410,null).target===native)
+ // A pinch that the system never reports still drags, after the wait.
+ aimAt(.5f,.5f,5000);sample(5000,start.copy())
+ val late=start.copy()
+ aimAt(.5f,.5f,6000);check(sample(6000,late).path=="press")
+ aimAt(.5f,.5f,6120);check(sample(6120,late).path=="ray")
 
  val reference=WindowDragRay()
  val desktop=MonitorPlacement("d","desktop",Pose(floatArrayOf(0f,0f,-2f)),4f,4f,0f,1000,1000,30)
@@ -426,20 +451,68 @@ internal fun checkDragContinuity() {
     val paneAim=HandMouseAim()
     val initialTarget=target(.5f to .5f)
     var hover=initialTarget
+    val paneRays=HandRays()
     fun paneSample(now:Long,held:PointerTarget?)=paneAim.resolve(true,held!=null,PointerMode.HAND,held,
-        mapOf("LEFT" to hover),now,1f,FloatArray(3),{floatArrayOf(0f,0f,-.5f)},
+        mapOf("LEFT" to hover),now,{paneRays.fresh(it,now)},
         {paneSurface},{_,pt->pt.paneUv!!.let{magnifierCursorPoint(pane,it.first,it.second)}},
         {_,_->now},{uv,_,_->target(uv)})
-    paneSample(0,null);paneSample(10,initialTarget)
-    paneAim.releaseDrag(20,initialTarget)
+    paneSample(0,null)
+    var dragged:PointerTarget?=null
+    for(t in 10L..900L step 10L) {
+        val at=if(t<50)floatArrayOf(0f,0f,0f) else floatArrayOf(.2f,-2f,0f)
+        val point=if(at[1]<-.5f)floatArrayOf(at[0],at[1],-1f) else magnifierCursorPoint(pane,.5f,.5f)
+        paneRays.update("LEFT",FloatArray(3) to point,t==10L,t)
+        dragged=paneSample(t,initialTarget).target ?: dragged
+    }
+    check(dragged!!.paneUv!!.let{it.first>.5f && it.first<1f && it.second==1f})
+    paneSample(1000,null);paneAim.releaseDrag(1000);hover=initialTarget
+    paneSample(1010,null);paneSample(1020,initialTarget)
+    paneAim.releaseDrag(1030,initialTarget)
     hover=target(.9f to .2f)
-    check(paneSample(30,null).target===initialTarget)
-    val handoff=paneSample(40,null)
+    check(paneSample(1040,null).target===initialTarget)
+    val handoff=paneSample(1050,null)
     val uv=handoff.target!!.paneUv!!
     check(hypot(uv.first-.5f,uv.second-.5f)<=.02501f)
     check(handoff.target.sourcePoint==target(uv).sourcePoint)
     check(distance(handoff.contact!!,magnifierCursorPoint(pane,uv.first,uv.second))<.00001f)
  }
+}
+internal fun checkRayBeyondEdges() {
+ val pose=Pose(floatArrayOf(.1f,-.2f,-1f))
+ fun ray(x:Float,y:Float)=FloatArray(3) to floatArrayOf(x,y,-1f)
+ check(distance(surfaceRayFlat(ray(1.1f,-.4f),pose,1f,1f,null)!!,floatArrayOf(1f,-.2f,0f))<.0001f)
+ check(surfaceRayFlat(FloatArray(3) to floatArrayOf(0f,0f,1f),pose,1f,1f,null)==null)
+ // Follow a ray from the centre over each edge. The flat point has no jump and never turns back.
+ for(focus in listOf(null,floatArrayOf(.3f,.1f))) {
+    val mesh=MonitorMesh(1.2f,.8f,floatArrayOf(0f,0f,1f),16,12,focus=focus)
+    for((x,y) in listOf(1f to 0f,-1f to 0f,0f to 1f,.7f to -.7f)) {
+        var last:FloatArray?=null
+        var outside=0
+        for(step in 0..240) {
+            val reach=step*.01f
+            val at=surfaceRayFlat(FloatArray(3) to floatArrayOf(x*reach,y*reach,-1f),
+                Pose(floatArrayOf(0f,0f,-1f)),1.2f,.8f,mesh)!!
+            last?.let{check(distance(at,it)<.025f){"focus=${focus?.toList()} $x,$y at $reach: ${distance(at,it)}"}}
+            if(abs(at[0])>.6f || abs(at[1])>.4f)outside++
+            if(outside>0 && last!=null)check((at[0]-last[0])*x+(at[1]-last[1])*y>0f)
+            last=at
+        }
+        check(outside>50)
+    }
+ }
+}
+internal fun checkPopupSettling() {
+ val settling=ShellPopupSettling()
+ val panel=DesktopWindow(1,0,0,1000,40,panel=true)
+ val tooltip=DesktopWindow(2,0,50,100,40)
+ val calendar=DesktopWindow(3,0,50,400,400)
+ fun at(now:Long,vararg rows:DesktopWindow)=settling.settled(rows.toList(),now).map{it.id}
+ check(at(0,panel)==listOf(1L) && settling.remaining(0)==null)
+ check(at(10,panel,tooltip)==listOf(1L) && settling.remaining(10)==200L)
+ check(at(210,panel,tooltip)==listOf(1L,2L) && settling.remaining(210)==null)
+ // The calendar replaces the tooltip. One that comes back for a moment starts over.
+ check(at(220,panel,calendar)==listOf(1L) && at(300,panel,calendar,tooltip)==listOf(1L))
+ check(at(420,panel,calendar,tooltip)==listOf(1L,3L) && settling.remaining(420)==80L)
 }
 internal fun checkCoincidentChildren() {
  val older=DesktopWindow(10,100,120,640,480,transientFor=1,detached=true)
@@ -622,6 +695,8 @@ fun main() {
  checkPartialCompanionStackDepth()
  checkNestedCompanionFitUsesRootDepth()
  checkDragContinuity()
+ checkRayBeyondEdges()
+ checkPopupSettling()
  checkPalmEditorTransitions()
  checkReferenceDragFeedback()
  checkToolbarPanels()
@@ -645,21 +720,21 @@ fun main() {
  val handTarget=PointerTarget(0,.5f,.5f,FloatArray(3))
  val handSurface=MouseAimSurface(Pose(floatArrayOf(0f,0f,-1f)),1f,1f,null)
  fun resolveHandAim(enabled:Boolean,engaged:Boolean,held:PointerTarget?,now:Long)=handAim.resolve(
-    enabled,engaged,PointerMode.HAND,held,mapOf("LEFT" to handTarget),now,1f,FloatArray(3),
-    {floatArrayOf(0f,0f,-.5f)},{handSurface},{_,_->handSurface.pose.position},{_,_->100L},{_,_,_->null})
+    enabled,engaged,PointerMode.HAND,held,mapOf("LEFT" to handTarget),now,
+    {HandRay(FloatArray(3),floatArrayOf(0f,0f,-1f),now)},{handSurface},{_,_->handSurface.pose.position},{_,_->100L},{_,_,_->null})
  check(resolveHandAim(true,false,null,100L).target===handTarget)
- val wristAim=resolveHandAim(true,true,handTarget,105L)
- check(wristAim.path=="wrist" && wristAim.target?.u==.5f && wristAim.contact?.get(2)==-1f)
+ val heldAim=resolveHandAim(true,true,handTarget,105L)
+ check(heldAim.path=="ray" && heldAim.target?.u==.5f && heldAim.contact?.get(2)==-1f)
  val bufferedTarget=handTarget.copy()
- check(resolveHandAim(true,true,bufferedTarget,110L).path=="wrist")
+ check(resolveHandAim(true,true,bufferedTarget,110L).path=="ray")
  check(resolveHandAim(true,true,bufferedTarget,200L).target?.u==.5f)
  check(resolveHandAim(false,false,null,210L).target==null)
- check(resolveHandAim(true,true,handTarget,220L).path=="wrist")
+ check(resolveHandAim(true,true,handTarget,220L).path=="ray")
  check(resolveHandAim(true,false,null,230L).target===handTarget)
  handAim.releaseDrag(231L)
  check(resolveHandAim(true,false,null,235L).target==null)
- val fresh=handAim.resolve(true,false,PointerMode.HAND,null,mapOf("LEFT" to handTarget),240L,1f,FloatArray(3),
-    {floatArrayOf(0f,0f,-.5f)},{handSurface},{_,_->handSurface.pose.position},{_,_->236L},{_,_,_->null})
+ val fresh=handAim.resolve(true,false,PointerMode.HAND,null,mapOf("LEFT" to handTarget),240L,
+    {null},{handSurface},{_,_->handSurface.pose.position},{_,_->236L},{_,_,_->null})
  check(fresh.target===handTarget)
  val latestAim=handTarget.copy(spaceKey="reference")
  val magnifyHands=linkedMapOf("LEFT" to handTarget,"RIGHT" to latestAim)
@@ -782,11 +857,11 @@ fun main() {
  routingRegistry.publishDesktop(0,Any(),overlayDesktop)
  val routingController=HandMouseAim()
  fun routeMouse(held:Boolean,at:Long)=resolveWorkspaceMouseAim(routingController,true,held,PointerMode.HAND,
-    routingTarget.takeIf{held},mapOf("LEFT" to routingTarget),at,1f,FloatArray(3),routingRegistry,emptyList(),
-    MagnifierContacts(),PointerControl(),{_,_,_->null},{floatArrayOf(0f,0f,-.2f)})
+    routingTarget.takeIf{held},mapOf("LEFT" to routingTarget),at,routingRegistry,emptyList(),
+    MagnifierContacts(),PointerControl(),{_,_,_->null},{HandRay(FloatArray(3),floatArrayOf(0f,0f,-1f),at)})
  check(routeMouse(false,100).target===routingTarget)
  val routingAim=routeMouse(true,105)
- check(routingAim.path=="wrist" && routingAim.contact!!.contentEquals(floatArrayOf(0f,0f,-1f)))
+ check(routingAim.path=="ray" && routingAim.contact!!.contentEquals(floatArrayOf(0f,0f,-1f)))
 
 
 

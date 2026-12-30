@@ -152,7 +152,7 @@ private class WorkspaceFrameLoop(
         updatePalmVisibility(frame, hands)
         val hoverHands = updateManipulations(frame, hands)
         updatePalmGaze(frame, hands)
-        val aimed = pointers.resolve(frame, hands, hoverHands) ?: return
+        val aimed = pointers.resolve(frame, hoverHands)
         val focusInfo = connection.workspaceInfo.value
         val capturedChildren = connection.windowCaptures.popupGroups()
         dispatchGestures(frame, hands, aimed, focusInfo, capturedChildren)

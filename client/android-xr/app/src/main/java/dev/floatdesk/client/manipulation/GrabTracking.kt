@@ -1,5 +1,7 @@
 package dev.floatdesk.client.manipulation
 
+import dev.floatdesk.client.input.HandRays
+
 /** Shortest time between two corner handle creations. */
 private const val CORNER_ALLOCATION_INTERVAL_MS = 120L
 
@@ -21,6 +23,9 @@ internal class GrabTracking {
 
     /** The sides whose pinch is confirmed by the hand joints. */
     val pinched = mutableSetOf<String>()
+
+    /** The aiming rays that the system reports with its pointer events. */
+    val rays = HandRays()
 
     /** Guides of held panes, by pane key. The desktops publish theirs separately. */
     val paneGuides = mutableMapOf<String, GrabGuide>()

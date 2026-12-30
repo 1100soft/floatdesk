@@ -10,7 +10,6 @@ import dev.floatdesk.client.input.FocusHover
 import dev.floatdesk.client.input.GazeView
 import dev.floatdesk.client.input.HandAimPose
 import dev.floatdesk.client.input.HandMouseAim
-import dev.floatdesk.client.input.HandRecording
 import dev.floatdesk.client.input.MouseAimResult
 import dev.floatdesk.client.input.PointerChoice
 import dev.floatdesk.client.input.PointerMode
@@ -101,11 +100,7 @@ internal class WorkspaceFramePointers(
     /** The open palms whose refusal is in the log already, by side. */
     private val refusedPalms = mutableSetOf<String>()
 
-    fun resolve(
-        frame: TrackedFrame,
-        hands: WorkspaceHandFrame,
-        hoverHands: Map<String, PointerTarget>,
-    ): PointerFrame? {
+    fun resolve(frame: TrackedFrame, hoverHands: Map<String, PointerTarget>): PointerFrame {
         val workspace = state.workspace
         val reference = submittedSurfaces.pane(PaneKeys.Reference)?.geometry
         val desktopHands = hoverHands.filterKeys { it !in magnifierHands }
@@ -159,28 +154,21 @@ internal class WorkspaceFramePointers(
         input.dimPointer = workspace.handMouseActive && choice.mode == PointerMode.HAND
         val aimWasHeld = input.mouseGestures.engaged
         val aim =
-            recoverGestureFrame(onSkipped) {
-                resolveWorkspaceMouseAim(
-                    handMouseAim,
-                    workspace.handMouseActive,
-                    aimWasHeld,
-                    choice.mode,
-                    input.mouseGestures.heldTarget,
-                    contextHands,
-                    handTracking.nowMs,
-                    frame.unitsPerMeter,
-                    state.magnifierViewer.get()?.position,
-                    submittedSurfaces,
-                    panes,
-                    magnifierHands,
-                    pointerControl,
-                    ::magnifiedTarget,
-                    wristInDesk = { side ->
-                        hands.aimPoses[side]?.position?.let { wristInDesk(frame, it) }
-                    },
-                )
-            } ?: return null
-        recordHands(frame, hands, aim)
+            resolveWorkspaceMouseAim(
+                handMouseAim,
+                workspace.handMouseActive,
+                aimWasHeld,
+                choice.mode,
+                input.mouseGestures.heldTarget,
+                contextHands,
+                handTracking.nowMs,
+                submittedSurfaces,
+                panes,
+                magnifierHands,
+                pointerControl,
+                ::magnifiedTarget,
+                ray = { side -> handTracking.rays.fresh(side, handTracking.nowMs) },
+            )
         return PointerFrame(
             hoverHands,
             desktopHands,
@@ -196,22 +184,6 @@ internal class WorkspaceFramePointers(
             aimWasHeld,
             aim,
         )
-    }
-
-    /** Log the wrists beside the native rays, which the input listeners log, around a pinch. */
-    private fun recordHands(frame: TrackedFrame, hands: WorkspaceHandFrame, aim: MouseAimResult) {
-        for ((side, pose) in hands.aimPoses) {
-            if (!HandRecording.active(side, handTracking.nowMs)) continue
-            val wrist = recoverGestureFrame({}) { wristInDesk(frame, pose.position) } ?: continue
-            Log.i(
-                "FloatdeskDrag",
-                "hand side=$side at=${handTracking.nowMs} wrist=${wrist.contentToString()} " +
-                    "eye=${state.magnifierViewer.get()?.position?.contentToString()} units=${frame.unitsPerMeter} " +
-                    "mouse=${handMouseAim.side} held=${input.mouseGestures.engaged} path=${aim.path} " +
-                    "key=${aim.target?.spaceKey} uv=${aim.target?.u},${aim.target?.v} " +
-                    "view=${input.viewGestures.hold?.let { "${it.kind}:${it.side}" }}",
-            )
-        }
     }
 
     /** Compare what the hands aim at with where the wearer looks. */

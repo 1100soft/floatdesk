@@ -360,6 +360,7 @@ internal class MonitorWarp(
         density: PixelDensity? = null,
         onEvent: ((SpatialInputEvent) -> Unit)? = null,
         onHover: MonitorHover? = null,
+        onHandRay: HandRaySink? = null,
         forwardGaze: () -> Boolean = { false },
         hideHandMarker: () -> Boolean = { false },
     ): Surface {
@@ -390,7 +391,6 @@ internal class MonitorWarp(
         if (density != null && onEvent != null) {
             val listener =
                 MonitorInputListener(
-                    session,
                     target,
                     journalKey,
                     density,
@@ -398,6 +398,7 @@ internal class MonitorWarp(
                     image = { if (input === target) inputImage(target) else null },
                     onEvent,
                     onHover,
+                    onHandRay,
                     forwardGaze,
                     hideHandMarker,
                 )

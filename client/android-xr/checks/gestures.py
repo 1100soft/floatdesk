@@ -41,6 +41,7 @@ sources = production(
     "PalmContact.kt",
     "PalmOpening.kt",
     "GrabTracking.kt",
+    "HandRays.kt",
     "GrabPlacement.kt",
     "TwoHandState.kt",
     "SubmittedDesktop.kt",

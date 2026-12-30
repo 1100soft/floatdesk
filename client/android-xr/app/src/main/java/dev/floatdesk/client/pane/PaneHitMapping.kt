@@ -79,14 +79,23 @@ internal fun paneVideoContentRect(
     )
 }
 
+/** Convert pane UV to image UV, also beyond the image. */
+internal fun magnifierContentUv(
+    window: MagnifiedWindow,
+    point: Pair<Float, Float>,
+): Pair<Float, Float> {
+    val rect = magnifierContentRect(window)
+    return (point.first - rect.left) / (rect.right - rect.left) to
+        (point.second - rect.top) / (rect.bottom - rect.top)
+}
+
 /** Convert pane UV to image UV, clamped to the image. */
 internal fun magnifierContentPoint(
     window: MagnifiedWindow,
     point: Pair<Float, Float>,
 ): Pair<Float, Float> {
-    val rect = magnifierContentRect(window)
-    return ((point.first - rect.left) / (rect.right - rect.left)).coerceIn(0f, 1f) to
-        ((point.second - rect.top) / (rect.bottom - rect.top)).coerceIn(0f, 1f)
+    val (u, v) = magnifierContentUv(window, point)
+    return u.coerceIn(0f, 1f) to v.coerceIn(0f, 1f)
 }
 
 /** Resolve curved input against the submitted sphere, then bound it to the visible aperture. */

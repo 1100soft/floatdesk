@@ -10,11 +10,9 @@ import dev.floatdesk.client.geometry.MonitorMesh
 import dev.floatdesk.client.geometry.eventMatrixHit
 import dev.floatdesk.client.geometry.surfaceInputHit
 import dev.floatdesk.client.geometry.transformPoint
-import dev.floatdesk.client.input.HandRecording
 import dev.floatdesk.client.surface.pointerEventContinues
 import dev.floatdesk.client.surface.surfaceInputRay
-import dev.floatdesk.client.surface.traceNativeHand
-import dev.floatdesk.client.surface.tracedShape
+import dev.floatdesk.client.surface.traceNativeDrag
 import dev.floatdesk.client.surface.updateSurfaceAimingIcon
 import kotlin.math.abs
 
@@ -75,6 +73,14 @@ internal class PaneInputListener(
     private val tracking = request.tracking
 
     override fun invoke(event: InputEvent) {
+        // Before anything can return: a held pinch keeps sending its ray here in any case.
+        if (event.source == InputEvent.Source.HANDS)
+            tracking.rays.update(
+                side(event),
+                surfaceInputRay(request.root, event),
+                event.action == InputEvent.Action.DOWN,
+                SystemClock.uptimeMillis(),
+            )
         val active = resources.rendered?.takeIf { resources.visible } ?: return
         val contact = resolve(event, active)
         if (contact.hands) updateCapture(contact)
@@ -97,7 +103,7 @@ internal class PaneInputListener(
         val mesh = resources.mesh
         val capturedMove =
             event.action == InputEvent.Action.MOVE || event.action == InputEvent.Action.UP
-        val ray = lazy { surfaceInputRay(request.session, request.root, event) }
+        val ray = lazy { surfaceInputRay(request.root, event) }
         val retained = resources.retainedFrame
         val sphere = retained?.canvasSphere ?: resources.baseGeometry?.mesh?.takeIf { sphericalFit }
         val inputMesh = sphere ?: mesh
@@ -166,16 +172,31 @@ internal class PaneInputListener(
                         u.coerceIn(0f, 1f) to v.coerceIn(0f, 1f)
                     else null
                 }
-        val pointerSide = event.pointerType.toString()
-        val side =
-            if (
-                event.source == InputEvent.Source.HANDS &&
-                    pointerSide == "DEFAULT" &&
-                    pointerEventContinues(event.action)
-            )
-                resources.capturedHands.singleOrNull() ?: pointerSide
-            else pointerSide
-        return PaneContact(event, active, expected, hit, ray, factor, mesh, sphere, local, uv, side)
+        return PaneContact(
+            event,
+            active,
+            expected,
+            hit,
+            ray,
+            factor,
+            mesh,
+            sphere,
+            local,
+            uv,
+            side(event),
+        )
+    }
+
+    /** A continuing event that does not name its hand belongs to the only captured one. */
+    private fun side(event: InputEvent): String {
+        val side = event.pointerType.toString()
+        return if (
+            event.source == InputEvent.Source.HANDS &&
+                side == "DEFAULT" &&
+                pointerEventContinues(event.action)
+        )
+            resources.capturedHands.singleOrNull() ?: side
+        else side
     }
 
     /** Remember which hands hold a pinch that started on this pane. */
@@ -186,45 +207,25 @@ internal class PaneInputListener(
             contact.action == InputEvent.Action.DOWN ||
                 side in resources.capturedHands && pointerEventContinues(contact.action)
         ) {
-            trace(contact)
+            traceNativeDrag(
+                live.topologyKey ?: "pane:${contact.active.id}",
+                side,
+                event.action.toString(),
+                event.timestamp.toString(),
+                contact.hit != null,
+                contact.hit?.hitPosition != null,
+                contact.uv?.first,
+                contact.uv?.second,
+            )
         }
         if (contact.action == InputEvent.Action.DOWN && contact.local != null && contact.namesHand)
             resources.capturedHands.add(side)
         if (contact.ends) resources.capturedHands.remove(side)
     }
 
-    /** Record an event of a hand with the pane it was resolved against. */
-    private fun trace(contact: PaneContact) {
-        val active = contact.active
-        val shape =
-            tracedShape(
-                active.pose.position,
-                active.pose.rotation,
-                active.width,
-                active.height,
-                active.mesh,
-            )
-        traceNativeHand(
-            live.topologyKey ?: "pane:${active.id}",
-            contact.side,
-            contact.event,
-            contact.hit,
-            contact.uv?.first,
-            contact.uv?.second,
-            contact.ray.value,
-            "$shape input=${contact.mesh != null} sphere=${contact.sphere != null} factor=${contact.factor}",
-        )
-    }
-
     private fun updateHover(contact: PaneContact) {
         val side = contact.side
         val uv = contact.uv
-        if (
-            !pointerEventContinues(contact.action) &&
-                contact.action != InputEvent.Action.DOWN &&
-                HandRecording.active(side, SystemClock.uptimeMillis())
-        )
-            trace(contact)
         if (contact.leaves) {
             live.hover(side, null, null)
             return

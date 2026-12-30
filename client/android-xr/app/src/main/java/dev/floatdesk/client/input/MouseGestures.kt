@@ -37,14 +37,6 @@ internal fun lockedMouseContact(held: PointerTarget?, candidate: PointerTarget?)
         held != null && it.spaceKey == held.spaceKey && it.monitor == held.monitor
     }
 
-/** An anchored hold follows wrist displacement in the same coordinate frame as its press. */
-internal fun heldWristContact(
-    contact: FloatArray,
-    start: FloatArray,
-    wrist: FloatArray,
-    gain: Float,
-): FloatArray = FloatArray(3) { contact[it] + (wrist[it] - start[it]) * gain }
-
 /** Raw finger gestures are independent of which hand supplies the aiming ray. */
 internal class MouseGestures(
     private val thresholds: () -> PinchThresholds = { PinchThresholds.Default },

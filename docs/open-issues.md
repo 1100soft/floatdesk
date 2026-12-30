@@ -11,6 +11,7 @@ or repeated stress runs.
 
 | Issue | What is known | Next step |
 | --- | --- | --- |
+| **High priority: X server crash that logs the wearer out** | Seen once, on 30 December 2026 at 13:40:24. Xorg crashed in the modesetting driver while it moved the cursor image. Hand Mouse is the suspected trigger: it had taken over the cursor 1.6 seconds before, and the host had processed its click 20 ms before. This is a correlation, not a proven cause. Everything open on the desktop is lost, so it matters more than an app crash. Evidence and log files are in the [crash history](history/crash-incidents-2026.md). | Resolve the driver addresses with the debug symbols of the X server package. Then try to reproduce it in a nested or spare X server, never in the live session, with fast `WarpPointer` moves and XTest clicks from `platform/x11/link.rs` while the cursor image changes. Check a software cursor and `XTest` motion as ways around it. |
 | Unknown-material abort | SplitEngine aborts 50 to 500 ms after curved surfaces are created or change, also when allocations are serialized. The material ID cannot be mapped to a surface. | Keep the transaction scheduler and the journal. Fix a route when a trace ties it to one owner. |
 | Command-stream overflow | Filament runs out of command buffer around surface and collider creation and during long desktop resizes with repeated curved meshes. | Same. Do not change pacing or buffer size without a trace that isolates the cause. |
 | Missing renderable after full standby | Aborts 40 to 600 ms after the scene becomes ready, before the app creates anything. | Find which retained entity is stale. |
@@ -27,6 +28,11 @@ or repeated stress runs.
 - The first Reset support press sizing a vertical panel correctly.
 - Hands off ending a fist-driven Follow, and rearming afterwards.
 - One hour of soak samples with active rendering.
+- Hand Mouse on the native ray: clicks, short and long drags, drags along and past an edge, on the flat and curved desktop
+  and in magnifiers, and whether the cursor still jumps at the release.
+- Corner resizing while reclining, now that its ray is converted correctly.
+- Panel popups that appear only after they have settled: whether the delay is noticeable, and whether the unknown-material
+  aborts around the clock's calendar become rarer.
 - Zoom with index pinch too: whether the size drifts too much during a pan, and whether the release jumps on a curve.
 - The gaze check of the palm menu: that a palm held low still opens it. Refusals are in the `gaze check` lines with a
   `PALM_` contact.
@@ -48,8 +54,7 @@ or repeated stress runs.
 | Issue | What is known |
 | --- | --- |
 | Quick and repeated pinches are missed | Intermittent for index and middle, on both hands. The recognizer handles every contact it is given in the checks. The pinch trace separates contacts the SDK never reported from ones that were filtered. Do not tune thresholds before a trace shows which it is. |
-| Cursor jump after a Hand Mouse drag | The held path follows the wrist and hover follows the system's aim, so they can disagree at release. The handoff is bounded but can still be visible. Whether the native ray can carry the whole drag is being measured: the log records the ray, the surface and the wrist around every pinch. |
-| Ring pinch for pan and zoom | Under evaluation. The log records the distance of every finger to the thumb around a pinch, to show whether ring and middle pinches can be told apart. |
+| Ring pinch for pan and zoom | Under evaluation, measured on 30 December 2026. Right hand: ten ring pinches came as close as 16 to 20 mm, and one of them only to 30 mm. The middle finger stayed at least 79 mm away. Left hand: nine ring pinches came as close as 20 to 25.5 mm, with the middle finger at least 56 mm away, so it needs a looser distance. In middle pinches of both hands the ring finger stayed at least 34 mm away, and in about 13 minutes of recorded use it never came closer than 28 mm outside the test. |
 | Two-hand acquisition | Native events, hover contacts and joint samples arrive separately. Moving acquisition onto submitted geometry needs a contact and a geometry snapshot from the same native frame. An earlier attempt without that was reverted. |
 | Beam distortion on tall magnifiers | Seen in the part of a tall magnifier that shorter content used before. Suspected in the retained canvas. |
 | Duplicated hands | The system sometimes reports two skeletons for one hand, also outside Floatdesk. The app keeps the established owner. |

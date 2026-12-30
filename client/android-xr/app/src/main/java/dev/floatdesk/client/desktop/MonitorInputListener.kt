@@ -1,9 +1,7 @@
 package dev.floatdesk.client.desktop
 
-import android.os.SystemClock
 import android.util.Log
 import androidx.xr.compose.subspace.layout.SpatialInputEvent
-import androidx.xr.runtime.Session
 import androidx.xr.runtime.math.Vector3
 import androidx.xr.scenecore.Entity
 import androidx.xr.scenecore.InputEvent
@@ -13,12 +11,10 @@ import androidx.xr.scenecore.SurfaceEntity
 import dev.floatdesk.client.geometry.MonitorMesh
 import dev.floatdesk.client.geometry.eventMatrixHit
 import dev.floatdesk.client.geometry.surfaceInputHit
-import dev.floatdesk.client.input.HandRecording
 import dev.floatdesk.client.surface.pointerEventContinues
 import dev.floatdesk.client.surface.surfaceInputRay
 import dev.floatdesk.client.surface.toWorkspacePose
-import dev.floatdesk.client.surface.traceNativeHand
-import dev.floatdesk.client.surface.tracedShape
+import dev.floatdesk.client.surface.traceNativeDrag
 import dev.floatdesk.client.surface.updateSurfaceAimingIcon
 
 /**
@@ -41,6 +37,9 @@ internal class MonitorInputImage(
  * flat size. Lengths are scene units.
  */
 internal typealias MonitorHover = (String, FloatArray?, FloatArray?, Float, Float) -> Unit
+
+/** Receives the side of a hand, its ray in the space of the root, and whether a pinch has begun. */
+internal typealias HandRaySink = (String, Pair<FloatArray, FloatArray>, Boolean) -> Unit
 
 /** Counts native hover events and writes a summary to the log every five seconds. */
 internal class HoverStatistics {
@@ -84,7 +83,6 @@ internal class HoverStatistics {
  * contacts in pixels of [density]. Gaze contacts reach it only while [forwardGaze] allows.
  */
 internal class MonitorInputListener(
-    private val session: Session,
     private val target: SurfaceEntity,
     private val journalKey: String,
     private val density: PixelDensity,
@@ -92,6 +90,7 @@ internal class MonitorInputListener(
     private val image: () -> MonitorInputImage?,
     private val onEvent: (SpatialInputEvent) -> Unit,
     private val onHover: MonitorHover?,
+    private val onHandRay: HandRaySink?,
     private val forwardGaze: () -> Boolean,
     private val hideHandMarker: () -> Boolean,
 ) : (InputEvent) -> Unit {
@@ -110,6 +109,11 @@ internal class MonitorInputListener(
         if (info?.inputEntity === image.entity)
             updateSurfaceAimingIcon(image.entity, gaze || hideHandMarker() && hand)
         val side = side(event, gaze)
+        if (hand)
+            target.parent?.let { root ->
+                val press = event.action == InputEvent.Action.DOWN
+                onHandRay?.invoke(side, surfaceInputRay(root, event), press)
+            }
         if (gaze && event.action == InputEvent.Action.CANCEL) {
             onHover?.invoke(side, null, null, image.width, image.height)
             sequences.remove(side)
@@ -153,34 +157,7 @@ internal class MonitorInputListener(
             statistics.result(
                 if (point != null) "RESOLVED" else if (onDesktop) "UNRESOLVED" else "OTHER_TARGET"
             )
-        val flat = point?.let(image::flat)
-        if (
-            event.source == InputEvent.Source.HANDS &&
-                HandRecording.active(side, SystemClock.uptimeMillis())
-        )
-            trace(event, info?.takeIf { onDesktop }, side, image, flat)
-        onHover?.invoke(side, point, flat, image.width, image.height)
-    }
-
-    /** Record an event of a hand with its contact at the [flat] point, or null for none. */
-    private fun trace(
-        event: InputEvent,
-        info: InputEvent.HitInfo?,
-        side: String,
-        image: MonitorInputImage,
-        flat: FloatArray?,
-    ) {
-        val pose = target.getPose().toWorkspacePose()
-        traceNativeHand(
-            journalKey,
-            side,
-            event,
-            info,
-            flat?.let { it[0] / image.width + .5f },
-            flat?.let { .5f - it[1] / image.height },
-            target.parent?.let { surfaceInputRay(session, it, event) },
-            tracedShape(pose.position, pose.rotation, image.width, image.height, image.mesh),
-        )
+        onHover?.invoke(side, point, point?.let(image::flat), image.width, image.height)
     }
 
     private fun contact(
@@ -225,7 +202,16 @@ internal class MonitorInputListener(
             val point = if (event.action == InputEvent.Action.CANCEL) null else local
             val flat = point?.let(image::flat)
             if (hand && (down || pointerEventContinues(event.action)))
-                trace(event, info, side, image, flat)
+                traceNativeDrag(
+                    journalKey,
+                    side,
+                    event.action.toString(),
+                    event.timestamp.toString(),
+                    info != null,
+                    hit != null,
+                    flat?.let { it[0] / image.width + .5f },
+                    flat?.let { .5f - it[1] / image.height },
+                )
             // A release can omit HitInfo; keep a still-hovered gaze target for repeated taps.
             if (!gaze || point != null)
                 onHover?.invoke(side, point, flat, image.width, image.height)
@@ -276,7 +262,7 @@ internal class MonitorInputListener(
     private fun rayHit(event: InputEvent, image: MonitorInputImage) =
         target.parent?.let { parent ->
             surfaceInputHit(
-                surfaceInputRay(session, parent, event),
+                surfaceInputRay(parent, event),
                 target.getPose().toWorkspacePose(),
                 image.width,
                 image.height,

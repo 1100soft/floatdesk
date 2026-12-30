@@ -208,7 +208,8 @@ with its own native surface. The `Workspace*Panes.kt` files decide which panes e
 The calculations have no Android types. `MagnifiedWindow.kt` describes a pane with its units and spaces,
 `MagnifierGeometry.kt` builds its mesh, `PaneClearance.kt` holds the depth rules, `PaneHitMapping.kt` converts between
 rays, pane and image, `SavedPanePlacement.kt` converts saved panes, `CompanionPaneGeometry.kt` places children, and
-`MagnifierDrag.kt` moves panes. `PaneKeys.kt` is the only place that builds or reads a pane key.
+`MagnifierDrag.kt` moves panes. `ShellPanelPlacement.kt` places panels and popups, and holds a popup back until it has
+settled. `PaneKeys.kt` is the only place that builds or reads a pane key.
 
 A run is cancelled and started again when one of the effect's keys changes. The surface and its input listener survive
 that, so the listener keeps the request that created it.
@@ -259,7 +260,7 @@ origin-relative records and history snapshots. `WorkspaceStore.kt` owns persiste
 - `PinchPolicy.kt` provides shared contact thresholds. `PinchFrameBuffer.kt` preserves sampled edges across UI
   ticks, and `MouseGestures.kt` processes contacts, blocked input, held gestures, scroll and release in order.
   `WorkspacePinchCapture.kt` collects samples and `WorkspaceGestureDispatch.kt` dispatches their results.
-  `HandRecording.kt` decides when fingers and native rays are logged. Input never depends on it.
+  `HandRays.kt` keeps the latest native ray of each hand, which the listeners of desktops and panes write.
 - `WindowInteraction.kt` owns host-pixel snapping and work areas, `WindowGrabController.kt` owns the
   held-window selection and drop state, and `WindowDragRay.kt` projects and bounds the drag contact.
   `FocusInteraction.kt` recognizes focus gestures.
@@ -268,6 +269,9 @@ origin-relative records and history snapshots. `WorkspaceStore.kt` owns persiste
   palm menu whether the wearer looks near the palm. `palm/PalmOpening.kt` decides when the menu has to ask.
 - `WorkspaceInputGate.kt` arbitrates access to gesture paths. `WorkspaceAimRays.kt`, `HandMouseAim.kt`,
   `PointerControl.kt`, `WorkspacePointerRouting.kt` and `MouseDragBeam.kt` resolve and display pointer contacts.
+  `HandMouseAim.kt` aims by the native ray before, during and after a pinch. A drag moves the pressed point by the
+  movement of the ray on the held surface, so nothing jumps when the pinch starts. `surfaceRayFlat` in
+  `geometry/SurfaceHit.kt` continues a surface past its edges for that.
   `GazeStabilizer.kt` filters gaze and `PanelGazeInput.kt` handles gaze on panels.
 - `WorkspaceHeadTracking.kt`, `WorkspaceEyeTracking.kt` and `WorkspaceHandTracking.kt` acquire SDK tracking.
   `HandJointSnapshot.kt` samples joints, `HandPoses.kt` derives controls, and `HandTrackingQuality.kt` filters
@@ -356,7 +360,8 @@ Most placement bugs come from mixing these up.
 | Cursor map | px | Upright rectangles of all surfaces around the desktop's pixels, seen from the saved seat, independent of head and gaze |
 
 Conversions between SceneCore and the app's own types are in `surface/SceneConversions.kt`. A native hit is converted with
-`hitInfo.transform * (rawHit / activityRootScale)`.
+`hitInfo.transform * (rawHit / activityRootScale)`. The ray of an event only needs its lengths divided by
+the same scale (`surfaceInputRay`). `ActivitySpace.transformPoseTo` would also turn it by the tilt of the root.
 
 ## State and persistence
 
@@ -538,7 +543,7 @@ No check covers SceneCore, native hits, depth, wake or comfort. State clearly wh
 | --- | --- |
 | Host behavior | `journalctl --user -u floatdesk-live -f`. Set `RUST_LOG=debug` for more. |
 | What X11 offers | `floatdesk doctor` |
-| Client behavior | `adb logcat -s Floatdesk`. Add `FloatdeskNative` (surface journal), `FloatdeskWake`, `FloatdeskLayout`, `FloatdeskGrab`, `FloatdeskPinch`, `FloatdeskDrag` or `FloatdeskCursor`. Around a pinch, `FloatdeskPinch` has the distances of all fingers, and `FloatdeskDrag` has the native rays, the surfaces and the wrists. Never clear logcat. |
+| Client behavior | `adb logcat -s Floatdesk`. Add `FloatdeskNative` (surface journal), `FloatdeskWake`, `FloatdeskLayout`, `FloatdeskGrab`, `FloatdeskPinch`, `FloatdeskDrag` or `FloatdeskCursor`. Never clear logcat. |
 | Native crash | `python3 scripts/xr-crash-report.py`, then [crash routes](xr-crash-routes.md#when-it-crashes) |
 | Gray scene after wake | `adb shell run-as dev.floatdesk.client cat files/wake-history.log` |
 | Lost connection | `connection-events.log` in the same directory |

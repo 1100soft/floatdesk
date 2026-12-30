@@ -146,6 +146,9 @@ Distances are between tracked joints, not skin. Do not change these values as a 
 - A held drag is continuous through acquisition, movement, short tracking gaps and release. Discontinuous samples are
   bounded in the surface's own image coordinates. A sample with an open pinch never advances a drag. After release, hover
   resumes from the last accepted position without a cursor jump.
+- The system's own hand ray aims before, during and after a pinch, and the wrist plays no part. The pressed point does
+  not move while the fingers close. From then on it moves as the ray moves on the held surface.
+- A drag past an edge slides along it, and it comes back as soon as the ray does.
 - The beam shows the live contact during a drag and uses the same accepted position as the pointer.
 - Turning hand aiming off stops hand-driven cursor movement. Hands that are tracked but still keep aiming.
 - Two hands reserving an object suppress ordinary clicks and focus.
@@ -317,6 +320,8 @@ Dialogs, menus and other windows that belong to a window appear next to it in ev
   window they belong to, in front of every magnifier and panel they overlap.
 - Horizontal and vertical panels are cropped the same way, without excess margin. A preview never shows the previous
   icon's content, and single and multi-window previews use the same scale.
+- A popup appears after it has been open for 0.2 seconds, so that one Plasma shows only for a moment never creates a
+  pane. A popup that stays keeps its pane when others open or close. Panels appear at once.
 
 ## Streaming and recovery
 

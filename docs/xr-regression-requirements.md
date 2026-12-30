@@ -192,8 +192,11 @@ Distances are between tracked joints, not skin. Do not change these values as a 
   whole view counts.
 - It decides only when a pinch starts. A held click, drag, scroll, pan or zoom never ends because the eyes move away. A
   refused pinch has no effect until it opens.
+- While Hand Mouse is on, a hand that aims far from the gaze does not move the cursor. The cursor stays where it is until
+  a hand aims near the gaze, and that hand moves it even if the other one moved last. A held click, drag or scroll goes on
+  outside. This has the same angle and leniency, and shares its switch with the next point.
 - Aim to magnify and the menu marks of windows, magnifiers and the desktop reference respond only to a hand that aims near
-  the gaze, with the same angle and leniency and a switch of their own. A magnified window stays when the eyes move away,
+  the gaze, with the same angle and leniency and a switch for aiming. A magnified window stays when the eyes move away,
   a mark fades as if the hand had left, and an open menu stays while it is in use.
 - The palm menu opens only while the wearer looks near the open palm, with the same angle and leniency and a switch of its
   own. A refused palm opens the menu as soon as the wearer looks at it. The check never closes the menu, and a palm that

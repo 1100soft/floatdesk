@@ -98,7 +98,12 @@ internal fun workspaceGazeFrame(
     )
 }
 
-/** Resolve Hand Mouse against submitted geometry, keeping the held contact's source identity. */
+/**
+ * Resolve Hand Mouse against submitted geometry, keeping the held contact's source identity.
+ *
+ * Only a hand that [mayMove], by side, moves the free cursor. Without one it stays where it is. A
+ * held button or scroll goes on in any case.
+ */
 internal fun resolveWorkspaceMouseAim(
     aim: HandMouseAim,
     enabled: Boolean,
@@ -113,6 +118,7 @@ internal fun resolveWorkspaceMouseAim(
     pointerControl: PointerControl,
     magnifiedTarget: (Pair<Float, Float>, Long?, String) -> PointerTarget?,
     ray: (String) -> HandRay?,
+    mayMove: (String) -> Boolean,
 ): MouseAimResult {
     fun mouseSurface(target: PointerTarget): MouseAimSurface? {
         if (target.spaceKey == "desktop")
@@ -140,7 +146,7 @@ internal fun resolveWorkspaceMouseAim(
         held,
         mode,
         heldTarget,
-        hands,
+        hands.filterKeys(mayMove),
         now,
         ray,
         ::mouseSurface,

@@ -12,9 +12,9 @@ that passes, or a pane that reports ready, is no evidence that a crash is fixed.
 | Signature | Where it has happened | State |
 | --- | --- | --- |
 | SplitEngine `unknown material instance id`, SIGABRT on `imp_bg_wk` | Cold start, wake, Reset support, restoring a slot, companion windows, two-hand guides. Usually 50 to 500 ms after a curved surface was created, attached or first presented. | Open. Less frequent since allocations are serialized. The platform does not say which surface owns a material. |
-| Filament `Backend CommandStream overflow` in `flush` | Surface and collider creation during replacements, entering Layout, long curved desktop resizes. | The Layout burst is serialized. The others are open. |
+| Filament `Backend CommandStream overflow` in `flush` | Surface and collider creation during replacements, entering Layout, long curved desktop resizes. | Cause known: the renderer's command queue was never emptied, and something flushed it with more than 3 MB waiting. `RendererQueue` empties it every 2 seconds. Not seen in long use yet. |
 | SplitEngine `Renderable doesn't exist for entity` | 40 to 600 ms after a wake from full standby, before the app creates anything. | Open. The stale entity is unknown. |
-| SIGSEGV in `nSetStereoSurfaceEntityCanvasShapeCustomMesh` | Desktop shape updates through `MonitorWarp.applyShape`; on 25 December, PID 28975 repeatedly submitted focus-changed desktop shapes before aborting. | Recurs. The trace ties the abort to the desktop mesh setter path and correlates it with focus-associated submissions, but does not identify the failing update. |
+| SIGSEGV in `nSetStereoSurfaceEntityCanvasShapeCustomMesh` | Curved desktop, after 8,000 to 14,000 shapes, usually 30 to 40 minutes. | Same cause: the queue ran past its 6 MB. Same fix. |
 | Gray scene, process alive | Wake. Android XR withholds `SPATIAL_UI` and `SPATIAL_3D_CONTENT`. | Open. Restarting the task recovers it. This is not a surface problem. |
 | Duplicate material, texture still borrowed | Older mode switches and cancelled model loads. | Fixed by sharing the collider model per session. |
 | SIGSEGV in `nDisposeAllResources` | Final teardown of the activity. | Avoided: Back moves the task to the background. |
@@ -36,7 +36,10 @@ that passes, or a pane that reports ready, is no evidence that a crash is fixed.
    `nativeVideoMesh` validates the arrays and uploads independent triangles, because the indexed path faulted.
 7. Reuse surfaces across hide, show, pose and source changes. Only a larger authored size or a projection change
    allocates a new canvas.
-8. Write a `NativeJournal` line before every native call. After an abort only the lines that already reached logcat
+8. Keep `RendererQueue` running while the app is resumed. SceneCore's renderer in this process never empties its command
+   queue by itself, and every native change adds to it. After an update of SceneCore, look for `op=queue-flush` lines
+   and for the warning that the queue cannot be flushed.
+9. Write a `NativeJournal` line before every native call. After an abort only the lines that already reached logcat
    exist.
 
 ## When it crashes

@@ -32,7 +32,8 @@ internal data class MouseClick(val target: PointerTarget, val button: Int)
 
 /**
  * What one step of the gestures asks for. [dragging] means that the button is held at [target].
- * [clicked] is set when a left click ended there, whether sent as [click] or as a press and release.
+ * [clicked] is set when a left click ended there, whether sent as [click] or as a press and
+ * release.
  */
 internal data class MouseGestureOutput(
     val target: PointerTarget?,
@@ -306,8 +307,7 @@ internal class MouseGestures(
         if (dragging) {
             dragging = false
             val end = dragTarget ?: current.target
-            val again =
-                current.repeat && end.u == current.target.u && end.v == current.target.v
+            val again = current.repeat && end.u == current.target.u && end.v == current.target.v
             if (again) lastClickAt = nowMs else lastClick = null
             return MouseGestureOutput(end, clicked = current.target.takeIf { again })
         }

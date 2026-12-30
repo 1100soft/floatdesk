@@ -1,5 +1,5 @@
-// The check that a hand is meant for what the wearer looks at. Hand Mouse, the view gestures, Aim to
-// magnify, the marks of the window menus and the palm menu share it.
+// The check that a hand is meant for what the wearer looks at. Hand Mouse, the view gestures, Aim
+// to magnify, the marks of the window menus and the palm menu share it.
 package dev.floatdesk.client.input
 
 import dev.floatdesk.client.geometry.normalize3

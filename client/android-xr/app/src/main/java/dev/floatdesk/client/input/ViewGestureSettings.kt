@@ -8,8 +8,8 @@ package dev.floatdesk.client.input
  * where the wearer looks. [panSpeed] and [zoomSpeed] are multiples of the normal speed. Pulling the
  * hand closer zooms in, unless [pushToZoomIn] turns that around. With [zoomWithIndex] an index
  * pinch zooms while it pans. [gazeCheckPalm] applies the check to the palm that opens the palm
- * menu, and [gazeCheckAim] to what a hand brings up by aiming alone: Aim to magnify and the marks of
- * the window menus. Both use the same angle.
+ * menu, and [gazeCheckAim] to what a hand brings up by aiming alone: Aim to magnify and the marks
+ * of the window menus. Both use the same angle.
  */
 internal data class ViewGestureSettings(
     val gazeCheck: Boolean = true,

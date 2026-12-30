@@ -141,6 +141,7 @@ sources = production(
     "NativeNodeState.kt",
     "NativeVideoSurface.kt",
     "SurfaceInput.kt",
+    "HandRecording.kt",
     "MonitorWarp.kt",
     "CanvasPreview.kt",
     "CanvasFit.kt",

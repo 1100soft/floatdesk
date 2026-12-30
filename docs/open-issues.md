@@ -48,7 +48,8 @@ or repeated stress runs.
 | Issue | What is known |
 | --- | --- |
 | Quick and repeated pinches are missed | Intermittent for index and middle, on both hands. The recognizer handles every contact it is given in the checks. The pinch trace separates contacts the SDK never reported from ones that were filtered. Do not tune thresholds before a trace shows which it is. |
-| Cursor jump after a Hand Mouse drag | The held path follows the wrist and hover follows the system's aim, so they can disagree at release. The handoff is bounded but can still be visible. |
+| Cursor jump after a Hand Mouse drag | The held path follows the wrist and hover follows the system's aim, so they can disagree at release. The handoff is bounded but can still be visible. Whether the native ray can carry the whole drag is being measured: the log records the ray, the surface and the wrist around every pinch. |
+| Ring pinch for pan and zoom | Under evaluation. The log records the distance of every finger to the thumb around a pinch, to show whether ring and middle pinches can be told apart. |
 | Two-hand acquisition | Native events, hover contacts and joint samples arrive separately. Moving acquisition onto submitted geometry needs a contact and a geometry snapshot from the same native frame. An earlier attempt without that was reverted. |
 | Beam distortion on tall magnifiers | Seen in the part of a tall magnifier that shorter content used before. Suspected in the retained canvas. |
 | Duplicated hands | The system sometimes reports two skeletons for one hand, also outside Floatdesk. The app keeps the established owner. |

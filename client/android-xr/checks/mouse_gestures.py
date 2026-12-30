@@ -15,6 +15,7 @@ code = (
         "MouseGestures.kt",
         "PinchFrameBuffer.kt",
         "MouseDragBeam.kt",
+        "HandRecording.kt",
     )
     + """
 fun main() {
@@ -31,6 +32,12 @@ fun main() {
     check(!beam.releasedThisFrame && beam.endpoint(idle)===idle)
     check(beam.sample(MouseGestureOutput(aim.copy(),dragging=true),aim,idle))
     check(beam.endpoint(idle)==null)
+
+    // The log records a hand only around a pinch, and an event without a hand counts for any.
+    check(!HandRecording.sample("RIGHT",.06f,1000) && !HandRecording.active("DEFAULT",1000))
+    check(HandRecording.sample("RIGHT",.02f,1100) && HandRecording.active("DEFAULT",1100))
+    check(!HandRecording.active("LEFT",1100))
+    check(HandRecording.sample("RIGHT",.06f,1400) && !HandRecording.sample("RIGHT",.06f,1600))
 
     val target=PointerTarget(0,.5f,.5f,floatArrayOf(0f,0f,0f))
     check(lockedMouseContact(target,target.copy(u=.7f))?.u==.7f)

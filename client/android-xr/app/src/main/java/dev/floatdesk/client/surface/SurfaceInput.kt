@@ -10,6 +10,7 @@ import androidx.xr.scenecore.SpatialPointerComponent
 import androidx.xr.scenecore.SpatialPointerIcon
 import androidx.xr.scenecore.SurfaceEntity
 import androidx.xr.scenecore.scene
+import dev.floatdesk.client.geometry.MonitorMesh
 import dev.floatdesk.client.geometry.subtract
 import java.lang.reflect.Method
 
@@ -68,19 +69,36 @@ internal fun pointerEventContinues(action: InputEvent.Action) =
         else -> false
     }
 
-/** Log one event of a drag. [u] and [v] are the contact on the image, from 0 to 1. */
-internal fun traceNativeDrag(
+/** Describe a presented surface in desk space for [traceNativeHand]. */
+internal fun tracedShape(
+    position: FloatArray,
+    rotation: FloatArray,
+    width: Float,
+    height: Float,
+    mesh: MonitorMesh?,
+) =
+    "position=${position.contentToString()} rotation=${rotation.contentToString()} size=${width}x$height " +
+        "eye=${mesh?.eye?.contentToString()} center=${mesh?.center?.contentToString()}"
+
+/**
+ * Log one native event of a hand. [u] and [v] are the contact on the image, from 0 to 1. [ray] is
+ * the origin and direction in desk space, and [shape] is the surface it was tested against. With
+ * them the log can tell a ray that left the surface from a hit that was lost.
+ */
+internal fun traceNativeHand(
     surface: String,
     side: String,
-    action: String,
-    eventTime: String,
-    hasHit: Boolean,
-    hasHitPosition: Boolean,
+    event: InputEvent,
+    hit: InputEvent.HitInfo?,
     u: Float?,
     v: Float?,
+    ray: Pair<FloatArray, FloatArray>?,
+    shape: String,
 ) {
     Log.i(
         "FloatdeskDrag",
-        "native surface=$surface side=$side action=$action event_time=$eventTime hit=$hasHit position=$hasHitPosition uv=$u,$v",
+        "native surface=$surface side=$side action=${event.action} event_time=${event.timestamp} " +
+            "hit=${hit != null} position=${hit?.hitPosition != null} uv=$u,$v " +
+            "origin=${ray?.first?.contentToString()} direction=${ray?.second?.contentToString()} $shape",
     )
 }

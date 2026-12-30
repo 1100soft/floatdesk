@@ -8,6 +8,7 @@ import androidx.xr.arcore.TrackingState
 import dev.floatdesk.client.geometry.distance
 import dev.floatdesk.client.surface.distance
 import dev.floatdesk.client.surface.toArray
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -30,6 +31,39 @@ private fun fingerSample(state: Hand.State): FingerPinch? {
         distance(thumb, middle),
         (joints[HandJointType.PALM]?.translation ?: joints[HandJointType.WRIST]?.translation)
             ?.toArray(),
+    )
+}
+
+/** Every finger that could close on the thumb, from the index to the little finger. */
+private val pinchTips =
+    listOf(
+        HandJointType.INDEX_TIP,
+        HandJointType.MIDDLE_TIP,
+        HandJointType.RING_TIP,
+        HandJointType.LITTLE_TIP,
+    )
+
+/**
+ * Log how far each finger tip is from the thumb and from the palm, in millimeters, around a pinch.
+ * The palm distances tell a pinch from a closing fist.
+ */
+private fun recordFingers(side: String, state: Hand.State, at: Long, source: String) {
+    if (state.trackingState != TrackingState.TRACKING) return
+    val joints = state.handJoints
+    val thumb = joints[HandJointType.THUMB_TIP]?.translation ?: return
+    val tips = pinchTips.map { joints[it]?.translation }
+    val toThumb = tips.map { tip -> tip?.let { distance(thumb, it) } }
+    val nearest = toThumb.filterNotNull().minOrNull() ?: return
+    if (!HandRecording.sample(side, nearest, at)) return
+    val palm = joints[HandJointType.PALM]?.translation
+    val toPalm = tips.map { tip -> if (tip == null || palm == null) null else distance(palm, tip) }
+    fun millimeters(values: List<Float?>) =
+        values.joinToString(",") { value ->
+            value?.let { "%.1f".format(Locale.ROOT, it * 1000) } ?: "-"
+        }
+    Log.i(
+        "FloatdeskPinch",
+        "fingers side=$side at=$at source=$source thumbMm=${millimeters(toThumb)} palmMm=${millimeters(toPalm)}",
     )
 }
 
@@ -72,6 +106,7 @@ internal fun CoroutineScope.captureWorkspacePinches(
                         "capture unavailable side=$side source=$source reason=${unavailableReason(state)} at=$at",
                 )
             pinchFrames.offerHand(side, sample, at, source)
+            recordFingers(side, state, at, source)
         }
         while (isActive) {
             val sources = sampledHands.get()

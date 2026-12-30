@@ -10,9 +10,11 @@ import dev.floatdesk.client.geometry.MonitorMesh
 import dev.floatdesk.client.geometry.eventMatrixHit
 import dev.floatdesk.client.geometry.surfaceInputHit
 import dev.floatdesk.client.geometry.transformPoint
+import dev.floatdesk.client.input.HandRecording
 import dev.floatdesk.client.surface.pointerEventContinues
 import dev.floatdesk.client.surface.surfaceInputRay
-import dev.floatdesk.client.surface.traceNativeDrag
+import dev.floatdesk.client.surface.traceNativeHand
+import dev.floatdesk.client.surface.tracedShape
 import dev.floatdesk.client.surface.updateSurfaceAimingIcon
 import kotlin.math.abs
 
@@ -184,25 +186,45 @@ internal class PaneInputListener(
             contact.action == InputEvent.Action.DOWN ||
                 side in resources.capturedHands && pointerEventContinues(contact.action)
         ) {
-            traceNativeDrag(
-                live.topologyKey ?: "pane:${contact.active.id}",
-                side,
-                event.action.toString(),
-                event.timestamp.toString(),
-                contact.hit != null,
-                contact.hit?.hitPosition != null,
-                contact.uv?.first,
-                contact.uv?.second,
-            )
+            trace(contact)
         }
         if (contact.action == InputEvent.Action.DOWN && contact.local != null && contact.namesHand)
             resources.capturedHands.add(side)
         if (contact.ends) resources.capturedHands.remove(side)
     }
 
+    /** Record an event of a hand with the pane it was resolved against. */
+    private fun trace(contact: PaneContact) {
+        val active = contact.active
+        val shape =
+            tracedShape(
+                active.pose.position,
+                active.pose.rotation,
+                active.width,
+                active.height,
+                active.mesh,
+            )
+        traceNativeHand(
+            live.topologyKey ?: "pane:${active.id}",
+            contact.side,
+            contact.event,
+            contact.hit,
+            contact.uv?.first,
+            contact.uv?.second,
+            contact.ray.value,
+            "$shape input=${contact.mesh != null} sphere=${contact.sphere != null} factor=${contact.factor}",
+        )
+    }
+
     private fun updateHover(contact: PaneContact) {
         val side = contact.side
         val uv = contact.uv
+        if (
+            !pointerEventContinues(contact.action) &&
+                contact.action != InputEvent.Action.DOWN &&
+                HandRecording.active(side, SystemClock.uptimeMillis())
+        )
+            trace(contact)
         if (contact.leaves) {
             live.hover(side, null, null)
             return

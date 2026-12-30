@@ -259,6 +259,7 @@ origin-relative records and history snapshots. `WorkspaceStore.kt` owns persiste
 - `PinchPolicy.kt` provides shared contact thresholds. `PinchFrameBuffer.kt` preserves sampled edges across UI
   ticks, and `MouseGestures.kt` processes contacts, blocked input, held gestures, scroll and release in order.
   `WorkspacePinchCapture.kt` collects samples and `WorkspaceGestureDispatch.kt` dispatches their results.
+  `HandRecording.kt` decides when fingers and native rays are logged. Input never depends on it.
 - `WindowInteraction.kt` owns host-pixel snapping and work areas, `WindowGrabController.kt` owns the
   held-window selection and drop state, and `WindowDragRay.kt` projects and bounds the drag contact.
   `FocusInteraction.kt` recognizes focus gestures.
@@ -537,7 +538,7 @@ No check covers SceneCore, native hits, depth, wake or comfort. State clearly wh
 | --- | --- |
 | Host behavior | `journalctl --user -u floatdesk-live -f`. Set `RUST_LOG=debug` for more. |
 | What X11 offers | `floatdesk doctor` |
-| Client behavior | `adb logcat -s Floatdesk`. Add `FloatdeskNative` (surface journal), `FloatdeskWake`, `FloatdeskLayout`, `FloatdeskGrab`, `FloatdeskPinch`, `FloatdeskDrag` or `FloatdeskCursor`. Never clear logcat. |
+| Client behavior | `adb logcat -s Floatdesk`. Add `FloatdeskNative` (surface journal), `FloatdeskWake`, `FloatdeskLayout`, `FloatdeskGrab`, `FloatdeskPinch`, `FloatdeskDrag` or `FloatdeskCursor`. Around a pinch, `FloatdeskPinch` has the distances of all fingers, and `FloatdeskDrag` has the native rays, the surfaces and the wrists. Never clear logcat. |
 | Native crash | `python3 scripts/xr-crash-report.py`, then [crash routes](xr-crash-routes.md#when-it-crashes) |
 | Gray scene after wake | `adb shell run-as dev.floatdesk.client cat files/wake-history.log` |
 | Lost connection | `connection-events.log` in the same directory |

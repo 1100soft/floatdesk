@@ -106,8 +106,10 @@ private class WorkspaceFrameLoop(
             input.focusGestures,
             input.mouseGestures,
             handMouseAim,
+            input.viewGestures,
         )
     private val pointers = WorkspaceFramePointers(session, state, handMouseAim, ::skipFrame)
+    private val view = WorkspaceFrameView(state, pointers::wrist)
     private val overlays =
         WorkspaceFrameOverlays(state, guideRenderer, gestureDispatch, handMouseAim)
 
@@ -118,6 +120,7 @@ private class WorkspaceFrameLoop(
     suspend fun run() {
         palmInteraction.beginSession()
         state.windowSelection.beginSession()
+        view.begin()
         while (currentCoroutineContext().isActive) {
             delay(
                 if (connection.thermalPaused.value) CoolingFrameIntervalMillis
@@ -147,6 +150,7 @@ private class WorkspaceFrameLoop(
         val focusInfo = connection.workspaceInfo.value
         val capturedChildren = connection.windowCaptures.popupGroups()
         dispatchGestures(frame, hands, aimed, focusInfo, capturedChildren)
+        view.advance(frame, hands, aimed)
         follow.advance(frame.head)
     }
 
@@ -168,6 +172,7 @@ private class WorkspaceFrameLoop(
             pinchFrames.drain(SystemClock.uptimeMillis())
             palm.inputEpoch = palm.inputEpoch.update(false)
             gestureDispatch.releaseHeldInput(SystemClock.uptimeMillis(), handTracking)
+            view.finish()
             state.cancelGrabs()
             input.pointerControl.clear(resetAiming = true)
             palmInteraction.panel = null
@@ -198,6 +203,7 @@ private class WorkspaceFrameLoop(
         input.windowDragRay.clear()
         panes.dragProxy = null
         gestureDispatch.releaseHeldInput(now, handTracking)
+        view.finish()
         handTracking.points.clear()
         handTracking.pinched.clear()
     }
@@ -337,6 +343,7 @@ private class WorkspaceFrameLoop(
         val focus = pointers.resolveFocus(frame, aimed, focusInfo, capturedChildren)
         pointers.updateToolbarHover(frame, aimed, focusInfo, capturedChildren, toolbarEngaged)
         val inputGate = inputGate(hands, aimed, toolbarEngaged)
+        pointers.updateGazeCheck(frame, aimed)
         gestureDispatch.dispatch(
             pinchFrames,
             handTracking,
@@ -359,6 +366,11 @@ private class WorkspaceFrameLoop(
                 if (selected.resetDesktop) state.resetDesk() else state.requestFocus(selected)
             },
             onScrollContact = { clickView.playSoundEffect(SoundEffectConstants.CLICK) },
+            mouseMayStart = { pointers.gazeAllows(MouseContact) },
+            viewMayStart = { side ->
+                aimed.desktopHands[side]?.monitor == 0 && pointers.gazeAllows(side)
+            },
+            onView = { view.onGesture(it, aimed) },
         )
         val previews = overlays.grabPreviews(aimed)
         overlays.publishInk(aimed, focus, focusInfo, inputGate.gestureBlocked)

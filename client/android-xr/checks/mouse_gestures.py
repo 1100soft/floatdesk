@@ -264,6 +264,21 @@ fun main() {
     sf(860,middle.copy(position=floatArrayOf(.02f,0f,0f)))
     check(sf(880,middle.copy(position=floatArrayOf(.3f,0f,0f))).scroll!!.fingers==0)
     check(sf(900,open).click==null)
+    // A pinch that aims away from the gaze stays without effect until it opens. A held one goes on.
+    val gazed=MouseGestures()
+    var allowed=false
+    var asked=0
+    fun gazeStep(t:Long,sample:FingerPinch)=
+        gazed.update(t,true,false,mapOf("RIGHT" to sample),target){asked++;allowed}
+    gazeStep(0,open)
+    for(t in 1L..30L)check(!gazeStep(t*20,index).dragging && !gazed.engaged)
+    allowed=true
+    check(!gazeStep(620,index).dragging && asked==1)
+    check(gazeStep(640,open).click==null)
+    gazeStep(660,index)
+    allowed=false
+    check(gazeStep(1100,index).dragging && gazeStep(1120,index).dragging && asked==2)
+    check(!gazeStep(1140,open).dragging)
     for(sample in listOf(FingerPinch(.016f,.07f),FingerPinch(.07f,.0195f))) {
         val contact=MouseGestures()
         contact.update(0,true,false,mapOf("LEFT" to open),target)

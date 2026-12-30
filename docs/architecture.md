@@ -142,12 +142,12 @@ All under `dev.floatdesk.client`.
 | `workspace` | The saved model: layout records, seat, reset, depth layers, JSON | `WorkspaceModel.kt`, `WorkspacePlacement.kt` |
 | `geometry` | Pure math: vectors and poses, curved meshes, clipping, hit tests | `MonitorMesh.kt`, `MonitorRayHit.kt`, `VideoGeometry.kt`, `VectorMath.kt` |
 | `surface` | Lifetime of native surfaces, colliders and models; the registry of presented surfaces | `NativeVideoSurface.kt`, `SubmittedSurfaces.kt` |
-| `desktop` | The main desktop: flat and curved surface, resize handles, focus framing, overlay ink ([desktop](#desktop)) | `DesktopScene.kt`, `MonitorWarp.kt` |
+| `desktop` | The main desktop: flat and curved surface, resize handles, focus framing, pan and zoom, overlay ink ([desktop](#desktop)) | `DesktopScene.kt`, `MonitorWarp.kt` |
 | `pane` | Magnifiers, the desktop reference, companion windows, panels and popups ([panes](#panes)) | `WindowMagnifierPanel.kt` |
 | `media` | RTP reassembly, decoding, the compositor, sound | `VideoCompositor.kt`, `AudioPlayer.kt` |
 | `net` | Connection, protocol, USB relay, window captures, outgoing input, resource samples | `DeskConnection.kt`, `Protocol.kt` |
 | `tracking` | Head, eye and hand handles, tracking quality, recovery | `WorkspaceTrackingPlacement.kt` |
-| `input` | Pinch recognition, gaze, Hand Mouse, window dragging, aiming beams | `WorkspaceGestureDispatch.kt` |
+| `input` | Pinch recognition, gaze, Hand Mouse, pan and zoom gestures, window dragging, aiming beams | `WorkspaceGestureDispatch.kt` |
 | `manipulation` | Moving and resizing objects and the origin, guides | `TwoHandState.kt` |
 | `layout` | Layout commands: align, snap, face, auto adjust, reset support, history | `WorkspaceLayoutCommands.kt`, `LayoutAdjustment.kt`, `SupportSeats.kt` |
 | `cursor` | The 2D map the mouse moves in, and publishing it to the host | `WorkspaceCursorMap.kt`, `CursorProjection.kt`, `WorkspaceCursorPublication.kt` |
@@ -170,9 +170,10 @@ callbacks.
 | `WorkspaceRuntimeEffects.kt` | Connection and stream settings, permissions, focus replies, guide models, screen changes |
 | `WorkspaceFrameLoop.kt` | The order of one frame, pause and resume, and the release of held input on a dropped frame |
 | `WorkspaceFrameTracking.kt` | Head, eyes and hands in desk space, and seating the origin |
-| `WorkspaceFramePointers.kt` | What hands and gaze point at, window selection, contacts on the desktop reference |
+| `WorkspaceFramePointers.kt` | What hands and gaze point at, whether they agree, window selection, contacts on the desktop reference |
 | `WorkspaceFrameOverlays.kt` | Ink in the video, two-hand guides, aiming beams |
 | `WorkspaceFrameFollow.kt` | Fist recognition and the lock between head and layout |
+| `WorkspaceFrameView.kt` | Panning and zooming the first desktop with the held view gesture, and restoring it |
 | `WorkspacePalmActions.kt` | What each palm button does, and the saved palm layouts |
 | `WorkspaceRuntimePanes.kt` | Composition of magnifiers, the reference, panels, companions and the toolbar |
 
@@ -227,7 +228,13 @@ Compose owns the flat surface of a desktop, and everything else follows it once 
 | `DesktopSurfaceTicket.kt` | The turn to create the curved canvas, from the first shape to the first frame |
 | `DesktopCutouts.kt` | The holes in a curved desktop under the panes in front |
 | `MonitorWarp.kt` | The flat and the curved native surface; `CurveFocus.kt`, `DesktopVideoShape.kt` and `MonitorInputListener.kt` belong to it |
+| `ViewFraming.kt` | The math of pan and zoom: where the held point goes, level turns, size limits, the preview |
+| `CanvasPreview.kt` | What the canvas shows during a zoom, and until the mesh of the new size is accepted |
 | `FrozenMonitor.kt` | The still image that is shown during a two-hand grab |
+
+Pan and zoom avoid native mesh uploads. A pan turns a curved desktop around the eye, so that its mesh stays right. A zoom
+scales the live surface while the pinch is held, and only its release makes a mesh, one for the whole gesture. Both are
+temporary framings like Focus: `unfocusedDesktop` keeps the authored placement, and nothing is saved.
 
 A grab with both hands is the same for desktops and panes. `TwoHandManipulation.kt` owns it, `TwoHandState.kt` decides
 when it starts and ends, and `GrabPlacement.kt` is the math of the held surface. `GrabTracking.kt` carries the hands of
@@ -249,6 +256,8 @@ origin-relative records and history snapshots. `WorkspaceStore.kt` owns persiste
 - `WindowInteraction.kt` owns host-pixel snapping and work areas, `WindowGrabController.kt` owns the
   held-window selection and drop state, and `WindowDragRay.kt` projects and bounds the drag contact.
   `FocusInteraction.kt` recognizes focus gestures.
+- `ViewGestures.kt` recognizes the pinches that pan and zoom, and `ViewGestureSettings.kt` holds their settings.
+  `GazeCheck.kt` decides for them and for Hand Mouse whether a pinch aims near enough to the gaze to start.
 - `WorkspaceInputGate.kt` arbitrates access to gesture paths. `WorkspaceAimRays.kt`, `HandMouseAim.kt`,
   `PointerControl.kt`, `WorkspacePointerRouting.kt` and `MouseDragBeam.kt` resolve and display pointer contacts.
   `GazeStabilizer.kt` filters gaze and `PanelGazeInput.kt` handles gaze on panels.
@@ -261,8 +270,8 @@ origin-relative records and history snapshots. `WorkspaceStore.kt` owns persiste
 ### Settings and diagnostics helpers
 
 `MonitorManagerPanel.kt` owns page navigation and the fixed header and scroll container. Its settings pages live
-in `FocusMagnificationSettings.kt`, `ViewingDistanceSettings.kt`, `StreamingSettings.kt`, `PinchSettings.kt`
-and `ConnectionSettings.kt`. `WorkspaceSettingsPanel.kt` owns display management, with
+in `FocusMagnificationSettings.kt`, `ViewingDistanceSettings.kt`, `StreamingSettings.kt`, `PinchSettings.kt`,
+`PanZoomSettings.kt` and `ConnectionSettings.kt`. `WorkspaceSettingsPanel.kt` owns display management, with
 `ScreenArrangementEditor.kt` presenting the arrangement and `ScreenArrangement.kt` handling its geometry.
 `ViewStatusPanel.kt` presents connection and view status.
 
@@ -489,6 +498,8 @@ the client alone decides which way it uses. Do not add a check for USB to a send
 | Add a palm menu button | `PalmAction` in `palm/`, its handling in `WorkspacePalmActions.kt` |
 | Add a layout command | `layout/WorkspaceLayoutCommands.kt` |
 | Change pinch recognition | `input/MouseGestures.kt`; distances are in `input/PinchPolicy.kt` |
+| Change panning or zooming | `input/ViewGestures.kt` for the pinches, `desktop/ViewFraming.kt` for the movement |
+| Change how far a pinch may be from the gaze | `input/GazeCheck.kt` |
 | Change what a hand or gaze targets | `input/WorkspacePointerRouting.kt` |
 | Change the curve or its input | `geometry/MonitorMesh.kt` for the shape, `MonitorRayHit.kt` for contacts, `InteractionPatches.kt` for the collider. Run the geometry, gesture and warp checks. |
 | Change what is drawn into the video | `desktop/WorkspaceVideoOverlays.kt` for the content, `media/VideoPass.kt`, `InkPass.kt` and `KeyLabelPass.kt` for the drawing |

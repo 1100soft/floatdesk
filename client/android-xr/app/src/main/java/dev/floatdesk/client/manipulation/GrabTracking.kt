@@ -34,6 +34,9 @@ internal class GrabTracking {
     /** True while a hand holds a mouse button or drags a window. */
     var pointerHeld = false
 
+    /** True while a hand pans or zooms the view. */
+    var viewHeld = false
+
     /** Scene units per physical meter. */
     var unitsPerMeter = 1f
 

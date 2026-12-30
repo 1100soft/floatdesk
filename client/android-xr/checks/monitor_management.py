@@ -16,6 +16,7 @@ code = (
         "MonitorStatusDecoder.kt",
         "CursorAssembler.kt",
         "PinchPolicy.kt",
+        "ViewGestureSettings.kt",
         "WorkspaceModel.kt",
         "DeskLayout.kt",
     )

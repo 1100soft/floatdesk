@@ -162,6 +162,7 @@ private fun WorkspaceDesk(
         sceneActive = state.sceneActive,
         viewerAngles = state.viewHalfAngles,
         workspace = state.workspace,
+        desktopPreview = state.input.desktopPreview,
         onWorkspace = {
             state.workspace = it
             state.follow.generation += 1

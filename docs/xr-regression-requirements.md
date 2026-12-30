@@ -150,9 +150,32 @@ Distances are between tracked joints, not skin. Do not change these values as a 
 - Turning hand aiming off stops hand-driven cursor movement. Hands that are tracked but still keep aiming.
 - Two hands reserving an object suppress ordinary clicks and focus.
 
+### Pan and zoom
+
+- While Hand Mouse is off, pinches on the desktop itself pan and zoom it. Pinches on the desktop reference, panels,
+  magnifiers and toolbars keep their own meaning. Layout mode and Hands off suspend pan and zoom.
+- Thumb and index: move to pan. The held point follows the hand. The desktop keeps its distance and stays level with its
+  home orientation, and its image cannot be moved completely away from its home. A still index pinch does nothing.
+- Thumb and middle: move the hand forward to zoom in and back to zoom out, around the held point. The size is previewed
+  while the pinch is held, and release keeps the size last shown. The desktop becomes neither smaller than authored nor
+  larger than eight times that.
+- A quick middle pinch without movement returns to the authored view. It also ends a Focus framing.
+- Both start after 8 mm of palm movement and use the shared contact distances. An open sample never moves the view.
+- The result is temporary, like Focus. It is never saved, and Reset desktop, Layout and Focus replace it.
+- Speed, hand travel and both directions are settings.
+
+### Gaze check
+
+- A Hand Mouse, pan or zoom pinch starts only if the hand aims near the gaze. The check only has to stop hands that
+  clearly aim outside the view. It is on by default at 25°, and both are settings.
+- It is lenient: the better eye counts, a glance within the last 0.3 s counts, and while the eyes are not tracked the
+  whole view counts.
+- It decides only when a pinch starts. A held click, drag, scroll, pan or zoom never ends because the eyes move away. A
+  refused pinch has no effect until it opens.
+
 ### Hands off and Follow
 
-- **Hands off** suspends Hand Mouse, Tap to focus and Drag to move, and keeps their settings.
+- **Hands off** suspends Hand Mouse, pan and zoom, Tap to focus and Drag to move, and keeps their settings.
 - Follow can be latched or held with a deliberate fist. A relaxed hand never triggers it.
 - Hands off ends a fist-driven Follow at once. After hands are enabled again, a fresh open-hand sample rearms it. Latched
   Follow is unaffected.

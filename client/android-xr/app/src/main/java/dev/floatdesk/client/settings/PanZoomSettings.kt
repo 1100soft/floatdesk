@@ -1,0 +1,109 @@
+// The settings of the gestures that pan and zoom the view, and of the gaze check.
+package dev.floatdesk.client.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.Button
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.floatdesk.client.input.ViewGestureSettings
+import java.util.Locale
+import kotlin.math.roundToInt
+
+/** Sensitivity and direction of pan and zoom, and how near to the gaze a pinch must aim. */
+@Composable
+internal fun PanZoomSettings(
+    value: ViewGestureSettings,
+    onChange: (ViewGestureSettings) -> Unit,
+) {
+    Text(
+        "While Hand mouse is off, drag the desktop with an index pinch. Pinch with the middle " +
+            "finger and push forward to zoom in, or pull back to zoom out. A quick middle pinch " +
+            "returns to the normal view.",
+        color = Color(0xFFB8D9EA),
+        fontSize = 13.sp,
+    )
+    SettingSlider(
+        value.panSpeed,
+        ViewGestureSettings.PanSpeedRange,
+        step = .05f,
+        label = { String.format(Locale.ROOT, "Pan speed: %.2f×", it) },
+    ) {
+        onChange(value.copy(panSpeed = it))
+    }
+    SettingSwitch("Reverse pan direction", value.reversePan) {
+        onChange(value.copy(reversePan = it))
+    }
+    SettingSlider(
+        value.zoomTravelM,
+        ViewGestureSettings.ZoomTravelRange,
+        step = .01f,
+        label = { "Hand movement that doubles the size: ${(it * 100).roundToInt()} cm" },
+    ) {
+        onChange(value.copy(zoomTravelM = it))
+    }
+    SettingSwitch("Reverse zoom direction", value.reverseZoom) {
+        onChange(value.copy(reverseZoom = it))
+    }
+    Text("Gaze check", color = Color.White, fontSize = 18.sp)
+    Text(
+        "Ignores pinches that aim far from where you look. It also applies to Hand mouse.",
+        color = Color(0xFFB8D9EA),
+        fontSize = 13.sp,
+    )
+    SettingSwitch("Check gaze when a pinch starts", value.gazeCheck) {
+        onChange(value.copy(gazeCheck = it))
+    }
+    if (value.gazeCheck)
+        SettingSlider(
+            value.gazeCheckDegrees,
+            ViewGestureSettings.GazeCheckRange,
+            step = 1f,
+            label = { "Allowed distance from gaze: ${it.roundToInt()}°" },
+        ) {
+            onChange(value.copy(gazeCheckDegrees = it))
+        }
+    Button(onClick = { onChange(ViewGestureSettings()) }) { Text("Reset to defaults") }
+}
+
+@Composable
+private fun SettingSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Switch(checked = checked, onCheckedChange = onChange)
+        Text(label, color = Color.White)
+    }
+}
+
+/** A slider that applies its value when it is let go, because every change is saved. */
+@Composable
+private fun SettingSlider(
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    step: Float,
+    label: (Float) -> String,
+    onChange: (Float) -> Unit,
+) {
+    var shown by remember(value) { mutableFloatStateOf(value) }
+    Text(label(shown), color = Color.White)
+    Slider(
+        value = shown,
+        onValueChange = {
+            shown = ((it / step).roundToInt() * step).coerceIn(range.start, range.endInclusive)
+        },
+        onValueChangeFinished = { onChange(shown) },
+        valueRange = range,
+    )
+}

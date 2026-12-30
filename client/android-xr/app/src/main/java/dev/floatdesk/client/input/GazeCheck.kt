@@ -46,9 +46,10 @@ internal class GazeCheck {
     ) {
         readings.values.removeAll { nowMs - it.seenAt > GazeMemoryMs }
         for ((name, contact) in contacts) {
-            val byEyes = view.eyeRays.mapNotNull { (origin, direction) ->
-                angleTo(contact, origin, direction)
-            }
+            val byEyes =
+                view.eyeRays.mapNotNull { (origin, direction) ->
+                    angleTo(contact, origin, direction)
+                }
             val angle =
                 byEyes.minOrNull()
                     ?: angleTo(

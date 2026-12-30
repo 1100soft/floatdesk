@@ -7,6 +7,7 @@ import androidx.xr.runtime.math.Pose
 import androidx.xr.runtime.math.Vector3
 import dev.floatdesk.client.desktop.pointerWorldPoint
 import dev.floatdesk.client.input.FocusHover
+import dev.floatdesk.client.input.GazeView
 import dev.floatdesk.client.input.HandAimPose
 import dev.floatdesk.client.input.HandMouseAim
 import dev.floatdesk.client.input.MouseAimResult
@@ -74,6 +75,9 @@ internal class FocusFrame(
     val dragPoint: Pair<Float, Float>?,
     val hover: Map<String, FocusHover>,
 )
+
+/** Name of the contact of Hand Mouse in the gaze check. The hands have the names of their sides. */
+internal const val MouseContact = "MOUSE"
 
 /** Resolves pointers for the frame loop. A failed conversion returns null, as in tracking. */
 internal class WorkspaceFramePointers(
@@ -186,6 +190,51 @@ internal class WorkspaceFramePointers(
         )
     }
 
+    /** Compare what the hands aim at with where the wearer looks. */
+    fun updateGazeCheck(frame: TrackedFrame, pointers: PointerFrame) {
+        val contacts = buildMap {
+            for ((side, hit) in pointers.desktopHands) pointers.desktopContact(hit)?.let {
+                put(side, it)
+            }
+            pointers.aim.target
+                ?.let { target ->
+                    if (target.spaceKey == "desktop") pointers.desktopContact(target)
+                    else handMouseAim.side?.let(magnifierHands::beamContact)
+                }
+                ?.let { put(MouseContact, it) }
+        }
+        val points = handTracking.points
+        input.gazeCheck.update(
+            handTracking.nowMs,
+            contacts,
+            GazeView(
+                frame.contentEyeRays,
+                points["VIEWER"] ?: points["HEAD"],
+                points["VIEW_DIRECTION"],
+                state.viewHalfAngles.get()[0],
+            ),
+            state.workspace.viewGestures,
+        )
+    }
+
+    /** Whether a pinch with this contact is close enough to the gaze. Ask once per pinch. */
+    fun gazeAllows(contact: String): Boolean {
+        val settings = state.workspace.viewGestures
+        val allowed = input.gazeCheck.allows(contact, handTracking.nowMs, settings)
+        Log.i(
+            "FloatdeskPinch",
+            "gaze check contact=$contact degrees=${input.gazeCheck.degrees(contact)} " +
+                "limit=${settings.gazeCheckDegrees} on=${settings.gazeCheck} allowed=$allowed",
+        )
+        return allowed
+    }
+
+    /** The wrist of the hand on this [side] in desk space. A failed conversion drops the frame. */
+    fun wrist(frame: TrackedFrame, hands: WorkspaceHandFrame, side: String): FloatArray? =
+        recoverGestureFrame(onSkipped) {
+            hands.aimPoses[side]?.position?.let { wristInDesk(frame, it) }
+        }
+
     /**
      * Update the typing lock, the toolbar's presence and the windows chosen by gaze or aim. Returns
      * whether the toolbar currently claims the contact.
@@ -245,7 +294,7 @@ internal class WorkspaceFramePointers(
             toolbarGaze = pointers.gaze.toolbarGaze,
             toolbarEngaged = toolbarEngaged,
             windowGrabbing = windowGrab.engaged,
-            mouseEngaged = input.mouseGestures.engaged,
+            mouseEngaged = input.mouseGestures.engaged || handTracking.viewHeld,
             typingLocked = input.typingLocked,
             hudReading = frame.hudReading,
             magnifierMoving = state.panes.magnifierMoving,
@@ -352,6 +401,7 @@ internal class WorkspaceFramePointers(
             connection::desktopPoint,
             toolbarEngaged,
             input.windowGrab.engaged ||
+                handTracking.viewHeld ||
                 state.panes.magnifierMoving ||
                 pointers.monitorGrab ||
                 pointers.nativeManipulation ||

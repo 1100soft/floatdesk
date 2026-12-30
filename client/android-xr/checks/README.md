@@ -36,8 +36,9 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 | Area | Check | What it covers |
 | --- | --- | --- |
 | Input | `gestures` | Two-point manipulation, grab guides, palm alignment and touches, spherical projection of contacts |
-| | `mouse_gestures` | Click, double click, right click, scroll and drag recognition, buffered pinch frames, gaze filtering, cancellation |
-| | `focus_interaction` | Focus and window selection, window snapping and grab/ray routing, aim and gaze routing, toolbar targets, pane inclusion, focus framing, overlay ink, live palm editor input gating, failed frame conversion and held-input release |
+| | `mouse_gestures` | Click, double click, right click, scroll and drag recognition, buffered pinch frames, gaze filtering, refusal by the gaze check, cancellation |
+| | `view_gestures` | Pan, zoom and restore pinches; the gaze check; pans without roll or a new mesh, zoom around the held point, size limits |
+| | `focus_interaction` | Focus and window selection, window snapping and grab/ray routing, aim and gaze routing, toolbar targets, pane inclusion, focus framing, overlay ink, live palm editor input gating, exclusion between Hand Mouse and the view gestures, failed frame conversion and held-input release |
 | | `panel_input` | Palm panel gaze activation and the eye tracking lifecycle |
 | | `hand_quality`, `hand_snapshot` | Rejection of pose jumps and duplicate hands; which joints are read |
 | | `surface_input`, `resize_beam` | Contacts on large curved colliders; aiming beams after a resize |
@@ -46,7 +47,7 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 | | `curved_resize` | The resize frame around a curved screen |
 | | `diagnostics_geometry` | Placement of the diagnostics overlay and screen spacing |
 | | `frozen_frame` | The frozen image written as GLB |
-| Native lifetime | `monitor_warp` | Flat and curved desktop surfaces, ownership and mode switches |
+| Native lifetime | `monitor_warp` | Flat and curved desktop surfaces, ownership and mode switches, zoom preview until the new mesh is accepted |
 | | `desktop_surface_ticket` | The turn of a desktop to create a canvas: held until its first frame, returned after every outcome |
 | | `magnifier_transition` | Reuse of pane canvases, child slots and colliders |
 | | `native_surface_lifecycle` | The enforced order of allocation, attachment and retirement |

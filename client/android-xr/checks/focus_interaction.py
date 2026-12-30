@@ -44,6 +44,9 @@ code = (
         "SurfaceHit.kt",
         "PointerControl.kt",
         "PinchPolicy.kt",
+        "ViewGestureSettings.kt",
+        "ViewGestures.kt",
+        "GazeCheck.kt",
         "MouseGestures.kt",
         "PinchFrameBuffer.kt",
         "FocusRect.kt",
@@ -311,7 +314,7 @@ internal fun checkFrameFailureRelease() {
  val mouse=MouseGestures()
  val focus=FocusGestures()
  val dispatch=WorkspaceGestureDispatch(connection,WindowGrabController{PinchThresholds.Default},
-    WindowDragRay(),focus,mouse,HandMouseAim())
+    WindowDragRay(),focus,mouse,HandMouseAim(),ViewGestures())
  val buffer=PinchFrameBuffer()
  val file=WorkspaceFile(handMouse=true)
  val target=PointerTarget(0,.5f,.5f,FloatArray(3))
@@ -322,7 +325,7 @@ internal fun checkFrameFailureRelease() {
     buffer.push(at,samples)
     tracking.nowMs=at
     dispatch.dispatch(buffer,tracking,{file},{Pose()},gate,samples,MouseAimResult(target),
-       mouse.engaged,null,emptyMap(),emptyMap(),emptyMap(),emptyMap(),null,null,null,{},{},{})
+       mouse.engaged,null,emptyMap(),emptyMap(),emptyMap(),emptyMap(),null,null,null,{},{},{},{true},{false},{})
  }
  fun press(at:Long) {
     tick(at,open);tick(at+20,closed);tick(at+400,closed)
@@ -797,12 +800,15 @@ fun main() {
  // Run the production dispatch with stubbed host transport, preserving batch edges and reference ownership.
  val dispatchConnection=DeskConnection()
  val dispatchTracking=GrabTracking()
- val dispatchFile=WorkspaceFile(handMouse=true)
+ var dispatchFile=WorkspaceFile(handMouse=true)
  val dispatchBuffer=PinchFrameBuffer()
  val dispatchMouse=MouseGestures()
  val dispatch=WorkspaceGestureDispatch(dispatchConnection,WindowGrabController{PinchThresholds.Default},
-    WindowDragRay(),FocusGestures(),dispatchMouse,HandMouseAim())
+    WindowDragRay(),FocusGestures(),dispatchMouse,HandMouseAim(),ViewGestures())
  val dispatchFocus=mutableListOf<FocusTarget>()
+ var mouseMayStart=true
+ var viewMayStart=true
+ val viewEvents=mutableListOf<ViewGestureEvent>()
  val dispatchPointer=PointerTarget(0,.5f,.5f,FloatArray(3))
  val dispatchRef=dispatchPointer.copy(spaceKey="reference")
  fun dispatchTap(at:Long,reference:Boolean) {
@@ -815,13 +821,40 @@ fun main() {
     dispatch.dispatch(dispatchBuffer,dispatchTracking,{dispatchFile},{Pose()},gate(),open,
        MouseAimResult(dispatchPointer.takeUnless{reference}),false,null,
        if(reference)mapOf("LEFT" to FocusHover(overlayTarget,overlayTarget)) else emptyMap(),contacts,
-       contacts,emptyMap(),null,null,null,{},{dispatchFocus.add(it)},{})
+       contacts,emptyMap(),null,null,null,{},{dispatchFocus.add(it)},{},{mouseMayStart},{viewMayStart},{viewEvents.add(it)})
  }
  dispatchTap(100,false)
  check(dispatchConnection.events.count{it=="click:1"}==1 && !dispatchTracking.pointerHeld && dispatchFocus.isEmpty())
  dispatchConnection.events.clear()
  dispatchTap(200,true)
  check(dispatchConnection.events.none{it.startsWith("click:")} && dispatchFocus.single()==overlayTarget && !dispatchTracking.pointerHeld)
+ // Hand Mouse and the view gestures exclude each other, Hands off and Layout suspend both, and
+ // the gaze check can refuse either.
+ check(viewEvents.isEmpty())
+ mouseMayStart=false
+ dispatchConnection.events.clear()
+ dispatchTap(300,false)
+ check(dispatchConnection.events.none{it.startsWith("click:")})
+ mouseMayStart=true
+ val viewTap=listOf(ViewGestureEvent.STARTED,ViewGestureEvent.ENDED)
+ dispatchFile=WorkspaceFile(handMouse=false)
+ dispatchTap(400,false)
+ check(viewEvents==viewTap && dispatchConnection.events.none{it.startsWith("click:")})
+ viewEvents.clear()
+ for(off in listOf(dispatchFile.copy(handsOff=true),dispatchFile.copy(layoutMode=true),dispatchFile.copy(handMouse=true,handsOff=true))) {
+    dispatchFile=off
+    dispatchConnection.events.clear()
+    dispatchTap(500,false)
+    check(viewEvents.isEmpty() && dispatchConnection.events.none{it.startsWith("click:")})
+ }
+ dispatchFile=WorkspaceFile(handMouse=false)
+ viewMayStart=false
+ dispatchTap(600,false)
+ check(viewEvents.isEmpty())
+ dispatchFile=WorkspaceFile(handMouse=true)
+ check(gate(hover=true).viewBlocked(false) && !gate(hover=true).viewBlocked(true))
+ check(gate(ambiguous=true).viewBlocked(false) && gate(reserved=true).viewBlocked(false))
+ check(gate(editing=true).viewBlocked(true) && gate(thermal=true).viewBlocked(true) && !gate().viewBlocked(false))
 
  check(!gate(reserved=true).mouseBlocked(false,true,false))
  check(gate(hover=true).mouseBlocked(false,true,false))

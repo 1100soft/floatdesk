@@ -2,7 +2,7 @@ package dev.floatdesk.client.input
 
 import dev.floatdesk.client.geometry.add
 
-/** Activation gates for independent focus, window grab and Hand Mouse gestures. */
+/** Activation gates for independent focus, window grab, view and Hand Mouse gestures. */
 internal class WorkspaceInputGate(
     private val thermalPaused: Boolean,
     private val layoutMode: Boolean,
@@ -22,6 +22,10 @@ internal class WorkspaceInputGate(
         thermalPaused || layoutMode || movingMagnifier || workspacePanel || palmPanel || editingPalm
     val gestureBlocked = hardBlock || paneGrabPreview || toolbarEngaged || desktopReserved
     val windowGrabBlocked = gestureBlocked || ambiguousHands || nativeManipulation
+
+    /** Whether pinches may pan and zoom. A pinch that has [engaged] ends only at a hard block. */
+    fun viewBlocked(engaged: Boolean): Boolean =
+        hardBlock || !engaged && (windowGrabBlocked || toolbarHovered || snapGridDragging)
 
     fun focusReasons(handsAvailable: Boolean, hostBusy: Boolean): String = buildList {
         if (movingMagnifier || toolbarEngaged) add("magnifier interaction")

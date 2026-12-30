@@ -85,12 +85,14 @@ The headset's **Settings → Workspace** screen manages the host outputs. Drag s
 
 ### Desktop input and focus
 
-**Hand mouse** works on the main desktop, magnifiers and other supporting video panes. **Tap to focus** and **Drag to move** work on the desktop reference. Both are enabled by default. **Hands off** temporarily suspends those three interactions and retains their settings.
+**Hand mouse** works on the main desktop, magnifiers and other supporting video panes. **Tap to focus** and **Drag to move** work on the desktop reference. Both are enabled by default. **Hands off** temporarily suspends those three interactions, and pan and zoom, and retains their settings.
 
 - Thumb-to-index pinch clicks on release. Repeat for multiple clicks. Move while pinching or hold briefly to start a drag, then release to drop.
 - Thumb-to-middle pinch with index open right-clicks on release. Move that hand while pinching to scroll. The default scroll direction is reversed and adjustable under **Settings → Pinches**.
 - Pinch thumb, index and middle together for middle-click. Linux middle-click commonly pastes the primary selection.
 - **Settings → Pinch thresholds** saves separate index and middle contact distances for each hand. Distances describe tracked joint positions. Smaller values require firmer contact.
+- With **Hand mouse** off, an index pinch on the desktop drags the view. A middle pinch zooms: push the hand forward to enlarge, pull it back to shrink. A quick middle pinch returns to the normal view. These changes are temporary.
+- Pinches that aim far from where you look are ignored. Adjust this, the pan and zoom speeds and their directions under **Settings → Pan, zoom & gaze check**.
 - A stationary index pinch on the reference focuses a window, and middle selects a screen. The selected region fits inside the authored desktop footprint and central view. Moving an index pinch drags a window. The window toolbar also provides Focus and snap-grid choices.
 - With a physical mouse, the cyan indicator identifies the current cursor owner across connected surfaces.
 

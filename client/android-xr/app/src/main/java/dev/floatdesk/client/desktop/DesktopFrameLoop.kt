@@ -222,7 +222,7 @@ internal class DesktopFrameLoop(
                 (hands.engaged || !hands.busy) &&
                     (state.geometryPending || !warp.matchesSize(placement)),
             viewDirection = tracking.points["VIEW_DIRECTION"],
-            freezeProjection = held,
+            freezeProjection = held || tracking.viewHeld,
             submitShape = { bytes, update ->
                 ticket.submit(file.sphericalWarp && warp.needsCurvedSurface, bytes, update)
             },
@@ -231,6 +231,7 @@ internal class DesktopFrameLoop(
                 else SHAPE_INTERVAL_MS,
             minimumGeometryRadius = ViewLayers.DesktopDistanceM * tracking.unitsPerMeter,
             cutouts = holes,
+            previewing = index == 0 && scope.preview.value != null,
         )
         shapeAt = now
     }

@@ -13,6 +13,7 @@ code = (
         "ViewerGeometry.kt",
         "VideoGeometry.kt",
         "PinchPolicy.kt",
+        "ViewGestureSettings.kt",
         "PoseMath.kt",
         "VectorMath.kt",
         "WorkspaceModel.kt",
@@ -72,6 +73,16 @@ fun main() {
         val intact=Desk(root,"intact").open().load()
         check(intact.layouts["Desk"]!!.size==2&&intact.fixedMagnifiers.size==2)
         Desk(root,"round-trip").run{open().run{save(load())};sameAs(intact,open().load());check(archives().isEmpty())}
+
+        // Pan, zoom and gaze settings are kept. Older files get the defaults, and bad values their range.
+        Desk(root,"view-gestures").run {
+            val chosen=ViewGestureSettings(false,40f,1.5f,true,.2f,true)
+            check(open().load().viewGestures==ViewGestureSettings())
+            open().run{save(load().copy(viewGestures=chosen))}
+            check(open().load().viewGestures==chosen)
+            edit{it.getJSONObject("view_gestures").put("gaze_check_degrees",500).put("pan_speed","fast").remove("reverse_zoom")}
+            check(open().load().viewGestures==chosen.copy(gazeCheckDegrees=60f,panSpeed=1f,reverseZoom=false))
+        }
 
         // A null row costs that row. The other rows, the settings and the next save keep the rest.
         Desk(root,"null-row").run {

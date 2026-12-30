@@ -142,6 +142,7 @@ sources = production(
     "NativeVideoSurface.kt",
     "SurfaceInput.kt",
     "MonitorWarp.kt",
+    "CanvasPreview.kt",
     "MonitorInputListener.kt",
     "CurveFocus.kt",
     "DesktopVideoShape.kt",
@@ -377,6 +378,37 @@ suspend fun main() {
     check(submitted.mesh===prior && submitted.width==prior!!.width && submitted.height==prior.height)
     warp.update(session,root,floatArrayOf(0f,0f,0f),larger,true,false,submitShape={ bytes,submit->check(bytes>0);submit();true })
     check(warp.matchesSize(larger) && shown.pixelDimensions==originalPixels)
+    // A zoom preview scales the shown canvas without any upload, and the last preview stays until
+    // Compose has laid out the final size and the gate has taken the new mesh.
+    val beforeZoom=warp.mesh!!;val zoomShape=shown.shape
+    val restPose=input.getPose();val restScale=input.getScale()
+    val previewPose=Pose(Vector3(.2f,.1f,-1f))
+    fun step(target:MonitorPlacement,previewing:Boolean,accept:Boolean=true) {
+        SystemClock.now+=100
+        warp.update(session,root,floatArrayOf(0f,0f,0f),target,true,false,
+            submitShape={_,submit->if(accept)submit();accept},previewing=previewing)
+    }
+    fun showsPreview()=shown.shape===zoomShape && kotlin.math.abs(shown.getScale()-restScale*1.5f)<1e-5f &&
+        kotlin.math.abs(warp.submittedGeometry()!!.width-beforeZoom.width*1.5f)<1e-4f &&
+        kotlin.math.abs(warp.submittedGeometry()!!.mesh!!.width-beforeZoom.width*1.5f)<1e-4f
+    input.setScale(restScale*1.5f);input.setPose(previewPose)
+    step(larger,true)
+    check(showsPreview() && warp.submittedGeometry()!!.pose.position[0]==.2f)
+    val zoomedScreen=larger.copy(physicalWidthM=larger.physicalWidthM*1.5f,physicalHeightM=larger.physicalHeightM*1.5f)
+    step(zoomedScreen,false) // Compose still shows the preview.
+    check(showsPreview())
+    input.setScale(restScale);input.setPose(restPose)
+    step(zoomedScreen,false,accept=false)
+    check(showsPreview() && warp.submittedGeometry()!!.pose.position[0]==.2f) // No flash at the old size.
+    step(zoomedScreen,false)
+    check(shown.shape!==zoomShape && warp.matchesSize(zoomedScreen) && shown.getScale()==restScale)
+    check(warp.submittedGeometry()!!.let{it.width==zoomedScreen.physicalWidthM && it.mesh===warp.mesh})
+    // A preview that is given up returns to the mesh it had.
+    val kept=shown.shape
+    input.setScale(restScale*2f);step(zoomedScreen,true)
+    check(shown.getScale()==restScale*2f)
+    input.setScale(restScale);step(zoomedScreen,false)
+    check(shown.shape===kept && shown.getScale()==restScale && warp.submittedGeometry()!!.mesh===warp.mesh)
     val finalOutput=checkNotNull(warp.outputSurface)
     warp.noteOutputBound(finalOutput)
     warp.notePresented(finalOutput)

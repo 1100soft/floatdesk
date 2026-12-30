@@ -42,14 +42,14 @@ internal data class DesktopPreview(val pose: Pose, val scale: Float)
  *
  * Everything is in desk space, in scene units. [contact] is the held point on the presented
  * surface, and [contactU] and [contactV] its image coordinates. [mesh] is the presented curve, or
- * null for a flat desktop. [authored] is the placement outside any temporary framing: its rotation
- * says what level means, and [home] is the point that always stays covered by the desktop, so that
- * it can never be lost.
+ * null for a flat desktop. [authored] is the placement outside any temporary framing. The rotation
+ * of [home] says what level means, and its position always stays covered by the desktop, so that
+ * the desktop can never be lost.
  */
 internal class ViewGrip(
     val placement: MonitorPlacement,
     val authored: MonitorPlacement,
-    val home: FloatArray,
+    val home: Pose,
     val eye: FloatArray,
     val contact: FloatArray,
     val contactU: Float,
@@ -81,9 +81,9 @@ internal fun ViewGrip.draggedDirection(
  * its plane.
  */
 internal fun ViewGrip.panned(direction: FloatArray): MonitorPlacement? =
-    placement
-        .withPointAt(contact, direction, eye, authored.pose.rotation, mesh != null)
-        ?.let { keepHomeCovered(it, eye) }
+    placement.withPointAt(contact, direction, eye, home.rotation, mesh != null)?.let {
+        keepHomeCovered(it, eye)
+    }
 
 /** Size factor for a hand that has moved [forwardM] meters away from the wearer. */
 internal fun zoomFactor(forwardM: Float, travelM: Float, reversed: Boolean): Float =
@@ -153,13 +153,17 @@ internal fun ViewGrip.zoomed(
             focus[0] * width / mesh.width,
             focus[1] * height / mesh.height,
         )
-    val held = curve.project(monitorProjectionCenter(width, height, contactU, contactV))
+    val held =
+        curve.project(
+            monitorProjectionCenter(width, height, contactU, contactV),
+            onTriangles = true,
+        )
     val placed =
         grown.withPointAt(
             transformPoint(grown.pose, held),
             subtract(contact, viewer),
             viewer,
-            authored.pose.rotation,
+            home.rotation,
             curved = true,
         )
     return keepHomeCovered(placed ?: grown, viewer)
@@ -169,12 +173,12 @@ internal fun ViewGrip.zoomed(
 private fun MonitorPlacement.flatCenter() =
     monitorProjectionCenter(physicalWidthM, physicalHeightM, viewCenterU, viewCenterV)
 
-/** Pull a desktop back whose edge has passed [home], so that the edge ends there. */
+/** Pull a desktop back whose edge has passed [ViewGrip.home], so that the edge ends there. */
 private fun ViewGrip.keepHomeCovered(next: MonitorPlacement, eye: FloatArray): MonitorPlacement {
     val pose = next.pose
-    val direction = subtract(home, eye)
+    val direction = subtract(home.position, eye)
     val local = viewerInMonitor(eye, pose.position, pose.rotation)
-    val end = viewerInMonitor(home, pose.position, pose.rotation)
+    val end = viewerInMonitor(home.position, pose.position, pose.rotation)
     val localDirection = subtract(end, local)
     val center = next.flatCenter()
     val curve =
@@ -208,7 +212,7 @@ private fun ViewGrip.keepHomeCovered(next: MonitorPlacement, eye: FloatArray): M
         )
     if (inside[0] == flat[0] && inside[1] == flat[1]) return next
     val edge = transformPoint(pose, curve?.project(inside) ?: inside)
-    return next.withPointAt(edge, direction, eye, authored.pose.rotation, curve != null) ?: next
+    return next.withPointAt(edge, direction, eye, home.rotation, curve != null) ?: next
 }
 
 /**

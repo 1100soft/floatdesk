@@ -6,6 +6,11 @@ import dev.floatdesk.client.geometry.distance
 /** Hand movement that turns a pinch into a gesture, in meters. The mouse and grabs use the same. */
 private const val ViewMoveStartM = .008f
 
+/**
+ * Time in milliseconds in which a second finger still counts as pinched together with the first.
+ */
+private const val ChordMs = 150L
+
 /** Longest still pinch in milliseconds that counts as quick. */
 private const val QuickPinchMs = 350L
 
@@ -123,6 +128,15 @@ internal class ViewGestures(
             return if (nowMs - since >= ViewReleaseGraceMs) end() else ViewGestureEvent.NONE
         }
         openSince = null
+        if (
+            !held.moving &&
+                nowMs - held.beganAt <= ChordMs &&
+                sample != null &&
+                closed(held.side, sample).size > 1
+        ) {
+            armed.removeAll { it.first == held.side }
+            return end()
+        }
         val position = sample?.position
         val from = start
         if (from == null) start = position?.copyOf()

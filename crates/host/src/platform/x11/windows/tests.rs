@@ -724,7 +724,10 @@ fn window_actions_private_kwin() {
     // must not feed back as another physical mouse movement.
     use crate::core::CursorBackend;
     use x11rb::protocol::xtest::ConnectionExt as _;
-    let mut cursor = crate::platform::x11::X11Cursor::open().unwrap();
+    let mut cursor = {
+        use crate::platform::x11::{X11Cursor, X11Pointer};
+        X11Cursor::open(X11Pointer::open().unwrap()).unwrap()
+    };
     cursor.move_to(1279, 799).unwrap();
     let _ = cursor.poll().unwrap();
     cursor.take_motion();
@@ -1309,7 +1312,7 @@ fn catalogue_and_activation_private_x11() {
     }
     let cursor = link.conn.query_pointer(link.root).unwrap().reply().unwrap();
     assert_eq!((cursor.root_x, cursor.root_y), (140, 150));
-    link.move_pointer(20, 30).unwrap();
+    link.warp_pointer(20, 30).unwrap();
     socket.send_to(&request, &server).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(100));
     let cursor = link.conn.query_pointer(link.root).unwrap().reply().unwrap();

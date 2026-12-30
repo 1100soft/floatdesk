@@ -3,7 +3,7 @@ use super::shared::ClientTarget;
 use crate::core::MonitorRect;
 use crate::error::Result;
 use crate::platform::touchpad::VirtualTouchpad;
-use crate::platform::x11::X11Mouse;
+use crate::platform::x11::{X11Mouse, X11Pointer};
 use std::net::SocketAddr;
 
 /// The devices through which the client controls the desktop.
@@ -13,7 +13,8 @@ pub(super) struct InputDevices {
     touchpad: Option<VirtualTouchpad>,
 }
 impl InputDevices {
-    pub fn open() -> Result<Self> {
+    /// Devices that point through `pointer`, which the cursor thread shares.
+    pub fn open(pointer: X11Pointer) -> Self {
         let touchpad = match VirtualTouchpad::open() {
             Ok(device) => {
                 tracing::info!(syspath=?device.syspath(),"native virtual touchpad ready");
@@ -24,10 +25,10 @@ impl InputDevices {
                 None
             }
         };
-        Ok(Self {
-            mouse: X11Mouse::open()?,
+        Self {
+            mouse: X11Mouse::new(pointer),
             touchpad,
-        })
+        }
     }
     pub fn move_pointer(&mut self, x: i32, y: i32, down: bool) -> Result<()> {
         self.mouse.move_pointer(x, y, down)

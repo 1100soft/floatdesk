@@ -13,7 +13,7 @@ use super::transport::{send_beacon, send_hello, send_json, send_reload};
 use super::{usb, window, ServeOpts, Source};
 use crate::core::{monotonic_ns, MonitorRect};
 use crate::error::Result;
-use crate::platform::x11::{self, monitor_pool::MonitorPool};
+use crate::platform::x11::{self, monitor_pool::MonitorPool, X11Pointer};
 use floatdesk_protocol::{decode_packet, ControlPacket, MonitorHello};
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::atomic::Ordering;
@@ -68,7 +68,9 @@ impl<'a> Session<'a> {
         if let Err(error) = x11::notify_layout_clients() {
             tracing::warn!(%error,"Could not synchronize desktop layout consumers")
         }
-        let pointer = InputDevices::open()?;
+        let pointer = X11Pointer::open()?;
+        let cursor_pointer = pointer.clone();
+        let pointer = InputDevices::open(pointer);
         x11::typing::start();
         let socket = UdpSocket::bind(opts.listen)?;
         socket.set_nonblocking(true)?;
@@ -100,7 +102,8 @@ impl<'a> Session<'a> {
         let audio_shared = Arc::clone(&shared);
         let audio_thread = thread::spawn(move || audio_loop(&audio_shared));
         let cursor_shared = Arc::clone(&shared);
-        let cursor_thread = thread::spawn(move || cursor_loop(cursor_shared, cursor_socket));
+        let cursor_thread =
+            thread::spawn(move || cursor_loop(cursor_shared, cursor_socket, cursor_pointer));
         let (topology_thread, topology) = topology::watch(
             Arc::clone(&shared),
             topology_socket,

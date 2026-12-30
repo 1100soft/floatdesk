@@ -278,3 +278,61 @@ The wearer reports many crashes while using window focus with no magnifiers open
 PID 14452 produced the same custom-mesh setter SIGSEGV signature at 02:25:25.928 headset time on 25 December (+04:00; 23:25:25.928 Europe/Oslo on 24 December), but its report includes magnifier-related pane keys and does not establish window-focus use. Keep it as a separate recurrence of the signature, not as evidence for the no-magnifier report: `.agent-artifacts/crash-reports/xr-crash-20261225-020348-pid14452.txt`. Two nearby reports have different signatures and too little context to associate with window focus: PID 18564 aborted for a missing renderable, and PID 20401 hit a Filament command-stream overflow. Reports: `.agent-artifacts/crash-reports/xr-crash-20261225-020400-pid18564.txt` and `.agent-artifacts/crash-reports/xr-crash-20261225-020412-pid20401.txt`.
 
 No runtime change is made here. Preserve ordinary-use capture while the refactor is underway; do not attribute the wider set of wearer-reported crashes to the desktop mesh route without matching traces.
+
+### Command-stream overflow while a companion pane was replaced, 30 December 2026
+
+PID 27422 aborted at 06:29:48.597 headset time (03:29:48 Europe/Oslo) with Filament `Backend CommandStream overflow` in `flush`, 134,144 bytes over. The build was the pan and zoom work that was committed as `621fb06`. A pan of the desktop, enlarged to 11.0 units wide, had ended 1.5 seconds before. The desktop then took three curved shapes with changed cutouts between 47.750 and 48.168. At 48.378 the companion pane `shell:12583018` started to replace its canvas (ticket 20, generation 8). Its new video entity was created, sized and parented, and the last journal line is `op=create target=collider grid=6x4` at 48.595, 2 ms before the abort.
+
+This is the known overflow route during surface and collider creation in a replacement. No pan or zoom was held, and no desktop shape was submitted in the last 0.4 seconds. The trace does not show whether the earlier shapes still occupied the command buffer. Report: `.agent-artifacts/crash-reports/xr-crash-20261230-032951-pid27422.txt`.
+
+### Desktop mesh crashes in ordinary use, 30 December 2026
+
+Six crash reports are from this day. One is the overflow above. The other five are the known SIGSEGV in `nSetStereoSurfaceEntityCanvasShapeCustomMesh`, and the app stack of the two examined, PIDs 29878 and 13667, passes through `MonitorWarp.applyShape`. The last, PID 13667, crashed at 14:31:00.318 headset time (11:31:00 Europe/Oslo).
+
+Its journal shows 489 desktop shapes in the last 102 seconds, about five per second, without a view gesture in the log. For PID 29878, which crashed at 07:08:45, the single shapes are logged as well: each has `cutout_changed=true` and `focus_changed=true`. This fits the crash route of repeated mesh uploads. It does not show why the shapes kept changing, nor which upload caused the fault. Reports: `.agent-artifacts/crash-reports/xr-crash-20261230-*.txt`.
+
+PID 546, the build with Hand Mouse on the native ray, crashed on the same route at 18:10:28 headset time after 38 minutes. The last journal line is a curved desktop shape. Report: `.agent-artifacts/crash-reports/xr-crash-20261230-151029-pid546.txt`.
+
+### Five unknown-material aborts and an X server crash during the ring and ray recording, 30 December 2026
+
+The build added temporary log lines for the fingers and the native rays to the pan and zoom work. They have been removed since. In 19 minutes five processes aborted with SplitEngine `unknown material instance id` on `imp_bg_wk`: PIDs 23724 (16:41:24 headset time), 24960 (16:42:22), 25236 (16:55:43), 27332 (16:56:20) and 27727 (17:00:27).
+
+- 23724 aborted while the panes were rebuilt after the host session had restarted, and 24960 about 1.3 seconds after the desktop collider was attached at startup.
+- The other three aborted while a panel popup was replaced. The clock's small popup `shell:6291562` and its calendar `shell:6291570` took turns in one pane slot, so surfaces were created and retired within a fraction of a second. 25236 aborted 19 ms after `op=create target=video` for the calendar. 27332 aborted 65 ms after the small popup that followed the calendar had gone again. In 27727 the popup `shell:6291544` was presented and gone 86 ms later, and the abort came 0.27 seconds after that.
+
+This is the known open route. Popups now keep their slot and get a pane only after they have been there for a moment, which removes the replacements that nobody could see. It is not shown that this prevents the abort. Whether the added logging made it more frequent is not known. Reports: `.agent-artifacts/crash-reports/xr-crash-20261230-134125-pid23724.txt` to `xr-crash-20261230-140028-pid27727.txt`.
+
+PID 28348 of the same build aborted in the same way at 17:24:02.383 headset time, after the recording. The clock popup `shell:6291562` had been presented 0.39 seconds before, and its ticket had settled. The last journal line is a desktop shape with changed cutouts (`cutouts=3->4`), 16 ms before the abort. This popup was not a short-lived one, so holding popups back may not prevent this case. Report: `.agent-artifacts/crash-reports/xr-crash-20261230-142403-pid28348.txt`.
+
+The logout at 13:40:24 Europe/Oslo was a segmentation fault of the X server (xserver-xorg-core 2:21.1.22-1ubuntu1.3), not of Floatdesk. The backtrace ends in the modesetting driver, in the function that moves the cursor image of an output. It read the hotspot of a cursor whose data pointer was invalid (fault address 0x28). Floatdesk had processed a remote click 20 ms earlier and was moving the pointer. Hand Mouse is the likely trigger, and the host log fits that. All times are Europe/Oslo:
+
+```text
+13:40:22.995  Physical cursor owner changed owner="fed43dae-…" root_x=3994 root_y=290 hand_driven=true
+13:40:24.578  remote click processed sequence=1 button=1 elapsed_us=14322
+13:40:25.097  hand pointer move failed error=X11: The X11 server closed the connection
+```
+
+The host moves the pointer with `WarpPointer` and presses buttons with XTest (`platform/x11/link.rs`). The end of the X server log:
+
+```text
+2: modesetting_drv.so (?+0x0) [0x725a56f4caf9]
+3: modesetting_drv.so (?+0x0) [0x725a56f4ddc4]
+4: Xorg (mieqProcessInputEvents+0x17d)
+5: Xorg (ProcessInputEvents+0x20)
+Segmentation fault at address 0x28
+```
+
+So the server crashed while it processed queued input. The addresses resolve to `drmmode_sprite_do_set_cursor`, called from `drmmode_sprite_move_cursor`. It read the hotspot through a cursor that had been freed.
+
+The cause is a bug in the driver. It remembers the software cursor per input device, while the rest of the server does so per master pointer. When a button that was pressed through XTest is released, the cursor under the pointer is stored for the XTest device. `WarpPointer` moves through that device as well. If the application then replaces its cursor, only the record of the master pointer is updated, and the next `WarpPointer` reads the freed one. Upstream fixed it in commit `e19e86c2` ("modesetting: save cursor in master's sprite_priv instead of slave's"), which is part of 26.1.
+
+It was reproduced on 30 December 2026 in a virtual machine with the same kernel and the same driver file. The script sends the calls of Hand Mouse to windows that select XI2 button events and replace their cursor after a release.
+
+| Driver and input | Result |
+| --- | --- |
+| Ubuntu's driver, XTest button | The server died in the first drag in 10 of 10 runs. In the five stacks that were read, the two driver frames end in `af9` and `dc4`, as here |
+| Ubuntu's driver, page flipping off | 100 drags without a crash |
+| Ubuntu's driver, button from a virtual mouse | 240 drags without a crash |
+| Driver with the upstream fix, XTest button | 600 drags without a crash, 400 of them with the finished package |
+
+This shows that Hand Mouse can cause exactly this crash. That it did so here follows from the same stack and the click just before, not from a trace of the cursor itself. The script, the patch and the patched Ubuntu packages (`2:21.1.22-1ubuntu1.3+cursorfix1`) are in `.agent-artifacts/xorg-cursor-crash/`. Saved logs: `.agent-artifacts/crash-reports/xorg-crash-20261230-134024-full.log` is the whole X server log, and `xorg-crash-20261230-134024-context.log` beside it has its end with the host log from 13:38:00. The host has used a virtual mouse instead of XTest and warps since. The follow-up is in the [open issues](../open-issues.md#crashes-and-wake).

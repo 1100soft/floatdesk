@@ -101,8 +101,9 @@ impl X11Link {
             .value)
     }
 
-    /// Move the real pointer to a position in root coordinates.
-    pub fn move_pointer(&self, x: i32, y: i32) -> Result<()> {
+    /// Move the real pointer to a position in root coordinates. Only `pointer.rs` decides when a
+    /// warp or an XTest button is allowed.
+    pub(super) fn warp_pointer(&self, x: i32, y: i32) -> Result<()> {
         let x = i16::try_from(x).map_err(|_| Error::Msg("pointer x outside X11 range".into()))?;
         let y = i16::try_from(y).map_err(|_| Error::Msg("pointer y outside X11 range".into()))?;
         self.conn
@@ -113,7 +114,7 @@ impl X11Link {
 
     /// Press or release a pointer button through XTEST at the current pointer position.
     /// `button` is the X11 number: 1 left, 2 middle, 3 right.
-    pub fn mouse_button(&self, button: u8, down: bool) -> Result<()> {
+    pub(super) fn xtest_button(&self, button: u8, down: bool) -> Result<()> {
         let event = if down {
             BUTTON_PRESS_EVENT
         } else {

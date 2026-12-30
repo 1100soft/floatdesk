@@ -97,6 +97,10 @@ pub fn doctor_report() -> Result<DoctorReport> {
         }
     }
 
+    let (buttons, buttons_ok) = super::pointer::button_report(&link)?;
+    lines.push(format!("Mouse buttons: {buttons}"));
+    ok &= buttons_ok;
+
     let display = X11Display::open()?;
     let outputs = display.outputs()?;
     if outputs.is_empty() {

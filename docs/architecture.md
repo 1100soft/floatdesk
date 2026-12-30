@@ -29,7 +29,7 @@ crates/host/              The `floatdesk` binary
   src/main.rs             Command line
   src/session.rs, session/  Client session: control loop, desktop stream, window streams, sound, cursor, USB relay
   src/platform/x11/       Capture, window catalogue and grouping, outputs, cursor, typing activity
-  src/platform/touchpad.rs  Virtual touchpad for scrolling (uinput)
+  src/platform/touchpad.rs, virtual_mouse.rs, uinput.rs  Virtual touchpad for scrolling and virtual mouse (uinput)
   src/platform/adb.rs     Ports published on headsets that are attached by USB
   src/media/              GStreamer encoders for video and sound, and the mask for gaps between screens
   src/core/               Traits between the session and the platform
@@ -123,8 +123,8 @@ Pinch samples are collected separately (`WorkspacePinchCapture`), so a quick pin
 the root is missing, its scale is unusable, or an SDK coordinate conversion fails, the runtime discards the frame and
 its buffered pinch samples, cancels held gesture ownership and releases host input. `GestureFrameConversion.kt`
 isolates conversion exceptions and propagates cancellation. `PointerDispatch` retains the last queued drag point so a
-release can still be sent when the current presentation has no host mapping. The host moves the real cursor through XTest
-and keeps its logical position in `session/cursor_map.rs`.
+release can still be sent when the current presentation has no host mapping. The host moves the real cursor through
+`platform/x11/pointer.rs` and keeps its logical position in `session/cursor_map.rs`.
 
 ### Sleep and wake
 
@@ -299,7 +299,9 @@ entry points use these same rendering types.
 | `session/audio.rs` | Sound for a client that asked for it: capture, packets, retry |
 | `session/usb.rs` | The relay that stands in for a headset on a cable, and when its ports are published |
 | `session/receiver.rs` | Test receiver behind `floatdesk recv` |
-| `platform/x11/link.rs`, `mouse.rs`, `layout_notice.rs` | The X connection and its shared requests; pointer buttons with a lease; telling Qt about a new layout |
+| `platform/x11/link.rs`, `layout_notice.rs` | The X connection and its shared requests; telling Qt about a new layout |
+| `platform/x11/pointer.rs`, `mouse.rs` | The only output of moves and buttons, for the hands and for the mirrored mouse; the lease of a held button |
+| `platform/uinput.rs`, `touchpad.rs`, `virtual_mouse.rs` | Creating kernel input devices; the touchpad for scrolling; the mouse with absolute positions |
 | `platform/x11/capture.rs` | Screen capture through shared memory, driven by damage events for the whole desktop |
 | `capture/render_target.rs`, `atlas.rs`, `window.rs` | Scaling on the X server; several rectangles in one image; the backing pixmap of one window |
 | `platform/x11/windows.rs` | The window row sent to the headset, and the entry points of `windows/` |
@@ -440,6 +442,22 @@ same child.
 The X11 transient property decides. Each exception is one pure function in the host's window code with its own test. The
 distance at which a child counts as detached is defined on both sides, as `FAR_CHILD_GAP` in the host and `FarChildGap` in
 the client, and must be changed together.
+
+### A virtual mouse instead of XTest
+
+XTest clicks can crash X servers before 26.1 that use the modesetting driver, and `WarpPointer` can set off the crash after
+such a click ([crash history](history/crash-incidents-2026.md)). On an X server with a graphics driver, all moves and
+buttons therefore come from one virtual mouse, also when the host mirrors the physical mouse. Do not add a warp or an XTest
+button anywhere else.
+
+- A call returns when the X server shows the effect. The cursor loop relies on this to tell its own moves from warps by
+  others. It skips raw motion that comes from the virtual mouse.
+- libinput holds back a release that follows its press within 25 ms. The next move waits for it, so it cannot carry the
+  release to another place.
+- Without `/dev/uinput`, buttons use XTest only where that is safe, and are off otherwise. `floatdesk doctor` tells which
+  way applies. X servers without a graphics driver, such as Xvfb, keep warps and XTest.
+- The tests of the virtual mouse in `pointer_device_tests.rs` click and can crash the server. Run them in a virtual
+  machine only.
 
 ### One map for the mouse and the layout commands
 

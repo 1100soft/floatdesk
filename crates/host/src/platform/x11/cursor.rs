@@ -3,7 +3,7 @@
 //! Position comes from `QueryPointer`. The cursor image is read only when the
 //! shape changes, so a moving pointer does not wait on a full image round-trip.
 
-use super::X11Link;
+use super::{X11Link, X11Pointer};
 use crate::core::{CursorBackend, CursorSample};
 use crate::error::Result;
 use x11rb::connection::Connection;
@@ -14,6 +14,7 @@ use x11rb::protocol::Event;
 /// The pointer position and shape, and the raw motion since the last read.
 pub struct X11Cursor {
     link: X11Link,
+    pointer: X11Pointer,
     /// Server serial of the shape read last.
     last_serial: u64,
     /// Relative mouse motion not yet taken, in device units.
@@ -28,7 +29,8 @@ pub struct X11Cursor {
 
 impl X11Cursor {
     /// Subscribe to shape changes and raw motion. Works without raw motion if XInput 2 is missing.
-    pub fn open() -> Result<Self> {
+    /// The cursor is moved through `pointer`, and motion that comes from there is not counted.
+    pub fn open(pointer: X11Pointer) -> Result<Self> {
         let link = X11Link::open()?;
         use x11rb::protocol::xinput::{ConnectionExt as _, EventMask, XIEventMask};
         let motion_setup = (|| -> Result<()> {
@@ -55,6 +57,7 @@ impl X11Cursor {
             .check()?;
         Ok(Self {
             link,
+            pointer,
             last_serial: u64::MAX,
             motion: [0.0, 0.0],
             shape_pending: true,
@@ -72,7 +75,7 @@ impl X11Cursor {
 
     /// Move the real pointer to root coordinates.
     pub fn move_to(&self, x: i32, y: i32) -> Result<()> {
-        self.link.move_pointer(x, y)
+        self.pointer.move_to(x, y)
     }
 
     /// Read the queued events: mark a changed shape and add up raw motion.
@@ -84,6 +87,8 @@ impl X11Cursor {
                         self.shape_pending = true;
                     }
                 }
+                Ok(Some(Event::XinputRawMotion(event)))
+                    if self.pointer.is_source(event.sourceid) => {}
                 Ok(Some(Event::XinputRawMotion(event))) => {
                     // Values are packed: one per set bit in the mask. Bits 0 and 1 are x and y.
                     let mut index = 0;
@@ -190,14 +195,14 @@ mod tests {
     #[ignore = "live X session probe"]
     fn raw_motion_survives_another_clients_implicit_grab() {
         let link = X11Link::open().unwrap();
-        let mut cursor = X11Cursor::open().unwrap();
-        link.move_pointer(300, 300).unwrap();
+        let mut cursor = X11Cursor::open(X11Pointer::open().unwrap()).unwrap();
+        link.warp_pointer(300, 300).unwrap();
         let mut term = std::process::Command::new("xterm")
             .args(["-geometry", "80x24+200+200"])
             .spawn()
             .unwrap();
         std::thread::sleep(std::time::Duration::from_millis(1500));
-        link.move_pointer(300, 300).unwrap();
+        link.warp_pointer(300, 300).unwrap();
         let free = moved(&mut cursor, &link, 10);
         link.conn
             .xtest_fake_input(

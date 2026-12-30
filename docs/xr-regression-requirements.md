@@ -162,8 +162,14 @@ Distances are between tracked joints, not skin. Do not change these values as a 
 
 ### Pan and zoom
 
-- While Hand Mouse is off, pinches on the desktop itself pan and zoom it. Pinches on the desktop reference, panels,
-  magnifiers and toolbars keep their own meaning. Layout mode and Hands off suspend pan and zoom.
+- Pinches on the desktop itself pan and zoom it. Pinches on the desktop reference, panels, magnifiers and toolbars keep
+  their own meaning. Layout mode and Hands off suspend pan and zoom.
+- Thumb and ring finger: pan and zoom at the same time, whether Hand Mouse is on or off. The other pinches below work
+  only while it is off, because they are mouse buttons otherwise. The ring pinch can be switched off.
+- A ring pinch starts only while the index and middle fingers are clearly away from the thumb. Fists, relaxed hands and
+  middle pinches bring the ring finger along and must not start one, nor may a fist that opens.
+- With Hand Mouse on, a held click, drag or scroll and a held ring pinch exclude each other. The cursor stays in place
+  during a ring pinch, and nothing is clicked.
 - Thumb and index: move to pan. The image slides through the original desktop frame, as it does with Focus: the desktop
   keeps its orientation and distance, and only which part of the image is in the middle changes. The middle never leaves
   the image. The image follows the hand evenly, so at any zoom one long enough drag reaches every edge. A still index
@@ -175,11 +181,11 @@ Distances are between tracked joints, not skin. Do not change these values as a 
   time, and release puts them back under their panes.
 - While a pan or zoom is held the beam ends at the held point of the image and moves with it, also when a pane comes in
   between.
-- A quick middle pinch without movement returns to the authored view. It also ends a Focus framing.
-- Both start after 8 mm of palm movement and use the shared contact distances. An open sample never moves the view.
+- A quick middle or ring pinch without movement returns to the authored view. It also ends a Focus framing.
+- All start after 8 mm of palm movement and use the shared contact distances. An open sample never moves the view.
 - **Zoom with index pinch too** is off by default. With it, an index pinch pans and zooms at the same time and without
-  thresholds of its own: movement across the line of sight to the held point pans, and movement along it zooms. The
-  middle pinch still only zooms.
+  thresholds of its own, as a ring pinch always does: movement across the line of sight to the held point pans, and
+  movement along it zooms. The middle pinch still only zooms.
 - The result is temporary, like Focus. It is never saved, and Reset desktop, Layout and Focus replace it.
 - Both speeds and both directions are settings. At normal speed the held point moves twice as far as the hand, and 10 cm
   of hand movement doubles or halves the size.

@@ -69,14 +69,14 @@ private fun encode(workspace: WorkspaceFile): JSONObject {
         .put("show_resources", workspace.showResources)
         .put(
             "pinch_thresholds_mm",
-            JSONArray(
-                listOf(
-                    workspace.pinchThresholds.leftIndexMm,
-                    workspace.pinchThresholds.rightIndexMm,
-                    workspace.pinchThresholds.leftMiddleMm,
-                    workspace.pinchThresholds.rightMiddleMm,
-                )
-            ),
+            workspace.pinchThresholds.run {
+                JSONArray(listOf(leftIndexMm, rightIndexMm, leftMiddleMm, rightMiddleMm))
+            },
+        )
+        // Older versions accept exactly four values above.
+        .put(
+            "ring_pinch_thresholds_mm",
+            workspace.pinchThresholds.run { JSONArray(listOf(leftRingMm, rightRingMm)) },
         )
         .put("view_gestures", encodeViewGestures(workspace.viewGestures))
         .put("screen_spacing", workspace.screenSpacing.toDouble())
@@ -95,6 +95,7 @@ private fun encodeViewGestures(settings: ViewGestureSettings) =
         .put("zoom_with_index", settings.zoomWithIndex)
         .put("gaze_check_palm", settings.gazeCheckPalm)
         .put("gaze_check_aim", settings.gazeCheckAim)
+        .put("ring_pinch", settings.ringPinch)
 
 private fun decodeViewGestures(json: JSONObject): ViewGestureSettings {
     val default = ViewGestureSettings()
@@ -108,8 +109,30 @@ private fun decodeViewGestures(json: JSONObject): ViewGestureSettings {
             zoomWithIndex = json.optBoolean("zoom_with_index", default.zoomWithIndex),
             gazeCheckPalm = json.optBoolean("gaze_check_palm", default.gazeCheckPalm),
             gazeCheckAim = json.optBoolean("gaze_check_aim", default.gazeCheckAim),
+            ringPinch = json.optBoolean("ring_pinch", default.ringPinch),
         )
         .bounded()
+}
+
+/**
+ * The contact distances. Invalid ones are replaced by the defaults, the ring finger's separately.
+ */
+private fun decodePinchThresholds(json: JSONObject): PinchThresholds {
+    fun distances(key: String, count: Int) =
+        json
+            .optJSONArray(key)
+            ?.takeIf { it.length() == count }
+            ?.let { saved -> List(count) { saved.optDouble(it, Double.NaN).toFloat() } }
+    val default = PinchThresholds.Default
+    val shared =
+        distances("pinch_thresholds_mm", 4)
+            ?.let { (leftIndex, rightIndex, leftMiddle, rightMiddle) ->
+                PinchThresholds(leftIndex, rightIndex, leftMiddle, rightMiddle)
+            }
+            ?.takeIf { it.valid() } ?: default
+    return distances("ring_pinch_thresholds_mm", 2)
+        ?.let { (left, right) -> shared.copy(leftRingMm = left, rightRingMm = right) }
+        ?.takeIf { it.valid() } ?: shared
 }
 
 private fun encodeMonitor(monitor: MonitorPlacement): JSONObject {
@@ -175,19 +198,7 @@ internal fun decodeWorkspace(json: JSONObject): WorkspaceFile {
             desktopAudio = json.optBoolean("desktop_audio", true),
             detailTargetFps = json.optInt("detail_target_fps", 30).coerceIn(5, 120),
             showResources = json.optBoolean("show_resources", true),
-            pinchThresholds =
-                json
-                    .optJSONArray("pinch_thresholds_mm")
-                    ?.takeIf { it.length() == 4 }
-                    ?.let { a ->
-                        PinchThresholds(
-                                a.optDouble(0, Double.NaN).toFloat(),
-                                a.optDouble(1, Double.NaN).toFloat(),
-                                a.optDouble(2, Double.NaN).toFloat(),
-                                a.optDouble(3, Double.NaN).toFloat(),
-                            )
-                            .takeIf { it.valid() }
-                    } ?: PinchThresholds.Default,
+            pinchThresholds = decodePinchThresholds(json),
             viewGestures =
                 json.optJSONObject("view_gestures")?.let(::decodeViewGestures)
                     ?: ViewGestureSettings(),

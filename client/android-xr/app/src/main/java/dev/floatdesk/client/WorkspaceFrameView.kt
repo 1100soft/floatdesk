@@ -74,7 +74,7 @@ internal class WorkspaceFrameView(
             ViewGestureEvent.STARTED ->
                 contact = gestures.hold?.let { pointers.desktopHands[it.side] }
             ViewGestureEvent.ENDED -> finish()
-            ViewGestureEvent.TAPPED_ZOOM -> {
+            ViewGestureEvent.TAPPED -> {
                 clear()
                 restore()
             }
@@ -220,7 +220,7 @@ internal class WorkspaceFrameView(
     /** Return from any temporary framing to the authored desktop. */
     private fun restore() {
         if (state.workspace.unfocusedDesktop == null) return
-        Log.i("Floatdesk", "view restored by middle pinch")
+        Log.i("Floatdesk", "view restored by a quick pinch")
         state.workspace = state.workspace.withoutDesktopFocus()
         state.focus.clear()
         state.input.pointerControl.clear()

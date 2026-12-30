@@ -27,12 +27,15 @@ internal fun PanZoomSettings(
     onChange: (ViewGestureSettings) -> Unit,
 ) {
     Text(
-        "While Hand mouse is off, drag the desktop with an index pinch. Pinch with the middle " +
-            "finger and pull closer to zoom in, or push away to zoom out. A quick middle pinch " +
-            "returns to the normal view.",
+        "Pinch the desktop with your ring finger to drag it, and pull closer or push away to " +
+            "zoom. This also works while Hand mouse is on. While it is off, an index pinch drags " +
+            "and a middle pinch zooms. A quick ring or middle pinch returns to the normal view.",
         color = Color(0xFFB8D9EA),
         fontSize = 13.sp,
     )
+    SettingSwitch("Pan and zoom with ring pinch", value.ringPinch) {
+        onChange(value.copy(ringPinch = it))
+    }
     SpeedSlider("Pan speed", value.panSpeed) { onChange(value.copy(panSpeed = it)) }
     SettingSwitch("Reverse pan direction", value.reversePan) {
         onChange(value.copy(reversePan = it))

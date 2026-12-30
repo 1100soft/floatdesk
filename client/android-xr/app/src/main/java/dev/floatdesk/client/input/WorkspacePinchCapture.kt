@@ -30,6 +30,9 @@ private fun fingerSample(state: Hand.State): FingerPinch? {
         distance(thumb, middle),
         (joints[HandJointType.PALM]?.translation ?: joints[HandJointType.WRIST]?.translation)
             ?.toArray(),
+        ringMetres =
+            joints[HandJointType.RING_TIP]?.let { distance(thumb, it.translation) }
+                ?: Float.POSITIVE_INFINITY,
     )
 }
 

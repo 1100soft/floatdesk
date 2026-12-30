@@ -38,6 +38,8 @@ internal class WorkspaceGestureDispatch(
     }
 
     /**
+     * A held mouse button and a held view gesture exclude each other.
+     *
      * [mouseMayStart] and [viewMayStart], which gets the side of the hand, are asked once when a
      * pinch would take hold. [onView] receives what the view gestures did, in order.
      */
@@ -103,6 +105,8 @@ internal class WorkspaceGestureDispatch(
                                 workspace().pinchThresholds.middleClosed(side, sample.middleMetres)
                             )
                                 2
+                            else 0) or
+                            (if (workspace().pinchThresholds.ringClosed(side, sample.ringMetres)) 4
                             else 0)
                     val accepted = side in samples
                     val mouseBlocked =
@@ -116,7 +120,7 @@ internal class WorkspaceGestureDispatch(
                         Log.i(
                             "FloatdeskPinch",
                             "contact side=$side fingers=$contact indexMm=${sample.indexMetres*1000} " +
-                                "middleMm=${sample.middleMetres*1000} captured=${frame.sources[side]?:"unknown"} " +
+                                "middleMm=${sample.middleMetres*1000} ringMm=${sample.ringMetres*1000} captured=${frame.sources[side]?:"unknown"} " +
                                 "indexThresholdMm=${workspace().pinchThresholds.indexMetres(side)*1000} " +
                                 "middleThresholdMm=${workspace().pinchThresholds.middleMetres(side)*1000} " +
                                 "accepted=$accepted enabled=${workspace().handMouseActive} mouseBlocked=$mouseBlocked " +
@@ -212,14 +216,16 @@ internal class WorkspaceGestureDispatch(
                     focusHover,
                 )
             if (selected != null) onFocus(selected)
-            val viewEnabled =
-                workspace().viewGesturesActive &&
-                    !inputGate.viewBlocked(viewGestures.hold != null) &&
-                    !windowGrab.engaged
+            val viewFingers =
+                workspace().viewFingers.takeUnless {
+                    inputGate.viewBlocked(viewGestures.hold != null) ||
+                        windowGrab.engaged ||
+                        mouseGestures.engaged
+                }
             viewGestures
                 .update(
                     frame.at,
-                    viewEnabled,
+                    viewFingers.orEmpty(),
                     samples,
                     workspace().viewGestures.zoomWithIndex,
                     viewMayStart,
@@ -228,12 +234,14 @@ internal class WorkspaceGestureDispatch(
                 ?.let(onView)
             val mouseEngaged = mouseGestures.engaged
             val supportAim = mouseAim?.sourcePoint != null
+            // The hand that pans and zooms moves no cursor, and the other one clicks nothing.
             val mouseBlocked =
-                inputGate.mouseBlocked(
-                    mouseEngaged,
-                    supportAim,
-                    referenceFocus.isNotEmpty() && mouseAim == null,
-                )
+                viewGestures.hold != null ||
+                    inputGate.mouseBlocked(
+                        mouseEngaged,
+                        supportAim,
+                        referenceFocus.isNotEmpty() && mouseAim == null,
+                    )
             val mouse =
                 mouseGestures.update(
                     frame.at,

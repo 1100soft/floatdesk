@@ -973,6 +973,27 @@ fun main() {
  check(viewEvents.isEmpty())
  dispatchFile=WorkspaceFile(handMouse=true)
  check(gate(hover=true).viewBlocked(false) && !gate(hover=true).viewBlocked(true))
+ // A ring pinch moves the view while Hand Mouse is on, but not during a click, and nothing is clicked during it.
+ val ringOpen=FingerPinch(.09f,.09f,FloatArray(3),ringMetres=.09f)
+ val ringDown=ringOpen.copy(ringMetres=.02f);val clickDown=ringOpen.copy(indexMetres=.001f)
+ fun dispatchBoth(at:Long,left:FingerPinch,right:FingerPinch) {
+    val hands=mapOf("LEFT" to left,"RIGHT" to right)
+    dispatchBuffer.push(at,hands)
+    dispatchTracking.nowMs=at
+    dispatch.dispatch(dispatchBuffer,dispatchTracking,{dispatchFile},{Pose()},gate(),hands,
+       MouseAimResult(dispatchPointer),false,null,emptyMap(),emptyMap(),emptyMap(),emptyMap(),null,null,null,
+       {},{},{},{true},{true},{viewEvents.add(it)})
+ }
+ fun ringEvents(vararg steps:Pair<FingerPinch,FingerPinch>):List<ViewGestureEvent> {
+    viewEvents.clear();dispatchConnection.events.clear()
+    steps.forEach { (left,right)->dispatchBoth(dispatchTracking.nowMs+20,left,right) }
+    return viewEvents.toList()
+ }
+ val ringTap=listOf(ViewGestureEvent.STARTED,ViewGestureEvent.TAPPED)
+ check(ringEvents(ringOpen to ringOpen,ringOpen to ringDown,clickDown to ringDown,ringOpen to ringDown,ringOpen to ringOpen)==ringTap)
+ check(dispatchConnection.events.none{it.startsWith("click:")}) { "${dispatchConnection.events}" }
+ check(ringEvents(ringOpen to ringOpen,clickDown to ringOpen,clickDown to ringDown,ringOpen to ringDown,ringOpen to ringOpen).isEmpty())
+ check(dispatchConnection.events.count{it=="click:1"}==1) { "${dispatchConnection.events}" }
  check(gate(ambiguous=true).viewBlocked(false) && gate(reserved=true).viewBlocked(false))
  check(gate(editing=true).viewBlocked(true) && gate(thermal=true).viewBlocked(true) && !gate().viewBlocked(false))
 

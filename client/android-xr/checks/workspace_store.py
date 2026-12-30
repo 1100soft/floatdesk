@@ -76,12 +76,25 @@ fun main() {
 
         // Pan, zoom and gaze settings are kept. Older files get the defaults, and bad values their range.
         Desk(root,"view-gestures").run {
-            val chosen=ViewGestureSettings(false,40f,1.5f,true,.5f,true,true,false,false)
+            val chosen=ViewGestureSettings(false,40f,1.5f,true,.5f,true,true,false,false,false)
             check(open().load().viewGestures==ViewGestureSettings())
             open().run{save(load().copy(viewGestures=chosen))}
             check(open().load().viewGestures==chosen)
-            edit{it.getJSONObject("view_gestures").put("gaze_check_degrees",500).put("pan_speed_factor","fast").apply{remove("push_to_zoom_in");remove("zoom_with_index");remove("gaze_check_palm");remove("gaze_check_aim")}}
-            check(open().load().viewGestures==chosen.copy(gazeCheckDegrees=60f,panSpeed=1f,pushToZoomIn=false,zoomWithIndex=false,gazeCheckPalm=true,gazeCheckAim=true))
+            edit{it.getJSONObject("view_gestures").put("gaze_check_degrees",500).put("pan_speed_factor","fast").apply{remove("push_to_zoom_in");remove("zoom_with_index");remove("gaze_check_palm");remove("gaze_check_aim");remove("ring_pinch")}}
+            check(open().load().viewGestures==chosen.copy(gazeCheckDegrees=60f,panSpeed=1f,pushToZoomIn=false,zoomWithIndex=false,gazeCheckPalm=true,gazeCheckAim=true,ringPinch=true))
+        }
+
+        // The ring finger has a key of its own, because older versions accept only four distances.
+        Desk(root,"pinches").run {
+            val chosen=PinchThresholds(11f,12f,13f,14f,28f,24f)
+            open().run{save(load().copy(pinchThresholds=chosen))}
+            check(open().load().pinchThresholds==chosen)
+            edit{check(it.getJSONArray("pinch_thresholds_mm").length()==4);it.remove("ring_pinch_thresholds_mm")}
+            check(open().load().pinchThresholds==PinchThresholds(11f,12f,13f,14f))
+            edit{it.put("ring_pinch_thresholds_mm",JSONArray(listOf(-1,20)))}
+            check(open().load().pinchThresholds==PinchThresholds(11f,12f,13f,14f))
+            edit{it.put("pinch_thresholds_mm",JSONArray(listOf(1,2))).put("ring_pinch_thresholds_mm",JSONArray(listOf(28,24)))}
+            check(open().load().pinchThresholds==PinchThresholds(leftRingMm=28f,rightRingMm=24f))
         }
 
         // A null row costs that row. The other rows, the settings and the next save keep the rest.

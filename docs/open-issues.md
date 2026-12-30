@@ -39,6 +39,10 @@ or repeated stress runs.
 - Zoom with index pinch too: whether the size drifts too much during a pan, and whether the release jumps on a curve.
 - The mouse cursor of Hand Mouse staying in place while the hand aims far from the gaze: whether it stops and comes back
   without disturbing, also at the edge of the allowed area.
+- Ring pinch for pan and zoom, with Hand Mouse on and off: whether every pinch is recognized on both hands, whether it
+  ever starts by accident, whether the desktop holds still while the fingers open, and whether a quick pinch restores the
+  view without being meant. The distances come from about 20 recorded pinches of one wearer. Contacts are in the log of
+  `FloatdeskPinch` as `ringMm`, while Hand Mouse is on.
 - The gaze check of the palm menu: that a palm held low still opens it. Refusals are in the `gaze check` lines with a
   `PALM_` contact.
 - Gesture-loop recovery: confirm in ordinary use that a tracking-coordinate failure or missing root ends held input and
@@ -59,7 +63,6 @@ or repeated stress runs.
 | Issue | What is known |
 | --- | --- |
 | Quick and repeated pinches are missed | Intermittent for index and middle, on both hands. The recognizer handles every contact it is given in the checks. The pinch trace separates contacts the SDK never reported from ones that were filtered. Do not tune thresholds before a trace shows which it is. |
-| Ring pinch for pan and zoom | Under evaluation, measured on 30 December 2026. Right hand: ten ring pinches came as close as 16 to 20 mm, and one of them only to 30 mm. The middle finger stayed at least 79 mm away. Left hand: nine ring pinches came as close as 20 to 25.5 mm, with the middle finger at least 56 mm away, so it needs a looser distance. In middle pinches of both hands the ring finger stayed at least 34 mm away, and in about 13 minutes of recorded use it never came closer than 28 mm outside the test. |
 | Two-hand acquisition | Native events, hover contacts and joint samples arrive separately. Moving acquisition onto submitted geometry needs a contact and a geometry snapshot from the same native frame. An earlier attempt without that was reverted. |
 | Beam distortion on tall magnifiers | Seen in the part of a tall magnifier that shorter content used before. Suspected in the retained canvas. |
 | Duplicated hands | The system sometimes reports two skeletons for one hand, also outside Floatdesk. The app keeps the established owner. |

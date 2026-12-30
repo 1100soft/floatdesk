@@ -1,4 +1,4 @@
-// Recognizes the pinches that pan and zoom the view while Hand Mouse is off.
+// Recognizes the pinches that pan and zoom the view.
 package dev.floatdesk.client.input
 
 import dev.floatdesk.client.geometry.distance
@@ -27,12 +27,6 @@ internal enum class ViewGestureKind {
     PAN_AND_ZOOM,
 }
 
-/** The finger that meets the thumb. */
-internal enum class ViewFinger {
-    INDEX,
-    MIDDLE,
-}
-
 /** The pinch that owns the view. [moving] says that it has moved far enough to be a gesture. */
 internal data class ViewHold(
     val side: String,
@@ -42,12 +36,12 @@ internal data class ViewHold(
     val moving: Boolean = false,
 )
 
-/** What one sample changed. A quick middle pinch without movement is a [TAPPED_ZOOM]. */
+/** What one sample changed. A quick middle or ring pinch without movement is [TAPPED]. */
 internal enum class ViewGestureEvent {
     NONE,
     STARTED,
     ENDED,
-    TAPPED_ZOOM,
+    TAPPED,
 }
 
 /**
@@ -55,7 +49,7 @@ internal enum class ViewGestureEvent {
  * holds it decides what the movement means.
  *
  * A finger must have been seen open before its pinch can start anything. A refused pinch therefore
- * stays without effect until it opens.
+ * stays without effect until it opens. This also keeps the ring finger quiet while a fist opens.
  */
 internal class ViewGestures(
     private val thresholds: () -> PinchThresholds = { PinchThresholds.Default }
@@ -69,29 +63,42 @@ internal class ViewGestures(
 
     /** Whether [sample] still closes the pinch of [held]. */
     fun closes(held: ViewHold, sample: FingerPinch?): Boolean =
-        sample != null && held.finger in closed(held.side, sample)
+        sample != null && held.finger in near(held.side, sample)
 
-    private fun closed(side: String, sample: FingerPinch): Set<ViewFinger> {
+    /** The fingers within their contact distance, whatever that means. */
+    private fun near(side: String, sample: FingerPinch): Set<ViewFinger> {
         val policy = thresholds()
         return buildSet {
             if (policy.indexClosed(side, sample.indexMetres)) add(ViewFinger.INDEX)
             if (policy.middleClosed(side, sample.middleMetres)) add(ViewFinger.MIDDLE)
+            if (policy.ringClosed(side, sample.ringMetres)) add(ViewFinger.RING)
         }
     }
 
+    /** The one finger that pinches, or null for none and for several together. */
+    private fun pinching(near: Set<ViewFinger>, sample: FingerPinch): ViewFinger? {
+        // The ring finger comes along with the others and only counts alone.
+        val finger = (near - ViewFinger.RING).ifEmpty { near }.singleOrNull()
+        return finger.takeIf { it != ViewFinger.RING || isRingAlone(sample) }
+    }
+
+    private fun isRingAlone(sample: FingerPinch) =
+        thresholds().ringAlone(sample.indexMetres, sample.middleMetres)
+
     /**
-     * Process one sample of the hands. While not [enabled] a held gesture ends. [mayStart] decides
-     * for each side whether its pinch may take hold now. With [indexZooms] an index pinch pans and
-     * zooms at once.
+     * Process one sample of the hands. Only the [allowed] fingers can hold the view, and a held
+     * gesture ends when its finger no longer is. [mayStart] decides for each side whether its pinch
+     * may take hold now. A ring pinch pans and zooms at once, and so does an index pinch with
+     * [indexZooms].
      */
     fun update(
         nowMs: Long,
-        enabled: Boolean,
+        allowed: Set<ViewFinger>,
         samples: Map<String, FingerPinch>,
         indexZooms: Boolean = false,
         mayStart: (String) -> Boolean,
     ): ViewGestureEvent {
-        val contacts = samples.mapValues { (side, sample) -> closed(side, sample) }
+        val contacts = samples.mapValues { (side, sample) -> near(side, sample) }
         armed.removeAll { it.first !in samples }
         for ((side, fingers) in contacts) for (finger in ViewFinger.entries) if (finger !in fingers)
             armed.add(side to finger)
@@ -100,19 +107,20 @@ internal class ViewGestures(
             // Another pinch during a gesture means nothing, also after the gesture has ended.
             for ((side, fingers) in contacts) if (side != held.side)
                 fingers.forEach { armed.remove(side to it) }
-            return if (enabled) advance(held, nowMs, samples[held.side]) else end()
+            return if (held.finger in allowed) advance(held, nowMs, samples[held.side]) else end()
         }
         for ((side, fingers) in contacts.toSortedMap()) {
             val fresh = fingers.filter { (side to it) in armed }
             if (fresh.isEmpty()) continue
             fingers.forEach { armed.remove(side to it) }
-            // Both fingers together are the middle click of the mouse, and no view gesture.
-            if (!enabled || fingers.size != 1 || !mayStart(side)) continue
-            val finger = fresh.single()
+            // Index and middle together are the middle click of the mouse, and no view gesture.
+            val finger = pinching(fingers, samples.getValue(side))
+            if (finger == null || finger !in fresh || finger !in allowed || !mayStart(side))
+                continue
             val kind =
                 when {
                     finger == ViewFinger.MIDDLE -> ViewGestureKind.ZOOM
-                    indexZooms -> ViewGestureKind.PAN_AND_ZOOM
+                    finger == ViewFinger.RING || indexZooms -> ViewGestureKind.PAN_AND_ZOOM
                     else -> ViewGestureKind.PAN
                 }
             hold = ViewHold(side, finger, kind, nowMs)
@@ -134,10 +142,10 @@ internal class ViewGestures(
             if (!held.moving) {
                 val tapped =
                     sample != null &&
-                        held.finger == ViewFinger.MIDDLE &&
+                        held.finger != ViewFinger.INDEX &&
                         nowMs - held.beganAt <= QuickPinchMs
                 end()
-                return if (tapped) ViewGestureEvent.TAPPED_ZOOM else ViewGestureEvent.ENDED
+                return if (tapped) ViewGestureEvent.TAPPED else ViewGestureEvent.ENDED
             }
             val since = openSince ?: nowMs.also { openSince = it }
             return if (nowMs - since >= ViewReleaseGraceMs) end() else ViewGestureEvent.NONE
@@ -147,7 +155,7 @@ internal class ViewGestures(
             !held.moving &&
                 nowMs - held.beganAt <= ChordMs &&
                 sample != null &&
-                closed(held.side, sample).size > 1
+                (near(held.side, sample) - ViewFinger.RING - held.finger).isNotEmpty()
         ) {
             armed.removeAll { it.first == held.side }
             return end()

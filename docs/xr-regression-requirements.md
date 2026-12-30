@@ -183,7 +183,7 @@ Distances are between tracked joints, not skin. Do not change these values as a 
   between.
 - A quick middle or ring pinch without movement returns to the authored view. It also ends a Focus framing.
 - All start after 8 mm of palm movement and use the shared contact distances. An open sample never moves the view.
-- **Zoom with index pinch too** is off by default. With it, an index pinch pans and zooms at the same time and without
+- The index finger can be set to **Drag & zoom**, which is off by default. With it, an index pinch pans and zooms at the same time and without
   thresholds of its own, as a ring pinch always does: movement across the line of sight to the held point pans, and
   movement along it zooms. The middle pinch still only zooms.
 - The result is temporary, like Focus. It is never saved, and Reset desktop, Layout and Focus replace it.

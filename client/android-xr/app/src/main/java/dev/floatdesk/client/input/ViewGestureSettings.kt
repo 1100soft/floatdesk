@@ -39,6 +39,26 @@ internal data class ViewGestureSettings(
             zoomSpeed = zoomSpeed.within(SpeedRange, 1f),
         )
 
+    /** These settings with the gestures as they come, and the gaze check as it is. */
+    fun withDefaultMovement() =
+        ViewGestureSettings(
+            gazeCheck = gazeCheck,
+            gazeCheckDegrees = gazeCheckDegrees,
+            gazeCheckPalm = gazeCheckPalm,
+            gazeCheckAim = gazeCheckAim,
+        )
+
+    /** These settings with the gaze check as it comes, and the gestures as they are. */
+    fun withDefaultGazeCheck() =
+        ViewGestureSettings().run {
+            this@ViewGestureSettings.copy(
+                gazeCheck = gazeCheck,
+                gazeCheckDegrees = gazeCheckDegrees,
+                gazeCheckPalm = gazeCheckPalm,
+                gazeCheckAim = gazeCheckAim,
+            )
+        }
+
     private fun Float.within(range: ClosedFloatingPointRange<Float>, default: Float) =
         if (isFinite()) coerceIn(range) else default
 

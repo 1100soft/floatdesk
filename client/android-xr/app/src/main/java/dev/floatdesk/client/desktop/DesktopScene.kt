@@ -194,10 +194,11 @@ internal fun DeskContent(
 /** Height of the Settings panel for each of its pages, for a panel at 0.9 scene units. */
 private fun settingsPageHeight(page: String) =
     when (page) {
-        "Settings" -> .44f
+        "Settings" -> .49f
         "Focus & magnification" -> .40f
         "Pinches" -> .48f
-        "Pan, zoom & gaze check" -> .52f
+        "Pan & zoom" -> .56f
+        "Gaze check" -> .42f
         "Viewing distance" -> .42f
         "Virtual screen setup" -> .38f
         else -> .65f

@@ -238,6 +238,11 @@ private fun checkGaze() {
     check(blind(33f) && !blind(50f))
     val odd = ViewGestureSettings(true, Float.NaN, 99f, false, 0f, false).bounded()
     check(odd == ViewGestureSettings(panSpeed = 3f, zoomSpeed = .25f))
+    // Each settings page resets only what it shows.
+    val changed = ViewGestureSettings(false, 40f, 2f, true, .5f, true, true, false, false, false)
+    check(changed.withDefaultMovement().withDefaultGazeCheck() == ViewGestureSettings())
+    check(changed.withDefaultMovement() == ViewGestureSettings(false, 40f, gazeCheckPalm = false, gazeCheckAim = false))
+    check(changed.withDefaultGazeCheck() == ViewGestureSettings(true, 25f, 2f, true, .5f, true, true, ringPinch = false))
 }
 
 private fun placement(pose: Pose, width: Float = 1.6f, u: Float = .5f, v: Float = .5f) =

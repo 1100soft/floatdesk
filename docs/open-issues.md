@@ -36,13 +36,7 @@ or repeated stress runs.
 - Corner resizing while reclining, now that its ray is converted correctly.
 - Panel popups that appear only after they have settled: whether the delay is noticeable, and whether the unknown-material
   aborts around the clock's calendar become rarer.
-- Zoom with index pinch too: whether the size drifts too much during a pan, and whether the release jumps on a curve.
-- The mouse cursor of Hand Mouse staying in place while the hand aims far from the gaze: whether it stops and comes back
-  without disturbing, also at the edge of the allowed area.
-- Ring pinch for pan and zoom, with Hand Mouse on and off: whether every pinch is recognized on both hands, whether it
-  ever starts by accident, whether the desktop holds still while the fingers open, and whether a quick pinch restores the
-  view without being meant. The distances come from about 20 recorded pinches of one wearer. Contacts are in the log of
-  `FloatdeskPinch` as `ringMm`, while Hand Mouse is on.
+- Index finger set to drag and zoom: whether the size drifts too much during a pan, and whether the release jumps on a curve.
 - The gaze check of the palm menu: that a palm held low still opens it. Refusals are in the `gaze check` lines with a
   `PALM_` contact.
 - Gesture-loop recovery: confirm in ordinary use that a tracking-coordinate failure or missing root ends held input and

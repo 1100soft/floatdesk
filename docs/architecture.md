@@ -287,7 +287,8 @@ origin-relative records and history snapshots. `WorkspaceStore.kt` owns persiste
 
 `MonitorManagerPanel.kt` owns page navigation and the fixed header and scroll container. Its settings pages live
 in `FocusMagnificationSettings.kt`, `ViewingDistanceSettings.kt`, `StreamingSettings.kt`, `PinchSettings.kt`,
-`PanZoomSettings.kt` and `ConnectionSettings.kt`. `WorkspaceSettingsPanel.kt` owns display management, with
+`PanZoomSettings.kt`, `GazeCheckSettings.kt` and `ConnectionSettings.kt`. `SettingControls.kt` has the headings, switches,
+choices and sliders that the gesture pages share. `WorkspaceSettingsPanel.kt` owns display management, with
 `ScreenArrangementEditor.kt` presenting the arrangement and `ScreenArrangement.kt` handling its geometry.
 `ViewStatusPanel.kt` presents connection and view status.
 

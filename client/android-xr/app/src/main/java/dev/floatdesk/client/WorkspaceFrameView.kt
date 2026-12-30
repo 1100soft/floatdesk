@@ -6,8 +6,10 @@ import dev.floatdesk.client.desktop.ViewGrip
 import dev.floatdesk.client.desktop.boundedZoom
 import dev.floatdesk.client.desktop.flatCenter
 import dev.floatdesk.client.desktop.growth
+import dev.floatdesk.client.desktop.heldIn
 import dev.floatdesk.client.desktop.panned
 import dev.floatdesk.client.desktop.pannedAndZoomed
+import dev.floatdesk.client.desktop.pointerWorldPoint
 import dev.floatdesk.client.desktop.previewOf
 import dev.floatdesk.client.desktop.pulledCloser
 import dev.floatdesk.client.desktop.zoomFactor
@@ -97,6 +99,20 @@ internal class WorkspaceFrameView(
             ViewGestureKind.ZOOM -> zoom(current, hand)
             ViewGestureKind.PAN_AND_ZOOM -> panAndZoom(current, hand)
         }
+    }
+
+    /**
+     * The side of the hand that holds the view, and where the image point it holds is now in desk
+     * space. The beam ends there. Its live contact jumps, because it is measured on the image where
+     * that was and drawn where the image has moved to.
+     */
+    fun heldPoint(): Pair<String, FloatArray>? {
+        val side = gestures.hold?.side ?: return null
+        val hit = contact ?: return null
+        val point =
+            state.input.desktopPreview?.let { drag?.grip?.heldIn(it) }
+                ?: state.panes.submittedSurfaces.desktop(hit.monitor)?.pointerWorldPoint(hit)
+        return point?.let { side to it }
     }
 
     /** End the gesture and keep what it shows. */

@@ -111,7 +111,13 @@ private class WorkspaceFrameLoop(
     private val pointers = WorkspaceFramePointers(session, state, handMouseAim, ::skipFrame)
     private val view = WorkspaceFrameView(state, pointers::wrist)
     private val overlays =
-        WorkspaceFrameOverlays(state, guideRenderer, gestureDispatch, handMouseAim)
+        WorkspaceFrameOverlays(
+            state,
+            guideRenderer,
+            gestureDispatch,
+            handMouseAim,
+            view::heldPoint,
+        )
 
     /** Frames since the loop started or resumed. Slow maintenance runs on multiples of it. */
     private var tick = 0

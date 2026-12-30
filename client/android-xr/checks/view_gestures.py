@@ -330,6 +330,7 @@ private fun checkFraming(curved: Boolean, level: FloatArray) {
 
     for (factor in listOf(1.3f, 2f, 3f)) {
         val preview = held.zoomPreview(factor)
+        check(distance(held.heldIn(preview), held.contact) < 1e-4f) { "the beam moved during a zoom" }
         val contact = subtract(held.contact, preview.pose.position)
         val original = subtract(held.contact, authored.pose.position)
         for (axis in 0..2) check(kotlin.math.abs(contact[axis] - original[axis] * factor) < 1e-4f)
@@ -371,6 +372,7 @@ private fun checkFraming(curved: Boolean, level: FloatArray) {
             return transformPoint(preview.pose, FloatArray(3) { local[it] * preview.scale })
         }
         check(distance(shown(next.viewCenterU, next.viewCenterV), home.position) < 6e-3f)
+        check(distance(held.heldIn(preview), shown(.3f, .4f)) < 1e-4f) { "the beam left the held point" }
         if (!curved) for ((u, v) in listOf(.1f to .2f, .9f to .7f))
             check(distance(shown(u, v), pixel(next, null, u, v)) < 1e-4f)
     }

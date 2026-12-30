@@ -11,6 +11,7 @@ import dev.floatdesk.client.geometry.rotateVector
 import dev.floatdesk.client.geometry.sphericalFlatPoint
 import dev.floatdesk.client.geometry.subtract
 import dev.floatdesk.client.geometry.transformPoint
+import dev.floatdesk.client.geometry.viewerInMonitor
 import dev.floatdesk.client.pane.lateralHandDelta
 import dev.floatdesk.client.workspace.MonitorPlacement
 import dev.floatdesk.client.workspace.Pose
@@ -135,6 +136,16 @@ internal fun ViewGrip.previewOf(next: MonitorPlacement): DesktopPreview? {
         Pose(FloatArray(3) { anchor[it] + (fit.position[it] - anchor[it]) * factor }, fit.rotation),
         factor,
     )
+}
+
+/**
+ * Where the held point of the image is in desk space while the desktop is shown as [preview]. The
+ * published geometry of a preview is not exact enough for this, because its size is a little
+ * behind.
+ */
+internal fun ViewGrip.heldIn(preview: DesktopPreview): FloatArray {
+    val local = viewerInMonitor(contact, placement.pose.position, placement.pose.rotation)
+    return transformPoint(preview.pose, FloatArray(3) { local[it] * preview.scale })
 }
 
 /**

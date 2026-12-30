@@ -163,6 +163,8 @@ Distances are between tracked joints, not skin. Do not change these values as a 
   authored nor larger than eight times that.
 - The desktop does not flicker while a pan or zoom is held. The holes in a curved desktop move with the image for that
   time, and release puts them back under their panes.
+- While a pan or zoom is held the beam ends at the held point of the image and moves with it, also when a pane comes in
+  between.
 - A quick middle pinch without movement returns to the authored view. It also ends a Focus framing.
 - Both start after 8 mm of palm movement and use the shared contact distances. An open sample never moves the view.
 - **Zoom with index pinch too** is off by default. With it, an index pinch pans and zooms at the same time and without

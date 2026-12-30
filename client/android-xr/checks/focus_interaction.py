@@ -763,6 +763,8 @@ fun main() {
  val heldPoint=floatArrayOf(0f,0f,-.4f)
  check(abs(rays(held="LEFT",heldPoint=heldPoint).getValue("LEFT").second[2]+.396f)<.00001f)
  beamHands.update("reference","LEFT",.5f to .5f,42L,beamContact=floatArrayOf(.2f,0f,-1.5f))
+ // A pane that comes between the hand and the point it holds does not take the beam over.
+ check(abs(rays(held="LEFT",heldPoint=heldPoint).getValue("LEFT").second[2]+.396f)<.00001f)
  val clearBeam=rays().getValue("LEFT").second
  check(clearBeam[2]>-1f && abs(clearBeam[0]/clearBeam[2]+.2f/1.5f)<.00001f)
  val dragBeam=rays(drag="LEFT",dragHit=PointerTarget(0,1.5f,.5f,FloatArray(3),"reference")).getValue("LEFT").second

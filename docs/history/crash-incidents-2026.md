@@ -328,9 +328,9 @@ It was reproduced on 30 December 2026 in a virtual machine with the same kernel 
 
 | Driver and input | Result |
 | --- | --- |
-| Ubuntu's driver, XTest button | The server died in the first drag in 6 of 6 runs, at the same two driver offsets as here |
+| Ubuntu's driver, XTest button | The server died in the first drag in 10 of 10 runs. In the five stacks that were read, the two driver frames end in `af9` and `dc4`, as here |
 | Ubuntu's driver, page flipping off | 100 drags without a crash |
 | Ubuntu's driver, button from a virtual mouse | 240 drags without a crash |
-| Driver with the upstream fix, XTest button | 200 drags without a crash |
+| Driver with the upstream fix, XTest button | 600 drags without a crash, 400 of them with the finished package |
 
-This shows that Hand Mouse can cause exactly this crash. That it did so here follows from the same stack and the click just before, not from a trace of the cursor itself. The script and the patch are in `.agent-artifacts/xorg-cursor-crash/`. Saved logs: `.agent-artifacts/crash-reports/xorg-crash-20261230-134024-full.log` is the whole X server log, and `xorg-crash-20261230-134024-context.log` beside it has its end with the host log from 13:38:00. The follow-up is in the [open issues](../open-issues.md#crashes-and-wake).
+This shows that Hand Mouse can cause exactly this crash. That it did so here follows from the same stack and the click just before, not from a trace of the cursor itself. The script, the patch and the patched Ubuntu packages (`2:21.1.22-1ubuntu1.3+cursorfix1`) are in `.agent-artifacts/xorg-cursor-crash/`. Saved logs: `.agent-artifacts/crash-reports/xorg-crash-20261230-134024-full.log` is the whole X server log, and `xorg-crash-20261230-134024-context.log` beside it has its end with the host log from 13:38:00. The follow-up is in the [open issues](../open-issues.md#crashes-and-wake).

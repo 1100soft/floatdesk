@@ -1,6 +1,7 @@
 package dev.floatdesk.client.workspace
 
 import dev.floatdesk.client.input.PinchThresholds
+import dev.floatdesk.client.input.ViewGestureSettings
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -77,9 +78,32 @@ private fun encode(workspace: WorkspaceFile): JSONObject {
                 )
             ),
         )
+        .put("view_gestures", encodeViewGestures(workspace.viewGestures))
         .put("screen_spacing", workspace.screenSpacing.toDouble())
         .put("nearest_distance_m", workspace.nearestDistanceM.toDouble())
         .put("farthest_distance_m", workspace.farthestDistanceM.toDouble())
+}
+
+private fun encodeViewGestures(settings: ViewGestureSettings) =
+    JSONObject()
+        .put("gaze_check", settings.gazeCheck)
+        .put("gaze_check_degrees", settings.gazeCheckDegrees.toDouble())
+        .put("pan_speed_factor", settings.panSpeed.toDouble())
+        .put("reverse_pan", settings.reversePan)
+        .put("zoom_speed_factor", settings.zoomSpeed.toDouble())
+        .put("push_to_zoom_in", settings.pushToZoomIn)
+
+private fun decodeViewGestures(json: JSONObject): ViewGestureSettings {
+    val default = ViewGestureSettings()
+    return ViewGestureSettings(
+            gazeCheck = json.optBoolean("gaze_check", default.gazeCheck),
+            gazeCheckDegrees = json.finiteFloat("gaze_check_degrees", default.gazeCheckDegrees),
+            panSpeed = json.finiteFloat("pan_speed_factor", default.panSpeed),
+            reversePan = json.optBoolean("reverse_pan", default.reversePan),
+            zoomSpeed = json.finiteFloat("zoom_speed_factor", default.zoomSpeed),
+            pushToZoomIn = json.optBoolean("push_to_zoom_in", default.pushToZoomIn),
+        )
+        .bounded()
 }
 
 private fun encodeMonitor(monitor: MonitorPlacement): JSONObject {
@@ -158,6 +182,9 @@ internal fun decodeWorkspace(json: JSONObject): WorkspaceFile {
                             )
                             .takeIf { it.valid() }
                     } ?: PinchThresholds.Default,
+            viewGestures =
+                json.optJSONObject("view_gestures")?.let(::decodeViewGestures)
+                    ?: ViewGestureSettings(),
             reverseHandScroll = json.optBoolean("reverse_hand_scroll", true),
             wakeMac = json.stringOrDefault("wake_mac", ""),
             handMouse =

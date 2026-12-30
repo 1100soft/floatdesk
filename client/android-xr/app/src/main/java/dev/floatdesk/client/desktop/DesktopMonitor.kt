@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.xr.compose.subspace.SpatialExternalSurface
 import androidx.xr.compose.subspace.StereoMode
 import androidx.xr.compose.subspace.SuperSamplingPattern
+import androidx.xr.compose.subspace.draw.scale
 import androidx.xr.compose.subspace.layout.pointerHoverIcon
 import androidx.xr.runtime.Session
 import androidx.xr.scenecore.SpatialPointerIcon
@@ -30,6 +31,8 @@ import kotlinx.coroutines.awaitCancellation
  * it. The caller has to put this in a `key` with the source and pixel size of the desktop, so that
  * another desktop never takes over a surface. The function is part of its caller's recompose scope,
  * exactly as if it were written there.
+ *
+ * A [preview] of a zoom takes the place of the pose, and scales the surface instead of resizing it.
  */
 @Composable
 @NonRestartableComposable
@@ -37,6 +40,7 @@ internal fun DesktopMonitor(
     scope: DesktopScope,
     index: Int,
     placement: MonitorPlacement,
+    preview: DesktopPreview?,
     session: Session?,
     grabs: MutableMap<Int, TwoHandManipulation>,
     controlsOpen: Boolean,
@@ -75,12 +79,14 @@ internal fun DesktopMonitor(
         superSamplingPattern = SuperSamplingPattern.None,
         modifier =
             placedPanel(
-                    pose = placement.pose,
+                    pose = preview?.pose ?: placement.pose,
                     widthM = placement.physicalWidthM,
                     heightM = placement.physicalHeightM,
                     density = scope.density,
                     pixelDensity = scope.pixelDensity,
                 )
+                // Always present: Compose does not restore the scale when the modifier goes away.
+                .scale(preview?.scale ?: 1f)
                 .pointerHoverIcon(SpatialPointerIcon.NONE),
     ) {
         onSurfaceCreated { surface ->

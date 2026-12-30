@@ -27,6 +27,10 @@ or repeated stress runs.
 - The first Reset support press sizing a vertical panel correctly.
 - Hands off ending a fist-driven Follow, and rearming afterwards.
 - One hour of soak samples with active rendering.
+- Pan and zoom on a flat desktop. On a curved one, whether the new curve shows as a jump, on release and after about 57°
+  of one long pan. Its pose and mesh reach the compositor separately.
+- The gaze check at 25°: some pinches were refused at 26 to 29°, and some of them may have been meant. The `gaze check`
+  lines in the `FloatdeskPinch` log have the measured angle of every pinch. Raise the default if ordinary use shows more.
 - Gesture-loop recovery: confirm in ordinary use that a tracking-coordinate failure or missing root ends held input and
   subsequent valid frames resume interaction. JVM checks exercise conversion failure, cancellation and release dispatch.
 - Palm editor: entering and leaving Edit with the palm turned away, preserving the draft through ordinary resume, and

@@ -105,6 +105,7 @@ internal class MouseGestures(
 
     /**
      * Process one sampled frame, retaining the held target and emitting at most one gesture edge.
+     * [mayStart] is asked once per pinch. A refused pinch has no effect until it opens.
      */
     fun update(
         nowMs: Long,
@@ -113,6 +114,7 @@ internal class MouseGestures(
         samples: Map<String, FingerPinch>,
         target: PointerTarget?,
         aimSamples: Map<String, FingerPinch> = samples,
+        mayStart: () -> Boolean = { true },
     ): MouseGestureOutput {
         val policy = updateContacts(samples)
         if (!enabled || blocked) return cancelBlocked(enabled, samples.keys)
@@ -132,7 +134,7 @@ internal class MouseGestures(
         hold?.let {
             return updateHold(it, nowMs, samples, target, currentAim)
         }
-        return acquireHold(nowMs, samples, target)
+        return acquireHold(nowMs, samples, target, mayStart)
     }
 
     private fun updateContacts(samples: Map<String, FingerPinch>): PinchThresholds {
@@ -317,6 +319,7 @@ internal class MouseGestures(
         nowMs: Long,
         samples: Map<String, FingerPinch>,
         target: PointerTarget?,
+        mayStart: () -> Boolean,
     ): MouseGestureOutput {
         val startTarget = target ?: lastTarget?.takeIf { nowMs - lastTargetAt <= 120 }
         for (side in samples.keys.sorted()) {
@@ -331,6 +334,10 @@ internal class MouseGestures(
             ready.clear()
             if (startTarget == null) {
                 diagnostic("mouse gesture ignored side=$side reason=no-target")
+                continue
+            }
+            if (!mayStart()) {
+                diagnostic("mouse gesture ignored side=$side reason=gaze-elsewhere")
                 continue
             }
             diagnostic("mouse gesture started side=$side button=$button")

@@ -1,6 +1,7 @@
 package dev.floatdesk.client.workspace
 
 import dev.floatdesk.client.input.PinchThresholds
+import dev.floatdesk.client.input.ViewGestureSettings
 
 /**
  * A place and an orientation. [position] is x, y, z with y up and -z forward, and [rotation] is a
@@ -125,6 +126,7 @@ internal data class WorkspaceFile(
     val detailTargetFps: Int = 30,
     val showResources: Boolean = true,
     val pinchThresholds: PinchThresholds = PinchThresholds.Default,
+    val viewGestures: ViewGestureSettings = ViewGestureSettings(),
     val nearestDistanceM: Float = ViewLayers.DefaultNearestM,
     val farthestDistanceM: Float = ViewLayers.DefaultFarthestM,
     /** Loaded from a file laid out for the fixed 0.9–1.5 m layers; not persisted. */
@@ -135,6 +137,10 @@ internal data class WorkspaceFile(
 
     val handMouseActive
         get() = handMouse && !layoutModeActive && !handsOff
+
+    /** Pinches on the desktop pan and zoom it while they are not mouse buttons. */
+    val viewGesturesActive
+        get() = !handMouse && !layoutModeActive && !handsOff
 
     val focusMode
         get() = !layoutModeActive && !handsOff && tapToFocus

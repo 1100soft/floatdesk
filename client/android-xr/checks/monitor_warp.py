@@ -142,6 +142,8 @@ sources = production(
     "NativeVideoSurface.kt",
     "SurfaceInput.kt",
     "MonitorWarp.kt",
+    "CanvasPreview.kt",
+    "CanvasFit.kt",
     "MonitorInputListener.kt",
     "CurveFocus.kt",
     "DesktopVideoShape.kt",
@@ -150,6 +152,7 @@ sources += production(
     "SurfaceHit.kt",
     rename={"pose: Pose,": "pose: WorkspacePose,"},
 )
+sources += production("PoseMath.kt").replace(": Pose", ": WorkspacePose")
 sources += production(
     "SubmittedDesktop.kt", rename={"val pose: Pose": "val pose: WorkspacePose"}
 )
@@ -377,6 +380,76 @@ suspend fun main() {
     check(submitted.mesh===prior && submitted.width==prior!!.width && submitted.height==prior.height)
     warp.update(session,root,floatArrayOf(0f,0f,0f),larger,true,false,submitShape={ bytes,submit->check(bytes>0);submit();true })
     check(warp.matchesSize(larger) && shown.pixelDimensions==originalPixels)
+    // A zoom preview scales the shown canvas without any upload, and the last preview stays until
+    // Compose has laid out the final size and the gate has taken the new mesh.
+    val beforeZoom=warp.mesh!!;val zoomShape=shown.shape
+    val restPose=input.getPose();val restScale=input.getScale()
+    val previewPose=Pose(Vector3(.2f,.1f,-1f))
+    fun step(target:MonitorPlacement,previewing:Boolean,accept:Boolean=true) {
+        SystemClock.now+=100
+        warp.update(session,root,floatArrayOf(0f,0f,0f),target,true,false,
+            submitShape={_,submit->if(accept)submit();accept},previewing=previewing)
+    }
+    fun showsPreview()=shown.shape===zoomShape && kotlin.math.abs(shown.getScale()-restScale*1.5f)<1e-5f &&
+        kotlin.math.abs(warp.submittedGeometry()!!.width-beforeZoom.width*1.5f)<1e-4f &&
+        kotlin.math.abs(warp.submittedGeometry()!!.mesh!!.width-beforeZoom.width*1.5f)<1e-4f
+    input.setScale(restScale*1.5f);input.setPose(previewPose)
+    step(larger,true)
+    check(showsPreview() && warp.submittedGeometry()!!.pose.position[0]==.2f)
+    val zoomedScreen=larger.copy(physicalWidthM=larger.physicalWidthM*1.5f,physicalHeightM=larger.physicalHeightM*1.5f)
+    step(zoomedScreen,false) // Compose still shows the preview.
+    check(showsPreview())
+    input.setScale(restScale);input.setPose(restPose)
+    step(zoomedScreen,false,accept=false)
+    check(showsPreview() && warp.submittedGeometry()!!.pose.position[0]==.2f) // No flash at the old size.
+    step(zoomedScreen,false)
+    check(shown.shape!==zoomShape && warp.matchesSize(zoomedScreen) && shown.getScale()==restScale)
+    check(warp.submittedGeometry()!!.let{it.width==zoomedScreen.physicalWidthM && it.mesh===warp.mesh})
+    // A preview that is given up returns to the mesh it had.
+    val kept=shown.shape
+    input.setScale(restScale*2f);step(zoomedScreen,true)
+    check(shown.getScale()==restScale*2f)
+    input.setScale(restScale);step(zoomedScreen,false)
+    check(shown.shape===kept && shown.getScale()==restScale && warp.submittedGeometry()!!.mesh===warp.mesh)
+    // During a pan the canvas follows the image without an upload, whatever the panes in
+    // front of it cover. The release makes one exact curve. So does a slide that is too long for one.
+    fun slid(u:Float)=zoomedScreen.copy(viewCenterU=u,pose=WorkspacePose(floatArrayOf(.1f-(u-.5f)*zoomedScreen.physicalWidthM,0f,-1f)))
+    fun pan(target:MonitorPlacement,panning:Boolean=true,accept:Boolean=true,cutouts:List<VideoCutout> =emptyList()) {
+        SystemClock.now+=100
+        warp.update(session,root,floatArrayOf(0f,0f,0f),target,true,false,freezeProjection=panning,
+            submitShape={_,submit->if(accept)submit();accept},cutouts=cutouts,panning=panning)
+    }
+    fun middle(target:MonitorPlacement)=warp.submittedGeometry()!!.let{
+        val at=it.mesh!!.project(monitorProjectionCenter(it.width,it.height,target.viewCenterU,target.viewCenterV))
+        val turned=rotateVector(it.pose.rotation,at[0],at[1],at[2])
+        FloatArray(3){axis->it.pose.position[axis]+turned[axis]}
+    }
+    val home=floatArrayOf(.1f,0f,-1f)
+    val still=shown.shape
+    pan(slid(.51f))
+    check(shown.shape===still && distance(middle(slid(.51f)),home)<.01f)
+    fun covered(x:Float)=listOf(foregroundCutout(warp.mesh!!.eye,
+        listOf(-.1f to -.1f,.1f to -.1f,.1f to .1f,-.1f to .1f).map{(a,b)->floatArrayOf(x+a,b,0f)})!!)
+    fun share(angle:Float)=.5f+angle/(zoomedScreen.physicalWidthM*warp.mesh!!.radiansPerMeter)
+    val end=share(.68f)
+    for(u in listOf(share(.3f),share(.5f),end)) {
+        pan(slid(u),cutouts=covered(u-.5f))
+        check(shown.shape===still && distance(middle(slid(u)),home)<.01f){"a held pan at $u made a shape or left its place"}
+    }
+    val last=covered(end-.5f)
+    pan(slid(end),panning=false,accept=false,cutouts=last)
+    check(shown.shape===still && distance(middle(slid(end)),home)<.01f){"a refused release moved the image"}
+    pan(slid(end),panning=false,cutouts=last)
+    check(shown.shape!==still && warp.matchesSize(slid(end)) && distance(middle(slid(end)),home)<.01f){"the release made no exact shape"}
+    val released=shown.shape
+    pan(slid(end),panning=false,cutouts=last)
+    check(shown.shape===released){"the release made a second shape"}
+    val back=end-1.05f/(zoomedScreen.physicalWidthM*warp.mesh!!.radiansPerMeter)
+    pan(slid(back))
+    check(shown.shape!==released && warp.matchesSize(slid(back))){"a slide too long for one curve kept it"}
+    val onward=shown.shape
+    pan(slid(back+.02f))
+    check(shown.shape===onward){"the new curve did not stand in"}
     val finalOutput=checkNotNull(warp.outputSurface)
     warp.noteOutputBound(finalOutput)
     warp.notePresented(finalOutput)

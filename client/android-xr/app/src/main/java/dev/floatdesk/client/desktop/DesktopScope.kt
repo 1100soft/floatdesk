@@ -25,9 +25,10 @@ import java.util.concurrent.atomic.AtomicReference
 /**
  * What every desktop of the scene works with.
  *
- * [workspace], [handInputAllowed] and [controlsOpen] always hold the values of the latest
- * composition, so a frame loop or an input callback that was started earlier does not act on old
- * ones. [viewer] is the head pose in the space of the workspace root, or null while it is unknown.
+ * [workspace], [handInputAllowed], [controlsOpen] and [preview] always hold the values of the
+ * latest composition, so a frame loop or an input callback that was started earlier does not act on
+ * old ones. [viewer] is the head pose in the space of the workspace root, or null while it is
+ * unknown.
  */
 internal class DesktopScope(
     val connection: DeskConnection,
@@ -41,6 +42,8 @@ internal class DesktopScope(
     val workspace: State<WorkspaceFile>,
     val handInputAllowed: State<Boolean>,
     val controlsOpen: State<Boolean>,
+    /** How the first desktop appears during a zoom, or null outside one. */
+    val preview: State<DesktopPreview?>,
     /** Take over an edited workspace. Saving it is a separate step. */
     val onWorkspace: (WorkspaceFile) -> Unit,
     /** Tell the workspace whether the wearer is moving or resizing something. */

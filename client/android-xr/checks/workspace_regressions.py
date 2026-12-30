@@ -11,6 +11,7 @@ code = (
         "ViewerGeometry.kt",
         "VideoGeometry.kt",
         "PinchPolicy.kt",
+        "ViewGestureSettings.kt",
         "WorkspaceModel.kt",
         "DeskLayout.kt",
         "WorkspacePlacement.kt",

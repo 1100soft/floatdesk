@@ -66,6 +66,7 @@ internal fun DeskContent(
     sceneActive: Boolean,
     viewerAngles: AtomicReference<FloatArray>,
     workspace: WorkspaceFile,
+    desktopPreview: DesktopPreview?,
     onWorkspace: (WorkspaceFile) -> Unit,
     monitors: List<MonitorHello>,
     store: WorkspaceStore,
@@ -146,6 +147,7 @@ internal fun DeskContent(
         }
     if (session != null) DeskRootProbe(session, sceneActive, density, pixelDensity, onDeskRoot)
     val controlsOpenNow = rememberUpdatedState(displayControlsOpen)
+    val previewNow = rememberUpdatedState(desktopPreview)
     val scope =
         remember(
             connection,
@@ -172,6 +174,7 @@ internal fun DeskContent(
                 latest,
                 handInputNow,
                 controlsOpenNow,
+                previewNow,
                 onWorkspace,
                 onManipulate,
                 onDeskRoot,
@@ -182,7 +185,8 @@ internal fun DeskContent(
         if (!placement.hasUsableGeometry(workspace.workspaceSeat(units) ?: Pose(), units))
             return@forEachIndexed
         key(placement.hostSourceId, placement.pixelWidth, placement.pixelHeight) {
-            DesktopMonitor(scope, index, placement, session, grabs, displayControlsOpen)
+            val preview = desktopPreview.takeIf { index == 0 }
+            DesktopMonitor(scope, index, placement, preview, session, grabs, displayControlsOpen)
         }
     }
 }
@@ -190,9 +194,10 @@ internal fun DeskContent(
 /** Height of the Settings panel for each of its pages, for a panel at 0.9 scene units. */
 private fun settingsPageHeight(page: String) =
     when (page) {
-        "Settings" -> .40f
+        "Settings" -> .44f
         "Focus & magnification" -> .40f
         "Pinches" -> .48f
+        "Pan, zoom & gaze check" -> .52f
         "Viewing distance" -> .42f
         "Virtual screen setup" -> .38f
         else -> .65f

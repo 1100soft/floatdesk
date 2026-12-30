@@ -9,7 +9,7 @@ import dev.floatdesk.client.workspace.Pose
 import dev.floatdesk.client.workspace.WorkspaceFile
 import dev.floatdesk.client.workspace.monitorAt
 
-/** Dispatch one batch of pinch samples in window-grab, focus and mouse order. */
+/** Dispatch one batch of pinch samples in window-grab, focus, view and mouse order. */
 internal class WorkspaceGestureDispatch(
     private val connection: DeskConnection,
     private val windowGrab: WindowGrabController,
@@ -17,6 +17,7 @@ internal class WorkspaceGestureDispatch(
     private val focusGestures: FocusGestures,
     private val mouseGestures: MouseGestures,
     private val handMouseAim: HandMouseAim,
+    private val viewGestures: ViewGestures,
 ) {
     val beam = MouseDragBeam()
     private var dragReleasedAt = 0L
@@ -27,6 +28,7 @@ internal class WorkspaceGestureDispatch(
     /** Cancel buffered gesture ownership and end host input even without a current mapping. */
     fun releaseHeldInput(nowMs: Long, handTracking: GrabTracking) {
         focusGestures.update(false, true, emptyMap(), emptyMap())
+        viewGestures.cancel()
         val release = mouseGestures.update(nowMs, false, true, emptyMap(), null)
         beam.beginFrame()
         beam.sample(release, null, null)
@@ -35,6 +37,10 @@ internal class WorkspaceGestureDispatch(
         handTracking.pointerHeld = false
     }
 
+    /**
+     * [mouseMayStart] and [viewMayStart], which gets the side of the hand, are asked once when a
+     * pinch would take hold. [onView] receives what the view gestures did, in order.
+     */
     fun dispatch(
         pinchFrames: PinchFrameBuffer,
         handTracking: GrabTracking,
@@ -55,6 +61,9 @@ internal class WorkspaceGestureDispatch(
         onDragProxy: (MagnifiedWindow?) -> Unit,
         onFocus: (FocusTarget) -> Unit,
         onScrollContact: () -> Unit,
+        mouseMayStart: () -> Boolean,
+        viewMayStart: (String) -> Boolean,
+        onView: (ViewGestureEvent) -> Unit,
     ) {
         val focusGate =
             inputGate.focusReasons(mouseSamples.isNotEmpty(), connection.focusBusy.value)
@@ -203,6 +212,14 @@ internal class WorkspaceGestureDispatch(
                     focusHover,
                 )
             if (selected != null) onFocus(selected)
+            val viewEnabled =
+                workspace().viewGesturesActive &&
+                    !inputGate.viewBlocked(viewGestures.hold != null) &&
+                    !windowGrab.engaged
+            viewGestures
+                .update(frame.at, viewEnabled, samples, viewMayStart)
+                .takeIf { it != ViewGestureEvent.NONE }
+                ?.let(onView)
             val mouseEngaged = mouseGestures.engaged
             val supportAim = mouseAim?.sourcePoint != null
             val mouseBlocked =
@@ -219,6 +236,7 @@ internal class WorkspaceGestureDispatch(
                     if (mouseEngaged) samples else samples.filterKeys { it !in referenceFocus },
                     mouseAim.takeUnless { aimWasHeld && !mouseEngaged },
                     mouseSamples,
+                    mouseMayStart,
                 )
             mouse.scroll?.let {
                 if (it.fingers == 0) Log.i("Floatdesk", "mouse scroll released at=${frame.at}")

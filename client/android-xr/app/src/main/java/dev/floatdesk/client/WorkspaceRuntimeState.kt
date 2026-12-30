@@ -9,14 +9,17 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.xr.scenecore.Entity
+import dev.floatdesk.client.desktop.DesktopPreview
 import dev.floatdesk.client.desktop.settingsPanelScale
 import dev.floatdesk.client.geometry.transformPoint
 import dev.floatdesk.client.input.FocusGestures
 import dev.floatdesk.client.input.FocusTarget
+import dev.floatdesk.client.input.GazeCheck
 import dev.floatdesk.client.input.GazeStabilizer
 import dev.floatdesk.client.input.MouseGestures
 import dev.floatdesk.client.input.PinchThresholds
 import dev.floatdesk.client.input.PointerControl
+import dev.floatdesk.client.input.ViewGestures
 import dev.floatdesk.client.input.WindowDragRay
 import dev.floatdesk.client.input.WindowGrabController
 import dev.floatdesk.client.manipulation.GrabTracking
@@ -349,6 +352,11 @@ internal class InputRuntimeState(
     val mouseGestures =
         MouseGestures(thresholds = { composedThresholds.value }) { Log.i("Floatdesk", it) }
     val focusGestures = FocusGestures { composedThresholds.value }
+    val viewGestures = ViewGestures { composedThresholds.value }
+    val gazeCheck = GazeCheck()
+
+    /** How the desktop appears during a zoom, or null outside one. Never saved. */
+    var desktopPreview by mutableStateOf<DesktopPreview?>(null)
 
     /** Two-hand manipulation by desktop index. `DeskContent` adds and removes the entries. */
     val grabs = mutableMapOf<Int, TwoHandManipulation>()

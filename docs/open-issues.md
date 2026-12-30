@@ -27,11 +27,6 @@ or repeated stress runs.
 - The first Reset support press sizing a vertical panel correctly.
 - Hands off ending a fist-driven Follow, and rearming afterwards.
 - One hour of soak samples with active rendering.
-- Pan: that a curved desktop no longer flickers while it is held, that its far edges do not tilt noticeably on a long pan,
-  and that neither the release nor the new curve after about 57° jumps.
-- Zoom: that the release neither flashes nor jumps, flat and curved.
-- The gaze check at 25°: that ordinary clicks are never refused. `gaze check` lines in the `FloatdeskPinch` log have the
-  measured angle of every pinch.
 - Gesture-loop recovery: confirm in ordinary use that a tracking-coordinate failure or missing root ends held input and
   subsequent valid frames resume interaction. JVM checks exercise conversion failure, cancellation and release dispatch.
 - Palm editor: entering and leaving Edit with the palm turned away, preserving the draft through ordinary resume, and
@@ -67,6 +62,9 @@ or repeated stress runs.
   stage.
 - With two network interfaces on one subnet, the host may reply from the address that the client did not contact. The
   client rejects those replies and shows a connection warning although video continues.
+- On a curved desktop a pan can jump briefly when a new curve replaces the present one, on release or after
+  about 57° of one long pan. The likely cause is that pose and mesh reach the compositor separately. The wearer finds it
+  acceptable.
 
 ## Sound and USB
 

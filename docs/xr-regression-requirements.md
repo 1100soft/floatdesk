@@ -154,14 +154,15 @@ Distances are between tracked joints, not skin. Do not change these values as a 
 
 - While Hand Mouse is off, pinches on the desktop itself pan and zoom it. Pinches on the desktop reference, panels,
   magnifiers and toolbars keep their own meaning. Layout mode and Hands off suspend pan and zoom.
-- Thumb and index: move to pan. The image slides through the original desktop frame, as it does with Focus: the desktop keeps
-  its orientation and distance, and only which part of the image is in the middle changes. The middle never leaves the
-  image. The image follows the hand evenly, so at any zoom one long enough drag reaches every edge. A still index pinch
-  does nothing.
-- Thumb and middle: pull the hand closer to zoom in and push it away to zoom out, around the held point. The size is previewed
-  while the pinch is held, and release keeps the size last shown. The desktop becomes neither smaller than authored nor
-  larger than eight times that.
-- While a pan or zoom is held, the holes in a curved desktop move with the image. Release puts them back under their panes.
+- Thumb and index: move to pan. The image slides through the original desktop frame, as it does with Focus: the desktop
+  keeps its orientation and distance, and only which part of the image is in the middle changes. The middle never leaves
+  the image. The image follows the hand evenly, so at any zoom one long enough drag reaches every edge. A still index
+  pinch does nothing.
+- Thumb and middle: pull the hand closer to zoom in and push it away to zoom out, around the held point. The size is
+  previewed while the pinch is held, and release keeps the size last shown. The desktop becomes neither smaller than
+  authored nor larger than eight times that.
+- The desktop does not flicker while a pan or zoom is held. The holes in a curved desktop move with the image for that
+  time, and release puts them back under their panes.
 - A quick middle pinch without movement returns to the authored view. It also ends a Focus framing.
 - Both start after 8 mm of palm movement and use the shared contact distances. An open sample never moves the view.
 - The result is temporary, like Focus. It is never saved, and Reset desktop, Layout and Focus replace it.

@@ -424,7 +424,7 @@ internal fun checkDragContinuity() {
  aimAt(.5f,.5f,6000);check(sample(6000,late).path=="press")
  aimAt(.5f,.5f,6120);check(sample(6120,late).path=="ray")
 
- // After a click the point rests while the hand wanders a little, and a second pinch holds it.
+ // After a click the point rests however far the hand wanders, and a second pinch holds it.
  fun hover(now:Long,u:Float):MouseAimResult {
     aimAt(u,.5f,now);native=start.copy(u=u);return sample(now,null)
  }
@@ -433,21 +433,22 @@ internal fun checkDragContinuity() {
     return start.copy().also{aim.pauseAfterClick(now,it)}
  }
  val clicked=click(8000)
- check(hover(8010,.53f).run{path=="pause" && target===clicked} && hover(8390,.47f).target===clicked)
+ check(hover(8010,.53f).run{path=="pause" && target===clicked} && hover(8390,.2f).target===clicked)
  aimAt(.52f,.5f,8395,press=true);check(sample(8395,clicked).target===clicked)
- aimAt(.55f,.5f,8600);check(sample(8600,clicked).run{path=="pause" && target===clicked})
- // A clear movement drags, without the distance that the rest allowed.
- aimAt(.60f,.5f,8620);check(sample(8620,clicked).run{path=="ray" && target!!.u==.5f})
- aimAt(.61f,.5f,8640);check(abs(sample(8640,clicked).target!!.u-.51f)<.0001f)
- // The rest ends with time, with a clear movement and with another surface. Then it glides on.
+ for((at,u) in listOf(8500L to .9f,8780L to .55f,8900L to .58f)) {
+    aimAt(u,.5f,at);check(sample(at,clicked).run{path=="pause" && target===clicked})
+ }
+ // Held for longer, a clear movement drags, without the distance moved until then.
+ aimAt(.60f,.5f,8920);check(sample(8920,clicked).run{path=="ray" && target!!.u==.5f})
+ aimAt(.61f,.5f,8940);check(abs(sample(8940,clicked).target!!.u-.51f)<.0001f)
+ // The rest ends with time. Then the point glides on, or goes to another surface at once.
  click(10000)
  check(hover(10400,.53f).path=="pause" && hover(10410,.53f).run{path=="release" && target!!.u in .5f.. .53f})
  for(t in 10420L..10600L step 10L)hover(t,.53f)
  check(hover(10610,.53f).target!!.u==.53f)
- click(12000)
- check(hover(12050,.7f).run{path!="pause" && target!!.u>.5f} && hover(12060,.5f).path!="pause")
- click(14000)
- native=start.copy(spaceKey="magnifier");check(sample(14010,null).target===native)
+ val besideEdge=click(14000)
+ native=start.copy(spaceKey="magnifier");check(sample(14010,null).target===besideEdge)
+ check(sample(14410,null).target===native)
 
  val reference=WindowDragRay()
  val desktop=MonitorPlacement("d","desktop",Pose(floatArrayOf(0f,0f,-2f)),4f,4f,0f,1000,1000,30)

@@ -4,13 +4,17 @@ package dev.floatdesk.client.input
 import dev.floatdesk.client.geometry.distance
 import kotlin.math.hypot
 
-/** How far the aim may wander from the clicked point, in radians as seen from the hand. */
-private const val PauseReach = .045f
+/**
+ * How far the aim must move before a second pinch that is held for long becomes a drag, in radians
+ * as seen from the hand.
+ */
+private const val DragReach = .045f
 
 /**
  * Keeps the pointer on the point of the last click while the hand opens and closes for another one,
  * because that movement also moves the ray. Toolkits end a double click when the pointer moves by a
- * few pixels in between. A clear movement ends the rest at once, so the pointer never feels stuck.
+ * few pixels in between. For [RepeatClickMs] after the click, and again from the start of the next
+ * pinch, no movement of the hand counts, however large.
  */
 internal class ClickPause {
     private var clicked: PointerTarget? = null
@@ -25,34 +29,19 @@ internal class ClickPause {
         clicked = null
     }
 
-    /**
-     * The point to rest on while no pinch is held, or null. [contact] is where the hand hovers now,
-     * or null while the system reports nothing.
-     */
-    fun resting(
-        now: Long,
-        contact: PointerTarget?,
-        ray: HandRay?,
-        surface: (PointerTarget) -> MouseAimSurface?,
-    ): PointerTarget? {
-        val rest = clicked ?: return null
-        val on = surface(rest)
-        val stays =
-            now - since <= RepeatClickMs &&
-                on != null &&
-                (contact == null ||
-                    lockedMouseContact(rest, contact) != null &&
-                        near(on, imagePlace(rest), imagePlace(contact), ray))
+    /** The point to rest on while no pinch is held, or null. It has to be shown still. */
+    fun resting(now: Long, surface: (PointerTarget) -> MouseAimSurface?): PointerTarget? {
+        val stays = now - since <= RepeatClickMs && clicked?.let(surface) != null
         if (!stays) clicked = null
-        return rest.takeIf { stays }
+        return clicked
     }
 
-    /** Whether a pinch holds the clicked point again and has not left it yet. */
+    /** Whether a pinch holds the clicked point again and has not become a drag. */
     fun restsOn(held: PointerTarget): Boolean = clicked === held
 
     /**
-     * Whether that pinch goes on resting. Its aim moved over the image [from] one place [to]
-     * another. Once it has left, the pinch drags.
+     * Whether that pinch goes on resting although it is held for longer than [RepeatClickMs]. Its
+     * aim moved over the image [from] one place [to] another since then.
      */
     fun holds(
         from: Pair<Float, Float>,
@@ -60,24 +49,14 @@ internal class ClickPause {
         ray: HandRay,
         surface: MouseAimSurface,
     ): Boolean {
-        val stays = near(surface, from, to, ray)
-        if (!stays) clicked = null
-        return stays
-    }
-
-    private fun near(
-        surface: MouseAimSurface,
-        from: Pair<Float, Float>,
-        to: Pair<Float, Float>,
-        ray: HandRay?,
-    ): Boolean {
-        val range = distance((ray ?: return true).origin, surface.pose.position)
         val moved =
             hypot(
                 (to.first - from.first) * surface.width,
                 (to.second - from.second) * surface.height,
             )
-        return moved <= range * PauseReach
+        val stays = moved <= distance(ray.origin, surface.pose.position) * DragReach
+        if (!stays) clicked = null
+        return stays
     }
 }
 

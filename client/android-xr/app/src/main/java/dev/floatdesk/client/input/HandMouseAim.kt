@@ -121,7 +121,7 @@ internal class HandMouseAim {
             accepted = null
             if (mode.reservesDesktop) clickPause.clear()
             side
-                ?.let { hand -> clickPause.resting(now, hands[hand], ray(hand), surface) }
+                ?.let { clickPause.resting(now, surface) }
                 ?.let { rest ->
                     // The next hover glides on from here.
                     releasedAt = null
@@ -186,6 +186,10 @@ internal class HandMouseAim {
         val at = imagePoint(hand, active) ?: return MouseAimResult(null, path = "ray")
         var from = grip ?: at.also { grip = it }
         if (clickPause.restsOn(held)) {
+            if (now - heldAt <= RepeatClickMs) {
+                grip = at
+                return accept(held, "pause")
+            }
             if (clickPause.holds(from, at, hand, active)) return accept(held, "pause")
             // Drag from here, without the distance that the rest allowed.
             from = at

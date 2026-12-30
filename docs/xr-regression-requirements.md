@@ -148,10 +148,11 @@ Distances are between tracked joints, not skin. Do not change these values as a 
   resumes from the last accepted position without a cursor jump.
 - The system's own hand ray aims before, during and after a pinch, and the wrist plays no part. The pressed point does
   not move while the fingers close. From then on it moves as the ray moves on the held surface.
-- After a left click the pointer rests on the clicked point for up to 0.4 s, so that a second or third click hits the same
-  point although the hand moves. A clear movement of about 2.5° or another surface ends the rest at once.
+- After a left click the pointer rests on the clicked point for 0.4 s, however far the hand moves, so that a second or
+  third click hits the same point.
 - An index pinch at that point within 0.4 s presses the button as soon as it closes, also if it is then held for longer.
-  It drags only after a clear movement. The first pinch of a double click still clicks when it opens.
+  In its first 0.4 s it never drags, and after that only with a clear movement. The first pinch of a double click still
+  clicks when it opens.
 - A drag past an edge slides along it, and it comes back as soon as the ray does.
 - The beam shows the live contact during a drag and uses the same accepted position as the pointer.
 - Hand Mouse must not be able to crash the X server. On a host where clicks would be unsafe they are off, and the hands

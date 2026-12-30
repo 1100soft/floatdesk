@@ -30,10 +30,7 @@ or repeated stress runs.
 - One hour of soak samples with active rendering.
 - The virtual mouse of the host: the touchpad gestures beside it. Clicks, right clicks, drags and the physical mouse
   across objects work.
-- Double and triple clicks with the rest after a click: whether they are reliable, whether the pointer feels stuck after a
-  single click, and whether a quick second click close by still hits its own target.
-- The gaze check of Aim to magnify and the menu marks: whether a mark still appears whenever it is wanted. Refusals are in
-  the `gaze check` lines with `use=aim`.
+- Double and triple clicks with a rest of 0.4 s after a click, now without a limit on the movement of the hand.
 - Hand Mouse on the native ray: drags along and past an edge, on the flat and curved desktop and in magnifiers, and
   whether the cursor still jumps at the release.
 - Corner resizing while reclining, now that its ray is converted correctly.

@@ -1,6 +1,7 @@
 // The frame loop: it samples tracking, resolves pointers, dispatches gestures and updates guides.
 package dev.floatdesk.client
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
@@ -23,6 +24,7 @@ import dev.floatdesk.client.net.WorkspaceInfo
 import dev.floatdesk.client.palm.PalmAction
 import dev.floatdesk.client.palm.PalmCustomLayout
 import dev.floatdesk.client.palm.PalmPage
+import dev.floatdesk.client.surface.RendererQueue
 import dev.floatdesk.client.tracking.WorkspaceHandFrame
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
@@ -119,6 +121,14 @@ private class WorkspaceFrameLoop(
             view::heldPoint,
         )
 
+    @SuppressLint("RestrictedApi")
+    private val rendererQueue =
+        RendererQueue(
+            { session.runtimes },
+            connection.videoSurfaceTransactions::isIdle,
+            { message, failure -> Log.w("Floatdesk", message, failure) },
+        )
+
     /** Frames since the loop started or resumed. Slow maintenance runs on multiples of it. */
     private var tick = 0
     private var wasResumed = true
@@ -140,6 +150,7 @@ private class WorkspaceFrameLoop(
             }
             resumeIfPaused()
             processFrame()
+            rendererQueue.pump(SystemClock.uptimeMillis())
         }
     }
 

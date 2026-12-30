@@ -239,6 +239,8 @@ view. `unfocusedDesktop` keeps the authored placement, and nothing is saved. Rep
 mesh along separate paths. So both gestures make a mesh only on release. Until then a pan turns the present curve around
 the eye to stand in for the right one, and a zoom scales the live surface. The cutouts move with the image meanwhile. One
 curve can stand in for a slide of about 57°. A longer pan across an enlarged desktop makes a new one there.
+A pinch that pans and zooms at once uses the zoom preview for both. After such a long slide it places the desktop at the
+size it has reached and takes hold of it again.
 
 A grab with both hands is the same for desktops and panes. `TwoHandManipulation.kt` owns it, `TwoHandState.kt` decides
 when it starts and ends, and `GrabPlacement.kt` is the math of the held surface. `GrabTracking.kt` carries the hands of

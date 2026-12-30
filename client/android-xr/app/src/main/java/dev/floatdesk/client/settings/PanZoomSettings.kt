@@ -46,8 +46,8 @@ internal fun PanZoomSettings(
     }
     if (value.zoomWithIndex)
         Text(
-            "The start of the movement decides. Toward or away from you zooms, and any other " +
-                "direction pans, until you let go.",
+            "An index pinch then drags and zooms at the same time. For one without the other, " +
+                "turn this off and zoom with the middle finger.",
             color = Color(0xFFB8D9EA),
             fontSize = 13.sp,
         )

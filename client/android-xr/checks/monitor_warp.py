@@ -450,6 +450,10 @@ suspend fun main() {
     val onward=shown.shape
     pan(slid(back+.02f))
     check(shown.shape===onward){"the new curve did not stand in"}
+    // A pan that also zooms leaves its preview for a new curve of the size it has reached.
+    val grown=slid(back+.02f).let{it.copy(physicalWidthM=it.physicalWidthM*1.2f,physicalHeightM=it.physicalHeightM*1.2f)}
+    pan(grown)
+    check(shown.shape!==onward && warp.matchesSize(grown)){"the pan went on with a curve of the old size"}
     val finalOutput=checkNotNull(warp.outputSurface)
     warp.noteOutputBound(finalOutput)
     warp.notePresented(finalOutput)

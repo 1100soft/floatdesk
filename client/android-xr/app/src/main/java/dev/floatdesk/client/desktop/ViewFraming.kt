@@ -70,7 +70,15 @@ internal fun ViewGrip.panned(
     hand: FloatArray,
     speed: Float,
     unitsPerMeter: Float,
-): MonitorPlacement {
+): MonitorPlacement = framed(1f, carried(handStart, hand, speed, unitsPerMeter))
+
+/** How far the held point is from the middle of the view after that movement of the hand. */
+private fun ViewGrip.carried(
+    handStart: FloatArray,
+    hand: FloatArray,
+    speed: Float,
+    unitsPerMeter: Float,
+): FloatArray {
     val sight = subtract(contact, eye)
     val reach = distance(eye, handStart).coerceAtLeast(.1f * unitsPerMeter)
     val gain = distance(contact, eye) / reach * PanGain * speed
@@ -80,7 +88,53 @@ internal fun ViewGrip.panned(
     val level = rotateVector(turn, lateral[0], lateral[1], lateral[2])
     val back = placement.pose.rotation.let { floatArrayOf(-it[0], -it[1], -it[2], it[3]) }
     val slide = rotateVector(back, level[0], level[1], level[2])
-    return framed(1f, floatArrayOf(held[0] + slide[0] * gain, held[1] + slide[1] * gain))
+    return floatArrayOf(held[0] + slide[0] * gain, held[1] + slide[1] * gain)
+}
+
+/**
+ * How many meters the hand has come closer, along the line of sight to the held point. This is
+ * exactly the part of the movement that [panned] leaves out, so pulling the hand closer does not
+ * move the image sideways.
+ */
+internal fun ViewGrip.pulledCloser(
+    handStart: FloatArray,
+    hand: FloatArray,
+    unitsPerMeter: Float,
+): Float = -dot(subtract(hand, handStart), normalize3(subtract(contact, eye))) / unitsPerMeter
+
+/** The desktop panned like [panned] and zoomed by [factor] around the point that the hand holds. */
+internal fun ViewGrip.pannedAndZoomed(
+    handStart: FloatArray,
+    hand: FloatArray,
+    speed: Float,
+    unitsPerMeter: Float,
+    factor: Float,
+): MonitorPlacement = framed(factor, carried(handStart, hand, speed, unitsPerMeter))
+
+/** How many times as large as the held desktop [next] is. */
+internal fun ViewGrip.growth(next: MonitorPlacement): Float =
+    next.physicalWidthM / placement.physicalWidthM
+
+/**
+ * How the unchanged surface shows [next] while the hand still holds it: slid until the same point
+ * is in the middle of the view, and then scaled around that middle. Null when the present curve
+ * cannot slide that far.
+ */
+internal fun ViewGrip.previewOf(next: MonitorPlacement): DesktopPreview? {
+    val slid =
+        centered(
+            placement.physicalWidthM,
+            placement.physicalHeightM,
+            next.viewCenterU,
+            next.viewCenterV,
+        )
+    if (mesh?.standsInFor(slid) == false) return null
+    val fit = mesh?.fitTo(slid) ?: CanvasFit(slid.pose.position, slid.pose.rotation)
+    val factor = growth(next)
+    return DesktopPreview(
+        Pose(FloatArray(3) { anchor[it] + (fit.position[it] - anchor[it]) * factor }, fit.rotation),
+        factor,
+    )
 }
 
 /**
@@ -111,16 +165,28 @@ private fun ViewGrip.offsetTo(direction: FloatArray): FloatArray? {
 private fun ViewGrip.framed(factor: Float, offset: FloatArray): MonitorPlacement {
     val width = placement.physicalWidthM * factor
     val height = placement.physicalHeightM * factor
+    return centered(
+        width,
+        height,
+        (placement.viewCenterU + held[0] / placement.physicalWidthM - offset[0] / width).coerceIn(
+            0f,
+            1f,
+        ),
+        (placement.viewCenterV - held[1] / placement.physicalHeightM + offset[1] / height).coerceIn(
+            0f,
+            1f,
+        ),
+    )
+}
+
+/** The desktop at this size with the image point ([u], [v]) in the middle of the view. */
+private fun ViewGrip.centered(width: Float, height: Float, u: Float, v: Float): MonitorPlacement {
     val next =
         placement.copy(
             physicalWidthM = width,
             physicalHeightM = height,
-            viewCenterU =
-                (placement.viewCenterU + held[0] / placement.physicalWidthM - offset[0] / width)
-                    .coerceIn(0f, 1f),
-            viewCenterV =
-                (placement.viewCenterV - held[1] / placement.physicalHeightM + offset[1] / height)
-                    .coerceIn(0f, 1f),
+            viewCenterU = u,
+            viewCenterV = v,
             freePose = true,
         )
     val center = next.flatCenter()

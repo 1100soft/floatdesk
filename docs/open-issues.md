@@ -27,8 +27,7 @@ or repeated stress runs.
 - The first Reset support press sizing a vertical panel correctly.
 - Hands off ending a fist-driven Follow, and rearming afterwards.
 - One hour of soak samples with active rendering.
-- Zoom with index pinch too: how often a pan starts as a zoom or the reverse, above all when dragging up or down. The
-  `view gesture started` lines have the angle that decided.
+- Zoom with index pinch too: whether the size drifts too much during a pan, and whether the release jumps on a curve.
 - The gaze check of the palm menu: that a palm held low still opens it. Refusals are in the `gaze check` lines with a
   `PALM_` contact.
 - Gesture-loop recovery: confirm in ordinary use that a tracking-coordinate failure or missing root ends held input and

@@ -128,59 +128,24 @@ private fun checkRecognizer() {
     }
 }
 
-/** An index pinch that may also zoom: the start of its movement decides, and nothing after it. */
+/** With the setting an index pinch pans and zooms, and the middle pinch keeps its meaning. */
 private fun checkIndexZoom() {
-    /** What a pinch does after a movement by this many millimeters to the right, up and back. */
-    fun started(x: Float, y: Float, z: Float, turn: FloatArray = floatArrayOf(0f, 0f, 0f, 1f)): ViewHold {
-        fun at(mm: FloatArray) =
-            FingerPinch(
-                .005f, .07f, rotateVector(turn, mm[0] / 1000, mm[1] / 1000, mm[2] / 1000),
-                rotateVector(turn, 1f, 0f, 0f), rotateVector(turn, 0f, 1f, 0f),
-            )
-        return Hand().run {
-            step(Open)
-            step(at(FloatArray(3)), indexZooms = true)
-            step(at(floatArrayOf(x, y, z)), indexZooms = true)
-            gestures.hold!!
-        }
-    }
-    val pan = ViewGestureKind.PAN
-    val zoom = ViewGestureKind.ZOOM
-    for (turn in listOf(floatArrayOf(0f, 0f, 0f, 1f), tilted())) {
-        check(!started(0f, 0f, 13f, turn).moving) { "it decided before the direction was clear" }
-        for (depth in listOf(15f, -15f)) {
-            check(started(0f, 0f, depth, turn).let { it.moving && it.kind == zoom && it.slantDegrees!! < 1f })
-            check(started(6f, 6f, depth, turn).kind == zoom)
-        }
-        for ((x, y) in listOf(15f to 0f, 0f to 15f, -10f to -11f)) check(started(x, y, 0f, turn).kind == pan)
-        // The arc of a hand brings a pan closer, too.
-        check(started(0f, 12f, 12f, turn).let { it.moving && it.kind == pan })
-    }
     Hand().run {
-        fun at(x: Float, z: Float) = FingerPinch(.005f, .07f, floatArrayOf(x, 0f, z))
         fun next(sample: FingerPinch, after: Long = 10) = step(sample, after, indexZooms = true)
         next(Open)
-        next(at(0f, 0f))
-        next(at(0f, .02f))
-        next(at(.3f, .02f))
+        next(index())
+        next(index(.007f))
+        check(!gestures.hold!!.moving)
+        next(index(.009f))
         val hold = gestures.hold!!
-        check(hold.kind == zoom && hold.finger == ViewFinger.INDEX) { "a zoom turned into a pan" }
-        // The index finger still holds it, and its release is no quick middle pinch.
+        check(hold.moving && hold.kind == ViewGestureKind.PAN_AND_ZOOM && hold.finger == ViewFinger.INDEX)
         check(gestures.closes(hold, index()) && !gestures.closes(hold, middle()))
         check(next(Open, 20) == ViewGestureEvent.NONE && next(Open, 120) == ViewGestureEvent.ENDED)
-        next(at(0f, 0f))
+        next(index())
         check(next(Open) == ViewGestureEvent.ENDED) { "a still index pinch must not restore the view" }
-        // The middle pinch keeps its meaning and its start.
         next(middle())
-        next(middle(.009f))
-        check(gestures.hold!!.let { it.moving && it.kind == zoom && it.slantDegrees == null })
-    }
-    // Without the setting every direction pans.
-    Hand().run {
-        step(Open)
-        step(index())
-        step(FingerPinch(.005f, .07f, floatArrayOf(0f, 0f, .02f)))
-        check(gestures.hold!!.let { it.moving && it.kind == pan })
+        check(gestures.hold!!.kind == ViewGestureKind.ZOOM)
+        check(next(Open) == ViewGestureEvent.TAPPED_ZOOM)
     }
 }
 
@@ -379,6 +344,41 @@ private fun checkFraming(curved: Boolean, level: FloatArray) {
         val returned = back.zoomed(back.boundedZoom(.01f))
         check(distance(returned.pose.position, authored.pose.position) < .02f)
     }
+    // One hand pans and zooms at once. Along the line of sight it only zooms, across it only pans.
+    val pull = rotateVector(level, 0f, 0f, 0f).indices.map { -sight[it] / wideLength(sight) * .1f }.toFloatArray()
+    check(kotlin.math.abs(held.pulledCloser(hand, add(hand, pull), 1f) - .1f) < 1e-5f)
+    val sideways = quaternionBetween(rotateVector(level, 0f, 0f, -1f), sight).let {
+        val side = rotateVector(level, .03f, -.02f, 0f)
+        rotateVector(it, side[0], side[1], side[2])
+    }
+    check(kotlin.math.abs(held.pulledCloser(hand, add(hand, sideways), 1f)) < 1e-5f)
+    val pulledOnly = held.pannedAndZoomed(hand, add(hand, pull), 1f, 1f, 2f)
+    check(distance(pulledOnly.pose.position, held.zoomed(2f).pose.position) < 1e-4f) { "a pull moved the image" }
+    for (factor in listOf(1f, 1.5f, 3f)) {
+        val next = held.pannedAndZoomed(hand, add(hand, sideways), 1f, 1f, factor)
+        checkFramed(next)
+        check(kotlin.math.abs(held.growth(next) - factor) < 1e-5f)
+        val panned = held.dragged(.03f, -.02f)
+        val apart = degrees(
+            subtract(pixel(next, mesh(next), .3f, .4f), eye), subtract(pixel(panned, mesh(panned), .3f, .4f), eye),
+        )
+        check(apart < .5) { "the zoom took the held point $apart degrees off the hand" }
+        // The preview shows what the release makes: all of it when flat, and its middle on a curve.
+        val preview = held.previewOf(next)!!
+        fun shown(u: Float, v: Float): FloatArray {
+            val flat = monitorProjectionCenter(authored.physicalWidthM, authored.physicalHeightM, u, v)
+            val local = held.mesh?.project(flat) ?: flat
+            return transformPoint(preview.pose, FloatArray(3) { local[it] * preview.scale })
+        }
+        check(distance(shown(next.viewCenterU, next.viewCenterV), home.position) < 6e-3f)
+        if (!curved) for ((u, v) in listOf(.1f to .2f, .9f to .7f))
+            check(distance(shown(u, v), pixel(next, null, u, v)) < 1e-4f)
+    }
+    // A curve cannot slide all the way across an enlarged desktop. A flat surface can.
+    val wide = grip(held.zoomed(3f), eye, curved, .3f, .4f, authored)
+    val across = add(hand, rotateVector(level, -1.5f, 0f, 0f))
+    check((wide.previewOf(wide.pannedAndZoomed(hand, across, 1f, 1f, 1.1f)) == null) == curved)
+
     check(held.boundedZoom(.5f) == 1f && held.boundedZoom(100f) == 8f)
     check(held.boundedZoom(Float.NaN) == 1f)
 }
@@ -399,6 +399,9 @@ private fun checkFit(level: FloatArray) {
         val old = meshOf(large, eye, focus)
         check(old.fitTo(large).let { it.position === home.position && it.rotation === level })
         check(old.standsInFor(slide(.6f, .5f)) && !old.standsInFor(slide(.05f, .5f)))
+        check(!old.standsInFor(large.copy(physicalWidthM = 5f))) { "a curve of another size" }
+        // Where the curve already is counts, however far the wearer looks to the side.
+        check(meshOf(large, eye, floatArrayOf(1.9f, 0f)).run { standsInFor(large) && !standsInFor(slide(.4f, .5f)) })
         for ((u, v) in listOf(.51f to .49f, .6f to .6f, .3f to .8f, .85f to .15f)) {
             val next = slide(u, v)
             val fit = old.fitTo(next).let { Pose(it.position, it.rotation) }
@@ -441,7 +444,7 @@ fun main() {
     check(kotlin.math.abs(zoomFactor(.1f, 1f, false) - 2f) < 1e-5f) { "pulling enlarges" }
     check(kotlin.math.abs(zoomFactor(-.1f, 1f, false) - .5f) < 1e-5f)
     check(kotlin.math.abs(zoomFactor(-.05f, 2f, true) - 2f) < 1e-5f)
-    println("Passed: pan, zoom and restore pinches, the choice of an index pinch, refusal and release, lenient gaze check, upright pans like Focus, the curve that stands in during a pan, zoom around the held point, bounds")
+    println("Passed: pan, zoom and restore pinches, an index pinch that does both, refusal and release, lenient gaze check, upright pans like Focus, the curve that stands in during a pan, zoom around the held point, bounds")
 }
 """
 )

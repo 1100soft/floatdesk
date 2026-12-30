@@ -1,29 +1,10 @@
 // Recognizes the pinches that pan and zoom the view while Hand Mouse is off.
 package dev.floatdesk.client.input
 
-import dev.floatdesk.client.geometry.cross3
 import dev.floatdesk.client.geometry.distance
-import dev.floatdesk.client.geometry.normalize3
-import dev.floatdesk.client.geometry.subtract
-import dev.floatdesk.client.geometry.wideDot
-import kotlin.math.abs
-import kotlin.math.acos
 
 /** Hand movement that turns a pinch into a gesture, in meters. The mouse and grabs use the same. */
 private const val ViewMoveStartM = .008f
-
-/**
- * The same in meters for an index pinch that can pan or zoom. It takes longer, because the first
- * millimeters of a movement do not show its direction yet.
- */
-private const val ChoiceMoveStartM = .014f
-
-/**
- * Largest angle in degrees between the movement and the direction of the head at which such a pinch
- * zooms. It is less than half a right angle, because a hand moves in arcs: a pan also comes a
- * little closer, and a pan that turns into a zoom is worse than the reverse.
- */
-private const val ZoomConeDegrees = 35f
 
 /**
  * Time in milliseconds in which a second finger still counts as pinched together with the first.
@@ -43,26 +24,22 @@ private const val ViewReleaseGraceMs = 120L
 internal enum class ViewGestureKind {
     PAN,
     ZOOM,
+    PAN_AND_ZOOM,
 }
 
-/** The finger that meets the thumb, and what its pinch does unless the movement decides. */
-internal enum class ViewFinger(val kind: ViewGestureKind) {
-    INDEX(ViewGestureKind.PAN),
-    MIDDLE(ViewGestureKind.ZOOM),
+/** The finger that meets the thumb. */
+internal enum class ViewFinger {
+    INDEX,
+    MIDDLE,
 }
 
-/**
- * The pinch that owns the view. [moving] says that it has moved far enough to be a gesture. From
- * then on [kind] is final. [slantDegrees] is the angle between that movement and the direction of
- * the head if it has decided the kind.
- */
+/** The pinch that owns the view. [moving] says that it has moved far enough to be a gesture. */
 internal data class ViewHold(
     val side: String,
     val finger: ViewFinger,
+    val kind: ViewGestureKind,
     val beganAt: Long,
-    val kind: ViewGestureKind = finger.kind,
     val moving: Boolean = false,
-    val slantDegrees: Float? = null,
 )
 
 /** What one sample changed. A quick middle pinch without movement is a [TAPPED_ZOOM]. */
@@ -104,8 +81,8 @@ internal class ViewGestures(
 
     /**
      * Process one sample of the hands. While not [enabled] a held gesture ends. [mayStart] decides
-     * for each side whether its pinch may take hold now. With [indexZooms] an index pinch pans or
-     * zooms, whichever its first movement looks like.
+     * for each side whether its pinch may take hold now. With [indexZooms] an index pinch pans and
+     * zooms at once.
      */
     fun update(
         nowMs: Long,
@@ -123,7 +100,7 @@ internal class ViewGestures(
             // Another pinch during a gesture means nothing, also after the gesture has ended.
             for ((side, fingers) in contacts) if (side != held.side)
                 fingers.forEach { armed.remove(side to it) }
-            return if (enabled) advance(held, nowMs, samples[held.side], indexZooms) else end()
+            return if (enabled) advance(held, nowMs, samples[held.side]) else end()
         }
         for ((side, fingers) in contacts.toSortedMap()) {
             val fresh = fingers.filter { (side to it) in armed }
@@ -131,7 +108,14 @@ internal class ViewGestures(
             fingers.forEach { armed.remove(side to it) }
             // Both fingers together are the middle click of the mouse, and no view gesture.
             if (!enabled || fingers.size != 1 || !mayStart(side)) continue
-            hold = ViewHold(side, fresh.single(), nowMs)
+            val finger = fresh.single()
+            val kind =
+                when {
+                    finger == ViewFinger.MIDDLE -> ViewGestureKind.ZOOM
+                    indexZooms -> ViewGestureKind.PAN_AND_ZOOM
+                    else -> ViewGestureKind.PAN
+                }
+            hold = ViewHold(side, finger, kind, nowMs)
             start = samples.getValue(side).position?.copyOf()
             openSince = null
             return ViewGestureEvent.STARTED
@@ -145,12 +129,7 @@ internal class ViewGestures(
         end()
     }
 
-    private fun advance(
-        held: ViewHold,
-        nowMs: Long,
-        sample: FingerPinch?,
-        indexZooms: Boolean,
-    ): ViewGestureEvent {
+    private fun advance(held: ViewHold, nowMs: Long, sample: FingerPinch?): ViewGestureEvent {
         if (!closes(held, sample)) {
             if (!held.moving) {
                 val tapped =
@@ -176,28 +155,9 @@ internal class ViewGestures(
         val position = sample?.position
         val from = start
         if (from == null) start = position?.copyOf()
-        else if (!held.moving && position != null)
-            hold =
-                moved(held, sample, from, position, indexZooms && held.finger == ViewFinger.INDEX)
+        else if (!held.moving && position != null && distance(position, from) >= ViewMoveStartM)
+            hold = held.copy(moving = true)
         return ViewGestureEvent.NONE
-    }
-
-    /** [held] after the hand has gone from [from] to [to]. [chooses] lets that decide the kind. */
-    private fun moved(
-        held: ViewHold,
-        sample: FingerPinch,
-        from: FloatArray,
-        to: FloatArray,
-        chooses: Boolean,
-    ): ViewHold {
-        if (distance(to, from) < if (chooses) ChoiceMoveStartM else ViewMoveStartM) return held
-        if (!chooses) return held.copy(moving = true)
-        // Toward and away from the wearer count the same.
-        val along =
-            wideDot(normalize3(subtract(to, from)), normalize3(cross3(sample.up, sample.right)))
-        val slant = Math.toDegrees(acos(abs(along).coerceAtMost(1f)).toDouble()).toFloat()
-        val kind = if (slant <= ZoomConeDegrees) ViewGestureKind.ZOOM else ViewGestureKind.PAN
-        return held.copy(kind = kind, moving = true, slantDegrees = slant)
     }
 
     private fun end(): ViewGestureEvent {

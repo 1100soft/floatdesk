@@ -51,13 +51,16 @@ internal fun MonitorMesh.fitTo(placement: MonitorPlacement): CanvasFit {
 }
 
 /**
- * Whether this curve can stand in for the one of the [placement] during a pan. A pan across an
- * enlarged desktop goes farther than one curve can show.
+ * Whether this curve can stand in for the one of the [placement] during a pan. It needs the same
+ * size. A pan across an enlarged desktop goes farther than one curve can show. While the wearer
+ * looks far to the side the curve's own center is that far from its map already, and staying as
+ * near is then enough.
  */
 internal fun MonitorMesh.standsInFor(placement: MonitorPlacement): Boolean {
-    val target = placement.flatCenter()
+    if (width != placement.physicalWidthM || height != placement.physicalHeightM) return false
     val map = focus ?: center
-    return hypot(target[0] - map[0], target[1] - map[1]) * radiansPerMeter <= MaxSlide
+    fun slide(point: FloatArray) = hypot(point[0] - map[0], point[1] - map[1]) * radiansPerMeter
+    return slide(placement.flatCenter()) <= maxOf(MaxSlide, slide(center))
 }
 
 /** The flat point on the sphere, local to the desktop. */

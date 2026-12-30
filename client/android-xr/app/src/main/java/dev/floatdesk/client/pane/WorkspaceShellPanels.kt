@@ -4,6 +4,8 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -26,11 +28,12 @@ import dev.floatdesk.client.workspace.ViewLayers
 import dev.floatdesk.client.workspace.WorkspaceFile
 import dev.floatdesk.client.workspace.workspaceSeat
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.delay
 
 /**
  * The panes for Plasma's panels and popups. Returns the requested panes.
  *
- * Panes belong to slots, which are positions in the list of shell windows, and a slot keeps its
+ * Panes belong to slots. A window stays in its slot while others come and go, and a slot keeps its
  * surface when its window goes away. Placements belong to the output edge of a panel and not to its
  * window.
  */
@@ -58,15 +61,13 @@ internal fun WorkspaceShellPanels(
     savePlacement: (FixedMagnifierPlacement, Boolean) -> Unit,
 ): List<MagnifiedWindow> {
     val renderedSystem = mutableListOf<MagnifiedWindow>()
-    val shellRows = shellPaneRows(systemInfo?.systemWindows.orEmpty())
+    val slotRows = shellSlotRows(systemInfo?.systemWindows.orEmpty())
+    val shellRows = slotRows.mapNotNull { it.second }
     // The capture reports its own extent, which can be missing until its first frame.
     fun capturedExtent(row: DesktopWindow) =
         connection.windowCaptures.source(row.id)?.takeIf { it.drawable } ?: row
-    var shellSlots by remember { mutableIntStateOf(0) }
-    if (shellRows.size > shellSlots) shellSlots = shellRows.size
-    repeat(shellSlots) { slot ->
+    for ((slot, row) in slotRows) {
         key("system-slot", slot) {
-            val row = shellRows.getOrNull(slot)
             var retainedRow by remember { mutableStateOf(row) }
             if (row != null) retainedRow = row
             val live = row ?: requireNotNull(retainedRow)
@@ -243,4 +244,28 @@ internal fun WorkspaceShellPanels(
         }
     }
     return renderedSystem
+}
+
+/**
+ * Every slot with the window it shows, or null while it is empty. Panels come first, because popups
+ * attach to the panes that are already there.
+ */
+@Composable
+private fun shellSlotRows(windows: List<DesktopWindow>): List<Pair<Int, DesktopWindow?>> {
+    val present = shellPaneRows(windows)
+    val settling = remember { ShellPopupSettling() }
+    var settledCount by remember { mutableIntStateOf(0) }
+    val rows = settling.settled(present, SystemClock.uptimeMillis())
+    // Compose again when the next popup is due. Nothing else has to change until then.
+    LaunchedEffect(present.map { it.id }, settledCount) {
+        settling.remaining(SystemClock.uptimeMillis())?.let { wait ->
+            delay(wait)
+            settledCount++
+        }
+    }
+    var retained by remember { mutableStateOf(emptyList<Long?>()) }
+    val slots = retainedChildSlots(retained, rows.map { it.id })
+    SideEffect { retained = slots }
+    return rows.map { slots.indexOf(it.id) to it } +
+        slots.indices.filter { slots[it] == null }.map { it to null }
 }

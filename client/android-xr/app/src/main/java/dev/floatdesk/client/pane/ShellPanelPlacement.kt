@@ -12,6 +12,32 @@ internal fun shellPaneRows(windows: List<DesktopWindow>): List<DesktopWindow> =
         .filter { it.drawable }
         .sortedWith(compareBy<DesktopWindow> { !it.panel }.thenBy { it.id })
 
+/** How long a popup must have been there before it gets a pane, in ms. */
+private const val PopupSettleMs = 200L
+
+/**
+ * Holds back popups that have only just appeared.
+ *
+ * Plasma shows some popups for a moment while it replaces one by another, such as the tooltip of
+ * the clock by the calendar. Each pane creates or changes native surfaces, so one that nobody can
+ * read would only add risk. Panels are never held back.
+ */
+internal class ShellPopupSettling {
+    private val since = mutableMapOf<Long, Long>()
+
+    /** The [rows] that get a pane at [now], in uptime milliseconds. */
+    fun settled(rows: List<DesktopWindow>, now: Long): List<DesktopWindow> {
+        since.keys.retainAll(rows.filter { !it.panel }.map { it.id }.toSet())
+        return rows.filter { row ->
+            row.panel || now - since.getOrPut(row.id) { now } >= PopupSettleMs
+        }
+    }
+
+    /** Milliseconds until the next popup has settled, or null when none is held back. */
+    fun remaining(now: Long): Long? =
+        since.values.map { PopupSettleMs - (now - it) }.filter { it > 0 }.minOrNull()
+}
+
 /** The output that holds the centre of [source]. */
 internal fun panelOutput(source: DesktopWindow, info: WorkspaceInfo?) =
     info?.screens?.firstOrNull {

@@ -55,13 +55,14 @@ private class Hand {
         enabled: Boolean = true,
         allowed: Boolean = true,
         other: FingerPinch? = null,
+        indexZooms: Boolean = false,
     ): ViewGestureEvent {
         now += after
         val samples = buildMap {
             sample?.let { put("RIGHT", it) }
             other?.let { put("LEFT", it) }
         }
-        return gestures.update(now, enabled, samples) {
+        return gestures.update(now, enabled, samples, indexZooms) {
             asked++
             allowed
         }
@@ -127,6 +128,27 @@ private fun checkRecognizer() {
     }
 }
 
+/** With the setting an index pinch pans and zooms, and the middle pinch keeps its meaning. */
+private fun checkIndexZoom() {
+    Hand().run {
+        fun next(sample: FingerPinch, after: Long = 10) = step(sample, after, indexZooms = true)
+        next(Open)
+        next(index())
+        next(index(.007f))
+        check(!gestures.hold!!.moving)
+        next(index(.009f))
+        val hold = gestures.hold!!
+        check(hold.moving && hold.kind == ViewGestureKind.PAN_AND_ZOOM && hold.finger == ViewFinger.INDEX)
+        check(gestures.closes(hold, index()) && !gestures.closes(hold, middle()))
+        check(next(Open, 20) == ViewGestureEvent.NONE && next(Open, 120) == ViewGestureEvent.ENDED)
+        next(index())
+        check(next(Open) == ViewGestureEvent.ENDED) { "a still index pinch must not restore the view" }
+        next(middle())
+        check(gestures.hold!!.kind == ViewGestureKind.ZOOM)
+        check(next(Open) == ViewGestureEvent.TAPPED_ZOOM)
+    }
+}
+
 private fun ray(degrees: Float): FloatArray {
     val angle = Math.toRadians(degrees.toDouble())
     return floatArrayOf(kotlin.math.sin(angle).toFloat(), 0f, -kotlin.math.cos(angle).toFloat())
@@ -140,25 +162,25 @@ private fun checkGaze() {
     fun allowed(degrees: Float) =
         GazeCheck().run {
             update(0, aim, look(degrees), settings)
-            allows("RIGHT", 0, settings)
+            allows("RIGHT", 0, true)
         }
     check(allowed(0f) && allowed(20f) && allowed(-24f) && !allowed(30f) && !allowed(90f))
     val check = GazeCheck()
     check.update(0, aim, look(0f), settings)
     check.update(200, aim, look(60f), settings)
-    check(check.allows("RIGHT", 200, settings)) { "a glance just before the pinch counts" }
+    check(check.allows("RIGHT", 200, true)) { "a glance just before the pinch counts" }
     check.update(400, aim, look(60f), settings)
-    check(!check.allows("RIGHT", 400, settings))
+    check(!check.allows("RIGHT", 400, true))
     check(kotlin.math.abs(check.degrees("RIGHT")!! - 60f) < .1f)
-    check(check.allows("RIGHT", 400, settings.copy(gazeCheck = false)))
-    check(check.allows("LEFT", 400, settings)) { "an unmeasured contact is allowed" }
+    check(check.allows("RIGHT", 400, false))
+    check(check.allows("LEFT", 400, true)) { "an unmeasured contact is allowed" }
     // One good eye is enough. Without eyes the whole view counts, but nothing beyond it.
     val oneEye = GazeView(listOf(eye to ray(70f), eye to ray(5f)), eye, ray(0f), .6f)
-    check(GazeCheck().run { update(0, aim, oneEye, settings);allows("RIGHT", 0, settings) })
+    check(GazeCheck().run { update(0, aim, oneEye, settings);allows("RIGHT", 0, true) })
     fun blind(degrees: Float) =
         GazeCheck().run {
             update(0, aim, GazeView(emptyList(), eye, ray(degrees), .6f), settings)
-            allows("RIGHT", 0, settings)
+            allows("RIGHT", 0, true)
         }
     check(blind(33f) && !blind(50f))
     val odd = ViewGestureSettings(true, Float.NaN, 99f, false, 0f, false).bounded()
@@ -308,6 +330,7 @@ private fun checkFraming(curved: Boolean, level: FloatArray) {
 
     for (factor in listOf(1.3f, 2f, 3f)) {
         val preview = held.zoomPreview(factor)
+        check(distance(held.heldIn(preview), held.contact) < 1e-4f) { "the beam moved during a zoom" }
         val contact = subtract(held.contact, preview.pose.position)
         val original = subtract(held.contact, authored.pose.position)
         for (axis in 0..2) check(kotlin.math.abs(contact[axis] - original[axis] * factor) < 1e-4f)
@@ -322,6 +345,42 @@ private fun checkFraming(curved: Boolean, level: FloatArray) {
         val returned = back.zoomed(back.boundedZoom(.01f))
         check(distance(returned.pose.position, authored.pose.position) < .02f)
     }
+    // One hand pans and zooms at once. Along the line of sight it only zooms, across it only pans.
+    val pull = rotateVector(level, 0f, 0f, 0f).indices.map { -sight[it] / wideLength(sight) * .1f }.toFloatArray()
+    check(kotlin.math.abs(held.pulledCloser(hand, add(hand, pull), 1f) - .1f) < 1e-5f)
+    val sideways = quaternionBetween(rotateVector(level, 0f, 0f, -1f), sight).let {
+        val side = rotateVector(level, .03f, -.02f, 0f)
+        rotateVector(it, side[0], side[1], side[2])
+    }
+    check(kotlin.math.abs(held.pulledCloser(hand, add(hand, sideways), 1f)) < 1e-5f)
+    val pulledOnly = held.pannedAndZoomed(hand, add(hand, pull), 1f, 1f, 2f)
+    check(distance(pulledOnly.pose.position, held.zoomed(2f).pose.position) < 1e-4f) { "a pull moved the image" }
+    for (factor in listOf(1f, 1.5f, 3f)) {
+        val next = held.pannedAndZoomed(hand, add(hand, sideways), 1f, 1f, factor)
+        checkFramed(next)
+        check(kotlin.math.abs(held.growth(next) - factor) < 1e-5f)
+        val panned = held.dragged(.03f, -.02f)
+        val apart = degrees(
+            subtract(pixel(next, mesh(next), .3f, .4f), eye), subtract(pixel(panned, mesh(panned), .3f, .4f), eye),
+        )
+        check(apart < .5) { "the zoom took the held point $apart degrees off the hand" }
+        // The preview shows what the release makes: all of it when flat, and its middle on a curve.
+        val preview = held.previewOf(next)!!
+        fun shown(u: Float, v: Float): FloatArray {
+            val flat = monitorProjectionCenter(authored.physicalWidthM, authored.physicalHeightM, u, v)
+            val local = held.mesh?.project(flat) ?: flat
+            return transformPoint(preview.pose, FloatArray(3) { local[it] * preview.scale })
+        }
+        check(distance(shown(next.viewCenterU, next.viewCenterV), home.position) < 6e-3f)
+        check(distance(held.heldIn(preview), shown(.3f, .4f)) < 1e-4f) { "the beam left the held point" }
+        if (!curved) for ((u, v) in listOf(.1f to .2f, .9f to .7f))
+            check(distance(shown(u, v), pixel(next, null, u, v)) < 1e-4f)
+    }
+    // A curve cannot slide all the way across an enlarged desktop. A flat surface can.
+    val wide = grip(held.zoomed(3f), eye, curved, .3f, .4f, authored)
+    val across = add(hand, rotateVector(level, -1.5f, 0f, 0f))
+    check((wide.previewOf(wide.pannedAndZoomed(hand, across, 1f, 1f, 1.1f)) == null) == curved)
+
     check(held.boundedZoom(.5f) == 1f && held.boundedZoom(100f) == 8f)
     check(held.boundedZoom(Float.NaN) == 1f)
 }
@@ -342,6 +401,9 @@ private fun checkFit(level: FloatArray) {
         val old = meshOf(large, eye, focus)
         check(old.fitTo(large).let { it.position === home.position && it.rotation === level })
         check(old.standsInFor(slide(.6f, .5f)) && !old.standsInFor(slide(.05f, .5f)))
+        check(!old.standsInFor(large.copy(physicalWidthM = 5f))) { "a curve of another size" }
+        // Where the curve already is counts, however far the wearer looks to the side.
+        check(meshOf(large, eye, floatArrayOf(1.9f, 0f)).run { standsInFor(large) && !standsInFor(slide(.4f, .5f)) })
         for ((u, v) in listOf(.51f to .49f, .6f to .6f, .3f to .8f, .85f to .15f)) {
             val next = slide(u, v)
             val fit = old.fitTo(next).let { Pose(it.position, it.rotation) }
@@ -375,6 +437,7 @@ private fun checkFit(level: FloatArray) {
 
 fun main() {
     checkRecognizer()
+    checkIndexZoom()
     checkGaze()
     for (level in listOf(floatArrayOf(0f, 0f, 0f, 1f), tilted())) for (curved in
         listOf(false, true)) checkFraming(curved, level)
@@ -383,7 +446,7 @@ fun main() {
     check(kotlin.math.abs(zoomFactor(.1f, 1f, false) - 2f) < 1e-5f) { "pulling enlarges" }
     check(kotlin.math.abs(zoomFactor(-.1f, 1f, false) - .5f) < 1e-5f)
     check(kotlin.math.abs(zoomFactor(-.05f, 2f, true) - 2f) < 1e-5f)
-    println("Passed: pan, zoom and restore pinches, refusal and release, lenient gaze check, upright pans like Focus, the curve that stands in during a pan, zoom around the held point, bounds")
+    println("Passed: pan, zoom and restore pinches, an index pinch that does both, refusal and release, lenient gaze check, upright pans like Focus, the curve that stands in during a pan, zoom around the held point, bounds")
 }
 """
 )

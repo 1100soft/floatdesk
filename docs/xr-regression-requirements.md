@@ -146,6 +146,14 @@ Distances are between tracked joints, not skin. Do not change these values as a 
 - A held drag is continuous through acquisition, movement, short tracking gaps and release. Discontinuous samples are
   bounded in the surface's own image coordinates. A sample with an open pinch never advances a drag. After release, hover
   resumes from the last accepted position without a cursor jump.
+- The system's own hand ray aims before, during and after a pinch, and the wrist plays no part. The pressed point does
+  not move while the fingers close. From then on it moves as the ray moves on the held surface.
+- After a left click the pointer rests on the clicked point for 0.4 s, however far the hand moves, so that a second or
+  third click hits the same point.
+- An index pinch at that point within 0.4 s presses the button as soon as it closes, also if it is then held for longer.
+  In its first 0.4 s it never drags, and after that only with a clear movement. The first pinch of a double click still
+  clicks when it opens.
+- A drag past an edge slides along it, and it comes back as soon as the ray does.
 - The beam shows the live contact during a drag and uses the same accepted position as the pointer.
 - Hand Mouse must not be able to crash the X server. On a host where clicks would be unsafe they are off, and the hands
   still move the cursor.
@@ -165,8 +173,13 @@ Distances are between tracked joints, not skin. Do not change these values as a 
   authored nor larger than eight times that.
 - The desktop does not flicker while a pan or zoom is held. The holes in a curved desktop move with the image for that
   time, and release puts them back under their panes.
+- While a pan or zoom is held the beam ends at the held point of the image and moves with it, also when a pane comes in
+  between.
 - A quick middle pinch without movement returns to the authored view. It also ends a Focus framing.
 - Both start after 8 mm of palm movement and use the shared contact distances. An open sample never moves the view.
+- **Zoom with index pinch too** is off by default. With it, an index pinch pans and zooms at the same time and without
+  thresholds of its own: movement across the line of sight to the held point pans, and movement along it zooms. The
+  middle pinch still only zooms.
 - The result is temporary, like Focus. It is never saved, and Reset desktop, Layout and Focus replace it.
 - Both speeds and both directions are settings. At normal speed the held point moves twice as far as the hand, and 10 cm
   of hand movement doubles or halves the size.
@@ -179,6 +192,12 @@ Distances are between tracked joints, not skin. Do not change these values as a 
   whole view counts.
 - It decides only when a pinch starts. A held click, drag, scroll, pan or zoom never ends because the eyes move away. A
   refused pinch has no effect until it opens.
+- Aim to magnify and the menu marks of windows, magnifiers and the desktop reference respond only to a hand that aims near
+  the gaze, with the same angle and leniency and a switch of their own. A magnified window stays when the eyes move away,
+  a mark fades as if the hand had left, and an open menu stays while it is in use.
+- The palm menu opens only while the wearer looks near the open palm, with the same angle and leniency and a switch of its
+  own. A refused palm opens the menu as soon as the wearer looks at it. The check never closes the menu, and a palm that
+  was hidden for less than a second brings it back without a check, because the wearer then looks at the menu.
 
 ### Hands off and Follow
 
@@ -215,8 +234,9 @@ Distances are between tracked joints, not skin. Do not change these values as a 
 
 ## Palm menu, toolbars and settings
 
-- The palm menu appears when an open palm deliberately faces the wearer. The other hand can touch it. The same hand's
-  middle pinch presses the button highlighted by gaze, whatever the desktop's eye settings are.
+- The palm menu appears when an open palm deliberately faces the wearer and passes the [gaze check](#gaze-check). The
+  other hand can touch it. The same hand's middle pinch presses the button highlighted by gaze, whatever the desktop's
+  eye settings are.
 - It stays within reach. Labels fit their buttons, successful taps are visible, and Main and Layout are one page each,
   grouped by purpose.
 - **Edit** holds the menu open and blocks its normal actions. The item under the first pinch moves and snaps to the
@@ -254,7 +274,7 @@ Distances are between tracked joints, not skin. Do not change these values as a 
 ## Magnifiers
 
 - **Gaze to magnify** and **Aim to magnify** select a window after a short dwell. Blinks and brief tracking gaps do not
-  switch it.
+  switch it. Aim to magnify also needs the [gaze check](#gaze-check).
 - Selecting any window of a group magnifies the owner. A newly magnified owner is raised once, so that clicks reach the
   window that is visible.
 - Magnifiers keep their position and size between restarts. A magnifier keeps its video surface and input collider when
@@ -310,6 +330,8 @@ Dialogs, menus and other windows that belong to a window appear next to it in ev
   window they belong to, in front of every magnifier and panel they overlap.
 - Horizontal and vertical panels are cropped the same way, without excess margin. A preview never shows the previous
   icon's content, and single and multi-window previews use the same scale.
+- A popup appears after it has been open for 0.2 seconds, so that one Plasma shows only for a moment never creates a
+  pane. A popup that stays keeps its pane when others open or close. Panels appear at once.
 
 ## Streaming and recovery
 

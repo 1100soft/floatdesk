@@ -2,7 +2,6 @@ package dev.floatdesk.client.desktop
 
 import android.util.Log
 import androidx.xr.compose.subspace.layout.SpatialInputEvent
-import androidx.xr.runtime.Session
 import androidx.xr.runtime.math.Vector3
 import androidx.xr.scenecore.Entity
 import androidx.xr.scenecore.InputEvent
@@ -38,6 +37,9 @@ internal class MonitorInputImage(
  * flat size. Lengths are scene units.
  */
 internal typealias MonitorHover = (String, FloatArray?, FloatArray?, Float, Float) -> Unit
+
+/** Receives the side of a hand, its ray in the space of the root, and whether a pinch has begun. */
+internal typealias HandRaySink = (String, Pair<FloatArray, FloatArray>, Boolean) -> Unit
 
 /** Counts native hover events and writes a summary to the log every five seconds. */
 internal class HoverStatistics {
@@ -81,7 +83,6 @@ internal class HoverStatistics {
  * contacts in pixels of [density]. Gaze contacts reach it only while [forwardGaze] allows.
  */
 internal class MonitorInputListener(
-    private val session: Session,
     private val target: SurfaceEntity,
     private val journalKey: String,
     private val density: PixelDensity,
@@ -89,6 +90,7 @@ internal class MonitorInputListener(
     private val image: () -> MonitorInputImage?,
     private val onEvent: (SpatialInputEvent) -> Unit,
     private val onHover: MonitorHover?,
+    private val onHandRay: HandRaySink?,
     private val forwardGaze: () -> Boolean,
     private val hideHandMarker: () -> Boolean,
 ) : (InputEvent) -> Unit {
@@ -107,6 +109,11 @@ internal class MonitorInputListener(
         if (info?.inputEntity === image.entity)
             updateSurfaceAimingIcon(image.entity, gaze || hideHandMarker() && hand)
         val side = side(event, gaze)
+        if (hand)
+            target.parent?.let { root ->
+                val press = event.action == InputEvent.Action.DOWN
+                onHandRay?.invoke(side, surfaceInputRay(root, event), press)
+            }
         if (gaze && event.action == InputEvent.Action.CANCEL) {
             onHover?.invoke(side, null, null, image.width, image.height)
             sequences.remove(side)
@@ -255,7 +262,7 @@ internal class MonitorInputListener(
     private fun rayHit(event: InputEvent, image: MonitorInputImage) =
         target.parent?.let { parent ->
             surfaceInputHit(
-                surfaceInputRay(session, parent, event),
+                surfaceInputRay(parent, event),
                 target.getPose().toWorkspacePose(),
                 image.width,
                 image.height,

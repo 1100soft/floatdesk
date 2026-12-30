@@ -29,6 +29,7 @@ import dev.floatdesk.client.surface.SubmittedDesktop
 import dev.floatdesk.client.surface.deskPose
 import dev.floatdesk.client.surface.toArray
 import dev.floatdesk.client.toolbar.gazeOver
+import dev.floatdesk.client.toolbar.paneHoverNearGaze
 import dev.floatdesk.client.toolbar.updateHover
 import dev.floatdesk.client.toolbar.updatePresence
 import dev.floatdesk.client.tracking.WorkspaceHandFrame
@@ -79,6 +80,9 @@ internal class FocusFrame(
 /** Name of the contact of Hand Mouse in the gaze check. The hands have the names of their sides. */
 internal const val MouseContact = "MOUSE"
 
+/** Start of the names of the open palms in the gaze check. The side of the hand follows. */
+private const val PalmContact = "PALM_"
+
 /** Resolves pointers for the frame loop. A failed conversion returns null, as in tracking. */
 internal class WorkspaceFramePointers(
     private val session: Session,
@@ -94,11 +98,10 @@ internal class WorkspaceFramePointers(
     private val submittedSurfaces = state.panes.submittedSurfaces
     private var lastPointerMode: PointerMode? = null
 
-    fun resolve(
-        frame: TrackedFrame,
-        hands: WorkspaceHandFrame,
-        hoverHands: Map<String, PointerTarget>,
-    ): PointerFrame? {
+    /** The contacts asked about in every frame whose refusal is in the log already. */
+    private val refused = mutableSetOf<String>()
+
+    fun resolve(frame: TrackedFrame, hoverHands: Map<String, PointerTarget>): PointerFrame {
         val workspace = state.workspace
         val reference = submittedSurfaces.pane(PaneKeys.Reference)?.geometry
         val desktopHands = hoverHands.filterKeys { it !in magnifierHands }
@@ -152,27 +155,21 @@ internal class WorkspaceFramePointers(
         input.dimPointer = workspace.handMouseActive && choice.mode == PointerMode.HAND
         val aimWasHeld = input.mouseGestures.engaged
         val aim =
-            recoverGestureFrame(onSkipped) {
-                resolveWorkspaceMouseAim(
-                    handMouseAim,
-                    workspace.handMouseActive,
-                    aimWasHeld,
-                    choice.mode,
-                    input.mouseGestures.heldTarget,
-                    contextHands,
-                    handTracking.nowMs,
-                    frame.unitsPerMeter,
-                    state.magnifierViewer.get()?.position,
-                    submittedSurfaces,
-                    panes,
-                    magnifierHands,
-                    pointerControl,
-                    ::magnifiedTarget,
-                    wristInDesk = { side ->
-                        hands.aimPoses[side]?.position?.let { wristInDesk(frame, it) }
-                    },
-                )
-            } ?: return null
+            resolveWorkspaceMouseAim(
+                handMouseAim,
+                workspace.handMouseActive,
+                aimWasHeld,
+                choice.mode,
+                input.mouseGestures.heldTarget,
+                contextHands,
+                handTracking.nowMs,
+                submittedSurfaces,
+                panes,
+                magnifierHands,
+                pointerControl,
+                ::magnifiedTarget,
+                ray = { side -> handTracking.rays.fresh(side, handTracking.nowMs) },
+            )
         return PointerFrame(
             hoverHands,
             desktopHands,
@@ -193,6 +190,9 @@ internal class WorkspaceFramePointers(
     /** Compare what the hands aim at with where the wearer looks. */
     fun updateGazeCheck(frame: TrackedFrame, pointers: PointerFrame) {
         val contacts = buildMap {
+            for (side in magnifierHands.keys) magnifierHands.beamContact(side)?.let {
+                put(side, it)
+            }
             for ((side, hit) in pointers.desktopHands) pointers.desktopContact(hit)?.let {
                 put(side, it)
             }
@@ -203,6 +203,16 @@ internal class WorkspaceFramePointers(
                 }
                 ?.let { put(MouseContact, it) }
         }
+        measureGaze(frame, contacts)
+    }
+
+    /** Compare where the open palms are, which are [palms] by side, with where the wearer looks. */
+    fun updatePalmGazeCheck(frame: TrackedFrame, palms: Map<String, FloatArray>) {
+        refused.removeAll { it.startsWith(PalmContact) && it.removePrefix(PalmContact) !in palms }
+        measureGaze(frame, palms.mapKeys { (side, _) -> PalmContact + side })
+    }
+
+    private fun measureGaze(frame: TrackedFrame, contacts: Map<String, FloatArray>) {
         val points = handTracking.points
         input.gazeCheck.update(
             handTracking.nowMs,
@@ -220,14 +230,36 @@ internal class WorkspaceFramePointers(
     /** Whether a pinch with this contact is close enough to the gaze. Ask once per pinch. */
     fun gazeAllows(contact: String): Boolean {
         val settings = state.workspace.viewGestures
-        val allowed = input.gazeCheck.allows(contact, handTracking.nowMs, settings)
-        Log.i(
-            "FloatdeskPinch",
-            "gaze check contact=$contact degrees=${input.gazeCheck.degrees(contact)} " +
-                "limit=${settings.gazeCheckDegrees} on=${settings.gazeCheck} allowed=$allowed",
-        )
+        val allowed = input.gazeCheck.allows(contact, handTracking.nowMs, settings.gazeCheck)
+        logGaze(contact, "pinch", settings.gazeCheck, allowed)
         return allowed
     }
+
+    /**
+     * Whether the open palm on this [side] is close enough to the gaze to open the palm menu. Ask
+     * in every frame until it is.
+     */
+    fun gazeAllowsPalm(side: String): Boolean =
+        gazeAllowsNow(PalmContact + side, "palm", state.workspace.viewGestures.gazeCheckPalm)
+
+    /** Whether the hand on this [side] may bring something up by aiming alone in this frame. */
+    private fun gazeAllowsAim(side: String): Boolean =
+        gazeAllowsNow(side, "aim", state.workspace.viewGestures.gazeCheckAim)
+
+    /** The check for what is asked in every frame. Only changes are logged. */
+    private fun gazeAllowsNow(contact: String, use: String, on: Boolean): Boolean {
+        val allowed = input.gazeCheck.allows(contact, handTracking.nowMs, on)
+        if (if (allowed) refused.remove(contact) else refused.add(contact))
+            logGaze(contact, use, on, allowed)
+        return allowed
+    }
+
+    private fun logGaze(contact: String, use: String, on: Boolean, allowed: Boolean) =
+        Log.i(
+            "FloatdeskPinch",
+            "gaze check contact=$contact use=$use degrees=${input.gazeCheck.degrees(contact)} " +
+                "limit=${state.workspace.viewGestures.gazeCheckDegrees} on=$on allowed=$allowed",
+        )
 
     /** The wrist of the hand on this [side] in desk space. A failed conversion drops the frame. */
     fun wrist(frame: TrackedFrame, hands: WorkspaceHandFrame, side: String): FloatArray? =
@@ -287,8 +319,8 @@ internal class WorkspaceFramePointers(
             pointers.gaze.desktopTarget,
             pointerControl,
             magnifierHands,
-            pointers.desktopHands,
-            pointers.panelHands,
+            pointers.desktopHands.filterKeys(::gazeAllowsAim),
+            pointers.panelHands.filterKeys(::gazeAllowsAim),
             pointerMode = pointers.choice.mode,
             hasEyeRays = frame.eyeRays.isNotEmpty(),
             toolbarGaze = pointers.gaze.toolbarGaze,
@@ -389,10 +421,14 @@ internal class WorkspaceFramePointers(
             capturedChildren,
             pointerControl,
             pointers.gaze.paneGaze,
-            pointers.panelHands,
-            pointers.hoverHands,
+            pointers.panelHands.filterKeys(::gazeAllowsAim),
+            pointers.hoverHands.filterKeys(::gazeAllowsAim),
             magnifierHands,
-            state.panes.pointerHover,
+            paneHoverNearGaze(
+                state.panes.pointerHover,
+                magnifierHands.keys.associateWith(magnifierHands::paneKey),
+                ::gazeAllowsAim,
+            ),
             pointers.gaze.desktopTarget,
             frame.hudReading,
             frame.contentEyeRays,

@@ -6,8 +6,6 @@ import android.os.SystemClock
 import androidx.xr.runtime.Session
 import androidx.xr.runtime.math.FloatSize2d
 import androidx.xr.runtime.math.IntSize2d
-import androidx.xr.runtime.math.Pose
-import androidx.xr.runtime.math.Vector3
 import androidx.xr.scenecore.Entity
 import androidx.xr.scenecore.ExperimentalSurfaceEntityPixelDimensionsApi
 import androidx.xr.scenecore.InputEvent
@@ -15,7 +13,6 @@ import androidx.xr.scenecore.InteractableComponent
 import androidx.xr.scenecore.SpatialPointerComponent
 import androidx.xr.scenecore.SpatialPointerIcon
 import androidx.xr.scenecore.SurfaceEntity
-import androidx.xr.scenecore.scene
 import dev.floatdesk.client.geometry.MonitorMesh
 import dev.floatdesk.client.geometry.add
 import dev.floatdesk.client.geometry.anchoredCornerFactor
@@ -31,6 +28,7 @@ import dev.floatdesk.client.surface.NativeMonitorInput
 import dev.floatdesk.client.surface.NativeTag
 import dev.floatdesk.client.surface.VideoSurfaceTransactions
 import dev.floatdesk.client.surface.journalShape
+import dev.floatdesk.client.surface.surfaceInputRay
 import dev.floatdesk.client.surface.toRuntimePose
 import dev.floatdesk.client.surface.toWorkspacePose
 import dev.floatdesk.client.workspace.Pose as WorkspacePose
@@ -444,7 +442,7 @@ internal class PaneCornerResize : AutoCloseable {
                         grabScale = video.getScale()
                         grabPlane = corner.position?.get(2) ?: 0f
                         grabProjection =
-                            cornerProjection(session, video, event, grabPlane, x, y) ?: Float.NaN
+                            cornerProjection(video, event, grabPlane, x, y) ?: Float.NaN
                         callback(true, 1f)
                     }
                     if (active === corner) {
@@ -454,7 +452,7 @@ internal class PaneCornerResize : AutoCloseable {
                         if (event.action == InputEvent.Action.MOVE || end) {
                             val radius =
                                 (startWidth * startWidth + startHeight * startHeight) * .25f
-                            val hit = cornerProjection(session, video, event, grabPlane, x, y)
+                            val hit = cornerProjection(video, event, grabPlane, x, y)
                             if (hit != null && radius > 0f && handResize == null) {
                                 if (grabProjection.isNaN()) grabProjection = hit
                                 else {
@@ -603,29 +601,26 @@ internal class PaneCornerResize : AutoCloseable {
      * corner [x], [y]. Scaled to the size at the grab. Null if the ray runs along the plane.
      */
     private fun cornerProjection(
-        session: Session,
         video: SurfaceEntity,
         event: InputEvent,
         plane: Float,
         x: Int,
         y: Int,
     ): Float? {
-        fun point(v: Vector3) =
-            session.scene.activitySpace.transformPoseTo(Pose(v), video).translation
-        val o = point(event.origin)
-        val p =
-            point(
-                Vector3(
-                    event.origin.x + event.direction.x,
-                    event.origin.y + event.direction.y,
-                    event.origin.z + event.direction.z,
-                )
-            )
-        val dz = p.z - o.z
+        val (origin, direction) = surfaceInputRay(video.parent ?: return null, event)
+        val pose = video.getPose().toWorkspacePose()
+        val scale = video.getScale()
+        fun point(v: FloatArray) =
+            viewerInMonitor(v, pose.position, pose.rotation).also { local ->
+                for (axis in local.indices) local[axis] /= scale
+            }
+        val o = point(origin)
+        val p = point(add(origin, direction))
+        val dz = p[2] - o[2]
         if (abs(dz) <= .00001f) return null
-        val t = (plane - o.z) / dz
-        val px = o.x + (p.x - o.x) * t
-        val py = o.y + (p.y - o.y) * t
+        val t = (plane - o[2]) / dz
+        val px = o[0] + (p[0] - o[0]) * t
+        val py = o[1] + (p[1] - o[1]) * t
         val projection =
             (px * x * startWidth * .5f + py * y * startHeight * .5f) * video.getScale() / grabScale
         return projection.takeIf { it.isFinite() }

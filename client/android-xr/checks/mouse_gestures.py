@@ -36,11 +36,6 @@ fun main() {
     check(lockedMouseContact(target,target.copy(u=.7f))?.u==.7f)
     check(lockedMouseContact(target,target.copy(spaceKey="shell:panel"))==null)
     check(lockedMouseContact(target,target.copy(monitor=1))==null)
-    val anchoredPoint=floatArrayOf(.25f,.5f,1f)
-    val startWrist=floatArrayOf(.25f,.25f,.5f)
-    check(heldWristContact(anchoredPoint,startWrist,startWrist,2f).contentEquals(anchoredPoint))
-    check(heldWristContact(anchoredPoint,startWrist,floatArrayOf(.375f,.125f,.5f),2f)
-        .contentEquals(floatArrayOf(.5f,.25f,1f)))
     val paneContact=target.copy(spaceKey="shell:panel",sourcePoint=.87f to .21f)
     check(paneContact.hostPoint{_,_,_->null}==(.87f to .21f))
     check(target.hostPoint{_,_,_->null}==null)
@@ -57,10 +52,12 @@ fun main() {
     check(frame(20,index).click == null)
     val first=frame(100,open).click!!
     check(first.button==1 && first.target.u==.5f)
-    frame(170,index,target.copy(u=.505f))
-    val second=frame(250,open,target.copy(u=.505f)).click!!
-    check(second.target.u==first.target.u) // Two pinches retain one double-click location.
-    frame(500,index)
+    // Another pinch presses at once, at the same point. However long it lasts, it ends as a click.
+    val again=frame(170,index,target.copy(u=.505f))
+    check(again.dragging && again.target!!.u==.5f)
+    val second=frame(180,open,null)
+    check(!second.dragging && second.click==null && second.target!!.u==.5f && second.clicked!!.u==.5f)
+    frame(700,index)
     val down=frame(860,index,target.copy(u=.6f))
     check(down.dragging && down.target!!.u==.5f) // Button goes down at the original target.
     check(frame(880,index,target.copy(u=.7f)).target!!.u==.7f)
@@ -148,7 +145,7 @@ fun main() {
         binary.update(10,true,false,mapOf(side to touching),target)
         check(binary.update(20,true,false,mapOf(side to apart),target).click!!.button==1)
         binary.update(30,true,false,mapOf(side to touching),target)
-        check(binary.update(40,true,false,mapOf(side to apart),target).click!!.button==1)
+        check(binary.update(40,true,false,mapOf(side to apart),target).clicked!=null)
     }
     val narrowRelease=MouseGestures()
     narrowRelease.update(0,true,false,mapOf("RIGHT" to open),target)
@@ -217,17 +214,41 @@ fun main() {
             events.offerHand(side,touching,n*10+1)
             events.offerHand(side,open,n*10+2)
         }
-        val clicks=events.drain(30).map { repeated.update(it.at,true,false,it.samples,target) }.mapNotNull { it.click }
-        check(clicks.size==3 && clicks.all { it.button==button })
-        check(clicks.all { it.target.u==target.u })
+        val steps=events.drain(30).map { repeated.update(it.at,true,false,it.samples,target) }
+        val clicks=steps.mapNotNull { it.click }
+        // Only the first left click is sent as one. The next ones press and release by themselves.
+        check(clicks.size==(if(button==1)1 else 3) && clicks.all { it.button==button && it.target.u==target.u })
+        if(button==1) check(steps.map { it.dragging }==listOf(false,false,false,true,false,true,false) &&
+            steps.mapNotNull { it.clicked }.size==3)
     }
     val quick=MouseGestures()
     quick.update(0,true,false,mapOf("RIGHT" to open),target)
     quick.update(10,true,false,mapOf("RIGHT" to index),target)
     check(quick.update(20,true,false,mapOf("RIGHT" to open),target).click!!.button==1)
-    quick.update(30,true,false,mapOf("RIGHT" to index),target)
+    check(quick.update(30,true,false,mapOf("RIGHT" to index),target).dragging)
     check(quick.update(390,true,false,mapOf("RIGHT" to index),target).dragging)
     check(!quick.update(400,true,false,mapOf("RIGHT" to open),null).dragging)
+    // A slow second pinch is still part of the double click, and a third one follows the second.
+    val slow=MouseGestures()
+    fun slowly(t:Long,sample:FingerPinch,point:PointerTarget=target,mayStart:Boolean=true)=
+        slow.update(t,true,false,mapOf("RIGHT" to sample),point){mayStart}
+    slowly(0,open);slowly(10,index);slowly(100,open)
+    check(slowly(500,index,mayStart=false).dragging) // The gaze was checked by the first pinch.
+    check(slowly(1100,index).dragging && slowly(1200,open).clicked!=null)
+    check(slowly(1600,index).dragging)
+    // Once it moves it is a drag, and no click follows it.
+    check(slowly(1700,index,target.copy(u=.6f)).target!!.u==.6f)
+    check(slowly(1800,open,target.copy(u=.6f)).run{!dragging && clicked==null && this.target!!.u==.6f})
+    check(!slowly(1900,index).dragging && slowly(1950,open).click!=null)
+    // Too late, or elsewhere, a pinch is a click of its own.
+    check(!slowly(2360,index).dragging && slowly(2400,open).click!=null)
+    check(!slowly(2500,index,target.copy(u=.52f)).dragging)
+    check(slowly(2550,open,target.copy(u=.52f)).click!!.target.u==.52f)
+    // A right click has no such pause.
+    val right=MouseGestures()
+    right.update(0,true,false,mapOf("RIGHT" to open),target)
+    right.update(10,true,false,mapOf("RIGHT" to middle),target)
+    check(right.update(50,true,false,mapOf("RIGHT" to open),target).run{click!!.button==3 && clicked==null})
     val chord=MouseGestures()
     chord.update(0,true,false,mapOf("RIGHT" to open),target)
     chord.update(20,true,false,mapOf("RIGHT" to index),target)

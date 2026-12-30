@@ -208,7 +208,8 @@ with its own native surface. The `Workspace*Panes.kt` files decide which panes e
 The calculations have no Android types. `MagnifiedWindow.kt` describes a pane with its units and spaces,
 `MagnifierGeometry.kt` builds its mesh, `PaneClearance.kt` holds the depth rules, `PaneHitMapping.kt` converts between
 rays, pane and image, `SavedPanePlacement.kt` converts saved panes, `CompanionPaneGeometry.kt` places children, and
-`MagnifierDrag.kt` moves panes. `PaneKeys.kt` is the only place that builds or reads a pane key.
+`MagnifierDrag.kt` moves panes. `ShellPanelPlacement.kt` places panels and popups, and holds a popup back until it has
+settled. `PaneKeys.kt` is the only place that builds or reads a pane key.
 
 A run is cancelled and started again when one of the effect's keys changes. The surface and its input listener survive
 that, so the listener keeps the request that created it.
@@ -239,6 +240,8 @@ view. `unfocusedDesktop` keeps the authored placement, and nothing is saved. Rep
 mesh along separate paths. So both gestures make a mesh only on release. Until then a pan turns the present curve around
 the eye to stand in for the right one, and a zoom scales the live surface. The cutouts move with the image meanwhile. One
 curve can stand in for a slide of about 57°. A longer pan across an enlarged desktop makes a new one there.
+A pinch that pans and zooms at once uses the zoom preview for both. After such a long slide it places the desktop at the
+size it has reached and takes hold of it again.
 
 A grab with both hands is the same for desktops and panes. `TwoHandManipulation.kt` owns it, `TwoHandState.kt` decides
 when it starts and ends, and `GrabPlacement.kt` is the math of the held surface. `GrabTracking.kt` carries the hands of
@@ -257,13 +260,20 @@ origin-relative records and history snapshots. `WorkspaceStore.kt` owns persiste
 - `PinchPolicy.kt` provides shared contact thresholds. `PinchFrameBuffer.kt` preserves sampled edges across UI
   ticks, and `MouseGestures.kt` processes contacts, blocked input, held gestures, scroll and release in order.
   `WorkspacePinchCapture.kt` collects samples and `WorkspaceGestureDispatch.kt` dispatches their results.
+  `HandRays.kt` keeps the latest native ray of each hand, which the listeners of desktops and panes write.
 - `WindowInteraction.kt` owns host-pixel snapping and work areas, `WindowGrabController.kt` owns the
   held-window selection and drop state, and `WindowDragRay.kt` projects and bounds the drag contact.
   `FocusInteraction.kt` recognizes focus gestures.
 - `ViewGestures.kt` recognizes the pinches that pan and zoom, and `ViewGestureSettings.kt` holds their settings.
-  `GazeCheck.kt` decides for them and for Hand Mouse whether a pinch aims near enough to the gaze to start.
+  `GazeCheck.kt` decides for them and for Hand Mouse whether a pinch aims near enough to the gaze to start, for Aim to
+  magnify and the menu marks whether a hand does, and for the palm menu whether the wearer looks near the palm.
+  `palm/PalmOpening.kt` decides when the menu has to ask.
 - `WorkspaceInputGate.kt` arbitrates access to gesture paths. `WorkspaceAimRays.kt`, `HandMouseAim.kt`,
   `PointerControl.kt`, `WorkspacePointerRouting.kt` and `MouseDragBeam.kt` resolve and display pointer contacts.
+  `HandMouseAim.kt` aims by the native ray before, during and after a pinch. A drag moves the pressed point by the
+  movement of the ray on the held surface, so nothing jumps when the pinch starts. `surfaceRayFlat` in
+  `geometry/SurfaceHit.kt` continues a surface past its edges for that. `ClickPause.kt` keeps the point still after a
+  click. `MouseGestures.kt` presses the next click there at once, because the host measures from press to press.
   `GazeStabilizer.kt` filters gaze and `PanelGazeInput.kt` handles gaze on panels.
 - `WorkspaceHeadTracking.kt`, `WorkspaceEyeTracking.kt` and `WorkspaceHandTracking.kt` acquire SDK tracking.
   `HandJointSnapshot.kt` samples joints, `HandPoses.kt` derives controls, and `HandTrackingQuality.kt` filters
@@ -354,7 +364,8 @@ Most placement bugs come from mixing these up.
 | Cursor map | px | Upright rectangles of all surfaces around the desktop's pixels, seen from the saved seat, independent of head and gaze |
 
 Conversions between SceneCore and the app's own types are in `surface/SceneConversions.kt`. A native hit is converted with
-`hitInfo.transform * (rawHit / activityRootScale)`.
+`hitInfo.transform * (rawHit / activityRootScale)`. The ray of an event only needs its lengths divided by
+the same scale (`surfaceInputRay`). `ActivitySpace.transformPoseTo` would also turn it by the tilt of the root.
 
 ## State and persistence
 
@@ -521,7 +532,8 @@ the client alone decides which way it uses. Do not add a check for USB to a send
 | Add a layout command | `layout/WorkspaceLayoutCommands.kt` |
 | Change pinch recognition | `input/MouseGestures.kt`; distances are in `input/PinchPolicy.kt` |
 | Change panning or zooming | `input/ViewGestures.kt` for the pinches, `desktop/ViewFraming.kt` for the movement |
-| Change how far a pinch may be from the gaze | `input/GazeCheck.kt` |
+| Change how far a pinch, an aiming hand or an open palm may be from the gaze | `input/GazeCheck.kt` |
+| Change how a double click holds its point | `input/ClickPause.kt`; its time is in `input/MouseGestures.kt` |
 | Change what a hand or gaze targets | `input/WorkspacePointerRouting.kt` |
 | Change the curve or its input | `geometry/MonitorMesh.kt` for the shape, `MonitorRayHit.kt` for contacts, `InteractionPatches.kt` for the collider. Run the geometry, gesture and warp checks. |
 | Change what is drawn into the video | `desktop/WorkspaceVideoOverlays.kt` for the content, `media/VideoPass.kt`, `InkPass.kt` and `KeyLabelPass.kt` for the drawing |

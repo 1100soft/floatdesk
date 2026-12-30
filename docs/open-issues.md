@@ -28,6 +28,17 @@ or repeated stress runs.
 - The first Reset support press sizing a vertical panel correctly.
 - Hands off ending a fist-driven Follow, and rearming afterwards.
 - One hour of soak samples with active rendering.
+- The virtual mouse of the host: the touchpad gestures beside it. Clicks, right clicks, drags and the physical mouse
+  across objects work.
+- Double and triple clicks with a rest of 0.4 s after a click, now without a limit on the movement of the hand.
+- Hand Mouse on the native ray: drags along and past an edge, on the flat and curved desktop and in magnifiers, and
+  whether the cursor still jumps at the release.
+- Corner resizing while reclining, now that its ray is converted correctly.
+- Panel popups that appear only after they have settled: whether the delay is noticeable, and whether the unknown-material
+  aborts around the clock's calendar become rarer.
+- Zoom with index pinch too: whether the size drifts too much during a pan, and whether the release jumps on a curve.
+- The gaze check of the palm menu: that a palm held low still opens it. Refusals are in the `gaze check` lines with a
+  `PALM_` contact.
 - Gesture-loop recovery: confirm in ordinary use that a tracking-coordinate failure or missing root ends held input and
   subsequent valid frames resume interaction. JVM checks exercise conversion failure, cancellation and release dispatch.
 - Palm editor: entering and leaving Edit with the palm turned away, preserving the draft through ordinary resume, and
@@ -46,7 +57,7 @@ or repeated stress runs.
 | Issue | What is known |
 | --- | --- |
 | Quick and repeated pinches are missed | Intermittent for index and middle, on both hands. The recognizer handles every contact it is given in the checks. The pinch trace separates contacts the SDK never reported from ones that were filtered. Do not tune thresholds before a trace shows which it is. |
-| Cursor jump after a Hand Mouse drag | The held path follows the wrist and hover follows the system's aim, so they can disagree at release. The handoff is bounded but can still be visible. |
+| Ring pinch for pan and zoom | Under evaluation, measured on 30 December 2026. Right hand: ten ring pinches came as close as 16 to 20 mm, and one of them only to 30 mm. The middle finger stayed at least 79 mm away. Left hand: nine ring pinches came as close as 20 to 25.5 mm, with the middle finger at least 56 mm away, so it needs a looser distance. In middle pinches of both hands the ring finger stayed at least 34 mm away, and in about 13 minutes of recorded use it never came closer than 28 mm outside the test. |
 | Two-hand acquisition | Native events, hover contacts and joint samples arrive separately. Moving acquisition onto submitted geometry needs a contact and a geometry snapshot from the same native frame. An earlier attempt without that was reverted. |
 | Beam distortion on tall magnifiers | Seen in the part of a tall magnifier that shorter content used before. Suspected in the retained canvas. |
 | Duplicated hands | The system sometimes reports two skeletons for one hand, also outside Floatdesk. The app keeps the established owner. |

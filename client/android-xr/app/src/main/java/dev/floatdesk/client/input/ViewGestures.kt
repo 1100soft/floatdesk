@@ -20,15 +20,23 @@ private const val QuickPinchMs = 350L
  */
 private const val ViewReleaseGraceMs = 120L
 
-/** Index pinches pan and middle pinches zoom. */
+/** What a held pinch does to the view. */
 internal enum class ViewGestureKind {
     PAN,
     ZOOM,
+    PAN_AND_ZOOM,
+}
+
+/** The finger that meets the thumb. */
+internal enum class ViewFinger {
+    INDEX,
+    MIDDLE,
 }
 
 /** The pinch that owns the view. [moving] says that it has moved far enough to be a gesture. */
 internal data class ViewHold(
     val side: String,
+    val finger: ViewFinger,
     val kind: ViewGestureKind,
     val beganAt: Long,
     val moving: Boolean = false,
@@ -55,38 +63,38 @@ internal class ViewGestures(
     var hold: ViewHold? = null
         private set
 
-    private val armed = mutableSetOf<Pair<String, ViewGestureKind>>()
+    private val armed = mutableSetOf<Pair<String, ViewFinger>>()
     private var start: FloatArray? = null
     private var openSince: Long? = null
 
     /** Whether [sample] still closes the pinch of [held]. */
     fun closes(held: ViewHold, sample: FingerPinch?): Boolean =
-        sample != null && held.kind in closed(held.side, sample)
+        sample != null && held.finger in closed(held.side, sample)
 
-    private fun closed(side: String, sample: FingerPinch): Set<ViewGestureKind> {
+    private fun closed(side: String, sample: FingerPinch): Set<ViewFinger> {
         val policy = thresholds()
         return buildSet {
-            if (policy.indexClosed(side, sample.indexMetres)) add(ViewGestureKind.PAN)
-            if (policy.middleClosed(side, sample.middleMetres)) add(ViewGestureKind.ZOOM)
+            if (policy.indexClosed(side, sample.indexMetres)) add(ViewFinger.INDEX)
+            if (policy.middleClosed(side, sample.middleMetres)) add(ViewFinger.MIDDLE)
         }
     }
 
     /**
      * Process one sample of the hands. While not [enabled] a held gesture ends. [mayStart] decides
-     * for each side whether its pinch may take hold now.
+     * for each side whether its pinch may take hold now. With [indexZooms] an index pinch pans and
+     * zooms at once.
      */
     fun update(
         nowMs: Long,
         enabled: Boolean,
         samples: Map<String, FingerPinch>,
+        indexZooms: Boolean = false,
         mayStart: (String) -> Boolean,
     ): ViewGestureEvent {
         val contacts = samples.mapValues { (side, sample) -> closed(side, sample) }
         armed.removeAll { it.first !in samples }
-        for ((side, fingers) in contacts) for (kind in ViewGestureKind.entries) if (
-            kind !in fingers
-        )
-            armed.add(side to kind)
+        for ((side, fingers) in contacts) for (finger in ViewFinger.entries) if (finger !in fingers)
+            armed.add(side to finger)
         val held = hold
         if (held != null) {
             // Another pinch during a gesture means nothing, also after the gesture has ended.
@@ -100,7 +108,14 @@ internal class ViewGestures(
             fingers.forEach { armed.remove(side to it) }
             // Both fingers together are the middle click of the mouse, and no view gesture.
             if (!enabled || fingers.size != 1 || !mayStart(side)) continue
-            hold = ViewHold(side, fresh.single(), nowMs)
+            val finger = fresh.single()
+            val kind =
+                when {
+                    finger == ViewFinger.MIDDLE -> ViewGestureKind.ZOOM
+                    indexZooms -> ViewGestureKind.PAN_AND_ZOOM
+                    else -> ViewGestureKind.PAN
+                }
+            hold = ViewHold(side, finger, kind, nowMs)
             start = samples.getValue(side).position?.copyOf()
             openSince = null
             return ViewGestureEvent.STARTED
@@ -110,7 +125,7 @@ internal class ViewGestures(
 
     /** Drop the held gesture. Its pinch must open before the next one. */
     fun cancel() {
-        hold?.let { armed.remove(it.side to it.kind) }
+        hold?.let { armed.remove(it.side to it.finger) }
         end()
     }
 
@@ -119,7 +134,7 @@ internal class ViewGestures(
             if (!held.moving) {
                 val tapped =
                     sample != null &&
-                        held.kind == ViewGestureKind.ZOOM &&
+                        held.finger == ViewFinger.MIDDLE &&
                         nowMs - held.beganAt <= QuickPinchMs
                 end()
                 return if (tapped) ViewGestureEvent.TAPPED_ZOOM else ViewGestureEvent.ENDED

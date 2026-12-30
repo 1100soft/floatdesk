@@ -107,14 +107,12 @@ internal fun resolveWorkspaceMouseAim(
     heldTarget: PointerTarget?,
     hands: Map<String, PointerTarget>,
     now: Long,
-    units: Float,
-    eye: FloatArray?,
     submissions: SubmittedSurfaces,
     panes: List<Pair<String, MagnifiedWindow>>,
     magnifierHands: MagnifierContacts,
     pointerControl: PointerControl,
     magnifiedTarget: (Pair<Float, Float>, Long?, String) -> PointerTarget?,
-    wristInDesk: (String?) -> FloatArray?,
+    ray: (String) -> HandRay?,
 ): MouseAimResult {
     fun mouseSurface(target: PointerTarget): MouseAimSurface? {
         if (target.spaceKey == "desktop")
@@ -144,9 +142,7 @@ internal fun resolveWorkspaceMouseAim(
         heldTarget,
         hands,
         now,
-        units,
-        eye,
-        wristInDesk,
+        ray,
         ::mouseSurface,
         ::mouseWorldContact,
         { side, target ->

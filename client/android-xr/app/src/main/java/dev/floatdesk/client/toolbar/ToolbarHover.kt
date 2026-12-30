@@ -3,6 +3,20 @@ package dev.floatdesk.client.toolbar
 import dev.floatdesk.client.input.PointerTarget
 import dev.floatdesk.client.pane.PaneKeys
 
+/**
+ * The [hover] of the panes by hands and by gaze, without hands that [looksAt] refuses because they
+ * aim away from the gaze. [paneOf] names the pane under each hand. A pane whose hand is not known
+ * keeps its hover.
+ */
+internal fun paneHoverNearGaze(
+    hover: Map<String, Pair<Boolean, Boolean>>,
+    paneOf: Map<String, String?>,
+    looksAt: (String) -> Boolean,
+): Map<String, Pair<Boolean, Boolean>> = hover.mapValues { (key, pointing) ->
+    val hands = paneOf.filterValues { it == key }.keys
+    (pointing.first && (hands.isEmpty() || hands.any(looksAt))) to pointing.second
+}
+
 /** Gaze highlights only under system eye-and-hand aiming; hand-only aiming requires hover. */
 internal fun toolbarHoverTarget(
     eyeAiming: Boolean,

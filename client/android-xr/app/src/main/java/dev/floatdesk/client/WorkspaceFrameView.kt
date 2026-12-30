@@ -5,7 +5,13 @@ import android.util.Log
 import dev.floatdesk.client.desktop.ViewGrip
 import dev.floatdesk.client.desktop.boundedZoom
 import dev.floatdesk.client.desktop.flatCenter
+import dev.floatdesk.client.desktop.growth
+import dev.floatdesk.client.desktop.heldIn
 import dev.floatdesk.client.desktop.panned
+import dev.floatdesk.client.desktop.pannedAndZoomed
+import dev.floatdesk.client.desktop.pointerWorldPoint
+import dev.floatdesk.client.desktop.previewOf
+import dev.floatdesk.client.desktop.pulledCloser
 import dev.floatdesk.client.desktop.zoomFactor
 import dev.floatdesk.client.desktop.zoomPreview
 import dev.floatdesk.client.desktop.zoomed
@@ -29,8 +35,8 @@ private const val SizeTolerance = .01f
  * Moves and resizes the first desktop with the held view gesture.
  *
  * The result is a temporary framing, like the one of Focus: the authored placement is kept aside
- * and nothing is saved. A pan slides the image in every frame. A zoom only previews the size, and
- * its release makes the one new mesh.
+ * and nothing is saved. A pan slides the image in every frame. A zoom, with or without a pan, only
+ * previews its result, and its release makes the one new mesh.
  *
  * Whoever edits the layout meanwhile increments [FollowRuntimeState.generation]. The gesture is
  * then dropped, so that it cannot undo that edit.
@@ -48,8 +54,8 @@ internal class WorkspaceFrameView(
         val grip: ViewGrip,
         val hand: FloatArray,
         val generation: Int,
-        /** The latest zoom on display. */
-        var factor: Float = 1f,
+        /** What the latest preview shows and the release makes, or null without a preview. */
+        var result: MonitorPlacement? = null,
     )
 
     /** Where the pinch closed. Its aim counts, because the ray jumps while the fingers close. */
@@ -91,22 +97,34 @@ internal class WorkspaceFrameView(
         when (hold.kind) {
             ViewGestureKind.PAN -> pan(current, hand)
             ViewGestureKind.ZOOM -> zoom(current, hand)
+            ViewGestureKind.PAN_AND_ZOOM -> panAndZoom(current, hand)
         }
+    }
+
+    /**
+     * The side of the hand that holds the view, and where the image point it holds is now in desk
+     * space. The beam ends there. Its live contact jumps, because it is measured on the image where
+     * that was and drawn where the image has moved to.
+     */
+    fun heldPoint(): Pair<String, FloatArray>? {
+        val side = gestures.hold?.side ?: return null
+        val hit = contact ?: return null
+        val point =
+            state.input.desktopPreview?.let { drag?.grip?.heldIn(it) }
+                ?: state.panes.submittedSurfaces.desktop(hit.monitor)?.pointerWorldPoint(hit)
+        return point?.let { side to it }
     }
 
     /** End the gesture and keep what it shows. */
     fun finish() {
         val ended = drag
-        val zooming = state.input.desktopPreview != null
         clear()
         if (ended == null || ended.generation != state.follow.generation) return
-        if (zooming) {
-            place(ended.grip.zoomed(ended.factor))
-        }
+        ended.result?.let(::place)
         val view = state.workspace.monitorAt(0)
         Log.i(
             "Floatdesk",
-            "view gesture ended zoom=${if (zooming) ended.factor else null} " +
+            "view gesture ended zoom=${ended.result?.let(ended.grip::growth)} " +
                 "middle=${view?.viewCenterU},${view?.viewCenterV} width=${view?.physicalWidthM}",
         )
         state.updateManipulation(false)
@@ -143,7 +161,12 @@ internal class WorkspaceFrameView(
             )
         state.updateManipulation(true)
         tracking.viewHeld = true
-        Log.i("Floatdesk", "view gesture started kind=${gestures.hold?.kind} uv=${hit.u},${hit.v}")
+        val hold = gestures.hold
+        Log.i(
+            "Floatdesk",
+            "view gesture started kind=${hold?.kind} finger=${hold?.finger} " +
+                "uv=${hit.u},${hit.v}",
+        )
         return Drag(
             ViewGrip(placement, authored, eye, point, presented.mesh),
             hand,
@@ -163,8 +186,31 @@ internal class WorkspaceFrameView(
         val inward = normalize3(subtract(drag.grip.eye, drag.hand))
         val moved = wideDot(subtract(hand, drag.hand), inward) / tracking.unitsPerMeter
         val factor = zoomFactor(moved, settings.zoomSpeed, settings.pushToZoomIn)
-        drag.factor = drag.grip.boundedZoom(factor)
-        state.input.desktopPreview = drag.grip.zoomPreview(drag.factor)
+        val bounded = drag.grip.boundedZoom(factor)
+        drag.result = drag.grip.zoomed(bounded)
+        state.input.desktopPreview = drag.grip.zoomPreview(bounded)
+    }
+
+    /**
+     * Slide and scale the unchanged surface at once. When the present curve cannot slide farther,
+     * the desktop is placed as it is now, and [take] goes on from there once its new curve is
+     * shown.
+     */
+    private fun panAndZoom(drag: Drag, hand: FloatArray) {
+        val settings = state.workspace.viewGestures
+        val grip = drag.grip
+        val units = tracking.unitsPerMeter
+        val pulled = grip.pulledCloser(drag.hand, hand, units)
+        val factor = grip.boundedZoom(zoomFactor(pulled, settings.zoomSpeed, settings.pushToZoomIn))
+        val speed = if (settings.reversePan) -settings.panSpeed else settings.panSpeed
+        val next = grip.pannedAndZoomed(drag.hand, hand, speed, units, factor)
+        val preview = grip.previewOf(next)
+        state.input.desktopPreview = preview
+        if (preview == null) {
+            Log.i("Floatdesk", "view gesture needs a new curve zoom=$factor")
+            place(next)
+            this.drag = null
+        } else drag.result = next
     }
 
     private fun place(next: MonitorPlacement) {

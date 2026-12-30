@@ -1,12 +1,9 @@
 package dev.floatdesk.client.input
 
 import dev.floatdesk.client.geometry.MonitorMesh
-import dev.floatdesk.client.geometry.distance
-import dev.floatdesk.client.geometry.subtract
-import dev.floatdesk.client.geometry.surfaceInputHit
+import dev.floatdesk.client.geometry.surfaceRayFlat
 import dev.floatdesk.client.pane.MagnifiedWindow
-import dev.floatdesk.client.pane.magnifierContentPoint
-import dev.floatdesk.client.surface.distance
+import dev.floatdesk.client.pane.magnifierContentUv
 import dev.floatdesk.client.workspace.Pose
 
 /** The presented surface the mouse is on. [window] is set for a pane and null for a desktop. */
@@ -29,28 +26,30 @@ internal data class MouseAimResult(
 )
 
 /**
+ * The system reports its own pinch up to this many ms before or after the joints show it. Until
+ * then the ray still moves with the closing fingers.
+ */
+private const val LandingMs = 120L
+
+/**
  * Chooses the hand that moves the mouse and the point it aims at.
  *
- * Before a pinch the native hover contact counts. During a pinch the contact of the ray jumps, so
- * the point follows the movement of the wrist from an anchor instead. Large steps are spread over
- * several frames, also after the release.
+ * The native ray aims all the time. Before a pinch its hover contact counts. During a pinch the
+ * pressed point follows the movement of the ray over the surface where the pinch began, whatever
+ * else comes in between. Each axis stops at the edge by itself. Large steps are spread over several
+ * frames, also after the release. After a click the point rests for a moment, see [ClickPause].
  */
 internal class HandMouseAim {
-    private data class Anchor(
-        val target: PointerTarget,
-        val hand: FloatArray,
-        val eye: FloatArray,
-        val contact: FloatArray,
-    )
-
-    private var anchor: Anchor? = null
-    private var anchorAt = 0L
     private var releasedAt: Long? = null
     private var releasedTarget: PointerTarget? = null
     private var accepted: PointerTarget? = null
     private var acceptedAt = 0L
     private var activeHold: PointerTarget? = null
-    private var wristMissing = false
+    private var heldAt = 0L
+    private val clickPause = ClickPause()
+
+    /** The image point under the ray when the pinch had landed, or null until then. */
+    private var grip: Pair<Float, Float>? = null
 
     /** The button was released at [target]. The next hover starts from there. */
     fun releaseDrag(now: Long, target: PointerTarget? = null) {
@@ -59,13 +58,18 @@ internal class HandMouseAim {
         acceptedAt = now
     }
 
+    /** The left button was clicked at [target], and another click may follow. */
+    fun pauseAfterClick(now: Long, target: PointerTarget) {
+        clickPause.begin(now, target)
+        activeHold = null
+    }
+
     var side: String? = null
         private set
 
     /**
      * The point for this frame. [held] is where the button was pressed, while [engaged]. [hands]
-     * are the hover contacts by side, [eye] and [wrist] are in the space of the workspace root, and
-     * [units] is scene units per meter.
+     * are the hover contacts by side, and [ray] gives the recent native ray of a hand.
      */
     fun resolve(
         enabled: Boolean,
@@ -74,26 +78,23 @@ internal class HandMouseAim {
         held: PointerTarget?,
         hands: Map<String, PointerTarget>,
         now: Long,
-        units: Float,
-        eye: FloatArray?,
-        wrist: (String?) -> FloatArray?,
+        ray: (String) -> HandRay?,
         surface: (PointerTarget) -> MouseAimSurface?,
         worldContact: (String, PointerTarget) -> FloatArray?,
         eventTime: (String?, PointerTarget?) -> Long?,
         magnifiedTarget: (Pair<Float, Float>, Long?, String) -> PointerTarget?,
     ): MouseAimResult {
         if (!enabled) {
-            anchor = null
             releasedAt = null
             releasedTarget = null
             activeHold = null
             accepted = null
+            clickPause.clear()
             return MouseAimResult(null)
         }
-        fun uv(target: PointerTarget) = target.paneUv ?: (target.u to target.v)
         fun bounded(previous: PointerTarget, next: PointerTarget): PointerTarget {
-            val from = uv(previous)
-            val to = uv(next)
+            val from = imagePlace(previous)
+            val to = imagePlace(next)
             val fraction = dragStepFraction(from, to, now - acceptedAt)
             if (fraction >= 1f) return next
             if (fraction <= 0f) return previous
@@ -118,7 +119,16 @@ internal class HandMouseAim {
         if (!engaged) {
             activeHold = null
             accepted = null
-            if (now - anchorAt > 180L) anchor = null
+            if (mode.reservesDesktop) clickPause.clear()
+            side
+                ?.let { clickPause.resting(now, surface) }
+                ?.let { rest ->
+                    // The next hover glides on from here.
+                    releasedAt = null
+                    releasedTarget = rest
+                    acceptedAt = now
+                    return MouseAimResult(rest, side?.let { worldContact(it, rest) }, "pause")
+                }
             val release = releasedAt
             val selected =
                 hands.entries
@@ -142,15 +152,8 @@ internal class HandMouseAim {
             releasedTarget = target.takeIf { transitioning }
             acceptedAt = now
             releasedAt = null
-            val hand = wrist(selected.key)
             side = selected.key
             val contact = worldContact(selected.key, target)
-            if (hand != null && eye != null) {
-                contact?.let {
-                    anchor = Anchor(target, hand.copyOf(), eye.copyOf(), it)
-                    anchorAt = now
-                }
-            }
             return MouseAimResult(
                 target,
                 if (transitioning) contact else null,
@@ -162,17 +165,11 @@ internal class HandMouseAim {
             activeHold = held
             accepted = held
             acceptedAt = now
-            wristMissing = false
+            heldAt = now
+            grip = null
             releasedAt = null
             releasedTarget = null
-            if (anchor?.target !== held) {
-                val hand = wrist(side)
-                val contact = side?.let { worldContact(it, held) }
-                anchor =
-                    if (hand != null && eye != null && contact != null)
-                        Anchor(held, hand.copyOf(), eye.copyOf(), contact)
-                    else null
-            }
+            if (!clickPause.restsOn(held)) clickPause.clear()
         }
         fun accept(candidate: PointerTarget, path: String): MouseAimResult {
             val target = bounded(accepted ?: held, candidate)
@@ -180,59 +177,50 @@ internal class HandMouseAim {
             acceptedAt = now
             return MouseAimResult(target, side?.let { worldContact(it, target) }, path)
         }
-        val locked = anchor?.takeIf { it.target === held }
-        if (locked == null) {
-            val native = lockedMouseContact(held, hands[side])
-            val at = eventTime(side, native)
-            val fresh = native?.takeIf { at != null && now - at <= 85L }
-            return if (fresh != null) accept(fresh, "native")
-            else MouseAimResult(null, path = "native")
-        }
-        val hand = wrist(side)
-        val active = surface(locked.target)
-        if (hand == null || active == null) {
-            wristMissing = true
-            return MouseAimResult(null, path = "wrist")
-        }
-        if (wristMissing) {
-            val previous = accepted ?: held
-            val contact = side?.let { worldContact(it, previous) }
-            if (contact != null) {
-                anchor = Anchor(held, hand.copyOf(), locked.eye, contact)
-                wristMissing = false
+        // Without a ray or a surface the last point stays, and the drag goes on from there.
+        val hand = side?.let(ray) ?: return MouseAimResult(null, path = "ray")
+        val active = surface(held) ?: return MouseAimResult(null, path = "ray")
+        val landed =
+            now - heldAt >= LandingMs || hand.pressedAt?.let { heldAt - it <= LandingMs } == true
+        if (grip == null && !landed) return accept(held, "press")
+        val at = imagePoint(hand, active) ?: return MouseAimResult(null, path = "ray")
+        var from = grip ?: at.also { grip = it }
+        if (clickPause.restsOn(held)) {
+            if (now - heldAt <= RepeatClickMs) {
+                grip = at
+                return accept(held, "pause")
             }
-            return accept(previous, "wrist")
+            if (clickPause.holds(from, at, hand, active)) return accept(held, "pause")
+            // Drag from here, without the distance that the rest allowed.
+            from = at
+            grip = at
         }
-        val gain =
-            distance(locked.eye, locked.contact) /
-                distance(locked.eye, locked.hand).coerceAtLeast(.1f * units)
-        val contact = heldWristContact(locked.contact, locked.hand, hand, gain)
-        val point =
-            surfaceInputHit(
-                locked.eye to subtract(contact, locked.eye),
-                active.pose,
-                active.width,
-                active.height,
-                active.mesh,
-            )
-                ?: run {
-                    wristMissing = true
-                    return MouseAimResult(null, path = "wrist")
-                }
-        val flat =
-            if (active.mesh == null) point
-            else active.mesh.unproject(point) ?: return MouseAimResult(null, path = "wrist")
-        val u = flat[0] / active.width + .5f
-        val v = .5f - flat[1] / active.height
+        val start = imagePlace(held)
+        val u = (start.first + (at.first - from.first)).coerceIn(0f, 1f)
+        val v = (start.second + (at.second - from.second)).coerceIn(0f, 1f)
         val window = active.window
         val target =
-            if (window == null) locked.target.copy(u = u, v = v, local = point)
-            else
-                magnifiedTarget(
-                    magnifierContentPoint(window, u to v),
-                    window.id,
-                    locked.target.spaceKey,
+            if (window != null) magnifiedTarget(u to v, window.id, held.spaceKey)
+            else {
+                val moved = held.copy(u = u, v = v)
+                moved.copy(
+                    local = pointerSurfacePoint(moved, active.width, active.height, active.mesh)
                 )
-        return if (target != null) accept(target, "wrist") else MouseAimResult(null, path = "wrist")
+            }
+        return if (target != null) accept(target, "ray") else MouseAimResult(null, path = "ray")
+    }
+
+    /** Where the ray aims on the image from 0 to 1, or beyond that outside its edges. */
+    private fun imagePoint(ray: HandRay, surface: MouseAimSurface): Pair<Float, Float>? {
+        val flat =
+            surfaceRayFlat(
+                ray.origin to ray.direction,
+                surface.pose,
+                surface.width,
+                surface.height,
+                surface.mesh,
+            ) ?: return null
+        val uv = flat[0] / surface.width + .5f to .5f - flat[1] / surface.height
+        return surface.window?.let { magnifierContentUv(it, uv) } ?: uv
     }
 }

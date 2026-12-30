@@ -76,12 +76,12 @@ fun main() {
 
         // Pan, zoom and gaze settings are kept. Older files get the defaults, and bad values their range.
         Desk(root,"view-gestures").run {
-            val chosen=ViewGestureSettings(false,40f,1.5f,true,.5f,true)
+            val chosen=ViewGestureSettings(false,40f,1.5f,true,.5f,true,true,false,false)
             check(open().load().viewGestures==ViewGestureSettings())
             open().run{save(load().copy(viewGestures=chosen))}
             check(open().load().viewGestures==chosen)
-            edit{it.getJSONObject("view_gestures").put("gaze_check_degrees",500).put("pan_speed_factor","fast").remove("push_to_zoom_in")}
-            check(open().load().viewGestures==chosen.copy(gazeCheckDegrees=60f,panSpeed=1f,pushToZoomIn=false))
+            edit{it.getJSONObject("view_gestures").put("gaze_check_degrees",500).put("pan_speed_factor","fast").apply{remove("push_to_zoom_in");remove("zoom_with_index");remove("gaze_check_palm");remove("gaze_check_aim")}}
+            check(open().load().viewGestures==chosen.copy(gazeCheckDegrees=60f,panSpeed=1f,pushToZoomIn=false,zoomWithIndex=false,gazeCheckPalm=true,gazeCheckAim=true))
         }
 
         // A null row costs that row. The other rows, the settings and the next save keep the rest.

@@ -28,6 +28,8 @@ internal class WorkspaceFrameOverlays(
     private val guideRenderer: MutableState<GrabGuideRenderer?>,
     private val gestureDispatch: WorkspaceGestureDispatch,
     private val handMouseAim: HandMouseAim,
+    /** The hand that pans or zooms, by side, and the point it holds in desk space. */
+    private val heldViewPoint: () -> Pair<String, FloatArray>?,
 ) {
     private val connection = state.connection
     private val handTracking = state.handTracking
@@ -219,13 +221,15 @@ internal class WorkspaceFrameOverlays(
                     !pointers.monitorGrab &&
                     !pointers.nativeManipulation
             val inToolbar = toolbarUi.hovered || toolbarUi.gridHovered
+            val heldView = heldViewPoint()
             val heldAimSide =
-                handMouseAim.side.takeIf {
-                    workspace.handMouseActive &&
-                        (input.mouseGestures.engaged ||
-                            mouseReleasedThisTick ||
-                            pointers.aim.path == "release")
-                }
+                heldView?.first
+                    ?: handMouseAim.side.takeIf {
+                        workspace.handMouseActive &&
+                            (input.mouseGestures.engaged ||
+                                mouseReleasedThisTick ||
+                                pointers.aim.path == "release")
+                    }
             val releasedReference =
                 windowDragRay.releasePoint(focus.liveContacts, handTracking.nowMs)
             val dragHand = windowGrab.handSide ?: releasedReference?.first
@@ -243,7 +247,7 @@ internal class WorkspaceFrameOverlays(
                         windowDragRay.beamContact() ?: focus.heldDragContact?.second
                     else releasedReference?.second,
                     heldAimSide,
-                    heldBeamContact,
+                    heldView?.second ?: heldBeamContact,
                     dragHand,
                     handTracking.unitsPerMeter,
                     handTracking.desktopSphereRadius,

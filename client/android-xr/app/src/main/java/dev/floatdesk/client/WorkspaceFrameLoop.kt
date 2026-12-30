@@ -111,7 +111,13 @@ private class WorkspaceFrameLoop(
     private val pointers = WorkspaceFramePointers(session, state, handMouseAim, ::skipFrame)
     private val view = WorkspaceFrameView(state, pointers::wrist)
     private val overlays =
-        WorkspaceFrameOverlays(state, guideRenderer, gestureDispatch, handMouseAim)
+        WorkspaceFrameOverlays(
+            state,
+            guideRenderer,
+            gestureDispatch,
+            handMouseAim,
+            view::heldPoint,
+        )
 
     /** Frames since the loop started or resumed. Slow maintenance runs on multiples of it. */
     private var tick = 0
@@ -146,7 +152,7 @@ private class WorkspaceFrameLoop(
         updatePalmVisibility(frame, hands)
         val hoverHands = updateManipulations(frame, hands)
         updatePalmGaze(frame, hands)
-        val aimed = pointers.resolve(frame, hands, hoverHands) ?: return
+        val aimed = pointers.resolve(frame, hoverHands)
         val focusInfo = connection.workspaceInfo.value
         val capturedChildren = connection.windowCaptures.popupGroups()
         dispatchGestures(frame, hands, aimed, focusInfo, capturedChildren)
@@ -229,6 +235,10 @@ private class WorkspaceFrameLoop(
     }
 
     private fun updatePalmVisibility(frame: TrackedFrame, hands: WorkspaceHandFrame) {
+        pointers.updatePalmGazeCheck(
+            frame,
+            hands.palmCandidates.mapValues { it.value.pose.position },
+        )
         palmInteraction.updateVisibility(
             tracking.hands,
             hands.palmCandidates,
@@ -239,7 +249,8 @@ private class WorkspaceFrameLoop(
             palm.palmEditing(),
             palmLayouts,
             hands.fingerTips,
-            onPalmAction,
+            mayOpen = pointers::gazeAllowsPalm,
+            onAction = onPalmAction,
         )
         if (
             palmInteraction.panel != null &&
@@ -339,11 +350,11 @@ private class WorkspaceFrameLoop(
         focusInfo: WorkspaceInfo?,
         capturedChildren: Map<Long, List<DesktopWindow>>,
     ) {
+        pointers.updateGazeCheck(frame, aimed)
         val toolbarEngaged = pointers.updateSelection(frame, aimed, focusInfo, capturedChildren)
         val focus = pointers.resolveFocus(frame, aimed, focusInfo, capturedChildren)
         pointers.updateToolbarHover(frame, aimed, focusInfo, capturedChildren, toolbarEngaged)
         val inputGate = inputGate(hands, aimed, toolbarEngaged)
-        pointers.updateGazeCheck(frame, aimed)
         gestureDispatch.dispatch(
             pinchFrames,
             handTracking,

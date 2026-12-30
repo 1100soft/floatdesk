@@ -168,6 +168,9 @@ private fun attachDesktop(
                     SystemClock.uptimeMillis(),
                 )
             },
+            onHandRay = { side, ray, press ->
+                scope.handTracking.rays.update(side, ray, press, SystemClock.uptimeMillis())
+            },
             forwardGaze = { scope.workspace.value.layoutModeActive },
             hideHandMarker = { scope.connection.cursorLocation?.key == "desktop" },
         )

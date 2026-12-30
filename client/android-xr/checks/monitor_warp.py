@@ -246,9 +246,11 @@ suspend fun main() {
     session.scene.activitySpace.setPose(Pose(Vector3(.3f,-.5f,1.2f)))
     val events = mutableListOf<SpatialInputEvent>()
     val hovering=mutableListOf<Pair<String,FloatArray?>>()
+    val handRays=mutableListOf<Triple<String,Pair<FloatArray,FloatArray>,Boolean>>()
     var oneHandLayout=false
     warp.attach(session,input.getSurface(),screen,PixelDensity(),onEvent={ events.add(it) },
-        onHover={ side,point,flat,w,h -> hovering.add(side to flat) },forwardGaze={oneHandLayout})
+        onHover={ side,point,flat,w,h -> hovering.add(side to flat) },
+        onHandRay={ side,ray,press -> handRays.add(Triple(side,ray,press)) },forwardGaze={oneHandLayout})
     val component = input.component!!
     input.setScale(1.785f)
     val ip = input.getPose().translation
@@ -264,11 +266,22 @@ suspend fun main() {
     emit("LEFT",InputEvent.Action.DOWN); emit("RIGHT",InputEvent.Action.DOWN)
     emit("LEFT",InputEvent.Action.UP); emit("RIGHT",InputEvent.Action.UP)
     check(events.map { it.pointerType } == listOf("LEFT","RIGHT","LEFT","RIGHT"))
+    // An event has the orientation of the root already. Only the scale comes off its ray, however
+    // the root lies in the activity space, and a lost hit still leaves the ray.
+    root.setScale(2f);root.setPose(Pose(Vector3(5f,6f,7f)))
+    component.listener(InputEvent(InputEvent.Action.MOVE,InputEvent.Source.HANDS,"LEFT",0,
+        Vector3(.2f,.4f,1f),Vector3(0f,.6f,-.8f),emptyList()))
+    val (raySide,ray,press)=handRays.last()
+    check(raySide=="LEFT" && !press)
+    check(ray.first.contentEquals(floatArrayOf(.1f,.2f,.5f)) && ray.second.contentEquals(floatArrayOf(0f,.3f,-.4f)))
+    root.setScale(1f);root.setPose(Pose())
+    check(handRays.count{it.third}==2)
     val beforeGazeEvents=events.size
     emit("DEFAULT",InputEvent.Action.HOVER_ENTER,InputEvent.Source.GAZE_AND_GESTURE)
     check(hovering.last().first=="GAZE")
     emit("DEFAULT",InputEvent.Action.DOWN,InputEvent.Source.GAZE_AND_GESTURE)
     emit("DEFAULT",InputEvent.Action.UP,InputEvent.Source.GAZE_AND_GESTURE)
+    check(handRays.none{it.first=="GAZE"})
     check(events.size==beforeGazeEvents) // Eye+hand selection cannot arm a custom monitor grab.
     oneHandLayout=true
     emit("DEFAULT",InputEvent.Action.DOWN,InputEvent.Source.GAZE_AND_GESTURE)
@@ -450,6 +463,10 @@ suspend fun main() {
     val onward=shown.shape
     pan(slid(back+.02f))
     check(shown.shape===onward){"the new curve did not stand in"}
+    // A pan that also zooms leaves its preview for a new curve of the size it has reached.
+    val grown=slid(back+.02f).let{it.copy(physicalWidthM=it.physicalWidthM*1.2f,physicalHeightM=it.physicalHeightM*1.2f)}
+    pan(grown)
+    check(shown.shape!==onward && warp.matchesSize(grown)){"the pan went on with a curve of the old size"}
     val finalOutput=checkNotNull(warp.outputSurface)
     warp.noteOutputBound(finalOutput)
     warp.notePresented(finalOutput)

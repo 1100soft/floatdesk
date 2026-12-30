@@ -143,7 +143,12 @@ internal class WorkspaceFrameView(
             )
         state.updateManipulation(true)
         tracking.viewHeld = true
-        Log.i("Floatdesk", "view gesture started kind=${gestures.hold?.kind} uv=${hit.u},${hit.v}")
+        val hold = gestures.hold
+        Log.i(
+            "Floatdesk",
+            "view gesture started kind=${hold?.kind} finger=${hold?.finger} " +
+                "slant=${hold?.slantDegrees} uv=${hit.u},${hit.v}",
+        )
         return Drag(
             ViewGrip(placement, authored, eye, point, presented.mesh),
             hand,

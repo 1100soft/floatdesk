@@ -229,6 +229,10 @@ private class WorkspaceFrameLoop(
     }
 
     private fun updatePalmVisibility(frame: TrackedFrame, hands: WorkspaceHandFrame) {
+        pointers.updatePalmGazeCheck(
+            frame,
+            hands.palmCandidates.mapValues { it.value.pose.position },
+        )
         palmInteraction.updateVisibility(
             tracking.hands,
             hands.palmCandidates,
@@ -239,7 +243,8 @@ private class WorkspaceFrameLoop(
             palm.palmEditing(),
             palmLayouts,
             hands.fingerTips,
-            onPalmAction,
+            mayOpen = pointers::gazeAllowsPalm,
+            onAction = onPalmAction,
         )
         if (
             palmInteraction.panel != null &&

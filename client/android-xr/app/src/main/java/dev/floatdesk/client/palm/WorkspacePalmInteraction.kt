@@ -21,6 +21,7 @@ import dev.floatdesk.client.workspace.WorkspaceFile
 internal class WorkspacePalmInteraction {
     private val poke = PalmPoke()
     private val panelInput = PanelGazeInput()
+    private val opening = PalmOpening()
     var panel by mutableStateOf<PalmPanelState?>(null)
     var focused by mutableStateOf<PalmAction?>(null)
         private set
@@ -40,6 +41,9 @@ internal class WorkspacePalmInteraction {
         poke.clear()
     }
 
+    /**
+     * Show, keep or hide the menu. [mayOpen] decides for a side whether its open palm may open it.
+     */
     fun updateVisibility(
         hands: List<Pair<String, Hand>>,
         palmCandidates: MutableMap<String, PalmPanelState>,
@@ -50,17 +54,21 @@ internal class WorkspacePalmInteraction {
         editing: Boolean,
         layouts: Map<PalmPage, PalmCustomLayout>,
         fingerTips: Map<String, FloatArray>,
+        mayOpen: (String) -> Boolean,
         onAction: (PalmAction) -> Unit,
     ) {
         if (overlapping) palmCandidates.clear()
-        val candidate = palmCandidates[hostSide] ?: palmCandidates.values.firstOrNull()
+        val now = SystemClock.uptimeMillis()
+        // An edited menu stays open without a hand, so a returning palm does not open it.
+        val candidate =
+            opening.choose(palmCandidates, hostSide, now) { panel != null || mayOpen(it) }
         if (candidate == null) {
             val hostTracked = hands.any { (side, hand) ->
                 side == hostSide && hand.state.value.trackingState == TrackingState.TRACKING
             }
             // Brief joint dropouts should not repeatedly destroy/recreate the Android panel.
             // A tracked hand turning away still hides it immediately. Never poke a stale pose.
-            if (hostTracked || SystemClock.uptimeMillis() - lastPalmSeen > 120) {
+            if (hostTracked || now - lastPalmSeen > 120) {
                 hostSide = null
                 if (!editing) panel = null
             }
@@ -73,7 +81,8 @@ internal class WorkspacePalmInteraction {
                     "palm panel shown side=${candidate.side} unitsPerMeter=${candidate.unitsPerMeter} pose=${candidate.pose.toRuntimePose()}",
                 )
             hostSide = candidate.side
-            lastPalmSeen = SystemClock.uptimeMillis()
+            lastPalmSeen = now
+            opening.shown(candidate.side, now)
             val centered =
                 candidate.copy(
                     page = if (layoutMode) PalmPage.LAYOUT else PalmPage.MAIN,

@@ -41,16 +41,30 @@ internal fun PanZoomSettings(
     SettingSwitch("Push to zoom in, pull to zoom out", value.pushToZoomIn) {
         onChange(value.copy(pushToZoomIn = it))
     }
+    SettingSwitch("Zoom with index pinch too", value.zoomWithIndex) {
+        onChange(value.copy(zoomWithIndex = it))
+    }
+    if (value.zoomWithIndex)
+        Text(
+            "The start of the movement decides. Toward or away from you zooms, and any other " +
+                "direction pans, until you let go.",
+            color = Color(0xFFB8D9EA),
+            fontSize = 13.sp,
+        )
     Text("Gaze check", color = Color.White, fontSize = 18.sp)
     Text(
-        "Ignores pinches that aim far from where you look. It also applies to Hand mouse.",
+        "Ignores pinches that aim far from where you look, also with Hand mouse. For the palm " +
+            "menu, look at your palm to open it.",
         color = Color(0xFFB8D9EA),
         fontSize = 13.sp,
     )
     SettingSwitch("Check gaze when a pinch starts", value.gazeCheck) {
         onChange(value.copy(gazeCheck = it))
     }
-    if (value.gazeCheck)
+    SettingSwitch("Check gaze when the palm menu opens", value.gazeCheckPalm) {
+        onChange(value.copy(gazeCheckPalm = it))
+    }
+    if (value.gazeCheck || value.gazeCheckPalm)
         SettingSlider(
             value.gazeCheckDegrees,
             ViewGestureSettings.GazeCheckRange,

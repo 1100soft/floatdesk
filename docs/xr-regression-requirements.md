@@ -165,6 +165,9 @@ Distances are between tracked joints, not skin. Do not change these values as a 
   time, and release puts them back under their panes.
 - A quick middle pinch without movement returns to the authored view. It also ends a Focus framing.
 - Both start after 8 mm of palm movement and use the shared contact distances. An open sample never moves the view.
+- **Zoom with index pinch too** is off by default. With it, an index pinch starts after 14 mm, and the direction of that
+  movement decides once: within 35° of the head's direction, toward or away, it zooms, and otherwise it pans. It never
+  changes before release. The middle pinch stays the same.
 - The result is temporary, like Focus. It is never saved, and Reset desktop, Layout and Focus replace it.
 - Both speeds and both directions are settings. At normal speed the held point moves twice as far as the hand, and 10 cm
   of hand movement doubles or halves the size.
@@ -177,6 +180,9 @@ Distances are between tracked joints, not skin. Do not change these values as a 
   whole view counts.
 - It decides only when a pinch starts. A held click, drag, scroll, pan or zoom never ends because the eyes move away. A
   refused pinch has no effect until it opens.
+- The palm menu opens only while the wearer looks near the open palm, with the same angle and leniency and a switch of its
+  own. A refused palm opens the menu as soon as the wearer looks at it. The check never closes the menu, and a palm that
+  was hidden for less than a second brings it back without a check, because the wearer then looks at the menu.
 
 ### Hands off and Follow
 
@@ -213,8 +219,9 @@ Distances are between tracked joints, not skin. Do not change these values as a 
 
 ## Palm menu, toolbars and settings
 
-- The palm menu appears when an open palm deliberately faces the wearer. The other hand can touch it. The same hand's
-  middle pinch presses the button highlighted by gaze, whatever the desktop's eye settings are.
+- The palm menu appears when an open palm deliberately faces the wearer and passes the [gaze check](#gaze-check). The
+  other hand can touch it. The same hand's middle pinch presses the button highlighted by gaze, whatever the desktop's
+  eye settings are.
 - It stays within reach. Labels fit their buttons, successful taps are visible, and Main and Layout are one page each,
   grouped by purpose.
 - **Edit** holds the menu open and blocks its normal actions. The item under the first pinch moves and snaps to the

@@ -39,6 +39,7 @@ sources = production(
     "PalmMenuLayout.kt",
     "PalmCustomLayout.kt",
     "PalmContact.kt",
+    "PalmOpening.kt",
     "GrabTracking.kt",
     "GrabPlacement.kt",
     "TwoHandState.kt",
@@ -51,6 +52,26 @@ sources = production(
 checks = """
 private fun near(a: FloatArray, b: FloatArray) { check(distance(a,b) < 0.0001f) { "${a.contentToString()} != ${b.contentToString()}" } }
 private fun point(m: MonitorPlacement, local: FloatArray, scale: Float = 1f) = transformPoint(m.pose, local, scale)
+private fun checkPalmOpening() {
+    val opening=PalmOpening()
+    var looked=false
+    var asked=0
+    fun choose(now:Long,host:String?,vararg palms:String)=
+        opening.choose(palms.associateWith{it},host,now){asked++;looked}
+    check(choose(5,null,"LEFT")==null)
+    check(choose(25,null,"LEFT")==null && asked==2) // A refused palm is asked again.
+    looked=true
+    check(choose(45,null,"LEFT")=="LEFT")
+    opening.shown("LEFT",45)
+    // The wearer now looks at the menu. The palm keeps it, and brings it back after a short gap.
+    looked=false
+    asked=0
+    check(choose(65,"LEFT","RIGHT","LEFT")=="LEFT" && asked==0)
+    check(choose(900,null,"LEFT")=="LEFT" && asked==0)
+    check(choose(900,null,"RIGHT")==null && asked==1) // Another hand opens it anew.
+    check(choose(1046,null,"LEFT")==null && asked==2)
+    check(choose(1046,null)==null)
+}
 private fun checkPalmEditing() {
     val page = PalmPage.MAIN
     val layout = PalmCustomLayout.defaults(page)
@@ -87,6 +108,7 @@ private fun checkPalmEditing() {
 
 fun main() {
     checkPalmEditing()
+    checkPalmOpening()
     for(page in PalmPage.entries){
         val buttons=PalmMenuLayout.buttons(page)
         check(buttons.count{it.action==PalmAction.RESET_SUPPORT}==1){"reset support on $page"}

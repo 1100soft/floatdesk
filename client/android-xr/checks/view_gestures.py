@@ -55,13 +55,14 @@ private class Hand {
         enabled: Boolean = true,
         allowed: Boolean = true,
         other: FingerPinch? = null,
+        indexZooms: Boolean = false,
     ): ViewGestureEvent {
         now += after
         val samples = buildMap {
             sample?.let { put("RIGHT", it) }
             other?.let { put("LEFT", it) }
         }
-        return gestures.update(now, enabled, samples) {
+        return gestures.update(now, enabled, samples, indexZooms) {
             asked++
             allowed
         }
@@ -127,6 +128,62 @@ private fun checkRecognizer() {
     }
 }
 
+/** An index pinch that may also zoom: the start of its movement decides, and nothing after it. */
+private fun checkIndexZoom() {
+    /** What a pinch does after a movement by this many millimeters to the right, up and back. */
+    fun started(x: Float, y: Float, z: Float, turn: FloatArray = floatArrayOf(0f, 0f, 0f, 1f)): ViewHold {
+        fun at(mm: FloatArray) =
+            FingerPinch(
+                .005f, .07f, rotateVector(turn, mm[0] / 1000, mm[1] / 1000, mm[2] / 1000),
+                rotateVector(turn, 1f, 0f, 0f), rotateVector(turn, 0f, 1f, 0f),
+            )
+        return Hand().run {
+            step(Open)
+            step(at(FloatArray(3)), indexZooms = true)
+            step(at(floatArrayOf(x, y, z)), indexZooms = true)
+            gestures.hold!!
+        }
+    }
+    val pan = ViewGestureKind.PAN
+    val zoom = ViewGestureKind.ZOOM
+    for (turn in listOf(floatArrayOf(0f, 0f, 0f, 1f), tilted())) {
+        check(!started(0f, 0f, 13f, turn).moving) { "it decided before the direction was clear" }
+        for (depth in listOf(15f, -15f)) {
+            check(started(0f, 0f, depth, turn).let { it.moving && it.kind == zoom && it.slantDegrees!! < 1f })
+            check(started(6f, 6f, depth, turn).kind == zoom)
+        }
+        for ((x, y) in listOf(15f to 0f, 0f to 15f, -10f to -11f)) check(started(x, y, 0f, turn).kind == pan)
+        // The arc of a hand brings a pan closer, too.
+        check(started(0f, 12f, 12f, turn).let { it.moving && it.kind == pan })
+    }
+    Hand().run {
+        fun at(x: Float, z: Float) = FingerPinch(.005f, .07f, floatArrayOf(x, 0f, z))
+        fun next(sample: FingerPinch, after: Long = 10) = step(sample, after, indexZooms = true)
+        next(Open)
+        next(at(0f, 0f))
+        next(at(0f, .02f))
+        next(at(.3f, .02f))
+        val hold = gestures.hold!!
+        check(hold.kind == zoom && hold.finger == ViewFinger.INDEX) { "a zoom turned into a pan" }
+        // The index finger still holds it, and its release is no quick middle pinch.
+        check(gestures.closes(hold, index()) && !gestures.closes(hold, middle()))
+        check(next(Open, 20) == ViewGestureEvent.NONE && next(Open, 120) == ViewGestureEvent.ENDED)
+        next(at(0f, 0f))
+        check(next(Open) == ViewGestureEvent.ENDED) { "a still index pinch must not restore the view" }
+        // The middle pinch keeps its meaning and its start.
+        next(middle())
+        next(middle(.009f))
+        check(gestures.hold!!.let { it.moving && it.kind == zoom && it.slantDegrees == null })
+    }
+    // Without the setting every direction pans.
+    Hand().run {
+        step(Open)
+        step(index())
+        step(FingerPinch(.005f, .07f, floatArrayOf(0f, 0f, .02f)))
+        check(gestures.hold!!.let { it.moving && it.kind == pan })
+    }
+}
+
 private fun ray(degrees: Float): FloatArray {
     val angle = Math.toRadians(degrees.toDouble())
     return floatArrayOf(kotlin.math.sin(angle).toFloat(), 0f, -kotlin.math.cos(angle).toFloat())
@@ -140,25 +197,25 @@ private fun checkGaze() {
     fun allowed(degrees: Float) =
         GazeCheck().run {
             update(0, aim, look(degrees), settings)
-            allows("RIGHT", 0, settings)
+            allows("RIGHT", 0, true)
         }
     check(allowed(0f) && allowed(20f) && allowed(-24f) && !allowed(30f) && !allowed(90f))
     val check = GazeCheck()
     check.update(0, aim, look(0f), settings)
     check.update(200, aim, look(60f), settings)
-    check(check.allows("RIGHT", 200, settings)) { "a glance just before the pinch counts" }
+    check(check.allows("RIGHT", 200, true)) { "a glance just before the pinch counts" }
     check.update(400, aim, look(60f), settings)
-    check(!check.allows("RIGHT", 400, settings))
+    check(!check.allows("RIGHT", 400, true))
     check(kotlin.math.abs(check.degrees("RIGHT")!! - 60f) < .1f)
-    check(check.allows("RIGHT", 400, settings.copy(gazeCheck = false)))
-    check(check.allows("LEFT", 400, settings)) { "an unmeasured contact is allowed" }
+    check(check.allows("RIGHT", 400, false))
+    check(check.allows("LEFT", 400, true)) { "an unmeasured contact is allowed" }
     // One good eye is enough. Without eyes the whole view counts, but nothing beyond it.
     val oneEye = GazeView(listOf(eye to ray(70f), eye to ray(5f)), eye, ray(0f), .6f)
-    check(GazeCheck().run { update(0, aim, oneEye, settings);allows("RIGHT", 0, settings) })
+    check(GazeCheck().run { update(0, aim, oneEye, settings);allows("RIGHT", 0, true) })
     fun blind(degrees: Float) =
         GazeCheck().run {
             update(0, aim, GazeView(emptyList(), eye, ray(degrees), .6f), settings)
-            allows("RIGHT", 0, settings)
+            allows("RIGHT", 0, true)
         }
     check(blind(33f) && !blind(50f))
     val odd = ViewGestureSettings(true, Float.NaN, 99f, false, 0f, false).bounded()
@@ -375,6 +432,7 @@ private fun checkFit(level: FloatArray) {
 
 fun main() {
     checkRecognizer()
+    checkIndexZoom()
     checkGaze()
     for (level in listOf(floatArrayOf(0f, 0f, 0f, 1f), tilted())) for (curved in
         listOf(false, true)) checkFraming(curved, level)
@@ -383,7 +441,7 @@ fun main() {
     check(kotlin.math.abs(zoomFactor(.1f, 1f, false) - 2f) < 1e-5f) { "pulling enlarges" }
     check(kotlin.math.abs(zoomFactor(-.1f, 1f, false) - .5f) < 1e-5f)
     check(kotlin.math.abs(zoomFactor(-.05f, 2f, true) - 2f) < 1e-5f)
-    println("Passed: pan, zoom and restore pinches, refusal and release, lenient gaze check, upright pans like Focus, the curve that stands in during a pan, zoom around the held point, bounds")
+    println("Passed: pan, zoom and restore pinches, the choice of an index pinch, refusal and release, lenient gaze check, upright pans like Focus, the curve that stands in during a pan, zoom around the held point, bounds")
 }
 """
 )

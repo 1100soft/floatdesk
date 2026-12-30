@@ -217,7 +217,13 @@ internal class WorkspaceGestureDispatch(
                     !inputGate.viewBlocked(viewGestures.hold != null) &&
                     !windowGrab.engaged
             viewGestures
-                .update(frame.at, viewEnabled, samples, viewMayStart)
+                .update(
+                    frame.at,
+                    viewEnabled,
+                    samples,
+                    workspace().viewGestures.zoomWithIndex,
+                    viewMayStart,
+                )
                 .takeIf { it != ViewGestureEvent.NONE }
                 ?.let(onView)
             val mouseEngaged = mouseGestures.engaged

@@ -6,7 +6,9 @@ package dev.floatdesk.client.input
  *
  * With [gazeCheck] a pinch only starts something if the hand aims within [gazeCheckDegrees] of
  * where the wearer looks. [panSpeed] and [zoomSpeed] are multiples of the normal speed. Pulling the
- * hand closer zooms in, unless [pushToZoomIn] turns that around.
+ * hand closer zooms in, unless [pushToZoomIn] turns that around. With [zoomWithIndex] an index
+ * pinch zooms as well if it starts toward or away from the wearer. [gazeCheckPalm] applies the
+ * check to the palm that opens the palm menu, with the same angle.
  */
 internal data class ViewGestureSettings(
     val gazeCheck: Boolean = true,
@@ -15,6 +17,8 @@ internal data class ViewGestureSettings(
     val reversePan: Boolean = false,
     val zoomSpeed: Float = 1f,
     val pushToZoomIn: Boolean = false,
+    val zoomWithIndex: Boolean = false,
+    val gazeCheckPalm: Boolean = true,
 ) {
     /** These settings with every number inside its range. A saved file may hold anything. */
     fun bounded() =

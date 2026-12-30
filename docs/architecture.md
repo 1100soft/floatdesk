@@ -261,7 +261,8 @@ origin-relative records and history snapshots. `WorkspaceStore.kt` owns persiste
   held-window selection and drop state, and `WindowDragRay.kt` projects and bounds the drag contact.
   `FocusInteraction.kt` recognizes focus gestures.
 - `ViewGestures.kt` recognizes the pinches that pan and zoom, and `ViewGestureSettings.kt` holds their settings.
-  `GazeCheck.kt` decides for them and for Hand Mouse whether a pinch aims near enough to the gaze to start.
+  `GazeCheck.kt` decides for them and for Hand Mouse whether a pinch aims near enough to the gaze to start, and for the
+  palm menu whether the wearer looks near the palm. `palm/PalmOpening.kt` decides when the menu has to ask.
 - `WorkspaceInputGate.kt` arbitrates access to gesture paths. `WorkspaceAimRays.kt`, `HandMouseAim.kt`,
   `PointerControl.kt`, `WorkspacePointerRouting.kt` and `MouseDragBeam.kt` resolve and display pointer contacts.
   `GazeStabilizer.kt` filters gaze and `PanelGazeInput.kt` handles gaze on panels.
@@ -503,7 +504,7 @@ the client alone decides which way it uses. Do not add a check for USB to a send
 | Add a layout command | `layout/WorkspaceLayoutCommands.kt` |
 | Change pinch recognition | `input/MouseGestures.kt`; distances are in `input/PinchPolicy.kt` |
 | Change panning or zooming | `input/ViewGestures.kt` for the pinches, `desktop/ViewFraming.kt` for the movement |
-| Change how far a pinch may be from the gaze | `input/GazeCheck.kt` |
+| Change how far a pinch or an open palm may be from the gaze | `input/GazeCheck.kt` |
 | Change what a hand or gaze targets | `input/WorkspacePointerRouting.kt` |
 | Change the curve or its input | `geometry/MonitorMesh.kt` for the shape, `MonitorRayHit.kt` for contacts, `InteractionPatches.kt` for the collider. Run the geometry, gesture and warp checks. |
 | Change what is drawn into the video | `desktop/WorkspaceVideoOverlays.kt` for the content, `media/VideoPass.kt`, `InkPass.kt` and `KeyLabelPass.kt` for the drawing |

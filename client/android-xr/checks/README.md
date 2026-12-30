@@ -35,9 +35,9 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 
 | Area | Check | What it covers |
 | --- | --- | --- |
-| Input | `gestures` | Two-point manipulation, grab guides, palm alignment and touches, spherical projection of contacts |
+| Input | `gestures` | Two-point manipulation, grab guides, palm alignment and touches, which palm opens the menu, spherical projection of contacts |
 | | `mouse_gestures` | Click, double click, right click, scroll and drag recognition, buffered pinch frames, gaze filtering, refusal by the gaze check, cancellation |
-| | `view_gestures` | Pan, zoom and restore pinches; the gaze check; pans upright like Focus, the curve that stands in during a pan, zoom around the held point, size limits |
+| | `view_gestures` | Pan, zoom and restore pinches; the choice of an index pinch between pan and zoom; the gaze check; pans upright like Focus, the curve that stands in during a pan, zoom around the held point, size limits |
 | | `focus_interaction` | Focus and window selection, window snapping and grab/ray routing, aim and gaze routing, toolbar targets, pane inclusion, focus framing, overlay ink, live palm editor input gating, exclusion between Hand Mouse and the view gestures, failed frame conversion and held-input release |
 | | `panel_input` | Palm panel gaze activation and the eye tracking lifecycle |
 | | `hand_quality`, `hand_snapshot` | Rejection of pose jumps and duplicate hands; which joints are read |

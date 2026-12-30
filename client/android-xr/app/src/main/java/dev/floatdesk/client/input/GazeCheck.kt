@@ -1,5 +1,5 @@
-// The check that a pinch is meant for what the wearer looks at. Hand Mouse and the view gestures
-// share it.
+// The check that a hand is meant for what the wearer looks at. Hand Mouse, the view gestures and
+// the palm menu share it.
 package dev.floatdesk.client.input
 
 import dev.floatdesk.client.geometry.normalize3
@@ -67,9 +67,9 @@ internal class GazeCheck {
         }
     }
 
-    /** Whether a pinch with this contact may start something now. */
-    fun allows(name: String, nowMs: Long, settings: ViewGestureSettings): Boolean {
-        if (!settings.gazeCheck) return true
+    /** Whether something may start with this contact now. Always, if the check is not [on]. */
+    fun allows(name: String, nowMs: Long, on: Boolean): Boolean {
+        if (!on) return true
         val reading = readings[name]?.takeIf { nowMs - it.seenAt <= GazeMemoryMs } ?: return true
         return reading.insideAt?.let { nowMs - it <= GazeMemoryMs } == true
     }

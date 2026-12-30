@@ -3,6 +3,12 @@ package dev.floatdesk.client.input
 import kotlin.math.hypot
 
 /**
+ * A pinch this many ms after a click still belongs to it, as in a double click. Desktop toolkits
+ * allow the same time between two presses.
+ */
+internal const val RepeatClickMs = 400L
+
+/**
  * The fingers of one hand in one sample: the distances from the thumb tip to the index and to the
  * middle finger tip, and the palm [position]. [right] and [up] are the axes of the head, in which
  * scrolling is measured.
@@ -24,12 +30,16 @@ internal data class TouchpadFrame(val fingers: Int, val x: Float, val y: Float)
 /** A completed click with the X11 [button] number. */
 internal data class MouseClick(val target: PointerTarget, val button: Int)
 
-/** What one step of the gestures asks for. [dragging] means that the button is held at [target]. */
+/**
+ * What one step of the gestures asks for. [dragging] means that the button is held at [target].
+ * [clicked] is set when a left click ended there, whether sent as [click] or as a press and release.
+ */
 internal data class MouseGestureOutput(
     val target: PointerTarget?,
     val dragging: Boolean = false,
     val click: MouseClick? = null,
     val scroll: TouchpadFrame? = null,
+    val clicked: PointerTarget? = null,
 )
 
 internal fun lockedMouseContact(held: PointerTarget?, candidate: PointerTarget?): PointerTarget? =
@@ -37,7 +47,13 @@ internal fun lockedMouseContact(held: PointerTarget?, candidate: PointerTarget?)
         held != null && it.spaceKey == held.spaceKey && it.monitor == held.monitor
     }
 
-/** Raw finger gestures are independent of which hand supplies the aiming ray. */
+/**
+ * Raw finger gestures are independent of which hand supplies the aiming ray.
+ *
+ * A pinch becomes a click when it opens. Another index pinch at the same point within
+ * [RepeatClickMs] presses the button as soon as it closes, because the host measures a double click
+ * from press to press. How long that pinch is held then does not matter.
+ */
 internal class MouseGestures(
     private val thresholds: () -> PinchThresholds = { PinchThresholds.Default },
     private val diagnostic: (String) -> Unit = {},
@@ -47,6 +63,7 @@ internal class MouseGestures(
         val button: Int,
         val began: Long,
         val target: PointerTarget,
+        val repeat: Boolean = false,
     )
 
     private val indexClosed = mutableSetOf<String>()
@@ -288,24 +305,32 @@ internal class MouseGestures(
         if (scrolling) return MouseGestureOutput(current.target, scroll = endScroll())
         if (dragging) {
             dragging = false
-            return MouseGestureOutput(dragTarget ?: current.target)
+            val end = dragTarget ?: current.target
+            val again =
+                current.repeat && end.u == current.target.u && end.v == current.target.v
+            if (again) lastClickAt = nowMs else lastClick = null
+            return MouseGestureOutput(end, clicked = current.target.takeIf { again })
         }
         // A sampled contact followed by release is a click, even within one frame.
-        var clicked = current.target
-        val previous = lastClick
-        if (
-            current.button == 1 &&
-                previous?.button == 1 &&
-                nowMs - lastClickAt <= 400 &&
-                previous.target.monitor == clicked.monitor &&
-                hypot(previous.target.u - clicked.u, previous.target.v - clicked.v) < .015f
-        )
-            clicked = previous.target
-        val click = MouseClick(clicked, current.button)
+        val click = MouseClick(current.target, current.button)
         lastClick = click
         lastClickAt = nowMs
-        return MouseGestureOutput(clicked, click = click)
+        return MouseGestureOutput(
+            current.target,
+            click = click,
+            clicked = current.target.takeIf { current.button == 1 },
+        )
     }
+
+    /** The point of the last left click, if a pinch at [target] now is another click there. */
+    private fun repeatedClick(target: PointerTarget, nowMs: Long): PointerTarget? =
+        lastClick
+            ?.takeIf { it.button == 1 && nowMs - lastClickAt <= RepeatClickMs }
+            ?.target
+            ?.takeIf {
+                lockedMouseContact(it, target) != null &&
+                    hypot(it.u - target.u, it.v - target.v) < .015f
+            }
 
     private fun acquireHold(
         nowMs: Long,
@@ -328,11 +353,18 @@ internal class MouseGestures(
                 diagnostic("mouse gesture ignored side=$side reason=no-target")
                 continue
             }
-            if (!mayStart()) {
+            val again = if (button == 1) repeatedClick(startTarget, nowMs) else null
+            if (again == null && !mayStart()) {
                 diagnostic("mouse gesture ignored side=$side reason=gaze-elsewhere")
                 continue
             }
-            diagnostic("mouse gesture started side=$side button=$button")
+            diagnostic("mouse gesture started side=$side button=$button repeat=${again != null}")
+            if (again != null) {
+                hold = Hold(side, button, nowMs, again, repeat = true)
+                dragging = true
+                dragTarget = again
+                return MouseGestureOutput(again, dragging = true)
+            }
             hold = Hold(side, button, nowMs, startTarget)
             if (button == 3) {
                 val sample = samples.getValue(side)

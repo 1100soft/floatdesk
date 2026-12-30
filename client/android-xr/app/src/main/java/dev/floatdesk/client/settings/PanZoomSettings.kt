@@ -54,7 +54,8 @@ internal fun PanZoomSettings(
     Text("Gaze check", color = Color.White, fontSize = 18.sp)
     Text(
         "Ignores pinches that aim far from where you look, also with Hand mouse. For the palm " +
-            "menu, look at your palm to open it.",
+            "menu, look at your palm to open it. Aim to magnify and the window menu marks then " +
+            "respond only to a hand that aims near where you look.",
         color = Color(0xFFB8D9EA),
         fontSize = 13.sp,
     )
@@ -64,7 +65,10 @@ internal fun PanZoomSettings(
     SettingSwitch("Check gaze when the palm menu opens", value.gazeCheckPalm) {
         onChange(value.copy(gazeCheckPalm = it))
     }
-    if (value.gazeCheck || value.gazeCheckPalm)
+    SettingSwitch("Check gaze when aiming at windows", value.gazeCheckAim) {
+        onChange(value.copy(gazeCheckAim = it))
+    }
+    if (value.gazeCheck || value.gazeCheckPalm || value.gazeCheckAim)
         SettingSlider(
             value.gazeCheckDegrees,
             ViewGestureSettings.GazeCheckRange,

@@ -28,10 +28,14 @@ or repeated stress runs.
 - The first Reset support press sizing a vertical panel correctly.
 - Hands off ending a fist-driven Follow, and rearming afterwards.
 - One hour of soak samples with active rendering.
-- The virtual mouse of the host: clicks, double clicks, right clicks and drags with Hand Mouse, the physical mouse across
-  supporting objects, and the touchpad gestures beside it.
-- Hand Mouse on the native ray: clicks, short and long drags, drags along and past an edge, on the flat and curved desktop
-  and in magnifiers, and whether the cursor still jumps at the release.
+- The virtual mouse of the host: the touchpad gestures beside it. Clicks, right clicks, drags and the physical mouse
+  across objects work.
+- Double and triple clicks with the rest after a click: whether they are reliable, whether the pointer feels stuck after a
+  single click, and whether a quick second click close by still hits its own target.
+- The gaze check of Aim to magnify and the menu marks: whether a mark still appears whenever it is wanted. Refusals are in
+  the `gaze check` lines with `use=aim`.
+- Hand Mouse on the native ray: drags along and past an edge, on the flat and curved desktop and in magnifiers, and
+  whether the cursor still jumps at the release.
 - Corner resizing while reclining, now that its ray is converted correctly.
 - Panel popups that appear only after they have settled: whether the delay is noticeable, and whether the unknown-material
   aborts around the clock's calendar become rarer.

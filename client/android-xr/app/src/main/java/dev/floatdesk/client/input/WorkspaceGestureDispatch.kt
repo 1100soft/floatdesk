@@ -282,6 +282,7 @@ internal class WorkspaceGestureDispatch(
                 }
             }
             sendMousePointer(mouse, hostPoint)
+            mouse.clicked?.let { handMouseAim.pauseAfterClick(handTracking.nowMs, it) }
             mouse.click?.let {
                 if (it.button == 3) onScrollContact()
                 Log.i(

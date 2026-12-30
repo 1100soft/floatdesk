@@ -37,7 +37,7 @@ private const val LandingMs = 120L
  * The native ray aims all the time. Before a pinch its hover contact counts. During a pinch the
  * pressed point follows the movement of the ray over the surface where the pinch began, whatever
  * else comes in between. Each axis stops at the edge by itself. Large steps are spread over several
- * frames, also after the release.
+ * frames, also after the release. After a click the point rests for a moment, see [ClickPause].
  */
 internal class HandMouseAim {
     private var releasedAt: Long? = null
@@ -46,6 +46,7 @@ internal class HandMouseAim {
     private var acceptedAt = 0L
     private var activeHold: PointerTarget? = null
     private var heldAt = 0L
+    private val clickPause = ClickPause()
 
     /** The image point under the ray when the pinch had landed, or null until then. */
     private var grip: Pair<Float, Float>? = null
@@ -55,6 +56,12 @@ internal class HandMouseAim {
         releasedAt = now
         releasedTarget = target
         acceptedAt = now
+    }
+
+    /** The left button was clicked at [target], and another click may follow. */
+    fun pauseAfterClick(now: Long, target: PointerTarget) {
+        clickPause.begin(now, target)
+        activeHold = null
     }
 
     var side: String? = null
@@ -82,12 +89,12 @@ internal class HandMouseAim {
             releasedTarget = null
             activeHold = null
             accepted = null
+            clickPause.clear()
             return MouseAimResult(null)
         }
-        fun uv(target: PointerTarget) = target.paneUv ?: (target.u to target.v)
         fun bounded(previous: PointerTarget, next: PointerTarget): PointerTarget {
-            val from = uv(previous)
-            val to = uv(next)
+            val from = imagePlace(previous)
+            val to = imagePlace(next)
             val fraction = dragStepFraction(from, to, now - acceptedAt)
             if (fraction >= 1f) return next
             if (fraction <= 0f) return previous
@@ -112,6 +119,16 @@ internal class HandMouseAim {
         if (!engaged) {
             activeHold = null
             accepted = null
+            if (mode.reservesDesktop) clickPause.clear()
+            side
+                ?.let { hand -> clickPause.resting(now, hands[hand], ray(hand), surface) }
+                ?.let { rest ->
+                    // The next hover glides on from here.
+                    releasedAt = null
+                    releasedTarget = rest
+                    acceptedAt = now
+                    return MouseAimResult(rest, side?.let { worldContact(it, rest) }, "pause")
+                }
             val release = releasedAt
             val selected =
                 hands.entries
@@ -152,6 +169,7 @@ internal class HandMouseAim {
             grip = null
             releasedAt = null
             releasedTarget = null
+            if (!clickPause.restsOn(held)) clickPause.clear()
         }
         fun accept(candidate: PointerTarget, path: String): MouseAimResult {
             val target = bounded(accepted ?: held, candidate)
@@ -166,8 +184,14 @@ internal class HandMouseAim {
             now - heldAt >= LandingMs || hand.pressedAt?.let { heldAt - it <= LandingMs } == true
         if (grip == null && !landed) return accept(held, "press")
         val at = imagePoint(hand, active) ?: return MouseAimResult(null, path = "ray")
-        val from = grip ?: at.also { grip = it }
-        val start = uv(held)
+        var from = grip ?: at.also { grip = it }
+        if (clickPause.restsOn(held)) {
+            if (clickPause.holds(from, at, hand, active)) return accept(held, "pause")
+            // Drag from here, without the distance that the rest allowed.
+            from = at
+            grip = at
+        }
+        val start = imagePlace(held)
         val u = (start.first + (at.first - from.first)).coerceIn(0f, 1f)
         val v = (start.second + (at.second - from.second)).coerceIn(0f, 1f)
         val window = active.window

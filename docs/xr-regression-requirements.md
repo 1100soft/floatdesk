@@ -148,6 +148,10 @@ Distances are between tracked joints, not skin. Do not change these values as a 
   resumes from the last accepted position without a cursor jump.
 - The system's own hand ray aims before, during and after a pinch, and the wrist plays no part. The pressed point does
   not move while the fingers close. From then on it moves as the ray moves on the held surface.
+- After a left click the pointer rests on the clicked point for up to 0.4 s, so that a second or third click hits the same
+  point although the hand moves. A clear movement of about 2.5° or another surface ends the rest at once.
+- An index pinch at that point within 0.4 s presses the button as soon as it closes, also if it is then held for longer.
+  It drags only after a clear movement. The first pinch of a double click still clicks when it opens.
 - A drag past an edge slides along it, and it comes back as soon as the ray does.
 - The beam shows the live contact during a drag and uses the same accepted position as the pointer.
 - Hand Mouse must not be able to crash the X server. On a host where clicks would be unsafe they are off, and the hands
@@ -187,6 +191,9 @@ Distances are between tracked joints, not skin. Do not change these values as a 
   whole view counts.
 - It decides only when a pinch starts. A held click, drag, scroll, pan or zoom never ends because the eyes move away. A
   refused pinch has no effect until it opens.
+- Aim to magnify and the menu marks of windows, magnifiers and the desktop reference respond only to a hand that aims near
+  the gaze, with the same angle and leniency and a switch of their own. A magnified window stays when the eyes move away,
+  a mark fades as if the hand had left, and an open menu stays while it is in use.
 - The palm menu opens only while the wearer looks near the open palm, with the same angle and leniency and a switch of its
   own. A refused palm opens the menu as soon as the wearer looks at it. The check never closes the menu, and a palm that
   was hidden for less than a second brings it back without a check, because the wearer then looks at the menu.
@@ -266,7 +273,7 @@ Distances are between tracked joints, not skin. Do not change these values as a 
 ## Magnifiers
 
 - **Gaze to magnify** and **Aim to magnify** select a window after a short dwell. Blinks and brief tracking gaps do not
-  switch it.
+  switch it. Aim to magnify also needs the [gaze check](#gaze-check).
 - Selecting any window of a group magnifies the owner. A newly magnified owner is raised once, so that clicks reach the
   window that is visible.
 - Magnifiers keep their position and size between restarts. A magnifier keeps its video surface and input collider when

@@ -94,6 +94,7 @@ private fun encodeViewGestures(settings: ViewGestureSettings) =
         .put("push_to_zoom_in", settings.pushToZoomIn)
         .put("zoom_with_index", settings.zoomWithIndex)
         .put("gaze_check_palm", settings.gazeCheckPalm)
+        .put("gaze_check_aim", settings.gazeCheckAim)
 
 private fun decodeViewGestures(json: JSONObject): ViewGestureSettings {
     val default = ViewGestureSettings()
@@ -106,6 +107,7 @@ private fun decodeViewGestures(json: JSONObject): ViewGestureSettings {
             pushToZoomIn = json.optBoolean("push_to_zoom_in", default.pushToZoomIn),
             zoomWithIndex = json.optBoolean("zoom_with_index", default.zoomWithIndex),
             gazeCheckPalm = json.optBoolean("gaze_check_palm", default.gazeCheckPalm),
+            gazeCheckAim = json.optBoolean("gaze_check_aim", default.gazeCheckAim),
         )
         .bounded()
 }

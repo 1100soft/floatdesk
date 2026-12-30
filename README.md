@@ -95,7 +95,7 @@ The headset's **Settings → Workspace** screen manages the host outputs. Drag s
 - Pinch thumb, index and middle together for middle-click. Linux middle-click commonly pastes the primary selection.
 - **Settings → Pinch thresholds** saves separate index and middle contact distances for each hand. Distances describe tracked joint positions. Smaller values require firmer contact.
 - With **Hand mouse** off, an index pinch on the desktop drags the view. A middle pinch zooms: pull the hand closer to enlarge, push it away to shrink. A quick middle pinch returns to the normal view. These changes are temporary. With **Zoom with index pinch too**, an index pinch drags and zooms at the same time.
-- Pinches that aim far from where you look are ignored, and the palm menu opens only when you look near your palm. Adjust this, the pan and zoom speeds and their directions under **Settings → Pan, zoom & gaze check**.
+- Pinches that aim far from where you look are ignored, and the palm menu opens only when you look near your palm. **Aim to magnify** and the window menu marks respond only to a hand that aims near where you look. Adjust this, the pan and zoom speeds and their directions under **Settings → Pan, zoom & gaze check**.
 - A stationary index pinch on the reference focuses a window, and middle selects a screen. The selected region fits inside the authored desktop footprint and central view. Moving an index pinch drags a window. The window toolbar also provides Focus and snap-grid choices.
 - With a physical mouse, the cyan indicator identifies the current cursor owner across connected surfaces.
 

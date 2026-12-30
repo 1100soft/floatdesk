@@ -102,6 +102,7 @@ code = (
         "RetainedPaneAperture.kt",
         "CompanionPanePlacement.kt",
         "HandMouseAim.kt",
+        "ClickPause.kt",
         "HandRays.kt",
         "MagnifierPointerRouting.kt",
         "ShellPanelPlacement.kt",
@@ -422,6 +423,31 @@ internal fun checkDragContinuity() {
  val late=start.copy()
  aimAt(.5f,.5f,6000);check(sample(6000,late).path=="press")
  aimAt(.5f,.5f,6120);check(sample(6120,late).path=="ray")
+
+ // After a click the point rests while the hand wanders a little, and a second pinch holds it.
+ fun hover(now:Long,u:Float):MouseAimResult {
+    aimAt(u,.5f,now);native=start.copy(u=u);return sample(now,null)
+ }
+ fun click(now:Long):PointerTarget {
+    hover(now-1000,.5f);for(t in now-990 until now step 10)hover(t,.5f)
+    return start.copy().also{aim.pauseAfterClick(now,it)}
+ }
+ val clicked=click(8000)
+ check(hover(8010,.53f).run{path=="pause" && target===clicked} && hover(8390,.47f).target===clicked)
+ aimAt(.52f,.5f,8395,press=true);check(sample(8395,clicked).target===clicked)
+ aimAt(.55f,.5f,8600);check(sample(8600,clicked).run{path=="pause" && target===clicked})
+ // A clear movement drags, without the distance that the rest allowed.
+ aimAt(.60f,.5f,8620);check(sample(8620,clicked).run{path=="ray" && target!!.u==.5f})
+ aimAt(.61f,.5f,8640);check(abs(sample(8640,clicked).target!!.u-.51f)<.0001f)
+ // The rest ends with time, with a clear movement and with another surface. Then it glides on.
+ click(10000)
+ check(hover(10400,.53f).path=="pause" && hover(10410,.53f).run{path=="release" && target!!.u in .5f.. .53f})
+ for(t in 10420L..10600L step 10L)hover(t,.53f)
+ check(hover(10610,.53f).target!!.u==.53f)
+ click(12000)
+ check(hover(12050,.7f).run{path!="pause" && target!!.u>.5f} && hover(12060,.5f).path!="pause")
+ click(14000)
+ native=start.copy(spaceKey="magnifier");check(sample(14010,null).target===native)
 
  val reference=WindowDragRay()
  val desktop=MonitorPlacement("d","desktop",Pose(floatArrayOf(0f,0f,-2f)),4f,4f,0f,1000,1000,30)
@@ -802,6 +828,11 @@ fun main() {
  check(toolbarTargetFor(false,paneHover=mapOf("mag" to (true to false)))==ToolbarTarget.Magnifier("mag"))
  check(toolbarTargetFor(true,pane="mag",child=toolbarHit.copy(spaceKey="menu:43:mag"))==ToolbarTarget.Window(43L,"menu:43:mag"))
  check(toolbarTargetFor(true,pane="shell:9")==null)
+ // A hand that aims away from the gaze marks no pane. The other hand, gaze and unknown hands do.
+ fun nearGaze(vararg near:String)=paneHoverNearGaze(mapOf("mag" to (true to true)),
+    mapOf("LEFT" to "mag","RIGHT" to "mag","OTHER" to "reference")){it in near}
+ check(nearGaze("OTHER")==mapOf("mag" to (false to true)) && nearGaze("RIGHT")==mapOf("mag" to (true to true)))
+ check(paneHoverNearGaze(mapOf("mag" to (true to false)),mapOf("LEFT" to "reference")){false}["mag"]!!.first)
 
  val typing=desktopTypingLabel("A",DesktopWindow(42L,75,25,100,50),spaced)!!
  check(typing.text=="A" && abs(typing.bounds.left-.525f)<.00001f)

@@ -29,6 +29,7 @@ import dev.floatdesk.client.surface.SubmittedDesktop
 import dev.floatdesk.client.surface.deskPose
 import dev.floatdesk.client.surface.toArray
 import dev.floatdesk.client.toolbar.gazeOver
+import dev.floatdesk.client.toolbar.paneHoverNearGaze
 import dev.floatdesk.client.toolbar.updateHover
 import dev.floatdesk.client.toolbar.updatePresence
 import dev.floatdesk.client.tracking.WorkspaceHandFrame
@@ -97,8 +98,8 @@ internal class WorkspaceFramePointers(
     private val submittedSurfaces = state.panes.submittedSurfaces
     private var lastPointerMode: PointerMode? = null
 
-    /** The open palms whose refusal is in the log already, by side. */
-    private val refusedPalms = mutableSetOf<String>()
+    /** The contacts asked about in every frame whose refusal is in the log already. */
+    private val refused = mutableSetOf<String>()
 
     fun resolve(frame: TrackedFrame, hoverHands: Map<String, PointerTarget>): PointerFrame {
         val workspace = state.workspace
@@ -189,6 +190,9 @@ internal class WorkspaceFramePointers(
     /** Compare what the hands aim at with where the wearer looks. */
     fun updateGazeCheck(frame: TrackedFrame, pointers: PointerFrame) {
         val contacts = buildMap {
+            for (side in magnifierHands.keys) magnifierHands.beamContact(side)?.let {
+                put(side, it)
+            }
             for ((side, hit) in pointers.desktopHands) pointers.desktopContact(hit)?.let {
                 put(side, it)
             }
@@ -204,7 +208,7 @@ internal class WorkspaceFramePointers(
 
     /** Compare where the open palms are, which are [palms] by side, with where the wearer looks. */
     fun updatePalmGazeCheck(frame: TrackedFrame, palms: Map<String, FloatArray>) {
-        refusedPalms.retainAll(palms.keys)
+        refused.removeAll { it.startsWith(PalmContact) && it.removePrefix(PalmContact) !in palms }
         measureGaze(frame, palms.mapKeys { (side, _) -> PalmContact + side })
     }
 
@@ -227,7 +231,7 @@ internal class WorkspaceFramePointers(
     fun gazeAllows(contact: String): Boolean {
         val settings = state.workspace.viewGestures
         val allowed = input.gazeCheck.allows(contact, handTracking.nowMs, settings.gazeCheck)
-        logGaze(contact, settings.gazeCheck, allowed)
+        logGaze(contact, "pinch", settings.gazeCheck, allowed)
         return allowed
     }
 
@@ -235,18 +239,25 @@ internal class WorkspaceFramePointers(
      * Whether the open palm on this [side] is close enough to the gaze to open the palm menu. Ask
      * in every frame until it is.
      */
-    fun gazeAllowsPalm(side: String): Boolean {
-        val on = state.workspace.viewGestures.gazeCheckPalm
-        val allowed = input.gazeCheck.allows(PalmContact + side, handTracking.nowMs, on)
-        val news = if (allowed) refusedPalms.remove(side) else refusedPalms.add(side)
-        if (news) logGaze(PalmContact + side, on, allowed)
+    fun gazeAllowsPalm(side: String): Boolean =
+        gazeAllowsNow(PalmContact + side, "palm", state.workspace.viewGestures.gazeCheckPalm)
+
+    /** Whether the hand on this [side] may bring something up by aiming alone in this frame. */
+    private fun gazeAllowsAim(side: String): Boolean =
+        gazeAllowsNow(side, "aim", state.workspace.viewGestures.gazeCheckAim)
+
+    /** The check for what is asked in every frame. Only changes are logged. */
+    private fun gazeAllowsNow(contact: String, use: String, on: Boolean): Boolean {
+        val allowed = input.gazeCheck.allows(contact, handTracking.nowMs, on)
+        if (if (allowed) refused.remove(contact) else refused.add(contact))
+            logGaze(contact, use, on, allowed)
         return allowed
     }
 
-    private fun logGaze(contact: String, on: Boolean, allowed: Boolean) =
+    private fun logGaze(contact: String, use: String, on: Boolean, allowed: Boolean) =
         Log.i(
             "FloatdeskPinch",
-            "gaze check contact=$contact degrees=${input.gazeCheck.degrees(contact)} " +
+            "gaze check contact=$contact use=$use degrees=${input.gazeCheck.degrees(contact)} " +
                 "limit=${state.workspace.viewGestures.gazeCheckDegrees} on=$on allowed=$allowed",
         )
 
@@ -308,8 +319,8 @@ internal class WorkspaceFramePointers(
             pointers.gaze.desktopTarget,
             pointerControl,
             magnifierHands,
-            pointers.desktopHands,
-            pointers.panelHands,
+            pointers.desktopHands.filterKeys(::gazeAllowsAim),
+            pointers.panelHands.filterKeys(::gazeAllowsAim),
             pointerMode = pointers.choice.mode,
             hasEyeRays = frame.eyeRays.isNotEmpty(),
             toolbarGaze = pointers.gaze.toolbarGaze,
@@ -410,10 +421,14 @@ internal class WorkspaceFramePointers(
             capturedChildren,
             pointerControl,
             pointers.gaze.paneGaze,
-            pointers.panelHands,
-            pointers.hoverHands,
+            pointers.panelHands.filterKeys(::gazeAllowsAim),
+            pointers.hoverHands.filterKeys(::gazeAllowsAim),
             magnifierHands,
-            state.panes.pointerHover,
+            paneHoverNearGaze(
+                state.panes.pointerHover,
+                magnifierHands.keys.associateWith(magnifierHands::paneKey),
+                ::gazeAllowsAim,
+            ),
             pointers.gaze.desktopTarget,
             frame.hudReading,
             frame.contentEyeRays,

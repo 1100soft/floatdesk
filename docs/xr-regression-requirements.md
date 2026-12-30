@@ -154,15 +154,17 @@ Distances are between tracked joints, not skin. Do not change these values as a 
 
 - While Hand Mouse is off, pinches on the desktop itself pan and zoom it. Pinches on the desktop reference, panels,
   magnifiers and toolbars keep their own meaning. Layout mode and Hands off suspend pan and zoom.
-- Thumb and index: move to pan. The held point follows the hand. The desktop keeps its distance and stays level with its
-  home orientation, and its image cannot be moved completely away from its home. A still index pinch does nothing.
-- Thumb and middle: move the hand forward to zoom in and back to zoom out, around the held point. The size is previewed
+- Thumb and index: move to pan. The image slides through the original desktop frame, as it does with Focus: the desktop keeps
+  its orientation and distance, and only which part of the image is in the middle changes. The middle never leaves the
+  image. A still index pinch does nothing.
+- Thumb and middle: pull the hand closer to zoom in and push it away to zoom out, around the held point. The size is previewed
   while the pinch is held, and release keeps the size last shown. The desktop becomes neither smaller than authored nor
   larger than eight times that.
 - A quick middle pinch without movement returns to the authored view. It also ends a Focus framing.
 - Both start after 8 mm of palm movement and use the shared contact distances. An open sample never moves the view.
 - The result is temporary, like Focus. It is never saved, and Reset desktop, Layout and Focus replace it.
-- Speed, hand travel and both directions are settings.
+- Both speeds and both directions are settings. At normal speed the held point moves twice as far as the hand, and 10 cm
+  of hand movement doubles or halves the size.
 
 ### Gaze check
 

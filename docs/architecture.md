@@ -228,13 +228,16 @@ Compose owns the flat surface of a desktop, and everything else follows it once 
 | `DesktopSurfaceTicket.kt` | The turn to create the curved canvas, from the first shape to the first frame |
 | `DesktopCutouts.kt` | The holes in a curved desktop under the panes in front |
 | `MonitorWarp.kt` | The flat and the curved native surface; `CurveFocus.kt`, `DesktopVideoShape.kt` and `MonitorInputListener.kt` belong to it |
-| `ViewFraming.kt` | The math of pan and zoom: where the held point goes, level turns, size limits, the preview |
+| `ViewFraming.kt` | The math of pan and zoom: which image point is in the middle of the view, size limits, the preview |
+| `CanvasFit.kt` | Where the present curve stands in for the next one during a pan, and when a new one is due |
 | `CanvasPreview.kt` | What the canvas shows during a zoom, and until the mesh of the new size is accepted |
 | `FrozenMonitor.kt` | The still image that is shown during a two-hand grab |
 
-Pan and zoom avoid native mesh uploads. A pan turns a curved desktop around the eye, so that its mesh stays right. A zoom
-scales the live surface while the pinch is held, and only its release makes a mesh, one for the whole gesture. Both are
-temporary framings like Focus: `unfocusedDesktop` keeps the authored placement, and nothing is saved.
+Pan and zoom produce the same placement as Focus: the home orientation, with another image point in the middle of the
+view. `unfocusedDesktop` keeps the authored placement, and nothing is saved. Repeated mesh uploads are a
+[crash route](xr-crash-routes.md), so both make few of them. During a pan the present curve turns around the eye to stand
+in for the right one, and a new one is made after about 3° or when a cutout changes. A zoom scales the live surface while
+the pinch is held, cutouts included, and only its release makes a mesh.
 
 A grab with both hands is the same for desktops and panes. `TwoHandManipulation.kt` owns it, `TwoHandState.kt` decides
 when it starts and ends, and `GrabPlacement.kt` is the math of the held surface. `GrabTracking.kt` carries the hands of

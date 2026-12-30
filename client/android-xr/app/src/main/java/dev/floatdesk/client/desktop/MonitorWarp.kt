@@ -6,6 +6,7 @@ import android.view.Surface
 import androidx.xr.compose.subspace.layout.SpatialInputEvent
 import androidx.xr.runtime.Session
 import androidx.xr.runtime.math.Pose
+import androidx.xr.runtime.math.Quaternion
 import androidx.xr.runtime.math.Vector3
 import androidx.xr.scenecore.Entity
 import androidx.xr.scenecore.InputEvent
@@ -130,11 +131,17 @@ internal class MonitorWarp(
 
     private val preview = CanvasPreview()
 
+    /** Where the curve stands in for one centered on another point, or null when it is right. */
+    private var fit: Pose? = null
+
+    /** The pose of the desktop on display. [original] is the flat surface, which Compose places. */
+    private fun shownPose(original: SurfaceEntity) = preview.pose(fit ?: original.getPose())
+
     private fun syncCurvedPose(original: SurfaceEntity) {
         curvedState?.let {
             val scale = preview.scale(original.getScale())
             it.parent(original.parent)
-            it.pose(preview.pose(original.getPose()).compose(Pose(videoOrigin * scale)))
+            it.pose(shownPose(original).compose(Pose(videoOrigin * scale)))
             it.scale(scale)
         }
     }
@@ -232,7 +239,7 @@ internal class MonitorWarp(
 
     /** What native code shows now, or null while nothing is visible. */
     fun submittedGeometry(): SubmittedDesktop? {
-        val pose = input?.liveOrNull()?.getPose() ?: return null
+        val pose = input?.liveOrNull()?.let { fit ?: it.getPose() } ?: return null
         if (!shown || flatWidth <= 0f || flatHeight <= 0f) return null
         return preview.geometry(pose, flatWidth, flatHeight, mesh)
     }
@@ -290,7 +297,7 @@ internal class MonitorWarp(
         fun place() {
             curvedInputPlacement?.apply {
                 parent(inputParent)
-                pose(preview.pose(owner.getPose()))
+                pose(shownPose(owner))
                 scale(preview.scale(owner.getScale()))
                 enabled(shown)
             }
@@ -443,7 +450,8 @@ internal class MonitorWarp(
      * image coordinates. [enabled] selects the curved mode. While [held] the shape stays rigid,
      * unless [forceUpdate] asks for the new size or the mode changes. [freezeProjection] keeps the
      * curve's focus. [previewing] says that Compose scales the flat surface to preview a zoom; see
-     * [CanvasPreview]. [root] is only used for the log.
+     * [CanvasPreview]. While [panning] the present curve follows the image, and a new one is made
+     * only after a visible slide; see [CanvasFit]. [root] is only used for the log.
      *
      * [submitShape] decides whether native code may take a new shape now. After a refusal nothing
      * changes, and the next call tries again. Curves are at least [minGeometryIntervalMs] apart.
@@ -466,12 +474,18 @@ internal class MonitorWarp(
         minimumGeometryRadius: Float = 0f,
         cutouts: List<VideoCutout> = emptyList(),
         previewing: Boolean = false,
+        panning: Boolean = false,
     ) {
         val original = input ?: return
         val modeChanged = enabled != (mesh != null)
         if (!modeChanged) live?.let { applyPixels(it, placement) }
         val fits = mesh == null || matchesSize(placement)
         val waits = preview.follow(original.getPose(), original.getScale(), previewing, fits)
+        fit =
+            mesh
+                ?.takeIf { it.width == placement.physicalWidthM && (panning || !fits) }
+                ?.fitTo(placement)
+                ?.pose()
         if (live !== original) syncCurvedPose(original)
         if (waits) return
         // A captured shape must remain rigid while either contact is held.
@@ -485,6 +499,7 @@ internal class MonitorWarp(
         val viewer = usableViewer(eye, placement) ?: mesh?.eye?.takeIf { forceUpdate } ?: return
         if (live !== original) live?.let { applyPixels(it, placement) }
         val previous = mesh
+        if (panning && cutouts == appliedCutouts && previous?.nearlyFits(placement) == true) return
         val now = android.os.SystemClock.uptimeMillis()
         // Coalesce size/focus updates before allocating another native shape.
         if (
@@ -578,6 +593,7 @@ internal class MonitorWarp(
             flatHeight = height
             mesh = null
             preview.end()
+            fit = null
             focus.clear()
             presentationDirty = false
         }
@@ -675,6 +691,7 @@ internal class MonitorWarp(
         videoOrigin = origin
         live = target
         preview.end()
+        fit = fit?.let { next.fitTo(placement).pose() }
         syncCurvedPose(original)
         curvedState?.enabled(shown)
         flatWidth = next.width
@@ -821,6 +838,7 @@ internal class MonitorWarp(
         input = null
         mesh = null
         preview.end()
+        fit = null
         focus.reset()
         geometryUpdatedAt = 0L
         appliedMinimumRadius = 0f
@@ -829,3 +847,9 @@ internal class MonitorWarp(
         appliedCutouts = emptyList()
     }
 }
+
+private fun CanvasFit.pose() =
+    Pose(
+        Vector3(position[0], position[1], position[2]),
+        Quaternion(rotation[0], rotation[1], rotation[2], rotation[3]),
+    )

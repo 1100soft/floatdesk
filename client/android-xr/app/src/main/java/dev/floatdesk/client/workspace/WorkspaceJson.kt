@@ -88,20 +88,20 @@ private fun encodeViewGestures(settings: ViewGestureSettings) =
     JSONObject()
         .put("gaze_check", settings.gazeCheck)
         .put("gaze_check_degrees", settings.gazeCheckDegrees.toDouble())
-        .put("pan_speed", settings.panSpeed.toDouble())
+        .put("pan_speed_factor", settings.panSpeed.toDouble())
         .put("reverse_pan", settings.reversePan)
-        .put("zoom_travel_m", settings.zoomTravelM.toDouble())
-        .put("reverse_zoom", settings.reverseZoom)
+        .put("zoom_speed_factor", settings.zoomSpeed.toDouble())
+        .put("push_to_zoom_in", settings.pushToZoomIn)
 
 private fun decodeViewGestures(json: JSONObject): ViewGestureSettings {
     val default = ViewGestureSettings()
     return ViewGestureSettings(
             gazeCheck = json.optBoolean("gaze_check", default.gazeCheck),
             gazeCheckDegrees = json.finiteFloat("gaze_check_degrees", default.gazeCheckDegrees),
-            panSpeed = json.finiteFloat("pan_speed", default.panSpeed),
+            panSpeed = json.finiteFloat("pan_speed_factor", default.panSpeed),
             reversePan = json.optBoolean("reverse_pan", default.reversePan),
-            zoomTravelM = json.finiteFloat("zoom_travel_m", default.zoomTravelM),
-            reverseZoom = json.optBoolean("reverse_zoom", default.reverseZoom),
+            zoomSpeed = json.finiteFloat("zoom_speed_factor", default.zoomSpeed),
+            pushToZoomIn = json.optBoolean("push_to_zoom_in", default.pushToZoomIn),
         )
         .bounded()
 }

@@ -27,8 +27,8 @@ or repeated stress runs.
 - The first Reset support press sizing a vertical panel correctly.
 - Hands off ending a fist-driven Follow, and rearming afterwards.
 - One hour of soak samples with active rendering.
-- Pan and zoom: that the live surface scales smoothly during a zoom, flat and curved, and that the release neither
-  flashes nor jumps. Holes under magnifiers stay as they were until a zoom is released.
+- Pan: that the desktop keeps its orientation up to the edges, and that the curves made on the way do not show as steps.
+- Zoom: that the release neither flashes nor jumps, flat and curved.
 - The gaze check at 25°: that ordinary clicks are never refused. `gaze check` lines in the `FloatdeskPinch` log have the
   measured angle of every pinch.
 - Gesture-loop recovery: confirm in ordinary use that a tracking-coordinate failure or missing root ends held input and

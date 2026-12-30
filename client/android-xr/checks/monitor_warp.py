@@ -143,6 +143,7 @@ sources = production(
     "SurfaceInput.kt",
     "MonitorWarp.kt",
     "CanvasPreview.kt",
+    "CanvasFit.kt",
     "MonitorInputListener.kt",
     "CurveFocus.kt",
     "DesktopVideoShape.kt",
@@ -151,6 +152,7 @@ sources += production(
     "SurfaceHit.kt",
     rename={"pose: Pose,": "pose: WorkspacePose,"},
 )
+sources += production("PoseMath.kt").replace(": Pose", ": WorkspacePose")
 sources += production(
     "SubmittedDesktop.kt", rename={"val pose: Pose": "val pose: WorkspacePose"}
 )
@@ -409,6 +411,31 @@ suspend fun main() {
     check(shown.getScale()==restScale*2f)
     input.setScale(restScale);step(zoomedScreen,false)
     check(shown.shape===kept && shown.getScale()==restScale && warp.submittedGeometry()!!.mesh===warp.mesh)
+    // During a pan the canvas follows the image without an upload until the slide is visible.
+    fun slid(u:Float)=zoomedScreen.copy(viewCenterU=u,pose=WorkspacePose(floatArrayOf(.1f-(u-.5f)*zoomedScreen.physicalWidthM,0f,-1f)))
+    fun pan(target:MonitorPlacement,panning:Boolean=true,accept:Boolean=true) {
+        SystemClock.now+=100
+        warp.update(session,root,floatArrayOf(0f,0f,0f),target,true,false,freezeProjection=panning,
+            submitShape={_,submit->if(accept)submit();accept},panning=panning)
+    }
+    fun middle(target:MonitorPlacement)=warp.submittedGeometry()!!.let{
+        val at=it.mesh!!.project(monitorProjectionCenter(it.width,it.height,target.viewCenterU,target.viewCenterV))
+        val turned=rotateVector(it.pose.rotation,at[0],at[1],at[2])
+        FloatArray(3){axis->it.pose.position[axis]+turned[axis]}
+    }
+    val home=floatArrayOf(.1f,0f,-1f)
+    val still=shown.shape
+    pan(slid(.51f))
+    check(shown.shape===still && distance(middle(slid(.51f)),home)<.01f)
+    pan(slid(.6f),accept=false)
+    check(shown.shape===still && distance(middle(slid(.6f)),home)<.01f) // The gate may refuse meanwhile.
+    pan(slid(.6f))
+    check(shown.shape!==still && warp.matchesSize(slid(.6f)) && distance(middle(slid(.6f)),home)<.01f)
+    val during=shown.shape
+    pan(slid(.605f))
+    check(shown.shape===during)
+    pan(slid(.605f),panning=false) // Release makes the exact curve.
+    check(shown.shape!==during && warp.matchesSize(slid(.605f)))
     val finalOutput=checkNotNull(warp.outputSurface)
     warp.noteOutputBound(finalOutput)
     warp.notePresented(finalOutput)

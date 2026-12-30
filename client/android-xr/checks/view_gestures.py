@@ -33,6 +33,7 @@ code = (
         "LayoutRecords.kt",
         "VideoGeometry.kt",
         "ViewFraming.kt",
+        "CanvasFit.kt",
     )
     + lateral_hand_delta
     + """
@@ -161,31 +162,34 @@ private fun checkGaze() {
         }
     check(blind(33f) && !blind(50f))
     val odd = ViewGestureSettings(true, Float.NaN, 99f, false, 0f, false).bounded()
-    check(odd == ViewGestureSettings(panSpeed = 3f, zoomTravelM = .05f))
+    check(odd == ViewGestureSettings(panSpeed = 3f, zoomSpeed = .25f))
 }
 
 private fun placement(pose: Pose, width: Float = 1.6f, u: Float = .5f, v: Float = .5f) =
     MonitorPlacement("id", "id", pose, width, width * .6f, 0f, 2560, 1536, 60, viewCenterU = u, viewCenterV = v)
 
-private fun meshOf(desktop: MonitorPlacement, eye: FloatArray): MonitorMesh {
-    val center =
-        monitorProjectionCenter(
-            desktop.physicalWidthM,
-            desktop.physicalHeightM,
-            desktop.viewCenterU,
-            desktop.viewCenterV,
-        )
+/** The curve of a desktop, with its map centered on an image point other than its center if given. */
+private fun meshOf(
+    desktop: MonitorPlacement,
+    eye: FloatArray,
+    focus: FloatArray = desktop.flatCenter(),
+): MonitorMesh {
     val local = viewerInMonitor(eye, desktop.pose.position, desktop.pose.rotation)
     return desktopSphericalMesh(
-        desktop.physicalWidthM, desktop.physicalHeightM, local, center, 0f, center[0], center[1],
+        desktop.physicalWidthM, desktop.physicalHeightM, local, desktop.flatCenter(), 0f, focus[0], focus[1],
     )
 }
 
-/** Where the image point is in desk space. */
-private fun pixel(desktop: MonitorPlacement, eye: FloatArray, curved: Boolean, u: Float, v: Float): FloatArray {
+/** Where an image point is in desk space, on a [mesh] at a pose of its own or on a flat desktop. */
+private fun pixel(
+    desktop: MonitorPlacement,
+    mesh: MonitorMesh?,
+    u: Float,
+    v: Float,
+    pose: Pose = desktop.pose,
+): FloatArray {
     val flat = monitorProjectionCenter(desktop.physicalWidthM, desktop.physicalHeightM, u, v)
-    val local = if (curved) meshOf(desktop, eye).project(flat, onTriangles = true) else flat
-    return transformPoint(desktop.pose, local)
+    return transformPoint(pose, mesh?.project(flat) ?: flat)
 }
 
 private fun grip(
@@ -195,21 +199,20 @@ private fun grip(
     u: Float,
     v: Float,
     authored: MonitorPlacement = desktop,
-) =
-    ViewGrip(
-        desktop, authored, authored.pose, eye, pixel(desktop, eye, curved, u, v), u, v,
-        if (curved) meshOf(desktop, eye) else null,
-    )
+): ViewGrip {
+    val mesh = if (curved) meshOf(desktop, eye) else null
+    return ViewGrip(desktop, authored, eye, pixel(desktop, mesh, u, v), mesh)
+}
 
 private fun degrees(a: FloatArray, b: FloatArray) =
     Math.toDegrees(
         kotlin.math.acos(wideDot(normalize3(a), normalize3(b)).coerceIn(-1f, 1f)).toDouble()
     )
 
-/** Tilt of the desktop's horizontal axis out of the horizontal plane of [level]. */
-private fun roll(desktop: MonitorPlacement, level: FloatArray): Float {
-    val right = rotateVector(desktop.pose.rotation, 1f, 0f, 0f)
-    return wideDot(right, rotateVector(level, 0f, 1f, 0f))
+/** The direction in which the image runs to its right, at the middle of the view. */
+private fun rightward(desktop: MonitorPlacement, mesh: MonitorMesh?, pose: Pose = desktop.pose): FloatArray {
+    fun beside(step: Float) = pixel(desktop, mesh, desktop.viewCenterU + step, desktop.viewCenterV, pose)
+    return subtract(beside(.02f), beside(-.02f))
 }
 
 private fun tilted(): FloatArray {
@@ -223,77 +226,136 @@ private fun tilted(): FloatArray {
 
 private fun checkFraming(curved: Boolean, level: FloatArray) {
     val eye = floatArrayOf(.1f, .2f, .3f)
-    val forward = rotateVector(level, 0f, 0f, -1.2f)
-    val authored = placement(Pose(add(eye, forward), level))
+    val home = Pose(add(eye, rotateVector(level, 0f, 0f, -1.2f)), level)
+    val authored = placement(home)
+    fun mesh(desktop: MonitorPlacement) = if (curved) meshOf(desktop, eye) else null
+    val upright = rightward(authored, mesh(authored))
     val held = grip(authored, eye, curved, .3f, .4f)
     val sight = subtract(held.contact, eye)
     val hand = add(eye, rotateVector(level, .1f, -.2f, -.4f))
     fun toward(x: Float, y: Float, speed: Float = 1f) =
         held.draggedDirection(hand, add(hand, rotateVector(level, x, y, 0f)), speed, 1f)
 
-    // The held point stays where it is, and follows the hand at the angle at which the eye sees it.
+    /** What Focus promises: the home orientation, and the middle of the view in its place. */
+    fun checkFramed(desktop: MonitorPlacement) {
+        check(desktop.freePose && desktop.pose.rotation.contentEquals(level)) { "the desktop turned" }
+        val middle = pixel(desktop, mesh(desktop), desktop.viewCenterU, desktop.viewCenterV)
+        check(distance(middle, home.position) < 1e-4f) { "the middle of the view moved" }
+        if (desktop.viewCenterU in .05f..(.95f))
+            check(degrees(rightward(desktop, mesh(desktop)), upright) < .2) { "the image tilted" }
+    }
+
+    // The held point stays where it is, and at normal speed it moves twice as far as the hand.
     check(degrees(toward(0f, 0f), sight) < .1)
-    val reach = distance(eye, hand)
-    val seen = Math.toDegrees(kotlin.math.atan2(.05, reach.toDouble()))
-    check(kotlin.math.abs(degrees(toward(0f, .05f), sight) - seen) < 1.5)
-    check(degrees(toward(.05f, 0f, 2f), sight) > 1.7 * degrees(toward(.05f, 0f), sight))
+    val seen = Math.toDegrees(kotlin.math.atan2(.05, distance(eye, hand).toDouble()))
+    check(kotlin.math.abs(degrees(toward(0f, .025f), sight) - seen) < 1.5)
+    check(degrees(toward(.05f, 0f, 2f), sight) > 1.5 * degrees(toward(.05f, 0f), sight))
     check(wideDot(subtract(toward(.05f, 0f), normalize3(sight)),
         subtract(toward(.05f, 0f, -1f), normalize3(sight))) < 0f) { "a reversed pan goes the other way" }
 
-    for ((x, y) in listOf(.05f to 0f, 0f to -.05f, -.08f to .06f)) {
+    check(distance(held.panned(sight)!!.pose.position, home.position) < 1e-3f) { "a pan starts with a jump" }
+    for ((x, y) in listOf(.03f to 0f, 0f to -.02f, -.04f to .03f)) {
         val direction = toward(x, y)
         val moved = held.panned(direction)!!
-        check(moved.freePose && moved.physicalWidthM == authored.physicalWidthM)
-        val now = pixel(moved, eye, curved, .3f, .4f)
-        check(degrees(subtract(now, eye), direction) < .2) { "the held point left the hand" }
-        if (curved) {
-            check(kotlin.math.abs(distance(moved.pose.position, eye) - 1.2f) < 1e-3f)
-            val before = viewerInMonitor(eye, authored.pose.position, authored.pose.rotation)
-            val after = viewerInMonitor(eye, moved.pose.position, moved.pose.rotation)
-            check(distance(before, after) < 1e-3f) { "a pan must not need another mesh" }
-            check(kotlin.math.abs(roll(moved, level)) < 1e-4f) { "a pan rolled the desktop" }
-        } else check(moved.pose.rotation.contentEquals(level))
+        checkFramed(moved)
+        check(moved.physicalWidthM == authored.physicalWidthM)
+        check(moved.viewCenterU != .5f || moved.viewCenterV != .5f)
+        val now = pixel(moved, mesh(moved), .3f, .4f)
+        check(degrees(subtract(now, eye), direction) < 1.5) { "the held point left the hand" }
     }
 
-    // A round trip of separate pans returns to the start without roll or drift.
+    // A window that Focus has framed is the same kind of placement, so a pan goes on from there.
+    val focused =
+        focusDesktopRegion(
+            authored, floatArrayOf(.6f, .1f, .9f, .5f), Pose(eye, level), .6f, .5f, 1f, curved, home,
+        )
+    checkFramed(focused)
+    val onward = grip(focused, eye, curved, .7f, .3f, authored)
+    check(distance(onward.panned(subtract(onward.contact, eye))!!.pose.position, focused.pose.position) < 1e-2f)
+    checkFramed(onward.panned(rotateVector(level, .1f, .05f, -1f))!!)
+
+    // Separate pans back and forth return to the start, at every corner.
     var walked = authored
-    val steps = listOf(.06f to 0f, 0f to .06f, -.06f to 0f, 0f to -.06f)
-    repeat(5) {
-        for ((x, y) in steps) {
-            val next = grip(walked, eye, curved, .5f, .5f, authored)
-            val aim = next.draggedDirection(hand, add(hand, rotateVector(level, x, y, 0f)), 1f, 1f)
-            walked = next.panned(aim)!!
-        }
+    for (sign in listOf(1f, -1f)) for ((x, y) in listOf(.03f to 0f, 0f to .02f)) {
+        val next = grip(walked, eye, curved, walked.viewCenterU, walked.viewCenterV, authored)
+        val middle = subtract(next.contact, eye)
+        walked = next.panned(add(middle, rotateVector(level, x * sign * 5f, y * sign * 5f, 0f)))!!
+        checkFramed(walked)
     }
-    if (curved) check(kotlin.math.abs(roll(walked, level)) < 1e-3f)
-    check(distance(walked.pose.position, authored.pose.position) < .15f)
+    check(distance(walked.pose.position, home.position) < 1e-3f)
 
-    // However far the hand goes, the desktop still covers its home.
-    val far = held.panned(normalize3(add(normalize3(sight), rotateVector(level, 1.5f, 0f, 0f))))!!
-    val edge = pixel(far, eye, curved, 0f, .5f)
-    check(degrees(subtract(edge, eye), forward) < 1.5) { "the desktop left its home" }
+    // However far the hand goes, the middle of the view stays on the image.
+    val far = held.panned(rotateVector(level, 2.5f, 0f, -1f))!!
+    check(far.viewCenterU == 0f)
+    checkFramed(far)
 
     for (factor in listOf(1.3f, 2f, 3f)) {
         val preview = held.zoomPreview(factor)
         val contact = subtract(held.contact, preview.pose.position)
         val original = subtract(held.contact, authored.pose.position)
         for (axis in 0..2) check(kotlin.math.abs(contact[axis] - original[axis] * factor) < 1e-4f)
-        val zoomed = held.zoomed(factor, eye, 0f)
-        check(kotlin.math.abs(zoomed.physicalWidthM - 1.6f * factor) < 1e-4f && zoomed.freePose)
-        val now = pixel(zoomed, eye, curved, .3f, .4f)
+        val zoomed = held.zoomed(factor)
+        checkFramed(zoomed)
+        check(kotlin.math.abs(zoomed.physicalWidthM - 1.6f * factor) < 1e-4f)
+        val now = pixel(zoomed, mesh(zoomed), .3f, .4f)
         check(degrees(subtract(now, eye), sight) < .3) { "the zoom left the held point" }
-        if (curved) {
-            check(kotlin.math.abs(roll(zoomed, level)) < 1e-4f)
-            check(kotlin.math.abs(distance(now, eye) - distance(held.contact, eye)) < .02f)
-        }
         // Zooming back out at the same point ends at the size and place of the start.
         val back = grip(zoomed, eye, curved, .3f, .4f, authored)
         check(kotlin.math.abs(back.boundedZoom(.01f) * factor - 1f) < 1e-4f)
-        val returned = back.zoomed(back.boundedZoom(.01f), eye, 0f)
+        val returned = back.zoomed(back.boundedZoom(.01f))
         check(distance(returned.pose.position, authored.pose.position) < .02f)
     }
     check(held.boundedZoom(.5f) == 1f && held.boundedZoom(100f) == 8f)
     check(held.boundedZoom(Float.NaN) == 1f)
+}
+
+/** During a pan the old curve stands in for the new one. */
+private fun checkFit(level: FloatArray) {
+    val eye = floatArrayOf(.1f, .2f, .3f)
+    val home = Pose(add(eye, rotateVector(level, 0f, 0f, -1.2f)), level)
+    val large = placement(home, width = 4f)
+    fun slide(u: Float, v: Float): MonitorPlacement {
+        val next = large.copy(viewCenterU = u, viewCenterV = v)
+        val center = next.flatCenter()
+        return next.copy(pose = Pose(subtract(home.position, rotateVector(level, center[0], center[1], 0f)), level))
+    }
+    val upright = rightward(large, meshOf(large, eye))
+    // The gaze may have centered the map anywhere.
+    for (focus in listOf(floatArrayOf(0f, 0f), floatArrayOf(.7f, -.4f))) {
+        val old = meshOf(large, eye, focus)
+        check(old.fitTo(large).let { it.position === home.position && it.rotation === level })
+        check(old.nearlyFits(slide(.51f, .5f)) && !old.nearlyFits(slide(.55f, .5f)))
+        check(!old.nearlyFits(large.copy(physicalWidthM = 4.1f)))
+        for ((u, v) in listOf(.51f to .49f, .6f to .6f, .3f to .8f, .85f to .15f)) {
+            val next = slide(u, v)
+            val fit = old.fitTo(next).let { Pose(it.position, it.rotation) }
+            check(distance(pixel(next, old, u, v, fit), home.position) < 5e-3f) { "the stand-in is beside" }
+            // Far from the map's center the image is squeezed. That bends its axes, but evenly, so
+            // the rotation is what is left between the two.
+            fun apart(du: Float, dv: Float) =
+                subtract(pixel(next, old, u + du, v + dv, fit), pixel(next, old, u - du, v - dv, fit))
+            val right = apart(.01f, 0f)
+            val up = apart(0f, -.01f * large.physicalWidthM / large.physicalHeightM)
+            val x = normalize3(upright)
+            val y = rotateVector(level, 0f, 1f, 0f)
+            val turn =
+                kotlin.math.atan2(
+                    wideDot(right, y) - wideDot(up, x),
+                    wideDot(right, x) + wideDot(up, y),
+                )
+            check(kotlin.math.abs(turn) < .02f) { "the stand-in is tilted by $turn" }
+            check(kotlin.math.abs(distance(transformPoint(fit, old.eye), eye)) < 5e-3f) { "it left the eye" }
+        }
+        // A new curve takes over after a small slide, where the difference is hard to see.
+        val next = slide(.514f, .5f)
+        check(old.nearlyFits(next))
+        val fit = old.fitTo(next).let { Pose(it.position, it.rotation) }
+        val new = meshOf(next, eye, floatArrayOf(focus[0], focus[1]))
+        for ((u, v) in listOf(.4f to .4f, .6f to .6f, .5f to .3f)) {
+            val apart = degrees(subtract(pixel(next, old, u, v, fit), eye), subtract(pixel(next, new, u, v), eye))
+            check(apart < 1.0) { "the hand-over is visible: $apart" }
+        }
+    }
 }
 
 fun main() {
@@ -301,10 +363,12 @@ fun main() {
     checkGaze()
     for (level in listOf(floatArrayOf(0f, 0f, 0f, 1f), tilted())) for (curved in
         listOf(false, true)) checkFraming(curved, level)
-    check(kotlin.math.abs(zoomFactor(.15f, .15f, false) - 2f) < 1e-5f)
-    check(kotlin.math.abs(zoomFactor(-.15f, .15f, false) - .5f) < 1e-5f)
-    check(kotlin.math.abs(zoomFactor(.15f, .15f, true) - .5f) < 1e-5f)
-    println("Passed: pan, zoom and restore pinches, refusal and release, lenient gaze check, level pans on a fixed mesh, zoom around the held point, bounds")
+    checkFit(floatArrayOf(0f, 0f, 0f, 1f))
+    checkFit(tilted())
+    check(kotlin.math.abs(zoomFactor(.1f, 1f, false) - 2f) < 1e-5f) { "pulling enlarges" }
+    check(kotlin.math.abs(zoomFactor(-.1f, 1f, false) - .5f) < 1e-5f)
+    check(kotlin.math.abs(zoomFactor(-.05f, 2f, true) - 2f) < 1e-5f)
+    println("Passed: pan, zoom and restore pinches, refusal and release, lenient gaze check, upright pans like Focus, the curve that stands in during a pan, zoom around the held point, bounds")
 }
 """
 )

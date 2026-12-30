@@ -5,6 +5,7 @@ import android.util.Log
 import dev.floatdesk.client.desktop.ViewGrip
 import dev.floatdesk.client.desktop.boundedZoom
 import dev.floatdesk.client.desktop.draggedDirection
+import dev.floatdesk.client.desktop.flatCenter
 import dev.floatdesk.client.desktop.panned
 import dev.floatdesk.client.desktop.zoomFactor
 import dev.floatdesk.client.desktop.zoomPreview
@@ -17,7 +18,6 @@ import dev.floatdesk.client.input.ViewGestureEvent
 import dev.floatdesk.client.input.ViewGestureKind
 import dev.floatdesk.client.tracking.WorkspaceHandFrame
 import dev.floatdesk.client.workspace.MonitorPlacement
-import dev.floatdesk.client.workspace.ViewLayers
 import dev.floatdesk.client.workspace.monitorAt
 import dev.floatdesk.client.workspace.monitorPlaced
 import dev.floatdesk.client.workspace.withoutDesktopFocus
@@ -30,7 +30,7 @@ private const val SizeTolerance = .01f
  * Moves and resizes the first desktop with the held view gesture.
  *
  * The result is a temporary framing, like the one of Focus: the authored placement is kept aside
- * and nothing is saved. A pan moves the desktop in every frame. A zoom only previews the size, and
+ * and nothing is saved. A pan slides the image in every frame. A zoom only previews the size, and
  * its release makes the one new mesh.
  *
  * Whoever edits the layout meanwhile increments [FollowRuntimeState.generation]. The gesture is
@@ -102,22 +102,21 @@ internal class WorkspaceFrameView(
         clear()
         if (ended == null || ended.generation != state.follow.generation) return
         if (zooming) {
-            val eye = state.magnifierViewer.get()?.position ?: ended.grip.eye
-            val nearest = ViewLayers.DesktopDistanceM * tracking.unitsPerMeter
-            place(ended.grip.zoomed(ended.factor, eye, nearest))
+            place(ended.grip.zoomed(ended.factor))
         }
         Log.i("Floatdesk", "view gesture ended zoom=${if (zooming) ended.factor else null}")
         state.updateManipulation(false)
     }
 
     /**
-     * The first desktop if it is presented as it is placed. For a moment after a zoom it is not:
-     * the old mesh is then shown scaled, until native code accepts the new one.
+     * The first desktop if it is presented as it is placed. For a moment after a gesture it is not:
+     * the old mesh then stands in, until native code accepts the new one.
      */
     private fun settledDesktop(pointers: PointerFrame, placement: MonitorPlacement) =
         pointers.desktops[0]?.takeIf {
             it.mesh === state.input.pointerControl.meshes[0] &&
-                abs(it.width / placement.physicalWidthM - 1f) < SizeTolerance
+                abs(it.width / placement.physicalWidthM - 1f) < SizeTolerance &&
+                it.mesh?.center?.contentEquals(placement.flatCenter()) != false
         }
 
     /**
@@ -132,18 +131,17 @@ internal class WorkspaceFrameView(
         val placement = workspace.monitorAt(0) ?: return null
         val presented = settledDesktop(pointers, placement) ?: return null
         val authored = workspace.unfocusedDesktop ?: placement
-        val home = workspace.desktopHome ?: authored.pose
         state.workspace =
             workspace.copy(
                 layoutOrigin = workspace.layoutOrigin ?: authored.pose,
-                desktopHome = home,
+                desktopHome = workspace.desktopHome ?: authored.pose,
                 unfocusedDesktop = authored,
             )
         state.updateManipulation(true)
         tracking.viewHeld = true
         Log.i("Floatdesk", "view gesture started kind=${gestures.hold?.kind} uv=${hit.u},${hit.v}")
         return Drag(
-            ViewGrip(placement, authored, home, eye, point, hit.u, hit.v, presented.mesh),
+            ViewGrip(placement, authored, eye, point, presented.mesh),
             hand,
             state.follow.generation,
         )
@@ -159,9 +157,9 @@ internal class WorkspaceFrameView(
 
     private fun zoom(drag: Drag, hand: FloatArray) {
         val settings = state.workspace.viewGestures
-        val forward = normalize3(subtract(drag.hand, drag.grip.eye))
-        val moved = wideDot(subtract(hand, drag.hand), forward) / tracking.unitsPerMeter
-        val factor = zoomFactor(moved, settings.zoomTravelM, settings.reverseZoom)
+        val inward = normalize3(subtract(drag.grip.eye, drag.hand))
+        val moved = wideDot(subtract(hand, drag.hand), inward) / tracking.unitsPerMeter
+        val factor = zoomFactor(moved, settings.zoomSpeed, settings.pushToZoomIn)
         drag.factor = drag.grip.boundedZoom(factor)
         state.input.desktopPreview = drag.grip.zoomPreview(drag.factor)
     }

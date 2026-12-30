@@ -28,32 +28,18 @@ internal fun PanZoomSettings(
 ) {
     Text(
         "While Hand mouse is off, drag the desktop with an index pinch. Pinch with the middle " +
-            "finger and push forward to zoom in, or pull back to zoom out. A quick middle pinch " +
+            "finger and pull closer to zoom in, or push away to zoom out. A quick middle pinch " +
             "returns to the normal view.",
         color = Color(0xFFB8D9EA),
         fontSize = 13.sp,
     )
-    SettingSlider(
-        value.panSpeed,
-        ViewGestureSettings.PanSpeedRange,
-        step = .05f,
-        label = { String.format(Locale.ROOT, "Pan speed: %.2f×", it) },
-    ) {
-        onChange(value.copy(panSpeed = it))
-    }
+    SpeedSlider("Pan speed", value.panSpeed) { onChange(value.copy(panSpeed = it)) }
     SettingSwitch("Reverse pan direction", value.reversePan) {
         onChange(value.copy(reversePan = it))
     }
-    SettingSlider(
-        value.zoomTravelM,
-        ViewGestureSettings.ZoomTravelRange,
-        step = .01f,
-        label = { "Hand movement that doubles the size: ${(it * 100).roundToInt()} cm" },
-    ) {
-        onChange(value.copy(zoomTravelM = it))
-    }
-    SettingSwitch("Reverse zoom direction", value.reverseZoom) {
-        onChange(value.copy(reverseZoom = it))
+    SpeedSlider("Zoom speed", value.zoomSpeed) { onChange(value.copy(zoomSpeed = it)) }
+    SettingSwitch("Push to zoom in, pull to zoom out", value.pushToZoomIn) {
+        onChange(value.copy(pushToZoomIn = it))
     }
     Text("Gaze check", color = Color.White, fontSize = 18.sp)
     Text(
@@ -74,6 +60,18 @@ internal fun PanZoomSettings(
             onChange(value.copy(gazeCheckDegrees = it))
         }
     Button(onClick = { onChange(ViewGestureSettings()) }) { Text("Reset to defaults") }
+}
+
+/** A speed as a multiple of the normal one, faster to the right. */
+@Composable
+private fun SpeedSlider(name: String, value: Float, onChange: (Float) -> Unit) {
+    SettingSlider(
+        value,
+        ViewGestureSettings.SpeedRange,
+        step = .05f,
+        label = { String.format(Locale.ROOT, "%s: %.2f×", name, it) },
+        onChange = onChange,
+    )
 }
 
 @Composable

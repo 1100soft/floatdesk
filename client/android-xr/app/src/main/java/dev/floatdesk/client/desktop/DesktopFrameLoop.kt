@@ -232,6 +232,7 @@ internal class DesktopFrameLoop(
             minimumGeometryRadius = ViewLayers.DesktopDistanceM * tracking.unitsPerMeter,
             cutouts = holes,
             previewing = index == 0 && scope.preview.value != null,
+            panning = index == 0 && tracking.viewHeld,
         )
         shapeAt = now
     }

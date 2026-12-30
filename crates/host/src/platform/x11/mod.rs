@@ -11,6 +11,7 @@ mod link;
 pub mod monitor_pool;
 pub mod monitor_watch;
 mod mouse;
+mod pointer;
 pub mod typing;
 pub mod windows;
 
@@ -26,6 +27,7 @@ pub use doctor::doctor_report;
 pub use layout_notice::notify_layout_clients;
 pub use link::{FrameBuffer, X11Link};
 pub use mouse::X11Mouse;
+pub use pointer::X11Pointer;
 
 use std::ffi::OsString;
 use std::path::PathBuf;

@@ -3,7 +3,7 @@ use super::cursor_map::Router;
 use super::shared::{lock, read, CursorMap, CursorSprite, Shared};
 use super::transport::send_json;
 use crate::core::{CapturedFrame, CursorBackend, CursorSample, MonitorRect};
-use crate::platform::x11::X11Cursor;
+use crate::platform::x11::{X11Cursor, X11Pointer};
 use serde_json::json;
 use std::net::UdpSocket;
 use std::sync::atomic::Ordering;
@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 /// Follow the pointer until the host stops: route physical mouse movement between surfaces, and
 /// publish the sprite that the captures draw.
-pub(super) fn cursor_loop(shared: Arc<Shared>, socket: UdpSocket) {
-    let mut cursor = match X11Cursor::open() {
+pub(super) fn cursor_loop(shared: Arc<Shared>, socket: UdpSocket, pointer: X11Pointer) {
+    let mut cursor = match X11Cursor::open(pointer) {
         Ok(cursor) => cursor,
         Err(err) => {
             tracing::error!("cursor: {err}");

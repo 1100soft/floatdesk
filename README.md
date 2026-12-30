@@ -16,6 +16,9 @@ The stream is not encrypted. Use it only on a trusted local network.
 The host needs an X11 session and GStreamer with an H.264 encoder. `vah264enc`, `vaapih264enc` and `nvh264enc` are used when
 they are available, and `x264enc` is the fallback.
 
+Scrolling and mouse clicks from the headset use virtual input devices. They need `libevdev` and write access to
+`/dev/uinput`. If the desktop has no access to it, clicks can be off. `floatdesk doctor` shows this under "Mouse buttons".
+
 ```bash
 cargo build --release
 ./target/release/floatdesk doctor     # checks the X server and the encoders, changes nothing

@@ -291,6 +291,8 @@ Six crash reports are from this day. One is the overflow above. The other five a
 
 Its journal shows 489 desktop shapes in the last 102 seconds, about five per second, without a view gesture in the log. For PID 29878, which crashed at 07:08:45, the single shapes are logged as well: each has `cutout_changed=true` and `focus_changed=true`. This fits the crash route of repeated mesh uploads. It does not show why the shapes kept changing, nor which upload caused the fault. Reports: `.agent-artifacts/crash-reports/xr-crash-20261230-*.txt`.
 
+PID 546, the build with Hand Mouse on the native ray, crashed on the same route at 18:10:28 headset time after 38 minutes. The last journal line is a curved desktop shape. Report: `.agent-artifacts/crash-reports/xr-crash-20261230-151029-pid546.txt`.
+
 ### Five unknown-material aborts and an X server crash during the ring and ray recording, 30 December 2026
 
 The build added temporary log lines for the fingers and the native rays to the pan and zoom work. They have been removed since. In 19 minutes five processes aborted with SplitEngine `unknown material instance id` on `imp_bg_wk`: PIDs 23724 (16:41:24 headset time), 24960 (16:42:22), 25236 (16:55:43), 27332 (16:56:20) and 27727 (17:00:27).
@@ -333,4 +335,4 @@ It was reproduced on 30 December 2026 in a virtual machine with the same kernel 
 | Ubuntu's driver, button from a virtual mouse | 240 drags without a crash |
 | Driver with the upstream fix, XTest button | 600 drags without a crash, 400 of them with the finished package |
 
-This shows that Hand Mouse can cause exactly this crash. That it did so here follows from the same stack and the click just before, not from a trace of the cursor itself. The script, the patch and the patched Ubuntu packages (`2:21.1.22-1ubuntu1.3+cursorfix1`) are in `.agent-artifacts/xorg-cursor-crash/`. Saved logs: `.agent-artifacts/crash-reports/xorg-crash-20261230-134024-full.log` is the whole X server log, and `xorg-crash-20261230-134024-context.log` beside it has its end with the host log from 13:38:00. The follow-up is in the [open issues](../open-issues.md#crashes-and-wake).
+This shows that Hand Mouse can cause exactly this crash. That it did so here follows from the same stack and the click just before, not from a trace of the cursor itself. The script, the patch and the patched Ubuntu packages (`2:21.1.22-1ubuntu1.3+cursorfix1`) are in `.agent-artifacts/xorg-cursor-crash/`. Saved logs: `.agent-artifacts/crash-reports/xorg-crash-20261230-134024-full.log` is the whole X server log, and `xorg-crash-20261230-134024-context.log` beside it has its end with the host log from 13:38:00. The host has used a virtual mouse instead of XTest and warps since. The follow-up is in the [open issues](../open-issues.md#crashes-and-wake).

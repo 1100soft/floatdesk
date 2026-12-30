@@ -11,7 +11,7 @@ or repeated stress runs.
 
 | Issue | What is known | Next step |
 | --- | --- | --- |
-| **High priority: X server crash that logs the wearer out** | The cause is found and reproduced. A Hand Mouse click goes through XTest, and the modesetting driver of X server 21.1 then keeps a pointer to a cursor that may be freed. The next pointer movement reads it. It is an upstream bug, fixed in X server 26.1 (commit `e19e86c2`) but in no 21.1 release and no Ubuntu package so far. Any program that clicks through XTest can trigger it. Everything open on the desktop is lost. Evidence is in the [crash history](history/crash-incidents-2026.md). | Install a driver with the upstream fix on the host and log in again. An Ubuntu update can replace it, so check the fix after each update of `xserver-xorg-core`. `Option "PageFlip" "off"` for the driver also avoids it. For hosts without either, press the button through a virtual input device instead of XTest. |
+| X server crash that logs the wearer out | An upstream bug in the modesetting driver before X.Org 26.1 (fixed by `e19e86c2`): after an XTest click it can read a freed cursor at the next warp. The host now uses a virtual mouse for all moves and buttons and no longer triggers it. In a virtual machine with the faulty driver 600 drags and clicks passed, in a state where one warp crashed the server in 3 of 3 runs. Other programs that click through XTest, such as `xdotool`, can still trigger it, and so can their warps after an earlier XTest click in the same login. Evidence is in the [crash history](history/crash-incidents-2026.md). | Watch ordinary use of Hand Mouse. If it happens again, the patched driver packages in `.agent-artifacts/xorg-cursor-crash/` fix the driver itself. |
 | Unknown-material abort | SplitEngine aborts 50 to 500 ms after curved surfaces are created or change, also when allocations are serialized. The material ID cannot be mapped to a surface. | Keep the transaction scheduler and the journal. Fix a route when a trace ties it to one owner. |
 | Command-stream overflow | Filament runs out of command buffer around surface and collider creation and during long desktop resizes with repeated curved meshes. | Same. Do not change pacing or buffer size without a trace that isolates the cause. |
 | Missing renderable after full standby | Aborts 40 to 600 ms after the scene becomes ready, before the app creates anything. | Find which retained entity is stale. |
@@ -28,6 +28,8 @@ or repeated stress runs.
 - The first Reset support press sizing a vertical panel correctly.
 - Hands off ending a fist-driven Follow, and rearming afterwards.
 - One hour of soak samples with active rendering.
+- The virtual mouse of the host: clicks, double clicks, right clicks and drags with Hand Mouse, the physical mouse across
+  supporting objects, and the touchpad gestures beside it.
 - Hand Mouse on the native ray: clicks, short and long drags, drags along and past an edge, on the flat and curved desktop
   and in magnifiers, and whether the cursor still jumps at the release.
 - Corner resizing while reclining, now that its ray is converted correctly.

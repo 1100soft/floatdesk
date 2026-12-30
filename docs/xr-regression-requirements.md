@@ -150,6 +150,8 @@ Distances are between tracked joints, not skin. Do not change these values as a 
   not move while the fingers close. From then on it moves as the ray moves on the held surface.
 - A drag past an edge slides along it, and it comes back as soon as the ray does.
 - The beam shows the live contact during a drag and uses the same accepted position as the pointer.
+- Hand Mouse must not be able to crash the X server. On a host where clicks would be unsafe they are off, and the hands
+  still move the cursor.
 - Turning hand aiming off stops hand-driven cursor movement. Hands that are tracked but still keep aiming.
 - Two hands reserving an object suppress ordinary clicks and focus.
 

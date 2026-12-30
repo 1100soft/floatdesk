@@ -15,6 +15,7 @@ WITHOUT_DAMAGE = "capture_and_doctor_work_without_damage"
 # Run elsewhere, or meant for an explicitly chosen live display or device.
 SKIPPED = (
     "private_kwin",
+    "virtual_mouse_",
     "live_move_and_restore",
     "capture_cadence_read_only",
     "benchmark_full_vs_scaled_readback",

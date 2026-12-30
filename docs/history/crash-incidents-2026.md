@@ -302,9 +302,7 @@ This is the known open route. Popups now keep their slot and get a pane only aft
 
 PID 28348 of the same build aborted in the same way at 17:24:02.383 headset time, after the recording. The clock popup `shell:6291562` had been presented 0.39 seconds before, and its ticket had settled. The last journal line is a desktop shape with changed cutouts (`cutouts=3->4`), 16 ms before the abort. This popup was not a short-lived one, so holding popups back may not prevent this case. Report: `.agent-artifacts/crash-reports/xr-crash-20261230-142403-pid28348.txt`.
 
-The logout at 13:40:24 Europe/Oslo was a segmentation fault of the X server (xserver-xorg-core 2:21.1.22-1ubuntu1.3), not of Floatdesk. The backtrace ends in the modesetting driver, in the function that moves the cursor image of an output. It read the hotspot of a cursor whose data pointer was invalid (fault address 0x28). Floatdesk had processed a remote click 20 ms earlier and was moving the pointer. That may have triggered it, but no cause is shown.
-
-Hand Mouse is the suspected trigger, and the host log fits that. All times are Europe/Oslo:
+The logout at 13:40:24 Europe/Oslo was a segmentation fault of the X server (xserver-xorg-core 2:21.1.22-1ubuntu1.3), not of Floatdesk. The backtrace ends in the modesetting driver, in the function that moves the cursor image of an output. It read the hotspot of a cursor whose data pointer was invalid (fault address 0x28). Floatdesk had processed a remote click 20 ms earlier and was moving the pointer. Hand Mouse is the likely trigger, and the host log fits that. All times are Europe/Oslo:
 
 ```text
 13:40:22.995  Physical cursor owner changed owner="fed43dae-…" root_x=3994 root_y=290 hand_driven=true
@@ -312,7 +310,7 @@ Hand Mouse is the suspected trigger, and the host log fits that. All times are E
 13:40:25.097  hand pointer move failed error=X11: The X11 server closed the connection
 ```
 
-The host moves the pointer with `WarpPointer` and clicks with XTest (`platform/x11/link.rs`). The end of the X server log:
+The host moves the pointer with `WarpPointer` and presses buttons with XTest (`platform/x11/link.rs`). The end of the X server log:
 
 ```text
 2: modesetting_drv.so (?+0x0) [0x725a56f4caf9]
@@ -322,4 +320,17 @@ The host moves the pointer with `WarpPointer` and clicks with XTest (`platform/x
 Segmentation fault at address 0x28
 ```
 
-So the server crashed while it processed queued input. The order of events does not prove that Hand Mouse caused it. Saved logs: `.agent-artifacts/crash-reports/xorg-crash-20261230-134024-full.log` is the whole X server log, and `xorg-crash-20261230-134024-context.log` beside it has its end with the host log from 13:38:00. The follow-up is in the [open issues](../open-issues.md#crashes-and-wake).
+So the server crashed while it processed queued input. The addresses resolve to `drmmode_sprite_do_set_cursor`, called from `drmmode_sprite_move_cursor`. It read the hotspot through a cursor that had been freed.
+
+The cause is a bug in the driver. It remembers the software cursor per input device, while the rest of the server does so per master pointer. When a button that was pressed through XTest is released, the cursor under the pointer is stored for the XTest device. `WarpPointer` moves through that device as well. If the application then replaces its cursor, only the record of the master pointer is updated, and the next `WarpPointer` reads the freed one. Upstream fixed it in commit `e19e86c2` ("modesetting: save cursor in master's sprite_priv instead of slave's"), which is part of 26.1.
+
+It was reproduced on 30 December 2026 in a virtual machine with the same kernel and the same driver file. The script sends the calls of Hand Mouse to windows that select XI2 button events and replace their cursor after a release.
+
+| Driver and input | Result |
+| --- | --- |
+| Ubuntu's driver, XTest button | The server died in the first drag in 6 of 6 runs, at the same two driver offsets as here |
+| Ubuntu's driver, page flipping off | 100 drags without a crash |
+| Ubuntu's driver, button from a virtual mouse | 240 drags without a crash |
+| Driver with the upstream fix, XTest button | 200 drags without a crash |
+
+This shows that Hand Mouse can cause exactly this crash. That it did so here follows from the same stack and the click just before, not from a trace of the cursor itself. The script and the patch are in `.agent-artifacts/xorg-cursor-crash/`. Saved logs: `.agent-artifacts/crash-reports/xorg-crash-20261230-134024-full.log` is the whole X server log, and `xorg-crash-20261230-134024-context.log` beside it has its end with the host log from 13:38:00. The follow-up is in the [open issues](../open-issues.md#crashes-and-wake).

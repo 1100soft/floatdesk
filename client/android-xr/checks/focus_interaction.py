@@ -888,12 +888,23 @@ fun main() {
  val routingRegistry=SubmittedSurfaces()
  routingRegistry.publishDesktop(0,Any(),overlayDesktop)
  val routingController=HandMouseAim()
- fun routeMouse(held:Boolean,at:Long)=resolveWorkspaceMouseAim(routingController,true,held,PointerMode.HAND,
-    routingTarget.takeIf{held},mapOf("LEFT" to routingTarget),at,routingRegistry,emptyList(),
-    MagnifierContacts(),PointerControl(),{_,_,_->null},{HandRay(FloatArray(3),floatArrayOf(0f,0f,-1f),at)})
+ val outsideGaze=mutableSetOf<String>()
+ fun routeMouse(held:Boolean,at:Long,hands:Map<String,PointerTarget> = mapOf("LEFT" to routingTarget))=
+    resolveWorkspaceMouseAim(routingController,true,held,PointerMode.HAND,
+    routingTarget.takeIf{held},hands,at,routingRegistry,emptyList(),
+    MagnifierContacts(),PointerControl(),{_,_,_->null},{HandRay(FloatArray(3),floatArrayOf(0f,0f,-1f),at)},
+    {it !in outsideGaze})
  check(routeMouse(false,100).target===routingTarget)
  val routingAim=routeMouse(true,105)
  check(routingAim.path=="ray" && routingAim.contact!!.contentEquals(floatArrayOf(0f,0f,-1f)))
+ // A hand that aims far from the gaze does not move the free cursor, but goes on with a held button.
+ outsideGaze+="LEFT"
+ check(routeMouse(true,110).path=="ray")
+ check(routeMouse(false,115).target==null)
+ val seenTarget=routingTarget.copy(u=.7f)
+ check(routeMouse(false,120,mapOf("LEFT" to routingTarget,"RIGHT" to seenTarget)).target===seenTarget)
+ outsideGaze.clear()
+ check(routeMouse(false,2000).target===routingTarget)
 
 
 

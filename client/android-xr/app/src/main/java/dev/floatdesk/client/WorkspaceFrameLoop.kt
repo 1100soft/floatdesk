@@ -361,7 +361,7 @@ private class WorkspaceFrameLoop(
         focusInfo: WorkspaceInfo?,
         capturedChildren: Map<Long, List<DesktopWindow>>,
     ) {
-        pointers.updateGazeCheck(frame, aimed)
+        pointers.measureMouse(frame, aimed)
         val toolbarEngaged = pointers.updateSelection(frame, aimed, focusInfo, capturedChildren)
         val focus = pointers.resolveFocus(frame, aimed, focusInfo, capturedChildren)
         pointers.updateToolbarHover(frame, aimed, focusInfo, capturedChildren, toolbarEngaged)

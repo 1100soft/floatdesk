@@ -153,6 +153,7 @@ internal class WorkspaceFramePointers(
             lastPointerMode = choice.mode
         }
         input.dimPointer = workspace.handMouseActive && choice.mode == PointerMode.HAND
+        measureHands(frame, desktopHands, desktops)
         val aimWasHeld = input.mouseGestures.engaged
         val aim =
             resolveWorkspaceMouseAim(
@@ -169,6 +170,7 @@ internal class WorkspaceFramePointers(
                 pointerControl,
                 ::magnifiedTarget,
                 ray = { side -> handTracking.rays.fresh(side, handTracking.nowMs) },
+                mayMove = ::gazeAllowsAim,
             )
         return PointerFrame(
             hoverHands,
@@ -187,23 +189,33 @@ internal class WorkspaceFramePointers(
         )
     }
 
-    /** Compare what the hands aim at with where the wearer looks. */
-    fun updateGazeCheck(frame: TrackedFrame, pointers: PointerFrame) {
+    /**
+     * Compare what the hands aim at with where the wearer looks. It comes before Hand Mouse aims,
+     * so that a hand that appears far from the gaze does not move the cursor for even one frame.
+     */
+    private fun measureHands(
+        frame: TrackedFrame,
+        desktopHands: Map<String, PointerTarget>,
+        desktops: Map<Int, SubmittedDesktop>,
+    ) {
         val contacts = buildMap {
             for (side in magnifierHands.keys) magnifierHands.beamContact(side)?.let {
                 put(side, it)
             }
-            for ((side, hit) in pointers.desktopHands) pointers.desktopContact(hit)?.let {
+            for ((side, hit) in desktopHands) desktops[hit.monitor]?.pointerWorldPoint(hit)?.let {
                 put(side, it)
             }
-            pointers.aim.target
-                ?.let { target ->
-                    if (target.spaceKey == "desktop") pointers.desktopContact(target)
-                    else handMouseAim.side?.let(magnifierHands::beamContact)
-                }
-                ?.let { put(MouseContact, it) }
         }
         measureGaze(frame, contacts)
+    }
+
+    /** Compare the point of Hand Mouse with where the wearer looks. */
+    fun measureMouse(frame: TrackedFrame, pointers: PointerFrame) {
+        val target = pointers.aim.target ?: return
+        val contact =
+            if (target.spaceKey == "desktop") pointers.desktopContact(target)
+            else handMouseAim.side?.let(magnifierHands::beamContact)
+        measureGaze(frame, mapOf(MouseContact to (contact ?: return)))
     }
 
     /** Compare where the open palms are, which are [palms] by side, with where the wearer looks. */
@@ -242,7 +254,10 @@ internal class WorkspaceFramePointers(
     fun gazeAllowsPalm(side: String): Boolean =
         gazeAllowsNow(PalmContact + side, "palm", state.workspace.viewGestures.gazeCheckPalm)
 
-    /** Whether the hand on this [side] may bring something up by aiming alone in this frame. */
+    /**
+     * Whether the hand on this [side] may move the cursor or bring something up by aiming alone in
+     * this frame.
+     */
     private fun gazeAllowsAim(side: String): Boolean =
         gazeAllowsNow(side, "aim", state.workspace.viewGestures.gazeCheckAim)
 

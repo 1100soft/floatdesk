@@ -265,8 +265,9 @@ origin-relative records and history snapshots. `WorkspaceStore.kt` owns persiste
   held-window selection and drop state, and `WindowDragRay.kt` projects and bounds the drag contact.
   `FocusInteraction.kt` recognizes focus gestures.
 - `ViewGestures.kt` recognizes the pinches that pan and zoom, and `ViewGestureSettings.kt` holds their settings.
-  `GazeCheck.kt` decides for them and for Hand Mouse whether a pinch aims near enough to the gaze to start, for Aim to
-  magnify and the menu marks whether a hand does, and for the palm menu whether the wearer looks near the palm.
+  `GazeCheck.kt` decides for them and for Hand Mouse whether a pinch aims near enough to the gaze to start, for the free
+  mouse cursor, Aim to magnify and the menu marks whether a hand does, and for the palm menu whether the wearer looks near
+  the palm.
   `palm/PalmOpening.kt` decides when the menu has to ask.
 - `WorkspaceInputGate.kt` arbitrates access to gesture paths. `WorkspaceAimRays.kt`, `HandMouseAim.kt`,
   `PointerControl.kt`, `WorkspacePointerRouting.kt` and `MouseDragBeam.kt` resolve and display pointer contacts.

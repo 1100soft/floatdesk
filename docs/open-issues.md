@@ -37,6 +37,8 @@ or repeated stress runs.
 - Panel popups that appear only after they have settled: whether the delay is noticeable, and whether the unknown-material
   aborts around the clock's calendar become rarer.
 - Zoom with index pinch too: whether the size drifts too much during a pan, and whether the release jumps on a curve.
+- The mouse cursor of Hand Mouse staying in place while the hand aims far from the gaze: whether it stops and comes back
+  without disturbing, also at the edge of the allowed area.
 - The gaze check of the palm menu: that a palm held low still opens it. Refusals are in the `gaze check` lines with a
   `PALM_` contact.
 - Gesture-loop recovery: confirm in ordinary use that a tracking-coordinate failure or missing root ends held input and

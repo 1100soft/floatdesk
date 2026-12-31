@@ -29,20 +29,31 @@ That call only hands over new shared memory and is not what failed:
 
 - SceneCore packs its changes into shared memory and announces them to the renderer in the system's process with a one-way
   call. The app gets no answer.
-- When the service rejects a change, for example in `UpdateRenderables`, it processes nothing more from this app. The
-  picture stands still from then on, and the connection does not recover.
-- The app hears of it when it registers another buffer. It holds a few of 10 MB and reuses them, so this happens only once
-  they are used up. The library then aborts the process.
+- When the service rejects a change, for example in `UpdateRenderables`, it processes nothing more of this kind from this
+  app. The picture stands still from then on, and the connection does not recover.
+- Every new curved shape registers a buffer of its own for its mesh. The service then first returns the stored error, and
+  the library aborts the process. Measured: 117 registrations for 115 journaled shapes in 41 seconds, and none while no
+  shape changed.
 
-So the last lines of the journal before the abort did not necessarily cause it, and nothing records when the rejection
-happened. The service has a message for it, `Bridge error for ID …` under the tag `ImpView`, but writes it only when the
+So the abort comes with the first shape after the rejection, and the rejection lies between the last two shapes. The last
+shape is not the cause. In all nine unknown-material reports with a usable journal, the last logged shape before it is the
+one that created a new surface, 0.4 to 1.4 seconds earlier. The journal only counts repeated shapes with the same number
+of vertices, so an unlogged one can lie between them. Catching the exception would not help, because the connection is dead.
+
+The service has a message for the rejection, `Bridge error for ID …` under the tag `ImpView`, but writes it only when the
 system property `ix.sysui.imp_log_enabled` is on as the system UI starts. It is unset on the headset, and the built-in
-default is off. Catching the exception would not help, because the connection is dead.
+default is off. `adb shell dumpsys spf_renderbridge` shows how many buffers and failed registrations there were.
 
 The material ID can be placed. Every shape makes two materials, and in eight processes the ID was twice the number of
 shapes plus 86 to 146 for everything else. Count the `op=shape` lines and the summaries to find the shape. A material is
 created by a request of its own, not in the stream of the other changes. SceneCore waits for the reply before it uses the
 material, so how an unknown one gets into the stream is still open.
+
+The app could ask for the stored error itself. `RendererQueue` already finds SceneCore's renderer, and
+`getRendererConnection()` leads to the system's connection. A registration whose stated size does not match its memory is
+refused without any change in the service, apart from its count of failures. While the connection is alive the reason is the
+size, and after a rejection it is the stored error, both as an ordinary Java exception. This follows from the code of the
+system's libraries and has not been tried on the headset. `sendRequest` is no such test: it does not look at the error.
 
 ## Rules
 
@@ -70,8 +81,8 @@ material, so how an unknown one gets into the stream is still open.
 2. Run `python3 scripts/xr-crash-report.py`. It joins the crash buffer, the journal of the crashed process and the wake,
    layout, drag and cursor lines, and writes a report to `.agent-artifacts/crash-reports/`.
 3. Compare the journal's times with the fatal signal, not with the later tombstone. For the SplitEngine signatures the
-   failure itself is older. If the renderer service section of the report has a `Bridge error` line, use its time. The
-   section is normally empty, which says nothing about the cause.
+   failure lies between the last two shapes. If the renderer service section of the report has a `Bridge error` line, use
+   its time. The section is normally empty, which says nothing about the cause.
 4. Add the incident to [crash incidents](history/crash-incidents-2026.md): time, process, build, what the wearer did,
    the last native operations and the report's name. State what the trace does not show. If the signature or its state
    changed, update the table above.

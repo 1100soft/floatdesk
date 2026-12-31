@@ -523,6 +523,11 @@ matter:
 
 The rectangles stay upright. The outline as it is seen only decides whether overlap marks are drawn.
 
+Popups are brought forward along the line of sight from the head, often to a third of their owner's distance. Seen from
+the seat they would then shift against their owner by several degrees, so that the mouse cannot follow what the eyes see.
+`SubmittedPane.attached` is therefore the same picture at the owner's depth (`paneAtAttachedDepth`), and the map uses it.
+Drawing and input use the real geometry.
+
 ### The host owns the cursor
 
 The headset publishes a 2D map of its surfaces, and the host decides where the cursor is in it. When a surface disappears

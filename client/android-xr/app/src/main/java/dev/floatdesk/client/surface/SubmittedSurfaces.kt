@@ -4,7 +4,12 @@ import dev.floatdesk.client.geometry.FocusRect
 import dev.floatdesk.client.media.ScreenPresentation
 import dev.floatdesk.client.pane.MagnifiedWindow
 
-/** Submitted pane geometry includes the visible aperture in pane coordinates. */
+/**
+ * Submitted pane geometry includes the visible aperture in pane coordinates.
+ *
+ * [attached] is set for a pane that was brought in front of others: the same picture at the depth
+ * of the pane it belongs to. Only the mouse map uses it. Drawing and input use [geometry].
+ */
 internal data class SubmittedPane(
     val key: String,
     val ownerId: Long,
@@ -14,6 +19,7 @@ internal data class SubmittedPane(
     val source: FocusRect? = null,
     val framePts: Long? = null,
     val sourceMapping: ScreenPresentation? = null,
+    val attached: MagnifiedWindow? = null,
 )
 
 /** Scene-thread registry. A native owner publishes only after its producer presents. */

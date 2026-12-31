@@ -50,6 +50,10 @@ internal class PaneFit(
         }
     }
 
+    /** The [presented] pane at the depth it belongs to, or null if it was not brought forward. */
+    fun attached(presented: MagnifiedWindow, eye: Pose): MagnifiedWindow? =
+        live.attachedAt?.let { paneAtAttachedDepth(presented, it, eye) }
+
     /** Fit a newly requested placement, with a mesh for [projectionEye]. */
     fun requestPlacement(window: MagnifiedWindow): MagnifiedWindow {
         val frame =

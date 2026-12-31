@@ -190,6 +190,7 @@ internal fun WorkspaceCompanionPanes(
                     projectFrame = false,
                     placementViewer = fixedViewer,
                     companionOwnerId = ownerId,
+                    attachedAt = submittedOwner?.let { (it.attached ?: it.geometry).pose.position },
                 )
             }
         }

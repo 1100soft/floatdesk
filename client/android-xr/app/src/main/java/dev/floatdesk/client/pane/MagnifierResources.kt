@@ -17,6 +17,7 @@ import dev.floatdesk.client.surface.NativeSurfaceState
 import dev.floatdesk.client.surface.NativeTag
 import dev.floatdesk.client.surface.NativeVideoPort
 import dev.floatdesk.client.surface.RetainedSurfaceShapes
+import dev.floatdesk.client.surface.SubmittedPane
 import dev.floatdesk.client.surface.initializePaneTexture
 
 /**
@@ -128,6 +129,9 @@ internal class MagnifierResources(
     var baseGeometry: MagnifiedWindow? = null
     var retainedFrame: RetainedPaneFrame? = null
     var rendered: MagnifiedWindow? = null
+
+    /** [rendered] at the depth of the pane it belongs to, for [SubmittedPane.attached]. */
+    var attached: MagnifiedWindow? = null
     var pending: MagnifiedWindow? = null
     var freeTracePresentationAt = 0L
     var presentationScale = 1f
@@ -245,6 +249,7 @@ internal class MagnifierResources(
         flatInput = null
         listener = null
         rendered = null
+        attached = null
         retainedFrame = null
         baseGeometry = null
         mesh = null

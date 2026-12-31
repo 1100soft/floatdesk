@@ -186,6 +186,7 @@ internal class PaneFrame(
         if (!poseChanged && !scaleChanged && !sizeChanged) {
             if (released) {
                 resources.rendered = next
+                resources.attached = fit.attached(next, projectionEye)
                 prior = next
                 presentation.publish()
                 live.placement(next, resources.dragged)
@@ -206,6 +207,7 @@ internal class PaneFrame(
             )
         }
         resources.rendered = next
+        resources.attached = fit.attached(next, projectionEye)
         prior = next
         presentation.publish()
         live.placement(next, released && resources.dragged)

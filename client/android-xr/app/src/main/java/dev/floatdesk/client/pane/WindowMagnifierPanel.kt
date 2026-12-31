@@ -54,6 +54,8 @@ import kotlinx.coroutines.delay
  * @param companionOwnerId the owner window of a companion
  * @param foregroundOwnerKey a pane that this one must be in front of
  * @param foregroundBelowKeys further panes that this one must be in front of
+ * @param attachedAt for a pane that is brought forward, a point at the depth of the pane it belongs
+ *   to
  */
 @android.annotation.SuppressLint("RestrictedApi")
 @Composable
@@ -94,6 +96,7 @@ internal fun WindowMagnifierPanel(
     companionOwnerId: Long? = null,
     foregroundOwnerKey: String? = null,
     foregroundBelowKeys: Set<String> = emptySet(),
+    attachedAt: FloatArray? = null,
 ) {
     val readyNow = rememberUpdatedState(onReady)
     val errorNow = rememberUpdatedState(onError)
@@ -111,6 +114,7 @@ internal fun WindowMagnifierPanel(
     val mirrorOverlayNow = rememberUpdatedState(mirrorOverlay)
     val pinnedNow = rememberUpdatedState(pinned)
     val foregroundBelowNow = rememberUpdatedState(foregroundBelowKeys)
+    val attachedAtNow = rememberUpdatedState(attachedAt)
     val live = remember {
         PaneLive(
             readyNow,
@@ -129,6 +133,7 @@ internal fun WindowMagnifierPanel(
             mirrorOverlayNow,
             pinnedNow,
             foregroundBelowNow,
+            attachedAtNow,
         )
     }
     // Native mesh materials belong to their surface. Keep one surface per mode, so switching
@@ -288,6 +293,7 @@ private suspend fun runPane(request: PaneRequest, live: PaneLive, retry: PaneRet
         val entity = resources.entity!!
         val initialFrame = initialPaneFrame(request, fit, requested, canvas)
         val submittedScale = placePaneSurface(request, live, canvas, initialFrame, entity, reused)
+        resources.attached = fit.attached(initialFrame.submitted, fit.projectionEye)
         attachPaneInput(request, canvas, initialFrame, entity)
         val generation = ++resources.generation
         lease.awaitPresentation()

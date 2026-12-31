@@ -272,6 +272,8 @@ Distances are between tracked joints, not skin. Do not change these values as a 
 - Map bounds come from what is visibly presented, seen from the saved seat. On the desktop a point of the map is the pixel
   seen there, in flat and curved mode. Beside it, equal angles are equal distances. The seams between screens stay exact,
   and an object that touches the visible edge of a screen touches it in the map.
+- A popup or submenu lies in the map where it is seen beside the pane it opened from, wherever the head is. How far it was
+  brought forward to clear other surfaces does not matter.
 - Overlap marks appear only where the shapes that are seen cover each other.
 - The cursor keeps its position on a pane when that pane's content changes. While its pane is missing, a still cursor
   keeps its position. Moving then continues from the nearest remaining surface. When the pane returns with other bounds,

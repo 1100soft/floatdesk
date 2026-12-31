@@ -79,6 +79,7 @@ internal class PaneLive(
     mirrorOverlay: State<(() -> VideoAim)?>,
     pinned: State<Boolean>,
     foregroundBelowKeys: State<Set<String>>,
+    attachedAt: State<FloatArray?>,
 ) {
     val ready by ready
     val error by error
@@ -102,6 +103,7 @@ internal class PaneLive(
     val mirrorOverlay by mirrorOverlay
     val pinned by pinned
     val foregroundBelowKeys by foregroundBelowKeys
+    val attachedAt by attachedAt
 }
 
 /** Capture failures of one pane surface. Raising [retryToken] starts the native effect again. */

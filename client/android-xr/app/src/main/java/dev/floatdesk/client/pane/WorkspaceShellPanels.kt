@@ -247,6 +247,7 @@ internal fun WorkspaceShellPanels(
                         workspace().fixedMagnifiers.map { it.id }.toSet() +
                             PaneKeys.Reference +
                             shellRows.filter { it.panel }.map { PaneKeys.shell(it.id) },
+                attachedAt = pane.pose.position.takeUnless { live.panel },
             )
         }
     }

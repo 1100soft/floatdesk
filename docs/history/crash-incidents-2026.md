@@ -374,3 +374,20 @@ The wearer reported a gray screen again and suspected installations during sleep
 All wake histories that were kept show the same split. Every start whose session was first observed as not resumed stayed gray: PIDs 25023, 25257, 14654 and 14910 on 22 December, 15324 on 23 December, 10764 on 30 December, and 12822 and 9084 on 31 December. Every start whose session was first observed as resumed became ready. The duplicate task of 23 December was therefore not the cause. Why Android XR does not give such an activity its capabilities later is not known.
 
 `MainActivity` now ends its task when it is created while the headset is not interactive.
+
+## Unknown material with a third-level menu, 1 January 2027
+
+PID 16965 aborted at 02:39:02.982 headset time in SplitEngine on `imp_bg_wk` with unknown material instance 4782, 8.5 minutes after its start. The wearer had opened the third level of a menu in Brave, which two magnifiers showed. It is the first abort with an `op=rejected` line.
+
+| Time in the journal (ms) | Event |
+| --- | --- |
+| 313519143 | New video surface for the menu in the first magnifier (ticket 20). It presented without trouble |
+| 313519742 | New video surface for the same menu in the second magnifier (ticket 21) |
+| 313519816 | Last healthy answer of the renderer, with the texture size of that surface |
+| 313519884 to 313519937 | Parent, new collider, producer, first picture, shown |
+| 313520177 to 313520195 | The menu closed. Both producers were detached and both surfaces hidden |
+| 313520290 | `op=rejected`: unknown material instance 4782. The desktop's shape was held back |
+| 313520581 to 313520588 | The next menu reused the first surface: parent, collider transforms, producer |
+| about 313520598 | Abort |
+
+The process had submitted 2326 shapes, and twice that plus 130 is 4782. The material therefore belongs to one of the two new surfaces, most likely the second. The trace does not show which change named it. No shape was submitted after the rejection, so holding back shapes alone does not prevent the abort. Report: `.agent-artifacts/crash-reports/xr-crash-20261231-233906-pid16965.txt`.

@@ -73,6 +73,7 @@ internal class PanePresentation(
                     source,
                     frame?.pts,
                     mirrorMapping.get(),
+                    resources.attached,
                 )
             else null
         submittedSurfaces.update(resources, pane, shown && resources.visible)

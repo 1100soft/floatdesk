@@ -13,8 +13,9 @@ import dev.floatdesk.client.workspace.workspaceSeat
  * to map.
  *
  * It is seen from the saved seat in the axes of the layout origin, so neither the head nor the gaze
- * changes it. The screens keep their exact pixels, and everything else is placed around them.
- * [units] are scene units per metre.
+ * changes it. The screens keep their exact pixels, and everything else is placed around them. A
+ * popup counts at the depth of the pane it belongs to, not where it was brought forward to. [units]
+ * are scene units per metre.
  */
 internal fun workspaceCursorMap(
     file: WorkspaceFile,
@@ -48,11 +49,12 @@ internal fun workspaceCursorMap(
             val source =
                 (if (key == PaneKeys.Reference) sourceBounds else submission.source)
                     ?: return@mapNotNull null
+            val place = submission.attached ?: pane
             surfaceFootprint(
                     chart,
-                    pane.pose,
-                    pane.width,
-                    pane.height,
+                    place.pose,
+                    place.width,
+                    place.height,
                     if (pane.mesh?.planar == false) floatArrayOf(0f, 0f, 0f) else null,
                     magnifierContentRect(pane),
                     sourceBounds,

@@ -630,6 +630,47 @@ internal fun checkNestedShellPopups() {
   check(distance(shownPixel(pane,wide,task,36f),shownPixel(panel,top,task,36f))<.006f){"task $task: ${distance(shownPixel(pane,wide,task,36f),shownPixel(panel,top,task,36f))}"}
  }
 }
+/**
+ * In the mouse map a popup and its submenu lie beside what they opened from, also when they were
+ * brought far forward for a head that is not in the seat.
+ */
+internal fun checkForwardPopupsInCursorMap() {
+ val desk=Pose(floatArrayOf(0f,0f,-1.2f)); val head=Pose(floatArrayOf(.04f,-.02f,-.06f))
+ val screen=ScreenPresentation(sourceBounds=FocusRect(0f,0f,2000f,1000f))
+ val file=WorkspaceFile(layoutOrigin=desk,cursorRemap=true)
+ val bar=DesktopWindow(1,1000,0,1000,40,panel=true)
+ val menu=DesktopWindow(2,1600,40,300,400,transientFor=1); val sub=DesktopWindow(3,1300,200,300,240,transientFor=2)
+ fun bounds(window:DesktopWindow)=FocusRect(window.x.toFloat(),window.y.toFloat(),(window.x+window.width).toFloat(),(window.y+window.height).toFloat())
+ for(curved in listOf(false,true)) {
+  val center=floatArrayOf(.3f,.25f,-.9f)
+  val seed=MagnifiedWindow(1,Pose(center),.6f,.024f,1000,40,curved,fixed=true,requestedPosition=center,layerDistanceM=.9f)
+  val panel=magnifierFrame(seed,seed,head,1f,true)
+  val near=magnifiedWindow(9,800,600,head,.5f,.4f,1f,curved,layerDistanceM=.35f)
+  fun gaps(attach:Boolean):List<Float>{
+   val surfaces=SubmittedSurfaces()
+   surfaces.update(1,SubmittedPane("1",1L,null,1,panel,bounds(bar)),true)
+   var parent=panel; var parentRow=bar
+   for(popup in listOf(menu,sub)) {
+    val placed=stickyMagnifier(parent,parentRow,popup,head,openedFrom=1750f to 20f)
+    val shown=foregroundMagnifierPopup(listOf(near,panel),placed,head,null)
+    check(distance(shown.pose.position,head.position)<.4f){"the popup was not brought forward"}
+    val attached=paneAtAttachedDepth(shown,placed.pose.position,head)
+    check(distance(attached.pose.position,placed.pose.position)<1e-4f && abs(attached.width-placed.width)<1e-4f)
+    surfaces.update(popup.id,SubmittedPane("${popup.id}",popup.id,null,1,shown,bounds(popup),attached=attached.takeIf{attach}),true)
+    parent=placed;parentRow=popup
+   }
+   val desktop=SubmittedDesktop(desk,1.6f,.8f,if(curved)MonitorMesh(1.6f,.8f,floatArrayOf(0f,0f,1.2f),columns=32,rows=20)else null,screen)
+   val map=workspaceCursorMap(file,desktop,1f,surfaces){_,_->true}
+   fun patch(window:DesktopWindow)=map.patches.single{it.key=="${window.id}"}.viewBounds
+   val scale=(patch(bar).right-patch(bar).left)/bar.width
+   // The menu hangs from the bar at its own pixels, and the submenu opens from the menu's left edge.
+   return listOf(patch(menu).top-patch(bar).bottom,patch(menu).centerU-patch(bar).left-(menu.x+menu.width*.5f-bar.x)*scale,
+    patch(sub).right-patch(menu).left,patch(sub).top-patch(menu).top-(sub.y-menu.y)*scale)
+  }
+  check(gaps(true).all{abs(it)<20f}){"curved=$curved: ${gaps(true)}"}
+  check(gaps(false).take(2).any{abs(it)>50f}){"the check does not show the shift: ${gaps(false)}"}
+ }
+}
 /** Saved placements, logs and submitted panes depend on the exact text of these keys. */
 internal fun checkPaneKeys() {
  check(PaneKeys.Reference=="reference" && PaneKeys.DragPreview=="window-drag-preview")
@@ -833,6 +874,7 @@ fun checkWindowCaptureAndCanvasScale() {
 fun main() {
  checkFrameFailureRelease()
  checkNestedShellPopups()
+ checkForwardPopupsInCursorMap()
  checkShellPopupCanvas()
  checkWindowCaptureAndCanvasScale()
  checkReferenceDropBounds()

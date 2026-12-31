@@ -482,7 +482,11 @@ same child.
 
 The X11 transient property decides. Each exception is one pure function in the host's window code with its own test. The
 distance at which a child counts as detached is defined on both sides, as `FAR_CHILD_GAP` in the host and `FarChildGap` in
-the client, and must be changed together.
+the client, and must be changed together. Chromium names its window as the parent of every submenu, so `attach_submenus`
+puts a submenu that is far from the window with the menu beside it.
+
+The bounds in a captured frame identify a window only by ID, position and size. Compare them with `sameBounds`, not with
+`==`, which also compares what only a catalogue knows.
 
 ### A virtual mouse instead of XTest
 

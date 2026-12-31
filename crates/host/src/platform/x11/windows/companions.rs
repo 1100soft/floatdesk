@@ -56,6 +56,36 @@ fn far_from(child: &FocusWindow, parent: (i32, i32, u32, u32)) -> bool {
     gap_x as f64 > pw as f64 * FAR_CHILD_GAP || gap_y as f64 > ph as f64 * FAR_CHILD_GAP
 }
 
+/// Put a submenu with the menu it opened from, if it names their common window instead.
+///
+/// Chromium does that for submenus at every level. One that lies beyond the edge of the window would
+/// otherwise count as a separate far child. It keeps its named parent unless it is far from it, and
+/// moves only to a menu below it in the stack that has the same parent and is near. `menus` tells
+/// which of the `popups` are menus. Both are in stacking order, the lowest first.
+pub(super) fn attach_submenus(
+    popups: &mut [FocusWindow],
+    menus: &[bool],
+    owner: (i32, i32, u32, u32),
+) {
+    let bounds = |p: &FocusWindow| (p.x, p.y, p.width, p.height);
+    let named: Vec<_> = popups.iter().map(|p| p.transient_for).collect();
+    for i in 0..popups.len() {
+        let parent = popups
+            .iter()
+            .find(|p| Some(p.id) == named[i])
+            .map_or(owner, bounds);
+        if !menus[i] || !far_from(&popups[i], parent) {
+            continue;
+        }
+        let opened_from = (0..i).rev().find(|&j| {
+            menus[j] && named[j] == named[i] && !far_from(&popups[i], bounds(&popups[j]))
+        });
+        if let Some(j) = opened_from {
+            popups[i].transient_for = Some(popups[j].id);
+        }
+    }
+}
+
 /// Mark far children as detached and drop their descendants, which their own capture reports.
 /// A distant child would otherwise stretch the owner's atlas and shrink both images.
 pub fn detach_far_popups(owner: u32, bounds: (i32, i32, u32, u32), popups: &mut Vec<FocusWindow>) {
@@ -254,7 +284,9 @@ impl<'a> Search<'a> {
 
     /// Read a window if it is a companion of the captured one. Its `transient_for` is the window
     /// it is shown with.
-    fn companion(&self, id: u32) -> Result<Option<FocusWindow>> {
+    ///
+    /// The flag tells whether it is a menu.
+    fn companion(&self, id: u32) -> Result<Option<(FocusWindow, bool)>> {
         let (link, atoms) = (self.link, &self.atoms);
         let attrs = link.conn.get_window_attributes(id)?.reply()?;
         if attrs.map_state != MapState::VIEWABLE || attrs.class != WindowClass::INPUT_OUTPUT {
@@ -291,12 +323,13 @@ impl<'a> Search<'a> {
             return Ok(None);
         }
         let bounds = window_frame_bounds(link, id)?;
-        Ok(
-            (bounds.width > 0 && bounds.height > 0).then(|| FocusWindow {
+        Ok((bounds.width > 0 && bounds.height > 0).then(|| {
+            let window = FocusWindow {
                 transient_for: parent,
                 ..FocusWindow::new(id, bounds)
-            }),
-        )
+            };
+            (window, menu)
+        }))
     }
 
     /// The dialog under a VRoid dropdown, or `None` if `id` is something else.
@@ -372,10 +405,20 @@ pub fn window_popups(link: &X11Link, client: u32) -> Result<Vec<FocusWindow>> {
         .collect();
     candidates.remove(&link.root);
     candidates.remove(&client);
-    Ok(order_by_stack(link, candidates, &tree.children, &clients)
-        .into_iter()
-        .filter_map(|id| search.companion(id).ok().flatten())
-        .collect())
+    let (mut popups, menus): (Vec<_>, Vec<_>) =
+        order_by_stack(link, candidates, &tree.children, &clients)
+            .into_iter()
+            .filter_map(|id| search.companion(id).ok().flatten())
+            .unzip();
+    if menus.contains(&true) {
+        let owner = window_frame_bounds(link, client)?;
+        attach_submenus(
+            &mut popups,
+            &menus,
+            (owner.x, owner.y, owner.width, owner.height),
+        );
+    }
+    Ok(popups)
 }
 
 /// Find the owner of a companion that is not in the catalogue itself, together with the companion.

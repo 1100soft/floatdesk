@@ -39,6 +39,8 @@ or repeated stress runs.
   when one popup follows another. They are sharp and in front.
 - Panel popups placed where the desktop has them: nested menus of the taskbar and the launcher next to their entry, also
   on the vertical panel, and previews of several windows.
+- Submenus in a magnifier that reach past the edge of their window, for example in Brave: beside their menu, not in the
+  middle of the magnifier.
 - No gray scene after a build was installed while the headset slept.
 - Sharpness of the window patch on the desktop and of magnifiers, now that windows are no longer scaled: with small and
   full-screen windows, on the flat and curved desktop, and whether thin lines flicker while the head moves. A magnifier's

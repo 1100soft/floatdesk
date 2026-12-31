@@ -317,6 +317,7 @@ Dialogs, menus and other windows that belong to a window appear next to it in ev
 | Bitwarden popout | That extension's popup, which may extend below its browser, matching the upper-right anchor of one browser of the same process. |
 | Blender secondary window | Exactly one main Blender window in the same process. |
 | VRoid file-location dropdown | An unowned override-redirect window of the VRoid class and process, inside the one dialog already owned by the capture. |
+| Submenu beyond its window | A menu that names the same window as the menu below it in the stack, lies far from that window and near that menu. Chromium names the window at every level. It keeps its owner and is only placed beside the menu. |
 
 - A detached ChatGPT window uses the same Chromium popup role and is magnified on its own. Independent browser and
   password-manager windows stay separate.
@@ -325,7 +326,8 @@ Dialogs, menus and other windows that belong to a window appear next to it in ev
 
 - A child near its parent keeps its offset from it. A child farther away than a tenth of the parent's size on that axis
   opens centered on the magnifier and is streamed from its own capture. Its own children keep their offsets from it. The
-  host and the client apply the same limit.
+  host and the client apply the same limit. A submenu lies beside the menu it opened from, however far that is from the
+  window.
 - Each magnifier has its own copy of a child, with its own geometry and input, sharing one capture.
 - A child is drawn only from a frame whose metadata matches it. A live child keeps its native surface when siblings open,
   close or change order.

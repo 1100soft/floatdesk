@@ -43,6 +43,9 @@ private val full = JSONObject(
 )
 private val reported = DesktopWindow(7, 10, 20, 640, 480)
 private val desktop = intArrayOf(-100, 0, 1000, 500)
+/** The fields that every status of a host has. */
+private val screen = "{\\"name\\":\\"A\\",\\"width\\":100,\\"height\\":50,\\"x\\":0,\\"y\\":-5,\\"managed\\":true,\\"primary\\":false,\\"role\\":2,\\"modes\\":[[200,100],[100,50],[0,9],[100,50]]}"
+private val required = "\\"type\\":\\"status\\",\\"screens\\":[" + screen + "],\\"available\\":2,\\"cpuThreads\\":8,\\"recommendedPixels\\":99,\\"targetFps\\":60,\\"estimate\\":\\"e\\",\\"setupRequired\\":false"
 private fun member(output: WindowDestination? = null, region: Long? = null, preview: DesktopWindow? = null, size: Pair<Int, Int>? = null) =
     WindowCaptureMember(VideoMirror(), {}, {}, output, region, preview, size)
 
@@ -102,6 +105,13 @@ private fun checkMembers() {
     val match = member(preview = layout.owner)
     match.prepare(7, 1, layout) { "" }
     check(!match.crop!!.empty)
+    // A shell popup as the host lists it, with its parent. The frame of its capture has no parent.
+    val status = "{\\"type\\":\\"status\\"," + required + ",\\"systemWindows\\":[{\\"id\\":7,\\"x\\":100,\\"y\\":200,\\"width\\":200,\\"height\\":100,\\"transient_for\\":5}]}"
+    val popup = parseWorkspaceInfo(status)!!.systemWindows.single()
+    check(popup.transientFor == 5L && popup != layout.owner)
+    val listed = member(preview = popup)
+    listed.prepare(7, 1, layout) { "" }
+    check(!listed.crop!!.empty && listed.presented() && listed.presentedFrame != null)
 
     // The desktop patch takes the whole frame.
     val patch = member(output = WindowDestination())
@@ -116,12 +126,10 @@ private fun checkMembers() {
 }
 
 private fun checkStatus() {
-    val screen = "{\\"name\\":\\"A\\",\\"width\\":100,\\"height\\":50,\\"x\\":0,\\"y\\":-5,\\"managed\\":true,\\"primary\\":false,\\"role\\":2,\\"modes\\":[[200,100],[100,50],[0,9],[100,50]]}"
-    val required = "\\"type\\":\\"status\\",\\"screens\\":[" + screen + "],\\"available\\":2,\\"cpuThreads\\":8,\\"recommendedPixels\\":99,\\"targetFps\\":60,\\"estimate\\":\\"e\\",\\"setupRequired\\":false"
     val old = parseWorkspaceInfo("{" + required + "}")!!
     check(old.screens.single().let { it.modes == listOf(100 to 50, 200 to 100) && it.refreshHz == 0.0 && it.y == -5 })
     check(old.windows.isEmpty() && old.systemWindows.isEmpty() && !old.windowFocus && !old.windowMagnify)
-    // Each list has fields that the other one ignores.
+    // Both lists name a parent. Only one has modal windows, and only the other has panels.
     val row = "{\\"id\\":3,\\"x\\":1,\\"y\\":2,\\"width\\":3,\\"height\\":4,\\"transient_for\\":5,\\"modal\\":true,\\"panel\\":true}"
     val empty = "{\\"id\\":4,\\"x\\":1,\\"y\\":2,\\"width\\":0,\\"height\\":4}"
     val new = parseWorkspaceInfo("{" + required + ",\\"windows\\":[" + row + "," + empty + "],\\"systemWindows\\":[" + empty + "," + row + "]}")!!

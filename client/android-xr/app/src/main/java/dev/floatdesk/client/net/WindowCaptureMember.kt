@@ -69,7 +69,7 @@ internal class WindowCaptureMember(
     }
 
     private fun region(layout: WindowCaptureLayout): DesktopWindow? =
-        if (regionId == null) layout.owner.takeIf { previewBounds == null || previewBounds == it }
+        if (regionId == null) layout.owner.takeIf { previewBounds?.sameBounds(it) != false }
         else
             layout.regions.firstOrNull {
                 it.id == regionId &&

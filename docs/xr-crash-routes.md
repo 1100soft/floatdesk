@@ -11,9 +11,9 @@ that passes, or a pane that reports ready, is no evidence that a crash is fixed.
 
 | Signature | Where it has happened | State |
 | --- | --- | --- |
-| SplitEngine `unknown material instance id`, SIGABRT on `imp_bg_wk` | Cold start, wake, Reset support, restoring a slot, companion windows, two-hand guides. Usually 50 to 500 ms after a curved surface was created, attached or first presented. | Open. Less frequent since allocations are serialized. The platform does not say which surface owns a material. |
+| SplitEngine `unknown material instance id`, SIGABRT on `imp_bg_wk` | Cold start, wake, Reset support, Reconnect, restoring a slot, companion windows, two-hand guides. Usually 50 to 800 ms after a curved surface was created, attached or first presented. | Open. The abort [reports an older failure](#aborts-that-report-an-older-failure). The material belongs to one of the last shapes, not to a retired surface. |
 | Filament `Backend CommandStream overflow` in `flush` | Surface and collider creation during replacements, entering Layout, long curved desktop resizes. | Cause known: the renderer's command queue was never emptied, and something flushed it with more than 3 MB waiting. `RendererQueue` empties it every 2 seconds. Fixed: no such crash in 4.6 hours and 41,500 shapes. |
-| SplitEngine `Renderable doesn't exist for entity` | 40 to 600 ms after a wake from full standby, before the app creates anything. | Open. The stale entity is unknown. |
+| SplitEngine `Renderable doesn't exist for entity` | 40 to 600 ms after a wake from full standby, before the app creates anything. | Open. The stale entity is unknown. It aborts in the same call as the one above, for the same reason. |
 | SIGSEGV in `nSetStereoSurfaceEntityCanvasShapeCustomMesh` | Curved desktop, after 8,000 to 14,000 shapes, usually 30 to 40 minutes. | Same cause: the queue ran past its 6 MB. Fixed the same way. |
 | Gray scene, process alive | Wake. Android XR withholds `SPATIAL_UI` and `SPATIAL_3D_CONTENT`. | Open. Restarting the task recovers it. This is not a surface problem. |
 | Duplicate material, texture still borrowed | Older mode switches and cancelled model loads. | Fixed by sharing the collider model per session. |
@@ -21,6 +21,26 @@ that passes, or a pane that reports ready, is no evidence that a crash is fixed.
 | ANR in `setExternalTextureSurfaceSize` | Startup with the screen off. | Fixed by sizing the surface in the resumed frame loop. |
 | `Cannot get scale in ActivitySpace with a null parent` | Wake, before the scene is parented again. | Fixed by skipping the frame. |
 | Plasma session crash on the host | Removing an extra XInput master pair. | Never create or remove one. |
+
+## Aborts that report an older failure
+
+Both SplitEngine signatures abort at the same place, in `registerBuffer`. All twelve saved reports have the same stack.
+That call only hands over new shared memory and is not what failed:
+
+- SceneCore packs its changes into shared memory and announces them to the renderer in the system's process with a one-way
+  call. The app gets no answer.
+- When the service rejects a change, for example in `UpdateRenderables`, it logs `Bridge error for ID …` and processes
+  nothing more from this app. The picture stands still from then on, and the connection does not recover.
+- The app hears of it when it registers another buffer. It holds a few of 10 MB and reuses them, so this happens only once
+  they are used up. The library then aborts the process.
+
+So the last lines of the journal before the abort did not necessarily cause it. The time that counts is that of the
+service's own line, under the tag `ImpView`. Catching the exception would not help, because the connection is dead.
+
+The material ID can be placed. Every shape makes two materials, and in eight processes the ID was twice the number of
+shapes plus 86 to 146 for everything else. Count the `op=shape` lines and the summaries to find the shape. A material is
+created by a request of its own, not in the stream of the other changes. SceneCore waits for the reply before it uses the
+material, so how an unknown one gets into the stream is still open.
 
 ## Rules
 
@@ -47,7 +67,8 @@ that passes, or a pane that reports ready, is no evidence that a crash is fixed.
 1. Do not clear logcat. `adb logcat -c` destroys the evidence.
 2. Run `python3 scripts/xr-crash-report.py`. It joins the crash buffer, the journal of the crashed process and the wake,
    layout, drag and cursor lines, and writes a report to `.agent-artifacts/crash-reports/`.
-3. Compare the journal's times with the fatal signal, not with the later tombstone.
+3. Compare the journal's times with the line in the report's renderer service section. If there is none, use the fatal
+   signal, not the later tombstone.
 4. Add the incident to [crash incidents](history/crash-incidents-2026.md): time, process, build, what the wearer did,
    the last native operations and the report's name. State what the trace does not show. If the signature or its state
    changed, update the table above.

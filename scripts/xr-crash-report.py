@@ -136,6 +136,23 @@ def host_capture(pattern):
     return "\n".join(reversed(result.decode(errors="replace").splitlines()))
 
 
+def service_lines(text, crash_time):
+    """What the system's renderer logged up to the crash, without its verbose lines.
+
+    It stops processing the app's changes at the first one it rejects and logs the reason. The
+    app aborts later, when it next needs a new shared buffer, so this time is the one that counts.
+    """
+    return sorted(
+        {
+            line
+            for match, line in parse(text)
+            if match["tag"] == "ImpView"
+            and match["level"] in "IWEF"
+            and line[:18] <= crash_time
+        }
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -151,6 +168,12 @@ def main():
         type=int,
         default=60,
         help="Floatdesk, wake, layout and renderer context lines",
+    )
+    parser.add_argument(
+        "--service-lines",
+        type=int,
+        default=20,
+        help="Lines of the system's renderer, which rejects a change before the app aborts",
     )
     parser.add_argument("--crash-lines", type=int, default=300)
     parser.add_argument(
@@ -214,6 +237,11 @@ def main():
             pid,
             crash_time,
         )
+    service_text = main_text
+    if not args.main_log:
+        service_text = device_capture("-s", "ImpView:I")
+        service_text += "\n" + host_capture(r" [IWEF] ImpView *:")
+    service = service_lines(service_text, crash_time)
     own = {
         line: match
         for match, line in parse(main_text)
@@ -244,9 +272,16 @@ def main():
         f"Floatdesk crash report {stamp}",
         f"pid={pid} kind={kind} crash_lines={len(crash)} journal_lines={len(journal)} context_lines={len(context)}",
         "Native calls are journaled before submission. The renderer can abort asynchronously, so compare event times.",
+        "An abort in registerBuffer reports an older failure. Its time is in the renderer service section.",
         "",
         "== Crash buffer ==",
         *crash[-args.crash_lines :],
+        "",
+        f"== Renderer service (last {args.service_lines}) ==",
+        *(
+            service[-args.service_lines :]
+            or ["(none: the service logged nothing, or its lines were not captured)"]
+        ),
         "",
         f"== FloatdeskNative journal (last {args.journal_lines}) ==",
         *(

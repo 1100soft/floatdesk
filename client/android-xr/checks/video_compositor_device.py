@@ -232,7 +232,7 @@ def run_on_headset(folder: Path, platform: Path) -> None:
     try:
         for main in os.environ.get(
             "FLOATDESK_DEVICE_CHECKS",
-            "VideoCompositorSmoke,DecoderIdleSmoke,SharpenSmoke,WindowPatchSmoke,OpusDecoderSmoke",
+            "VideoCompositorSmoke,DecoderIdleSmoke,SharpenSmoke,WindowPatchSmoke,WindowHandoffSmoke,OpusDecoderSmoke",
         ).split(","):
             print("Running " + main, flush=True)
             subprocess.run(

@@ -237,9 +237,12 @@ internal class VideoCompositor(private val width: Int, private val height: Int) 
                             .filter { it.surface.isValid }
                             .map { value ->
                                 previous
-                                    .firstOrNull { it.value.surface === value.surface }
+                                    .firstOrNull {
+                                        it.value.surface === value.surface &&
+                                            it.egl != EGL14.EGL_NO_SURFACE
+                                    }
                                     ?.copy(value = value, lastDraw = 0L)
-                                    ?: Mirror(value, egl.createOutput(value.surface))
+                                    ?: Mirror(value, createMirrorOutput(value.surface))
                             }
                     previous
                         .filter { old -> mirrors.none { it.egl === old.egl } }
@@ -249,6 +252,13 @@ internal class VideoCompositor(private val width: Int, private val height: Int) 
             }
         }
     }
+
+    /** No surface if another producer still holds [surface]. The next [mirrors] tries again. */
+    private fun createMirrorOutput(surface: Surface): EGLSurface =
+        egl.createOutput(surface).also {
+            if (it == EGL14.EGL_NO_SURFACE)
+                Log.w("Floatdesk", "video mirror could not attach: its surface is still in use")
+        }
 
     /** Finish queued output detach operations before the XR owner frees a native canvas. */
     fun flushOutputs() {

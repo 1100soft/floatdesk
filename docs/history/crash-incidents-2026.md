@@ -358,3 +358,9 @@ It was reproduced on 30 December 2026 in a virtual machine with the same kernel 
 | Driver with the upstream fix, XTest button | 600 drags without a crash, 400 of them with the finished package |
 
 This shows that Hand Mouse can cause exactly this crash. That it did so here follows from the same stack and the click just before, not from a trace of the cursor itself. The script, the patch and the patched Ubuntu packages (`2:21.1.22-1ubuntu1.3+cursorfix1`) are in `.agent-artifacts/xorg-cursor-crash/`. Saved logs: `.agent-artifacts/crash-reports/xorg-crash-20261230-134024-full.log` is the whole X server log, and `xorg-crash-20261230-134024-context.log` beside it has its end with the host log from 13:38:00. The host has used a virtual mouse instead of XTest and warps since. The follow-up is in the [open issues](../open-issues.md#crashes-and-wake).
+
+## Unknown material after Reconnect, 31 December 2026
+
+PID 7818 aborted at 05:10:42.880 headset time in SplitEngine on `imp_bg_wk` with unknown material instance 20120. The wearer had pressed Reconnect about 1.3 seconds earlier because the window patch was missing after a restart of the host. The process had survived that restart five minutes before.
+
+Reconnect detached the producers of the desktop, the reference, a magnifier and two shell panels within 60 ms. Ticket 25 retired the curved desktop canvas, ticket 26 brought back the reference, and ticket 27 was to create the new desktop. The abort came during that sequence. This is the open unknown-material abort, not the fixed crash of the curved desktop. The trace does not name the surface that the material belonged to. Report: `.agent-artifacts/crash-reports/xr-crash-20261231-021045-pid7818.txt`.

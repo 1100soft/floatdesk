@@ -592,8 +592,15 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
         decoders[index]?.projection(value)
     }
 
+    /** Whether the renderer has stopped. The frame loop sets the check that fits its session. */
+    var rendererRejected: () -> Boolean = { false }
     private val nativeGate =
-        NativeSubmissionGate(main, { thermalPaused.value }, { limitOptionalRendering })
+        NativeSubmissionGate(
+            main,
+            { thermalPaused.value },
+            { limitOptionalRendering },
+            { rendererRejected() },
+        )
     internal val videoSurfaceTransactions
         get() = nativeGate.transactions
 

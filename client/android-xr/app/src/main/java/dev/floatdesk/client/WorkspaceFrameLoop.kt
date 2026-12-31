@@ -24,7 +24,9 @@ import dev.floatdesk.client.net.WorkspaceInfo
 import dev.floatdesk.client.palm.PalmAction
 import dev.floatdesk.client.palm.PalmCustomLayout
 import dev.floatdesk.client.palm.PalmPage
+import dev.floatdesk.client.surface.RendererCheck
 import dev.floatdesk.client.surface.RendererQueue
+import dev.floatdesk.client.surface.sharedMemoryDescriptor
 import dev.floatdesk.client.tracking.WorkspaceHandFrame
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
@@ -133,7 +135,16 @@ private class WorkspaceFrameLoop(
     private var tick = 0
     private var wasResumed = true
 
+    @SuppressLint("RestrictedApi")
+    private val rendererCheck =
+        RendererCheck(
+            { session.runtimes },
+            { sharedMemoryDescriptor(RendererCheck.MemoryBytes) },
+            { message, failure -> Log.w("Floatdesk", message, failure) },
+        )
+
     suspend fun run() {
+        connection.rendererRejected = rendererCheck::rejected
         palmInteraction.beginSession()
         state.windowSelection.beginSession()
         view.begin()

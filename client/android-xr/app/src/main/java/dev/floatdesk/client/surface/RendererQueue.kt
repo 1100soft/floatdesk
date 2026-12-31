@@ -11,9 +11,9 @@ import java.lang.reflect.InvocationTargetException
  * with a SIGSEGV in the shape setter. If something else flushes the queue between 3 and 6 MB, it
  * aborts with `Backend CommandStream overflow` instead. See `docs/xr-crash-routes.md`.
  *
- * The renderer has a public flush, but SceneCore keeps the renderer to itself, so it is looked up
- * in [runtimes], the runtimes of the session. A newer SceneCore may name things differently. Then
- * [report] says so once, nothing is flushed and the app otherwise works as before.
+ * The renderer has a public flush. [sceneCoreRenderer] finds it in [runtimes], the runtimes of the
+ * session. If that fails, [report] says so once, nothing is flushed and the app otherwise works as
+ * before.
  *
  * All calls run on main, like every other native change.
  */
@@ -54,13 +54,7 @@ internal class RendererQueue(
     }
 
     private fun findFlush(): () -> Unit {
-        val runtime = runtimes().first { it.javaClass.simpleName == "SpatialRenderingRuntime" }
-        val renderer =
-            runtime.javaClass
-                .getDeclaredField("renderer")
-                .apply { isAccessible = true }
-                .get(runtime)!!
-        val view = renderer.javaClass.getMethod("getView").invoke(renderer)!!
+        val view = publicCall(sceneCoreRenderer(runtimes()), "getView")
         val method = view.javaClass.getMethod("flushAndWait")
         return { method.invoke(view) }
     }

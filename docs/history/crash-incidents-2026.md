@@ -364,3 +364,5 @@ This shows that Hand Mouse can cause exactly this crash. That it did so here fol
 PID 7818 aborted at 05:10:42.880 headset time in SplitEngine on `imp_bg_wk` with unknown material instance 20120. The wearer had pressed Reconnect about 1.3 seconds earlier because the window patch was missing after a restart of the host. The process had survived that restart five minutes before.
 
 Reconnect detached the producers of the desktop, the reference, a magnifier and two shell panels within 60 ms. Ticket 25 retired the curved desktop canvas, ticket 26 brought back the reference, and ticket 27 was to create the new desktop. The abort came during that sequence. This is the open unknown-material abort, not the fixed crash of the curved desktop. The trace does not name the surface that the material belonged to. Report: `.agent-artifacts/crash-reports/xr-crash-20261231-021045-pid7818.txt`.
+
+The stack shows that the abort only reported an earlier failure, as described in the [crash routes](../xr-crash-routes.md#aborts-that-report-an-older-failure). The desktop's shape 2 ms before it is therefore not shown to be the cause.

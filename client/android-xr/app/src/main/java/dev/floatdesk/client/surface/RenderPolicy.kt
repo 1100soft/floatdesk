@@ -7,6 +7,10 @@ internal object RenderPolicy {
     const val GrabGuides = true
     const val CursorTopology = true
     const val WindowFps = 30
-    const val WindowDimension = 2048
-    const val WindowPixels = 2_097_152L
+    /** Largest window capture: a whole screen of 2560 by 1600 pixel for pixel. */
+    const val WindowDimension = 4096
+    const val WindowPixels = 4_194_304L
+    /** Largest surface of a pane that fills its own canvas. */
+    const val CanvasDimension = 2048
+    const val CanvasPixels = 2_097_152L
 }

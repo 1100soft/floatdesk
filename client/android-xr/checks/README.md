@@ -76,7 +76,7 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 
 | Command | What it does |
 | --- | --- |
-| `python3 client/android-xr/checks/video_compositor_device.py` | Compiles the `*Smoke.java` files against the installed debug APK and runs them with `app_process`. It opens no activity and sends no desktop input. By default it runs the compositor, idle decoder, sharpening and Opus decoder smokes. None of them plays sound. Select others with `FLOATDESK_DEVICE_CHECKS=WindowFanoutSmoke,VideoCropSmoke`. Needs JDK 17 or newer and `ffmpeg`. |
+| `python3 client/android-xr/checks/video_compositor_device.py` | Compiles the `*Smoke.java` files against the installed debug APK and runs them with `app_process`. It opens no activity and sends no desktop input. By default it runs the compositor, idle decoder, sharpening, window patch and Opus decoder smokes. The window patch smoke fails if a window with an odd height is scaled by a single row, or if the padding of its frame shows. None of them plays sound. Select others with `FLOATDESK_DEVICE_CHECKS=WindowFanoutSmoke,VideoCropSmoke`. Needs JDK 17 or newer and `ffmpeg`. |
 | `python3 scripts/check-xr-wake.py` | Suspends and wakes the headset with Floatdesk open and requires the same process to recover. |
 | `python3 scripts/headset-matrix.py` | Runs the automatable device steps, asks the wearer about the rest and writes a dated result. A step without an answer is recorded as not run. |
 | `python3 scripts/headset-matrix.py --soak-since "1 hour ago"` | Summarizes the minute samples of CPU, memory, frame rates and native surfaces from the host's journal. |

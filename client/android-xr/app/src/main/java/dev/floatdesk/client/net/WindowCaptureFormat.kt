@@ -4,32 +4,58 @@ import dev.floatdesk.client.surface.RenderPolicy
 
 /** Shared bounded window-stream contract, used by allocation and decoder validation. */
 internal object WindowCaptureFormat {
-    const val MaxDimension = 2048
-    const val MaxPixels = 2_097_152L
+    const val MaxDimension = 4096
+    const val MaxPixels = 4_194_304L
     const val MinDimension = 128
+    /** Frames consist of whole H.264 blocks. Android blurs a picture that it has to crop. */
+    const val Block = 16
 
+    /**
+     * Size of the frames that the host sends for a window: whole blocks around it, or the window
+     * scaled down to the limits. The host has the same rule in `session/window/atlas.rs`. If they
+     * differ, the compositor is replaced after the first frame.
+     */
     fun size(width: Int, height: Int): Pair<Int, Int> {
         require(width > 0 && height > 0)
+        val whole = wholeBlocks(width) to wholeBlocks(height)
+        if (
+            maxOf(whole.first, whole.second) <= RenderPolicy.WindowDimension &&
+                whole.first * whole.second <= RenderPolicy.WindowPixels
+        )
+            return whole.first.toInt() to whole.second.toInt()
+        return fitted(width, height, RenderPolicy.WindowDimension, RenderPolicy.WindowPixels, Block)
+    }
+
+    private fun wholeBlocks(side: Int): Long =
+        (maxOf(side, MinDimension).toLong() + Block - 1) / Block * Block
+
+    private fun fitted(
+        width: Int,
+        height: Int,
+        side: Int,
+        pixels: Long,
+        step: Int,
+    ): Pair<Int, Int> {
         val scale =
             minOf(
                 1.0,
-                RenderPolicy.WindowDimension.toDouble() / width,
-                RenderPolicy.WindowDimension.toDouble() / height,
-                kotlin.math.sqrt(
-                    RenderPolicy.WindowPixels.toDouble() / (width.toDouble() * height)
-                ),
+                side.toDouble() / width,
+                side.toDouble() / height,
+                kotlin.math.sqrt(pixels.toDouble() / (width.toDouble() * height)),
             )
-        return ((width * scale).toInt() / 2 * 2).coerceAtLeast(MinDimension) to
-            ((height * scale).toInt() / 2 * 2).coerceAtLeast(MinDimension)
+        return ((width * scale).toInt() / step * step).coerceAtLeast(MinDimension) to
+            ((height * scale).toInt() / step * step).coerceAtLeast(MinDimension)
     }
 
     /**
      * Immutable native canvas: bounded headroom avoids replacing borrowed textures on menu changes.
      */
     fun canvasSize(width: Int, height: Int): Pair<Int, Int> {
-        val coded = size(width, height)
-        val minimum = kotlin.math.sqrt(RenderPolicy.WindowPixels / 2.0).toInt()
-        return maxOf(minimum, coded.first) to maxOf(minimum, coded.second)
+        require(width > 0 && height > 0)
+        val shown =
+            fitted(width, height, RenderPolicy.CanvasDimension, RenderPolicy.CanvasPixels, 2)
+        val minimum = kotlin.math.sqrt(RenderPolicy.CanvasPixels / 2.0).toInt()
+        return maxOf(minimum, shown.first) to maxOf(minimum, shown.second)
     }
 
     fun valid(width: Int, height: Int) =

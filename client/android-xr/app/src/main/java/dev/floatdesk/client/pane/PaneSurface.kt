@@ -61,10 +61,12 @@ internal suspend fun createPaneSurface(request: PaneRequest, live: PaneLive, can
     delay(32)
     val pixelSize =
         if (canvas.sphericalFit)
-            WindowCaptureFormat.size(
-                RenderPolicy.WindowDimension,
-                RenderPolicy.WindowDimension,
-            )
+            retainedCanvasPixels(
+                    maxOf(target.width, target.height),
+                    (canvas.base ?: target).width,
+                    canvas.resizable,
+                )
+                .let { it to it }
         else
             WindowCaptureFormat.canvasSize(
                 target.sourceWidth,

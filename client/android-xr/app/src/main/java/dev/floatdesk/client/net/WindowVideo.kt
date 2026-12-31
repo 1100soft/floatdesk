@@ -5,7 +5,6 @@ import android.media.MediaFormat
 import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
-import dev.floatdesk.client.geometry.FocusRect
 import dev.floatdesk.client.media.VideoCompositor
 import dev.floatdesk.client.media.avcFormat
 import dev.floatdesk.client.media.isKeyframe
@@ -28,8 +27,8 @@ import org.json.JSONObject
  */
 internal data class WindowDestination(
     val surface: Surface,
-    /** Bounds of the captured source in normalized desktop coordinates. */
-    val frame: (Long, FocusRect) -> Unit,
+    /** Where the captured source lies on the desktop. */
+    val frame: (Long, WindowPatch) -> Unit,
     val clear: () -> Unit,
     /** Size of the encoded frames in pixels. */
     val size: (Int, Int) -> Unit = { _, _ -> },
@@ -122,6 +121,7 @@ constructor(
                 .put("fps", minOf(fps, RenderPolicy.WindowFps))
                 .put("maxDimension", RenderPolicy.WindowDimension)
                 .put("maxPixels", RenderPolicy.WindowPixels)
+                .put("padded", true)
                 .put("rootCapture", rootCapture)
                 .put("skipIdentical", true)
                 .put("paused", !active)

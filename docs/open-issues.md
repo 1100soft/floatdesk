@@ -36,6 +36,9 @@ or repeated stress runs.
 - Corner resizing while reclining, now that its ray is converted correctly.
 - Panel popups that appear only after they have settled: whether the delay is noticeable, and whether the unknown-material
   aborts around the clock's calendar become rarer.
+- Sharpness of the window patch on the desktop and of magnifiers, now that windows are no longer scaled: with small and
+  full-screen windows, on the flat and curved desktop, and whether thin lines flicker while the head moves. A magnifier's
+  canvas now uses up to 26 MB per buffer instead of 8.
 - Index finger set to drag and zoom: whether the size drifts too much during a pan, and whether the release jumps on a curve.
 - The gaze check of the palm menu: that a palm held low still opens it. Refusals are in the `gaze check` lines with a
   `PALM_` contact.

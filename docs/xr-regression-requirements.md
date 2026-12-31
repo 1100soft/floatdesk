@@ -340,6 +340,9 @@ Dialogs, menus and other windows that belong to a window appear next to it in ev
   window they belong to, in front of every magnifier and panel they overlap.
 - Horizontal and vertical panels are cropped the same way, without excess margin. A preview never shows the previous
   icon's content, and single and multi-window previews use the same scale.
+- A popup lies where the desktop has it, seen from the panel or popup it opened from, and touches it. A submenu has the
+  scale of its menu at every level, so the pointer goes from an entry straight into its submenu. A preview that is made
+  smaller to fit the view stays next to the task it opened from.
 - A popup appears after it has been open for 0.2 seconds, so that one Plasma shows only for a moment never creates a
   pane. A popup that stays keeps its pane when others open or close. Panels appear at once.
 - On the curved desktop, a popup of another size uses the surface that is there, and a new one is made only if it does not
@@ -366,6 +369,7 @@ Dialogs, menus and other windows that belong to a window appear next to it in ev
 - Reconnecting refreshes the window list. The client recovers from host hangs, VPN changes, restart and sleep.
 - After wake, the app reacquires Full Space and tracking, keeps its attached scene, and asks for new video. A gray scene
   is a failure even when the process is alive.
+- The app does not start while the headset sleeps. It closes at once, and the next start is an ordinary one.
 - Diagnostics show CPU with units, thermal state and frame rates on a translucent background in front of everything, and
   gaze does not pass through them.
 

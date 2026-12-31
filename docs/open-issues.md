@@ -15,7 +15,6 @@ or repeated stress runs.
 | Unknown-material abort | The renderer in the system rejects a change that uses a material it does not know, and stops. The app aborts [with its next shape](xr-crash-routes.md#aborts-that-report-an-older-failure). In all nine reports with a usable journal the last logged shape before that had created a new surface. Also happens when allocations are serialized. Reconnect is one way to meet it ([PID 7818](history/crash-incidents-2026.md)). | Keep the transaction scheduler and the journal. The app now asks the renderer before each shape and holds the shape back after a rejection, which leaves a frozen picture. Wait for an `op=rejected` line in the saved log. If it appears as expected, find the cause from its last shapes and decide on one bounded restart of the scene. |
 | Drag previews replace their surface | The preview of a dragged window retires its canvas and creates another for every new size: 38 of 104 video surfaces on 31 December. Shell popups made 21 more and now keep one canvas with an opening. In five of the nine unknown-material reports the last surface created before the abort was a popup's. Popups were also created most often, so this is no proof. | See whether the abort becomes rarer. If popups look right on the headset, give the preview the same canvas. |
 | Missing renderable after full standby | Aborts 40 to 600 ms after the scene becomes ready, before the app creates anything. | Find which retained entity is stale. |
-| Gray screen after wake | The activity resumes but Android XR withholds the spatial capabilities. Restarting the task recovers it. A duplicate task was present once. | Decide on one bounded automatic task restart. It must not be able to loop. |
 | Crashes during window focus without magnifiers | The wearer reported many. The one that was captured, PID 28975, has the signature of the full command queue, and changes of focus submit many shapes. That cause is [fixed](history/crash-incidents-2026.md). | Compare each new report before assigning it. |
 | Retired native surfaces | They are unparented and never disposed, so they accumulate: 283 in one hour of heavy use. Disposing at once crashed. | Choose a reuse pool or a delayed release from soak data. |
 
@@ -36,8 +35,11 @@ or repeated stress runs.
 - Corner resizing while reclining, now that its ray is converted correctly.
 - Panel popups that appear only after they have settled: whether the delay is noticeable, and whether the unknown-material
   aborts around the clock's calendar become rarer.
-- Panel popups as openings in a kept canvas on the curved desktop: depth in front of panels and magnifiers, sharpness of
-  small text, clean edges, and no old picture when one popup follows another.
+- Panel popups as openings in a kept canvas on the curved desktop: clicks inside them, clean edges, and no old picture
+  when one popup follows another. They are sharp and in front.
+- Panel popups placed where the desktop has them: nested menus of the taskbar and the launcher next to their entry, also
+  on the vertical panel, and previews of several windows.
+- No gray scene after a build was installed while the headset slept.
 - Sharpness of the window patch on the desktop and of magnifiers, now that windows are no longer scaled: with small and
   full-screen windows, on the flat and curved desktop, and whether thin lines flicker while the head moves. A magnifier's
   canvas now uses up to 26 MB per buffer instead of 8.
@@ -69,7 +71,8 @@ or repeated stress runs.
 
 ## Windows and cursor
 
-- Nested menus are slightly misaligned. Their placement does not use the 2D map, so the new map does not settle it.
+- Nested menus of applications are slightly misaligned. Their placement does not use the 2D map, so the new map does not
+  settle it.
 - With partly overlapping dialogs, a click on the visible part of a lower one is not confirmed on the headset. Low
   priority.
 - The cursor glow and the routing to supporting objects sometimes disappear after wake until Hand Mouse aims at one.

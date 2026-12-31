@@ -48,7 +48,8 @@ docs/                     This guide, requirements, open issues, crash routes; h
 1. `floatdesk serve --existing` opens the X11 display, reads the active outputs, binds the control socket and starts the
    stream, cursor, topology and window-capture threads (`session/control.rs`).
 2. `MainActivity` creates the `WorkspaceStore` and shows `FloatdeskApp` in `WorkspaceRuntime.kt`. `DeskConnection.start`
-   opens the sockets. The manifest allows one activity only, because a stopped one keeps its sockets and scene.
+   opens the sockets. The manifest allows one activity only, because a stopped one keeps its sockets and scene. If the
+   headset sleeps, `MainActivity` ends its task instead, because Android XR never gives such an activity its scene.
 3. The host broadcasts a beacon. The client answers with a hello, and the host replies with its monitors and a session ID.
 4. The client waits for stable tracking, places the saved layout in front of the wearer and presents the first frame.
 
@@ -216,8 +217,8 @@ with its own native surface. The `Workspace*Panes.kt` files decide which panes e
 The calculations have no Android types. `MagnifiedWindow.kt` describes a pane with its units and spaces,
 `MagnifierGeometry.kt` builds its mesh, `PaneClearance.kt` holds the depth rules, `PaneHitMapping.kt` converts between
 rays, pane and image, `SavedPanePlacement.kt` converts saved panes, `CompanionPaneGeometry.kt` places children, and
-`MagnifierDrag.kt` moves panes. `ShellPanelPlacement.kt` places panels and popups, and holds a popup back until it has
-settled. `PaneKeys.kt` is the only place that builds or reads a pane key.
+`MagnifierDrag.kt` moves panes. `ShellPanelPlacement.kt` finds the panel or popup that a popup opened from, places it
+there, and holds it back until it has settled. The host names that parent (`transient_for` in `shell.rs`). `PaneKeys.kt` is the only place that builds or reads a pane key.
 
 A run is cancelled and started again when one of the effect's keys changes. The surface and its input listener survive
 that, so the listener keeps the request that created it.
@@ -326,7 +327,7 @@ entry points use these same rendering types.
 | `platform/x11/capture.rs` | Screen capture through shared memory, driven by damage events for the whole desktop |
 | `capture/render_target.rs`, `atlas.rs`, `window.rs` | Scaling on the X server; several rectangles in one image; the backing pixmap of one window |
 | `platform/x11/windows.rs` | The window row sent to the headset, and the entry points of `windows/` |
-| `windows/catalogue.rs`, `shell.rs` | Application windows; panels and Plasma surfaces |
+| `windows/catalogue.rs`, `shell.rs` | Application windows; panels and Plasma surfaces, with the parent of each popup |
 | `windows/grouping.rs`, `companions.rs` | Owners that applications do not name; the menus and dialogs shown with a window |
 | `windows/bounds.rs`, `occluders.rs` | Rectangles with and without the frame; what covers a window |
 | `windows/actions.rs`, `kwin.rs` | Focus, raise, move, resize and close; leaving KWin's quick tiling |

@@ -15,7 +15,7 @@ that passes, or a pane that reports ready, is no evidence that a crash is fixed.
 | Filament `Backend CommandStream overflow` in `flush` | Surface and collider creation during replacements, entering Layout, long curved desktop resizes. | Cause known: the renderer's command queue was never emptied, and something flushed it with more than 3 MB waiting. `RendererQueue` empties it every 2 seconds. Fixed: no such crash in 4.6 hours and 41,500 shapes. |
 | SplitEngine `Renderable doesn't exist for entity` | 40 to 600 ms after a wake from full standby, before the app creates anything. | Open. The stale entity is unknown. It aborts in the same call as the one above, for the same reason. |
 | SIGSEGV in `nSetStereoSurfaceEntityCanvasShapeCustomMesh` | Curved desktop, after 8,000 to 14,000 shapes, usually 30 to 40 minutes. | Same cause: the queue ran past its 6 MB. Fixed the same way. |
-| Gray scene, process alive | Wake. Android XR withholds `SPATIAL_UI` and `SPATIAL_3D_CONTENT`. | Open. Restarting the task recovers it. This is not a surface problem. |
+| Gray scene, process alive | The app was started while the headset slept, usually by installing a build. Android XR then withholds `SPATIAL_UI` and `SPATIAL_3D_CONTENT` also after waking. | Cause known: true for every gray scene in the wake histories, and for no other start. `MainActivity` now ends its task when it is created asleep. This is not a surface problem. |
 | Duplicate material, texture still borrowed | Older mode switches and cancelled model loads. | Fixed by sharing the collider model per session. |
 | SIGSEGV in `nDisposeAllResources` | Final teardown of the activity. | Avoided: Back moves the task to the background. |
 | ANR in `setExternalTextureSurfaceSize` | Startup with the screen off. | Fixed by sizing the surface in the resumed frame loop. |
@@ -95,7 +95,8 @@ that Compose creates.
    changed, update the table above.
 
 For a gray scene there is no crash report. Read the wake history instead:
-`adb shell run-as dev.floatdesk.client cat files/wake-history.log`.
+`adb shell run-as dev.floatdesk.client cat files/wake-history.log`. `activity create awake=false` is a start that ended
+itself. A start whose first `session observed` line says `resumed=false spatial=false` never got its scene.
 
 ## Automatic capture on the development computer
 

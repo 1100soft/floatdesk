@@ -310,6 +310,8 @@ Evidence:
 | Buffer of the running app, PID 21935, read three times 26 seconds apart | Filled to 2,111,136, then 2,184,088, then 2,257,048 bytes, at about 4.7 shapes per second. Never emptied |
 | The same app with a flush every 2 seconds, PID 23652, read 14 times in 36 seconds at the same rate of shapes | 0 to 5,472 bytes waiting. The start of the queue follows its end. No flush took 8 ms or longer |
 | The same process after 18 minutes | At 3 MB the queue went back to the beginning of the buffer, as intended |
+| The next build, PID 26196, in ordinary use | 54 minutes and about 14,500 desktop shapes without a crash. It ended because a new build was installed |
+| All five builds with the flush up to 31 December, among them PID 32442 with 165 minutes and about 11,200 shapes | 278 minutes and about 41,500 shapes without a crash. The last three crashes before the flush each came after about 10,330 shapes |
 
 PID 9991 has only 0.4 minutes of journal, but its report gives an uptime of 1,838 seconds, which fits. The unknown-material aborts are a different problem.
 

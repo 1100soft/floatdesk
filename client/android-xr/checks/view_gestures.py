@@ -43,6 +43,12 @@ private fun index(x: Float = 0f) = FingerPinch(.005f, .07f, floatArrayOf(x, 0f, 
 
 private fun middle(x: Float = 0f) = FingerPinch(.07f, .005f, floatArrayOf(x, 0f, 0f))
 
+/** A ring pinch. The others are as far away as in the recordings, unless given. */
+private fun ring(x: Float = 0f, at: Float = .02f, index: Float = .09f, middle: Float = .08f) =
+    FingerPinch(index, middle, floatArrayOf(x, 0f, 0f), ringMetres = at)
+
+private val AllFingers = ViewFinger.entries.toSet()
+
 /** Feeds samples of the right hand to a recognizer, 10 ms apart unless a time is given. */
 private class Hand {
     val gestures = ViewGestures()
@@ -56,13 +62,14 @@ private class Hand {
         allowed: Boolean = true,
         other: FingerPinch? = null,
         indexZooms: Boolean = false,
+        fingers: Set<ViewFinger> = AllFingers,
     ): ViewGestureEvent {
         now += after
         val samples = buildMap {
             sample?.let { put("RIGHT", it) }
             other?.let { put("LEFT", it) }
         }
-        return gestures.update(now, enabled, samples, indexZooms) {
+        return gestures.update(now, if (enabled) fingers else emptySet(), samples, indexZooms) {
             asked++
             allowed
         }
@@ -90,7 +97,7 @@ private fun checkRecognizer() {
     Hand().run {
         step(Open)
         check(step(middle()) == started && gestures.hold!!.kind == ViewGestureKind.ZOOM)
-        check(step(Open, 200) == ViewGestureEvent.TAPPED_ZOOM)
+        check(step(Open, 200) == ViewGestureEvent.TAPPED)
         step(middle())
         check(step(Open, 351) == ended) { "a long still pinch is not a tap" }
         step(middle())
@@ -145,8 +152,54 @@ private fun checkIndexZoom() {
         check(next(Open) == ViewGestureEvent.ENDED) { "a still index pinch must not restore the view" }
         next(middle())
         check(gestures.hold!!.kind == ViewGestureKind.ZOOM)
-        check(next(Open) == ViewGestureEvent.TAPPED_ZOOM)
+        check(next(Open) == ViewGestureEvent.TAPPED)
     }
+}
+
+/** The ring finger alone pans and zooms. It often comes along with other fingers, which means nothing. */
+private fun checkRing() {
+    val none = ViewGestureEvent.NONE
+    val started = ViewGestureEvent.STARTED
+    val ringOnly = setOf(ViewFinger.RING)
+    Hand().run {
+        step(Open)
+        check(step(ring(), fingers = ringOnly) == started)
+        val hold = gestures.hold!!
+        check(hold.finger == ViewFinger.RING && hold.kind == ViewGestureKind.PAN_AND_ZOOM)
+        step(ring(.02f), fingers = ringOnly)
+        check(gestures.hold!!.moving)
+        // Once held, the other fingers may relax.
+        check(step(ring(.03f, index = .03f, middle = .03f), 200, fingers = ringOnly) == none)
+        check(gestures.closes(gestures.hold!!, ring()) && !gestures.closes(gestures.hold!!, Open))
+        check(step(ring(.03f)) == none && step(Open, fingers = AllFingers - ViewFinger.RING) == ViewGestureEvent.ENDED)
+        check(step(ring()) == started && step(Open, 200) == ViewGestureEvent.TAPPED)
+        check(step(index(), fingers = ringOnly) == none && step(Open) == none)
+        check(step(middle(), fingers = ringOnly) == none && step(Open) == none)
+    }
+    // The approaches of the ring finger in the recordings that were no ring pinch.
+    for (other in listOf(.032f to .0125f, .0244f to .0252f, .0184f to .0201f, .0057f to .0112f)) Hand().run {
+        step(Open)
+        step(ring(at = .024f, index = other.first, middle = other.second), fingers = ringOnly)
+        check(gestures.hold == null)
+        // The fist opens, and the ring finger leaves the thumb last.
+        check(step(ring(at = .024f), fingers = ringOnly) == none && gestures.hold == null)
+        step(Open)
+        check(step(ring(), fingers = ringOnly) == started)
+    }
+    // A ring finger that comes along does not disturb a pan or a zoom.
+    Hand().run {
+        step(Open)
+        check(step(ring(at = .024f, index = .005f, middle = .03f)) == started && gestures.hold!!.finger == ViewFinger.INDEX)
+        check(step(ring(at = .024f, index = .005f, middle = .03f)) == none && gestures.hold != null)
+    }
+    val both = PinchThresholds.Default
+    check(both.ringClosed("LEFT", .0275f) && !both.ringClosed("LEFT", .031f))
+    check(both.ringClosed("RIGHT", .02f) && !both.ringClosed("RIGHT", .0285f))
+    check(!both.ringClosed("LEFT", FingerPinch(.09f, .09f).ringMetres)) { "an untracked ring finger pinches" }
+    val file = WorkspaceFile(handMouse = true)
+    check(file.viewFingers == ringOnly && file.copy(handMouse = false).viewFingers == AllFingers)
+    check(file.copy(viewGestures = ViewGestureSettings(ringPinch = false)).viewFingers.isEmpty())
+    check(file.copy(handsOff = true).viewFingers.isEmpty() && file.copy(layoutMode = true).viewFingers.isEmpty())
 }
 
 private fun ray(degrees: Float): FloatArray {
@@ -185,6 +238,11 @@ private fun checkGaze() {
     check(blind(33f) && !blind(50f))
     val odd = ViewGestureSettings(true, Float.NaN, 99f, false, 0f, false).bounded()
     check(odd == ViewGestureSettings(panSpeed = 3f, zoomSpeed = .25f))
+    // Each settings page resets only what it shows.
+    val changed = ViewGestureSettings(false, 40f, 2f, true, .5f, true, true, false, false, false)
+    check(changed.withDefaultMovement().withDefaultGazeCheck() == ViewGestureSettings())
+    check(changed.withDefaultMovement() == ViewGestureSettings(false, 40f, gazeCheckPalm = false, gazeCheckAim = false))
+    check(changed.withDefaultGazeCheck() == ViewGestureSettings(true, 25f, 2f, true, .5f, true, true, ringPinch = false))
 }
 
 private fun placement(pose: Pose, width: Float = 1.6f, u: Float = .5f, v: Float = .5f) =
@@ -437,7 +495,7 @@ private fun checkFit(level: FloatArray) {
 
 fun main() {
     checkRecognizer()
-    checkIndexZoom()
+    checkIndexZoom(); checkRing()
     checkGaze()
     for (level in listOf(floatArrayOf(0f, 0f, 0f, 1f), tilted())) for (curved in
         listOf(false, true)) checkFraming(curved, level)

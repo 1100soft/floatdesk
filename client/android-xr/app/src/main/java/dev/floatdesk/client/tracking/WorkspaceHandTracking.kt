@@ -137,6 +137,9 @@ internal class WorkspaceHandTracking(private val current: Session) {
                                 ?.toArray(),
                             rotateVector(quaternion, 1f, 0f, 0f),
                             rotateVector(quaternion, 0f, 1f, 0f),
+                            joints[HandJointType.RING_TIP]?.let {
+                                distance(thumb, it.translation)
+                            } ?: Float.POSITIVE_INFINITY,
                         )
                 }
                 if (thumb != null && index != null) {

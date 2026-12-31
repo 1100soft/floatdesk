@@ -110,7 +110,8 @@ internal fun MonitorManagerPanel(
                                 "Viewing distance",
                                 "Streaming",
                                 "Pinches",
-                                "Pan, zoom & gaze check",
+                                "Pan & zoom",
+                                "Gaze check",
                                 "Connection",
                                 "Virtual screen setup",
                             )
@@ -132,8 +133,12 @@ internal fun MonitorManagerPanel(
                         ViewingDistanceSettings(quality, onViewingDistances)
                     if (section == "Pinches")
                         PinchSettingsPage(quality, onQuality, pinches, onPinches)
-                    if (section == "Pan, zoom & gaze check")
+                    if (section == "Pan & zoom")
                         PanZoomSettings(quality.viewGestures) {
+                            onQuality(quality.copy(viewGestures = it))
+                        }
+                    if (section == "Gaze check")
+                        GazeCheckSettings(quality.viewGestures) {
                             onQuality(quality.copy(viewGestures = it))
                         }
                     if (section == "Virtual screen setup") VirtualScreenSetupSettings()

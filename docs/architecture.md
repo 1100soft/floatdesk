@@ -265,6 +265,7 @@ origin-relative records and history snapshots. `WorkspaceStore.kt` owns persiste
   held-window selection and drop state, and `WindowDragRay.kt` projects and bounds the drag contact.
   `FocusInteraction.kt` recognizes focus gestures.
 - `ViewGestures.kt` recognizes the pinches that pan and zoom, and `ViewGestureSettings.kt` holds their settings.
+  `WorkspaceFile.viewFingers` says which fingers may, and `PinchPolicy.kt` when a ring finger near the thumb is a pinch.
   `GazeCheck.kt` decides for them and for Hand Mouse whether a pinch aims near enough to the gaze to start, for the free
   mouse cursor, Aim to magnify and the menu marks whether a hand does, and for the palm menu whether the wearer looks near
   the palm.
@@ -286,7 +287,8 @@ origin-relative records and history snapshots. `WorkspaceStore.kt` owns persiste
 
 `MonitorManagerPanel.kt` owns page navigation and the fixed header and scroll container. Its settings pages live
 in `FocusMagnificationSettings.kt`, `ViewingDistanceSettings.kt`, `StreamingSettings.kt`, `PinchSettings.kt`,
-`PanZoomSettings.kt` and `ConnectionSettings.kt`. `WorkspaceSettingsPanel.kt` owns display management, with
+`PanZoomSettings.kt`, `GazeCheckSettings.kt` and `ConnectionSettings.kt`. `SettingControls.kt` has the headings, switches,
+choices and sliders that the gesture pages share. `WorkspaceSettingsPanel.kt` owns display management, with
 `ScreenArrangementEditor.kt` presenting the arrangement and `ScreenArrangement.kt` handling its geometry.
 `ViewStatusPanel.kt` presents connection and view status.
 

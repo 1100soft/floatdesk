@@ -11,7 +11,8 @@ internal const val RepeatClickMs = 400L
 /**
  * The fingers of one hand in one sample: the distances from the thumb tip to the index and to the
  * middle finger tip, and the palm [position]. [right] and [up] are the axes of the head, in which
- * scrolling is measured.
+ * scrolling is measured. [ringMetres] is the distance to the ring finger tip, infinite if that is
+ * not tracked.
  */
 internal data class FingerPinch(
     val indexMetres: Float,
@@ -19,6 +20,7 @@ internal data class FingerPinch(
     val position: FloatArray? = null,
     val right: FloatArray = floatArrayOf(1f, 0f, 0f),
     val up: FloatArray = floatArrayOf(0f, 1f, 0f),
+    val ringMetres: Float = Float.POSITIVE_INFINITY,
 )
 
 /**

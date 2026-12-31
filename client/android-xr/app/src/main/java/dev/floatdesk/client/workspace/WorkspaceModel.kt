@@ -1,6 +1,7 @@
 package dev.floatdesk.client.workspace
 
 import dev.floatdesk.client.input.PinchThresholds
+import dev.floatdesk.client.input.ViewFinger
 import dev.floatdesk.client.input.ViewGestureSettings
 
 /**
@@ -138,9 +139,21 @@ internal data class WorkspaceFile(
     val handMouseActive
         get() = handMouse && !layoutModeActive && !handsOff
 
-    /** Pinches on the desktop pan and zoom it while they are not mouse buttons. */
-    val viewGesturesActive
-        get() = !handMouse && !layoutModeActive && !handsOff
+    /**
+     * The fingers whose pinches on the desktop pan and zoom it. Index and middle do while they are
+     * not mouse buttons. The ring finger is no button and is free in either case.
+     */
+    val viewFingers: Set<ViewFinger>
+        get() =
+            if (layoutModeActive || handsOff) emptySet()
+            else
+                buildSet {
+                    if (!handMouse) {
+                        add(ViewFinger.INDEX)
+                        add(ViewFinger.MIDDLE)
+                    }
+                    if (viewGestures.ringPinch) add(ViewFinger.RING)
+                }
 
     val focusMode
         get() = !layoutModeActive && !handsOff && tapToFocus

@@ -37,8 +37,8 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 | --- | --- | --- |
 | Input | `gestures` | Two-point manipulation, grab guides, palm alignment and touches, which palm opens the menu, spherical projection of contacts |
 | | `mouse_gestures` | Click, double and triple click with a slow second pinch, right click, scroll and drag recognition, buffered pinch frames, gaze filtering, refusal by the gaze check, cancellation |
-| | `view_gestures` | Pan, zoom and restore pinches; an index pinch that does both, and its preview; the gaze check; pans upright like Focus, the curve that stands in during a pan, zoom around the held point, size limits |
-| | `focus_interaction` | Focus and window selection, window snapping and grab/ray routing, Hand Mouse drags by the native ray and past the edges, the rest after a click, the free cursor only near the gaze, aim and gaze routing, popup settling, toolbar targets, pane inclusion, focus framing, overlay ink, live palm editor input gating, exclusion between Hand Mouse and the view gestures, failed frame conversion and held-input release |
+| | `view_gestures` | Pan, zoom and restore pinches; an index pinch that does both, and its preview; the ring pinch, and fists and other pinches that look like one; the gaze check; pans upright like Focus, the curve that stands in during a pan, zoom around the held point, size limits |
+| | `focus_interaction` | Focus and window selection, window snapping and grab/ray routing, Hand Mouse drags by the native ray and past the edges, the rest after a click, the free cursor only near the gaze, aim and gaze routing, popup settling, toolbar targets, pane inclusion, focus framing, overlay ink, live palm editor input gating, exclusion between Hand Mouse and the view gestures, also for a ring pinch, failed frame conversion and held-input release |
 | | `panel_input` | Palm panel gaze activation and the eye tracking lifecycle |
 | | `hand_quality`, `hand_snapshot` | Rejection of pose jumps and duplicate hands; which joints are read |
 | | `surface_input`, `resize_beam` | Contacts on large curved colliders; aiming beams after a resize |

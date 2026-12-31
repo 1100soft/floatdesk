@@ -44,7 +44,8 @@ import kotlinx.coroutines.delay
  * @param projectFrame whether the pane is turned and fitted to the viewer, or kept exactly as given
  * @param desktopMirror show the desktop stream instead of a window capture
  * @param mirrorOverlay further ink for a mirror
- * @param transientSurface let the capture size settle before a new canvas is made
+ * @param transientSurface a companion or shell popup, which comes and goes with changing sizes: its
+ *   capture size settles first, and it is shown as an opening in a canvas that stays
  * @param retainLastFrame keep the last image while the capture restarts
  * @param savedPaneSize the saved size in metres of a pane that the wearer can resize
  * @param placementViewer the seat that a saved layout is projected for, instead of the head

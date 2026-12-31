@@ -64,7 +64,7 @@ internal suspend fun createPaneSurface(request: PaneRequest, live: PaneLive, can
             retainedCanvasPixels(
                     maxOf(target.width, target.height),
                     (canvas.base ?: target).width,
-                    canvas.resizable,
+                    canvas.panePixels,
                 )
                 .let { it to it }
         else

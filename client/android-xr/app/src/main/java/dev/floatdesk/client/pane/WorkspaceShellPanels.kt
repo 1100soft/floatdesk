@@ -34,8 +34,8 @@ import kotlinx.coroutines.delay
  * The panes for Plasma's panels and popups. Returns the requested panes.
  *
  * Panes belong to slots. A window stays in its slot while others come and go, and a slot keeps its
- * surface when its window goes away. Placements belong to the output edge of a panel and not to its
- * window.
+ * surface when its window goes away. A popup's surface also stays when the size changes. Placements
+ * belong to the output edge of a panel and not to its window.
  */
 @Composable
 internal fun WorkspaceShellPanels(
@@ -62,12 +62,12 @@ internal fun WorkspaceShellPanels(
 ): List<MagnifiedWindow> {
     val renderedSystem = mutableListOf<MagnifiedWindow>()
     val slotRows = shellSlotRows(systemInfo?.systemWindows.orEmpty())
-    val shellRows = slotRows.mapNotNull { it.second }
+    val shellRows = slotRows.mapNotNull { it.row }
     // The capture reports its own extent, which can be missing until its first frame.
     fun capturedExtent(row: DesktopWindow) =
         connection.windowCaptures.source(row.id)?.takeIf { it.drawable } ?: row
-    for ((slot, row) in slotRows) {
-        key("system-slot", slot) {
+    for ((panelSlot, slot, row) in slotRows) {
+        key("system-slot", panelSlot, slot) {
             var retainedRow by remember { mutableStateOf(row) }
             if (row != null) retainedRow = row
             val live = row ?: requireNotNull(retainedRow)
@@ -251,7 +251,7 @@ internal fun WorkspaceShellPanels(
  * attach to the panes that are already there.
  */
 @Composable
-private fun shellSlotRows(windows: List<DesktopWindow>): List<Pair<Int, DesktopWindow?>> {
+private fun shellSlotRows(windows: List<DesktopWindow>): List<ShellSlot> {
     val present = shellPaneRows(windows)
     val settling = remember { ShellPopupSettling() }
     var settledCount by remember { mutableIntStateOf(0) }
@@ -263,9 +263,15 @@ private fun shellSlotRows(windows: List<DesktopWindow>): List<Pair<Int, DesktopW
             settledCount++
         }
     }
+    val (panels, popups) = rows.partition { it.panel }
+    return retainedShellSlots(true, panels) + retainedShellSlots(false, popups)
+}
+
+/** Assign [rows] of one kind to slots, and remember which window has which slot. */
+@Composable
+private fun retainedShellSlots(panel: Boolean, rows: List<DesktopWindow>): List<ShellSlot> {
     var retained by remember { mutableStateOf(emptyList<Long?>()) }
-    val slots = retainedChildSlots(retained, rows.map { it.id })
-    SideEffect { retained = slots }
-    return rows.map { slots.indexOf(it.id) to it } +
-        slots.indices.filter { slots[it] == null }.map { it to null }
+    val ids = retainedChildSlots(retained, rows.map { it.id })
+    SideEffect { retained = ids }
+    return shellSlots(panel, ids, rows)
 }

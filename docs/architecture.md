@@ -450,8 +450,9 @@ pane is `fixed`. Use that function in each new fit or scale path.
 ### Native surfaces are reused and serialized
 
 Creating or replacing surfaces is the main crash route. A curved pane keeps one canvas and moves a transparent opening
-inside it. Allocations wait for a shared ticket, meshes go through one gate, and retired surfaces are never disposed. The
-full rules are in [crash routes](xr-crash-routes.md#rules).
+inside it. This includes shell popups: the next popup, or a new size of the same one, only moves the opening. Panels and
+popups therefore have separate slots, because a panel fills its canvas. Allocations wait for a shared ticket, meshes go
+through one gate, and retired surfaces are never disposed. The full rules are in [crash routes](xr-crash-routes.md#rules).
 
 ### The renderer's command queue is emptied by the app
 

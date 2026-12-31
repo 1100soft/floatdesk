@@ -696,6 +696,53 @@ internal fun checkReferenceDropBounds() {
  val bounded=constrainWindowMove(WindowMove(5,-4000,-50),large,listOf(left,right))
  check(bounded.x == -2936 && bounded.y == 0)
 }
+/** Popups of different sizes share one canvas, and each looks as large as on a canvas of its own. */
+fun checkShellPopupCanvas() {
+  val units=.56f; val eye=Pose(); val radius=.84f
+  fun popup(width:Float,height:Float,x:Float,range:Float):MagnifiedWindow {
+    val ray=normalize3(floatArrayOf(x,-.1f,-1f))
+    val pose=Pose(FloatArray(3){ray[it]*range},quaternionBetween(floatArrayOf(0f,0f,-1f),ray))
+    val local=viewerInMonitor(eye.position,pose.position,pose.rotation)
+    return MagnifiedWindow(5,pose,width,height,(width*1400).toInt(),(height*1400).toInt(),spherical=true,units=units,
+        mesh=MonitorMesh(width,height,local,columns=32,rows=20))
+  }
+  // The angle between the middles of two opposite edges, seen by the wearer.
+  fun span(pane:MagnifiedWindow,across:Boolean):Double {
+    val edges=listOf(-.5f,.5f).map { side ->
+      val flat=if(across) floatArrayOf(side*pane.width,0f,0f) else floatArrayOf(0f,side*pane.height,0f)
+      normalize3(subtract(transformPoint(pane.pose,pane.mesh!!.project(flat)),eye.position))
+    }
+    return kotlin.math.acos((0..2).sumOf{(edges[0][it]*edges[1][it]).toDouble()}.coerceIn(-1.0,1.0))
+  }
+  val first=popup(.35f,.14f,.2f,radius)
+  val extent=retainedPopupCanvasExtent(first.width,first.height,units,radius)
+  check(abs(extent-.7f)<1e-5f)
+  val canvas=first.copy(width=extent,height=extent,mesh=MonitorMesh(extent,extent,first.mesh!!.eye,columns=32,rows=20))
+  // The sizes that one session needed five surfaces for, at the depth of different panels.
+  for((width,height) in listOf(.35f to .14f,.54f to .24f,.06f to .04f,.09f to .07f,.67f to .18f)) for(range in listOf(.84f,.83f,.9f)) {
+    val wanted=popup(width,height,-.3f,range)
+    val scale=retainedPaneDepthScale(wanted.pose,eye,canvas.mesh!!)
+    val (w,h)=companionApertureSize(wanted.width,wanted.height,scale)
+    check(w<=canvas.width && h<=canvas.height){"$width x $height at $range needs a new canvas"}
+    val opening=retainedPaneAperture(wanted,canvas,eye,true,scale)
+    check(opening.width==w && opening.height==h)
+    val frame=retainedPaneFrame(wanted,canvas,scale)
+    val shown=frame.pane.copy(pose=aimRetainedPaneSphere(wanted.pose,frame.presentedSphere,eye))
+    for(across in listOf(true,false)) check(abs(span(shown,across)-span(wanted,across))<.004){"$width x $height at $range: ${span(shown,across)} instead of ${span(wanted,across)}"}
+    check(distance(normalize3(shown.pose.position),normalize3(wanted.pose.position))<1e-4f)
+    check(abs(distance(shown.pose.position,eye.position)-range)<.002f)
+  }
+  // A canvas stops growing before it would show its content smaller, but holds the popup itself.
+  val safe=UnfocusedCanvasAngularSpan*radius/kotlin.math.sqrt(2f)
+  check(abs(retainedPopupCanvasExtent(.6f,.4f,units,radius)-.9f)<1e-5f && abs(retainedPopupCanvasExtent(1f,.45f,units,radius)-safe)<1e-5f){"$safe"}
+  check(abs(retainedPopupCanvasExtent(1f,.45f,units,.4f)-(1f+.01f*units))<1e-6f)
+  // It has at least as many pixels for the popup as the popup has.
+  check(retainedCanvasPixels(1f,1.3f,1400)>=1400*1.3f-2 && retainedCanvasPixels(.35f,.7f,490)==1448)
+  // Panels and popups never take each other's slot, and a window keeps its own.
+  val panel=DesktopWindow(1,0,0,1000,40,panel=true); val menu=DesktopWindow(2,0,50,100,40); val tip=DesktopWindow(3,0,50,90,40)
+  check(shellSlots(true,listOf(1L),listOf(panel))==listOf(ShellSlot(true,0,panel)))
+  check(shellSlots(false,listOf(null,3L,2L),listOf(menu,tip))==listOf(ShellSlot(false,2,menu),ShellSlot(false,1,tip),ShellSlot(false,0,null)))
+}
 fun checkWindowCaptureAndCanvasScale() {
   check(RenderPolicy.WindowFps==30 && RenderPolicy.WindowDimension==WindowCaptureFormat.MaxDimension && RenderPolicy.WindowPixels==WindowCaptureFormat.MaxPixels)
   // Whole blocks around the window, so that no window is scaled. Same cases as in `atlas.rs`.
@@ -703,9 +750,9 @@ fun checkWindowCaptureAndCanvasScale() {
   check(WindowCaptureFormat.size(853,533)==(864 to 544) && WindowCaptureFormat.size(838,521)==(848 to 528))
   check(WindowCaptureFormat.size(623,36)==(624 to 128))
   // The window has 1280 pixels of a magnifier's canvas, whatever its spare room, within the limits.
-  check(retainedCanvasPixels(1.85f,3.7f,true)==2560 && retainedCanvasPixels(2f,3f,true)==1920)
-  check(retainedCanvasPixels(1f,9f,true)==2560 && retainedCanvasPixels(1f,1f,true)==1448)
-  check(retainedCanvasPixels(1f,3f,false)==1448 && retainedCanvasPixels(0f,3f,true)==1448)
+  check(retainedCanvasPixels(1.85f,3.7f,ResizablePanePixels)==2560 && retainedCanvasPixels(2f,3f,ResizablePanePixels)==1920)
+  check(retainedCanvasPixels(1f,9f,ResizablePanePixels)==2560 && retainedCanvasPixels(1f,1f,ResizablePanePixels)==1448)
+  check(retainedCanvasPixels(1f,3f,null)==1448 && retainedCanvasPixels(0f,3f,ResizablePanePixels)==1448)
   check(WindowCaptureFormat.compositorNeedsRebuild(854,534,1280,828) && !WindowCaptureFormat.compositorNeedsRebuild(1280,828,1280,828))
   val radius=2.73f
   val eye=floatArrayOf(0f,0f,radius)
@@ -719,6 +766,7 @@ fun checkWindowCaptureAndCanvasScale() {
 }
 fun main() {
  checkFrameFailureRelease()
+ checkShellPopupCanvas()
  checkWindowCaptureAndCanvasScale()
  checkReferenceDropBounds()
  checkCoincidentChildren()

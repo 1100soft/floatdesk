@@ -61,10 +61,10 @@ internal class PaneFit(
         else placePaneInsideDesktop(frame, projectionEye, tracking.desktopSphereRadius)
     }
 
-    /** Whether a companion shows its part of a retained sphere. */
+    /** Whether a companion or shell popup is an opening in a retained sphere. */
     fun usesChildAperture(requested: MagnifiedWindow) =
         usesRetainedPaneAperture(
-            request.companionOwnerId != null,
+            request.transientSurface,
             requested.spherical,
             requested.mesh != null,
             RenderPolicy.CustomMeshes,

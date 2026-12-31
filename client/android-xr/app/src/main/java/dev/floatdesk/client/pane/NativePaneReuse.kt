@@ -96,26 +96,45 @@ internal fun retainedResizablePaneCanvasExtent(
     radius: Float = Float.POSITIVE_INFINITY,
 ): Float {
     val spare = maxOf(maxOf(width, height) * 2f, units * 1.25f)
-    if (!radius.isFinite() || radius <= 0f) return spare
-    val safe = UnfocusedCanvasAngularSpan * radius / kotlin.math.sqrt(2f)
-    return minOf(spare, safe)
+    return minOf(spare, uncompressedCanvasExtent(radius))
 }
 
 /**
- * Pixels along each side of a retained canvas. Only the [pane] in its middle is drawn, so a
- * resizable canvas needs as many more pixels as it has spare room. Otherwise a magnifier shows a
- * window with fewer pixels than the window has. [pane] and [canvas] are extents in the same unit.
+ * The side of the square canvas for a shell popup, in scene units. The next popup in the slot has
+ * another size, and one that fits needs no new surface. The spare room is capped as for a resizable
+ * pane, but the popup itself always fits.
  */
-internal fun retainedCanvasPixels(pane: Float, canvas: Float, resizable: Boolean): Int {
-    if (!resizable || !(pane > 0f) || !canvas.isFinite()) return RetainedCanvasPixels
-    return (ResizablePanePixels * canvas / pane)
+internal fun retainedPopupCanvasExtent(
+    width: Float,
+    height: Float,
+    units: Float,
+    radius: Float,
+): Float =
+    retainedPaneCanvasExtent(width, height, units, child = true)
+        .coerceAtMost(uncompressedCanvasExtent(radius))
+        .coerceAtLeast(retainedPaneCanvasExtent(width, height, units, child = false))
+
+/** The largest square canvas at [radius] that shows its content at the true angular size. */
+private fun uncompressedCanvasExtent(radius: Float): Float =
+    if (!radius.isFinite() || radius <= 0f) Float.POSITIVE_INFINITY
+    else UnfocusedCanvasAngularSpan * radius / kotlin.math.sqrt(2f)
+
+/**
+ * Pixels along each side of a retained canvas. Only the [pane] in its middle is drawn, so the
+ * canvas needs as many more pixels as it has spare room. Otherwise the pane shows a window with
+ * fewer pixels than the window has. [pane] and [canvas] are extents in the same unit, and
+ * [panePixels] is what the pane should get, or null for the standard canvas.
+ */
+internal fun retainedCanvasPixels(pane: Float, canvas: Float, panePixels: Int?): Int {
+    if (panePixels == null || !(pane > 0f) || !canvas.isFinite()) return RetainedCanvasPixels
+    return (panePixels * canvas / pane)
         .coerceIn(RetainedCanvasPixels.toFloat(), MaxRetainedCanvasPixels.toFloat())
         .toInt() / 2 * 2
 }
 
 private const val RetainedCanvasPixels = 1448
 /** Longer side of a resizable pane when its canvas is created: half a screen of 2560 pixels. */
-private const val ResizablePanePixels = 1280
+internal const val ResizablePanePixels = 1280
 /** Bounds the memory of a pane to about 26 MB per buffer. */
 private const val MaxRetainedCanvasPixels = 2560
 

@@ -342,6 +342,8 @@ Dialogs, menus and other windows that belong to a window appear next to it in ev
   icon's content, and single and multi-window previews use the same scale.
 - A popup appears after it has been open for 0.2 seconds, so that one Plasma shows only for a moment never creates a
   pane. A popup that stays keeps its pane when others open or close. Panels appear at once.
+- On the curved desktop, a popup of another size uses the surface that is there, and a new one is made only if it does not
+  fit. It has the same apparent size, place and depth as on a surface of its own.
 
 ## Streaming and recovery
 

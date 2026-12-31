@@ -12,6 +12,25 @@ internal fun shellPaneRows(windows: List<DesktopWindow>): List<DesktopWindow> =
         .filter { it.drawable }
         .sortedWith(compareBy<DesktopWindow> { !it.panel }.thenBy { it.id })
 
+/**
+ * A place for one panel or popup, with a native surface that outlives the window in it. [row] is
+ * null while it is empty. Panels and popups never share one, because a panel fills its canvas and a
+ * popup is an opening in a larger one.
+ */
+internal data class ShellSlot(val panel: Boolean, val index: Int, val row: DesktopWindow?)
+
+/**
+ * The slots for [ids], as [retainedChildSlots] assigned them to [rows]. Used ones come first, in
+ * the order of the rows.
+ */
+internal fun shellSlots(
+    panel: Boolean,
+    ids: List<Long?>,
+    rows: List<DesktopWindow>,
+): List<ShellSlot> =
+    rows.map { ShellSlot(panel, ids.indexOf(it.id), it) } +
+        ids.indices.filter { ids[it] == null }.map { ShellSlot(panel, it, null) }
+
 /** How long a popup must have been there before it gets a pane, in ms. */
 private const val PopupSettleMs = 200L
 

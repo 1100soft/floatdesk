@@ -38,9 +38,6 @@ or repeated stress runs.
 - Sharpness of the window patch on the desktop and of magnifiers, now that windows are no longer scaled: with small and
   full-screen windows, on the flat and curved desktop, and whether thin lines flicker while the head moves. A magnifier's
   canvas now uses up to 26 MB per buffer instead of 8.
-- The window patch after a restart of the host. It was missing for minutes after two restarts. Three faults that can
-  cause this are fixed, but the log did not tell which of them it was. It now has `desktop patch shown` for each patch and
-  `desktop patch missing` for one that is not there after two seconds.
 - Index finger set to drag and zoom: whether the size drifts too much during a pan, and whether the release jumps on a curve.
 - The gaze check of the palm menu: that a palm held low still opens it. Refusals are in the `gaze check` lines with a
   `PALM_` contact.

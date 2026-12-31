@@ -3,14 +3,24 @@ package dev.floatdesk.client.pane
 import dev.floatdesk.client.net.DesktopOutput
 import dev.floatdesk.client.net.DesktopWindow
 import dev.floatdesk.client.net.WorkspaceInfo
+import dev.floatdesk.client.workspace.Pose
 
 /**
- * The shell windows that get a pane, in slot order: panels first, because popups attach to them.
+ * The shell windows that get a pane, in slot order: panels first and each popup after the one it
+ * opened from, because a popup attaches to a pane that is already placed.
  */
-internal fun shellPaneRows(windows: List<DesktopWindow>): List<DesktopWindow> =
-    windows
-        .filter { it.drawable }
-        .sortedWith(compareBy<DesktopWindow> { !it.panel }.thenBy { it.id })
+internal fun shellPaneRows(windows: List<DesktopWindow>): List<DesktopWindow> {
+    val rows = windows.filter { it.drawable }
+    val popups = rows.filter { !it.panel }.associateBy { it.id }
+    // The limit ends a loop of windows that name each other.
+    fun depth(row: DesktopWindow) =
+        generateSequence(row) { popups[it.transientFor] }.take(popups.size + 1).count()
+    return rows.sortedWith(
+        compareBy<DesktopWindow> { !it.panel }
+            .thenBy { if (it.panel) 0 else depth(it) }
+            .thenBy { it.id }
+    )
+}
 
 /**
  * A place for one panel or popup, with a native surface that outlives the window in it. [row] is
@@ -76,35 +86,64 @@ internal fun panelPlacementKey(source: DesktopWindow, output: DesktopOutput?): S
     return "panel:${output?.name ?: "desktop"}:$edge"
 }
 
-/** Anchor a shell popup to the hovered panel, or the nearest panel to its window. */
+/**
+ * The pane that a shell popup belongs to, and the desktop pixel on it that the popup opened from.
+ *
+ * [shown] are the panes placed so far, each with the part of the desktop that it shows. The window
+ * that the host names comes first, so a submenu stays with its menu. For a popup without a name it
+ * is the panel under the cursor, or else the nearest panel.
+ */
 internal fun shellPopupAnchor(
     source: DesktopWindow,
-    panels: List<Pair<MagnifiedWindow, DesktopWindow>>,
+    shown: List<Pair<MagnifiedWindow, DesktopWindow>>,
     cursorPoint: Pair<Float, Float>?,
 ): Pair<Long, Pair<Float, Float>>? {
-    val hovered = cursorPoint?.let { (x, y) ->
-        panels.firstOrNull { (_, bar) ->
-            x >= bar.x && x < bar.x + bar.width && y >= bar.y && y < bar.y + bar.height
-        }
-    }
-    val owner =
-        hovered
+    fun DesktopWindow.holdsCursor() =
+        cursorPoint != null &&
+            cursorPoint.first >= x &&
+            cursorPoint.first < x + width &&
+            cursorPoint.second >= y &&
+            cursorPoint.second < y + height
+    val panels = shown.filter { (_, window) -> window.panel }
+    val (pane, owner) =
+        shown.firstOrNull { (pane, _) -> pane.id == source.transientFor }
+            ?: panels.firstOrNull { (_, bar) -> bar.holdsCursor() }
             ?: panels.minByOrNull { (_, bar) ->
                 val dx = maxOf(bar.x - source.x - source.width, source.x - bar.x - bar.width, 0)
                 val dy = maxOf(bar.y - source.y - source.height, source.y - bar.y - bar.height, 0)
                 dx.toLong() * dx + dy.toLong() * dy
             }
-    return owner?.let { (pane, bar) ->
-        val anchor =
-            cursorPoint.takeIf { hovered != null }
-                ?: ((source.x + source.width * .5f).coerceIn(
-                    bar.x.toFloat(),
-                    (bar.x + bar.width).toFloat(),
-                ) to
-                    (source.y + source.height * .5f).coerceIn(
-                        bar.y.toFloat(),
-                        (bar.y + bar.height).toFloat(),
-                    ))
-        pane.id to anchor
-    }
+            ?: return null
+    val anchor =
+        cursorPoint.takeIf { owner.holdsCursor() }
+            ?: ((source.x + source.width * .5f).coerceIn(
+                owner.x.toFloat(),
+                (owner.x + owner.width).toFloat(),
+            ) to
+                (source.y + source.height * .5f).coerceIn(
+                    owner.y.toFloat(),
+                    (owner.y + owner.height).toFloat(),
+                ))
+    return pane.id to anchor
 }
+
+/**
+ * Place a shell popup on [owner], which shows [ownerSource]. A popup of a panel is made smaller if
+ * it exceeds the view. A submenu always has the scale of its menu, so that their entries line up.
+ */
+internal fun shellPopupPane(
+    owner: MagnifiedWindow,
+    ownerSource: DesktopWindow,
+    popup: DesktopWindow,
+    openedFrom: Pair<Float, Float>,
+    viewer: Pose,
+    viewHalfAngles: FloatArray,
+): MagnifiedWindow =
+    stickyMagnifier(
+        owner,
+        ownerSource,
+        popup,
+        viewer,
+        viewHalfAngles = viewHalfAngles.takeIf { ownerSource.panel },
+        openedFrom = openedFrom,
+    )

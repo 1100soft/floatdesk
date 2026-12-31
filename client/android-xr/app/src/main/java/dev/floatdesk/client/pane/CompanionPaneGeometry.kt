@@ -38,13 +38,38 @@ internal fun childPaneOrder(owner: Long, windows: List<DesktopWindow>): List<Des
 }
 
 /**
+ * The center of a popup along one axis, in desktop pixels from the center of its owner.
+ *
+ * It is where the desktop has it, except that a gap to the owner is closed. A gap would show what
+ * lies behind, and a pointer that crosses it leaves the menu. When the popup is shown smaller by
+ * [scale], the edge at the owner stays, or else the popup's pixel nearest to [openedFrom].
+ */
+private fun attachedCenter(
+    owner: Int,
+    ownerSize: Int,
+    popup: Int,
+    popupSize: Int,
+    openedFrom: Float,
+    scale: Float,
+): Float {
+    val start = popup.coerceIn(owner - popupSize, owner + ownerSize)
+    val end = start + popupSize
+    val still =
+        if (end <= owner) end.toFloat()
+        else if (start >= owner + ownerSize) start.toFloat()
+        else openedFrom.coerceIn(start.toFloat(), end.toFloat())
+    return still + (start + popupSize * .5f - still) * scale - (owner + ownerSize * .5f)
+}
+
+/**
  * Place a popup beside its owner with the same desktop-pixel offset and scale. The owner never
  * changes.
  *
  * [source] is the region of the desktop that the owner shows. [level] is the popup's place among
  * its siblings and brings each one slightly nearer. [viewHalfAngles] (radians) limits the popup to
- * the view. [panelAnchor] is a desktop pixel on a panel that the popup opens from. A [center] pane
- * takes the popup to its center instead.
+ * the view. [openedFrom] is the desktop pixel on the owner that the popup was opened from: the
+ * popup then touches the owner, and shrinks towards that pixel. A [center] pane takes the popup to
+ * its center instead.
  */
 internal fun stickyMagnifier(
     owner: MagnifiedWindow,
@@ -53,7 +78,7 @@ internal fun stickyMagnifier(
     viewer: Pose,
     level: Int = 0,
     viewHalfAngles: FloatArray? = null,
-    panelAnchor: Pair<Float, Float>? = null,
+    openedFrom: Pair<Float, Float>? = null,
     center: MagnifiedWindow? = null,
 ): MagnifiedWindow {
     val distance = ViewLayers.popupDistance(owner.layerDistanceM, level)
@@ -90,16 +115,27 @@ internal fun stickyMagnifier(
             minOf(1f, fit.width / width, fit.height / height)
         }
     val flat = floatArrayOf(dx, dy, 0f)
-    if (panelAnchor != null) {
-        // Anchor along the bar to the hovered task, independent of the preview's footprint.
-        // Keep the perpendicular edge adjacent after fitting the preview to the view.
-        if (source.width >= source.height) {
-            flat[0] = (panelAnchor.first - sourceX) * sx
-            flat[1] = (source.height * sy + height * scale) * .5f * (if (dy >= 0f) 1f else -1f)
-        } else {
-            flat[0] = (source.width * sx + width * scale) * .5f * (if (dx >= 0f) 1f else -1f)
-            flat[1] = -(panelAnchor.second - sourceY) * sy
-        }
+    if (openedFrom != null) {
+        flat[0] =
+            sx *
+                attachedCenter(
+                    source.x,
+                    source.width,
+                    popup.x,
+                    popup.width,
+                    openedFrom.first,
+                    scale,
+                )
+        flat[1] =
+            -sy *
+                attachedCenter(
+                    source.y,
+                    source.height,
+                    popup.y,
+                    popup.height,
+                    openedFrom.second,
+                    scale,
+                )
     }
     val position =
         if (center != null)

@@ -120,13 +120,13 @@ internal fun WorkspaceShellPanels(
                             }
                     }
             // Capture reconnects must not resize a persisted visual element.
-            val panels = renderedSystem.mapNotNull { pane ->
+            val shown = renderedSystem.mapNotNull { pane ->
                 shellRows
-                    .firstOrNull { it.id == pane.id && it.panel }
-                    ?.let { pane to capturedExtent(it) }
+                    .firstOrNull { it.id == pane.id }
+                    ?.let { pane to if (it.panel) capturedExtent(it) else it }
             }
             val entry =
-                remember(row, panels.map { it.first.id }) {
+                remember(row, shown.map { it.first.id }) {
                     if (live.panel) null
                     else {
                         val cursor =
@@ -139,19 +139,19 @@ internal fun WorkspaceShellPanels(
                                 (bounds[0] + cursor.normX * bounds[2]) to
                                     (bounds[1] + cursor.normY * bounds[3])
                             else connection.cursorLocation?.let { it.sourceX to it.sourceY }
-                        shellPopupAnchor(source, panels, cursorPoint)
+                        shellPopupAnchor(source, shown, cursorPoint)
                     }
                 }
-            val attached = entry?.let { (id, _) -> panels.firstOrNull { it.first.id == id } }
+            val attached = entry?.let { (id, _) -> shown.firstOrNull { it.first.id == id } }
             val pane =
                 if (attached != null)
-                    stickyMagnifier(
+                    shellPopupPane(
                         attached.first,
                         attached.second,
                         source,
+                        entry.second,
                         fixedViewer,
-                        viewHalfAngles = viewHalfAngles.get(),
-                        panelAnchor = entry.second,
+                        viewHalfAngles.get(),
                     )
                 else
                     fixedMagnifier(
@@ -167,6 +167,13 @@ internal fun WorkspaceShellPanels(
                     )
             val enabled = row != null && magnifierSurfacesAllowed(true, sceneReady(), displaysOpen)
             if (enabled) renderedSystem.add(pane)
+            LaunchedEffect(row?.id, attached?.first?.id) {
+                if (row != null && !row.panel)
+                    Log.i(
+                        "Floatdesk",
+                        "shell popup id=${row.id} parent=${attached?.first?.id} named=${row.transientFor}",
+                    )
+            }
             // Keyed by the window shown here, not by the one retained while the slot is empty: that
             // window may already be live in another slot. The panel's own cleanup reaches only the
             // callbacks of the window that replaced it.

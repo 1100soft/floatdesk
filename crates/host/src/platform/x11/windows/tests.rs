@@ -710,6 +710,30 @@ fn taskbar_preview_private_kwin() {
         .iter()
         .any(|w| w.id == preview && !w.panel && w.width == 280 && w.height == 160));
     assert!(!catalogue.iter().any(|w| w.id == text || w.id == unrelated));
+    // A submenu names the menu it opened from. A parent that is not listed is left out.
+    let submenu = create_tooltip(b"plasmashell\0plasmashell\0", 200, 120);
+    let set_parent = |id: u32, parent: u32| {
+        link.conn
+            .change_property32(
+                PropMode::REPLACE,
+                id,
+                link.atom(b"WM_TRANSIENT_FOR").unwrap(),
+                AtomEnum::WINDOW,
+                &[parent],
+            )
+            .unwrap()
+            .check()
+            .unwrap();
+    };
+    let parent_of = |id: u32| {
+        let rows = system_catalogue().unwrap();
+        rows.iter().find(|w| w.id == id).unwrap().transient_for
+    };
+    set_parent(submenu, preview);
+    assert_eq!(parent_of(submenu), Some(preview));
+    assert_eq!(parent_of(preview), None);
+    set_parent(submenu, unrelated);
+    assert_eq!(parent_of(submenu), None);
 }
 
 #[test]

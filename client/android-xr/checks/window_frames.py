@@ -126,7 +126,7 @@ private fun checkStatus() {
     val empty = "{\\"id\\":4,\\"x\\":1,\\"y\\":2,\\"width\\":0,\\"height\\":4}"
     val new = parseWorkspaceInfo("{" + required + ",\\"windows\\":[" + row + "," + empty + "],\\"systemWindows\\":[" + empty + "," + row + "]}")!!
     check(new.windows == listOf(DesktopWindow(3, 1, 2, 3, 4, transientFor = 5, modal = true)))
-    check(new.systemWindows == listOf(DesktopWindow(3, 1, 2, 3, 4, panel = true)))
+    check(new.systemWindows == listOf(DesktopWindow(3, 1, 2, 3, 4, panel = true, transientFor = 5)))
     check(parseWorkspaceInfo("{\\"type\\":\\"other\\"}") == null && parseWorkspaceInfo("nonsense") == null)
     check(parseWorkspaceInfo("{" + required.replace("\\"width\\":100", "\\"width\\":0") + "}") == null)
 }

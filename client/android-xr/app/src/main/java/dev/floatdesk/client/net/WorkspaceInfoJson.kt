@@ -37,7 +37,10 @@ private fun parseStatus(j: JSONObject): WorkspaceInfo {
         j.optBoolean("gazeFocus", false),
         j.optBoolean("windowMagnify", false),
         parseWindows(j.optJSONArray("systemWindows")) { row, window ->
-            window.copy(panel = row.optBoolean("panel", false))
+            window.copy(
+                panel = row.optBoolean("panel", false),
+                transientFor = row.optLong("transient_for").takeIf { it > 0 },
+            )
         },
         j.optBoolean("virtualScreensDisabled", false),
     )

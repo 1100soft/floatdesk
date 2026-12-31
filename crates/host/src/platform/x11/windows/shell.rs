@@ -85,6 +85,7 @@ struct Atoms {
     /// Plasma's volume and brightness display.
     osd: u32,
     strut: u32,
+    transient: u32,
 }
 
 impl Atoms {
@@ -97,11 +98,13 @@ impl Atoms {
             notification: link.atom(b"_NET_WM_WINDOW_TYPE_NOTIFICATION")?,
             osd: link.atom(b"_KDE_NET_WM_WINDOW_TYPE_ON_SCREEN_DISPLAY")?,
             strut: link.atom(b"_NET_WM_STRUT_PARTIAL")?,
+            transient: link.atom(b"WM_TRANSIENT_FOR")?,
         })
     }
 }
 
-/// Read the visible shell windows, in the order of their ids.
+/// Read the visible shell windows, in the order of their ids. A popup names the panel or popup it
+/// opened from, if that is listed too.
 pub fn system_catalogue() -> Result<Vec<FocusWindow>> {
     let link = X11Link::open()?;
     let atoms = Atoms::read(&link)?;
@@ -110,11 +113,18 @@ pub fn system_catalogue() -> Result<Vec<FocusWindow>> {
     ids.extend(link.conn.query_tree(link.root)?.reply()?.children);
     ids.sort_unstable();
     ids.dedup();
-    Ok(ids
+    let mut windows: Vec<FocusWindow> = ids
         .into_iter()
         .filter_map(|id| shell_window(&link, &atoms, id).ok().flatten())
         .take(MAX_WINDOWS)
-        .collect())
+        .collect();
+    let listed: Vec<u32> = windows.iter().map(|window| window.id).collect();
+    for window in &mut windows {
+        window.transient_for = window
+            .transient_for
+            .filter(|parent| *parent != window.id && listed.contains(parent));
+    }
+    Ok(windows)
 }
 
 /// Read one window if it is a panel or a surface of Plasma's shell.
@@ -175,8 +185,10 @@ fn shell_window(link: &X11Link, atoms: &Atoms, id: u32) -> Result<Option<FocusWi
         width: bounds[2] as u32,
         height: bounds[3] as u32,
     };
+    let transient_for = link.first_value(id, atoms.transient, AtomEnum::WINDOW)?;
     Ok(Some(FocusWindow {
         panel: dock,
+        transient_for,
         ..FocusWindow::new(id, bounds)
     }))
 }

@@ -3,7 +3,7 @@
 
 from kotlin_harness import production, run_check
 
-sources = production("RendererQueue.kt", "NativeJournal.kt")
+sources = production("RendererQueue.kt", "SceneCoreRenderer.kt", "NativeJournal.kt")
 checks = """
 class FakeView { var flushes = 0; var broken = false; fun flushAndWait() { if (broken) error("engine paused"); flushes++ } }
 class FakeRenderer(private val shown: FakeView) { var ready = true; fun getView(): FakeView? = shown.takeIf { ready } }

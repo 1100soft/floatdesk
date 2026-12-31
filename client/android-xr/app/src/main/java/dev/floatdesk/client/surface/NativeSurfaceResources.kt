@@ -74,3 +74,20 @@ internal class RetainedSurfaceShapes(maxEntries: Int = 512, maxBytes: Long = 64L
 
     fun retain(shape: SurfaceEntity.Shape) = history.retain(shape)
 }
+
+/**
+ * New shared memory of [bytes] bytes as a plain descriptor. The platform hands it out only through
+ * a parcel.
+ */
+internal fun sharedMemoryDescriptor(bytes: Int): android.os.ParcelFileDescriptor {
+    val parcel = android.os.Parcel.obtain()
+    try {
+        android.os.SharedMemory.create("floatdesk-renderer-check", bytes).use { memory ->
+            memory.writeToParcel(parcel, 0)
+            parcel.setDataPosition(0)
+            return parcel.readFileDescriptor()
+        }
+    } finally {
+        parcel.recycle()
+    }
+}

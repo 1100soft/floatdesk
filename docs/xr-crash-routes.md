@@ -49,11 +49,14 @@ shapes plus 86 to 146 for everything else. Count the `op=shape` lines and the su
 created by a request of its own, not in the stream of the other changes. SceneCore waits for the reply before it uses the
 material, so how an unknown one gets into the stream is still open.
 
-The app could ask for the stored error itself. `RendererQueue` already finds SceneCore's renderer, and
-`getRendererConnection()` leads to the system's connection. A registration whose stated size does not match its memory is
-refused without any change in the service, apart from its count of failures. While the connection is alive the reason is the
-size, and after a rejection it is the stored error, both as an ordinary Java exception. This follows from the code of the
-system's libraries and has not been tried on the headset. `sendRequest` is no such test: it does not look at the error.
+The app asks for the stored error itself before each new shape (`RendererCheck`). It offers a registration whose stated
+size does not match its memory. The service refuses that without any change apart from its count of failures, so that
+count now grows with every shape. While the connection is alive the reason is the size, and after a rejection it is the
+stored error, both as an ordinary Java exception. `sendRequest` is no such test: it does not look at the error. After a
+rejection the app submits no more shapes and the picture stays frozen instead of the process aborting. The journal then
+has an `op=rejected` line with the reason, the time since the last healthy answer and the last eight shapes. An abort is
+still possible if the rejection comes between the question and the shape, or if a surface is created outside the
+submission gate, like the flat desktop that Compose creates.
 
 ## Rules
 
@@ -80,10 +83,12 @@ system's libraries and has not been tried on the headset. `sendRequest` is no su
 1. Do not clear logcat. `adb logcat -c` destroys the evidence.
 2. Run `python3 scripts/xr-crash-report.py`. It joins the crash buffer, the journal of the crashed process and the wake,
    layout, drag and cursor lines, and writes a report to `.agent-artifacts/crash-reports/`.
-3. Compare the journal's times with the fatal signal, not with the later tombstone. For the SplitEngine signatures the
+3. If the journal has an `op=rejected` line, it gives the reason and the time. The process then usually did not crash:
+   search the saved log for it when the picture froze.
+4. Compare the journal's times with the fatal signal, not with the later tombstone. For the SplitEngine signatures the
    failure lies between the last two shapes. If the renderer service section of the report has a `Bridge error` line, use
    its time. The section is normally empty, which says nothing about the cause.
-4. Add the incident to [crash incidents](history/crash-incidents-2026.md): time, process, build, what the wearer did,
+5. Add the incident to [crash incidents](history/crash-incidents-2026.md): time, process, build, what the wearer did,
    the last native operations and the report's name. State what the trace does not show. If the signature or its state
    changed, update the table above.
 

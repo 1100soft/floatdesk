@@ -196,8 +196,8 @@ private fun checkCursorMap() {
 
 private fun checkNativeGate() {
     tasks.clear(); advance(10_000)
-    var paused = false; var limited = false; var submitted = 0
-    val gate = NativeSubmissionGate(main, { paused }, { limited })
+    var paused = false; var limited = false; var stopped = false; var asked = 0; var submitted = 0
+    val gate = NativeSubmissionGate(main, { paused }, { limited }, { asked++; stopped })
     fun mesh() = gate.tryMeshUpdate(0) { submitted++; true }
     check(mesh() && !mesh()) { "two meshes in one frame" }
     advance(31); check(!mesh()); advance(1); check(mesh())
@@ -219,6 +219,14 @@ private fun checkNativeGate() {
     check(!gate.tryAuxiliarySurface(NativeTag("b"), "x") { submitted++ } && !gate.tryIdleMeshUpdate { true }) { "a second surface did not wait" }
     advance(VideoSurfaceTransactions.SettleMs + 1); check(gate.tryIdleMeshUpdate { true })
     gate.deferMeshUpdates(); advance(VideoSurfaceTransactions.SettleMs - 1); check(!mesh()); advance(1); check(mesh())
+    // Once the renderer has stopped, a new shape would abort the process. Retirements go on.
+    val before = submitted; val questions = asked
+    check(!mesh() && asked == questions) { "asked although no shape was due" }
+    stopped = true; advance(1000)
+    check(!mesh() && !gate.tryIdleMeshUpdate { submitted++; true } && !gate.tryAuxiliarySurface(NativeTag("c"), "x") { submitted++ } && !gate.tryAuxiliaryModel(NativeTag("c"), "x") { submitted++ })
+    check(submitted == before && asked == questions + 4) { "submitted to a stopped renderer" }
+    gate.queueRetirement(NativeTag("c")) { retired++ }
+    advance(0); check(retired == 3) { "a stopped renderer held up a retirement" }
 }
 
 fun main() {

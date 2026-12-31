@@ -10,13 +10,17 @@ import android.util.Log
  * SceneCore has a single command queue for all of them, and submitting several changes close
  * together is a known crash route (`docs/xr-crash-routes.md`). Every method runs on main. A `try…`
  * method returns false when it is not the caller's turn yet, and the caller asks again next frame.
- * While the headset is too hot ([paused]) nothing new is submitted, but retirements go on.
+ * While the headset is too hot ([paused]) nothing new is submitted, but retirements go on. The same
+ * holds once the system's renderer has stopped ([rejected]), because the next shape would abort the
+ * process.
  */
 internal class NativeSubmissionGate(
     private val main: Handler,
     private val paused: () -> Boolean,
     /** Whether optional rendering is reduced, which doubles the pause between two meshes. */
     private val limited: () -> Boolean,
+    /** Asks the renderer, so it is called only when a submission is otherwise due. */
+    private val rejected: () -> Boolean,
 ) {
     val transactions = VideoSurfaceTransactions()
     private val meshes = NativeMeshBudget()
@@ -83,8 +87,9 @@ internal class NativeSubmissionGate(
             now,
             if (limited()) LimitedMeshIntervalMs else MeshIntervalMs,
             uploadBytes,
-            submit,
-        )
+        ) {
+            !rejected() && submit()
+        }
     }
 
     /** A mesh update that also waits until no surface transaction is open. */

@@ -458,8 +458,17 @@ full rules are in [crash routes](xr-crash-routes.md#rules).
 SceneCore runs a copy of the Filament renderer in this process, but another process draws. Nothing here empties the
 copy's command queue in ordinary use. Every new desktop shape adds about 600 bytes to it, and past 6 MB the app dies.
 `surface/RendererQueue.kt` calls the renderer's public `flushAndWait` every 2 seconds from the frame loop, between surface
-transactions. SceneCore 1.0.0 offers no way to that object, so it is found by reflection. This is the only such use in the
-client. If a newer SceneCore flushes by itself or offers a call, use that and remove the file.
+transactions. SceneCore 1.0.0 offers no way to that object, so `surface/SceneCoreRenderer.kt` finds it by reflection. If a
+newer SceneCore flushes by itself or offers a call, use that and remove `RendererQueue.kt`.
+
+### The renderer is asked before each shape whether it still works
+
+After the system's renderer rejects a change, the app's next shape [aborts the process](xr-crash-routes.md#aborts-that-report-an-older-failure).
+`NativeSubmissionGate` therefore asks `surface/RendererCheck.kt` whenever a submission is due. After a rejection it submits
+nothing more and the journal records the reason, the time and the last shapes. The picture stays frozen then, because the
+connection cannot recover. The check reaches the system's extension library by reflection, starting at
+`SceneCoreRenderer.kt`. It must stay optional: only an answer that differs from an earlier healthy one may hold shapes back.
+These two uses are the only reflection in the client.
 
 ### Four identities
 
@@ -554,6 +563,7 @@ the client alone decides which way it uses. Do not add a check for USB to a send
 | Change how far a pinch, an aiming hand or an open palm may be from the gaze | `input/GazeCheck.kt` |
 | Change how a double click holds its point | `input/ClickPause.kt`; its time is in `input/MouseGestures.kt` |
 | Change when the renderer's command queue is emptied | `surface/RendererQueue.kt` |
+| Change what counts as a stopped renderer | `surface/RendererCheck.kt` |
 | Change what a hand or gaze targets | `input/WorkspacePointerRouting.kt` |
 | Change the curve or its input | `geometry/MonitorMesh.kt` for the shape, `MonitorRayHit.kt` for contacts, `InteractionPatches.kt` for the collider. Run the geometry, gesture and warp checks. |
 | Change what is drawn into the video | `desktop/WorkspaceVideoOverlays.kt` for the content, `media/VideoPass.kt`, `InkPass.kt` and `KeyLabelPass.kt` for the drawing |

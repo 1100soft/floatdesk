@@ -25,6 +25,7 @@ internal object NativeJournal {
     const val Tag = "FloatdeskNative"
     const val Capacity = 512
     const val SummaryIntervalMs = 1000L
+    const val LatestShapes = 8
     @Volatile private var sink: (String) -> Unit = {}
     @Volatile private var clock: () -> Long = { System.nanoTime() / 1_000_000L }
     @Volatile private var pid = 0
@@ -34,6 +35,7 @@ internal object NativeJournal {
     private val visibility = HashMap<String, String>()
     private val repeats = LinkedHashMap<String, Int>()
     private var summaryAt = Long.MIN_VALUE
+    private val latestShapes = ArrayDeque<String>(LatestShapes)
 
     /** Connect the journal to the log. [clock] gives milliseconds since boot. */
     fun install(pid: Int, clock: () -> Long, sink: (String) -> Unit) {
@@ -88,6 +90,8 @@ internal object NativeJournal {
         val signature = "${tag.generation}:$kind:$vertices"
         val summary =
             synchronized(this) {
+                if (latestShapes.size == LatestShapes) latestShapes.removeFirst()
+                latestShapes.addLast("t=${clock()} ${tag.pane} $signature")
                 if (shapes.put(tag.pane, signature) != signature) null
                 else {
                     repeats[tag.pane] = (repeats[tag.pane] ?: 0) + 1
@@ -108,6 +112,12 @@ internal object NativeJournal {
             )
         } else append("${prefix()} op=shape-summary counts=$summary")
     }
+
+    /**
+     * The last [LatestShapes] shapes with their times, oldest first, as `pane generation:kind:
+     * vertices`. It includes the repeated ones, which [shape] only counts.
+     */
+    fun latestShapes(): List<String> = synchronized(this) { latestShapes.toList() }
 
     private var liveVideoSurfaces = 0
     private var retiredVideoSurfaces = 0

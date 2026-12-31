@@ -429,6 +429,8 @@ object GLES20 {
         GlTrace.add(kind, ids)
     }
     @JvmStatic fun glGenTextures(count: Int, ids: IntArray, offset: Int) = generate("glGenTextures", count, ids, offset)
+    @JvmStatic fun glDeleteTextures(count: Int, ids: IntArray, offset: Int) =
+        GlTrace.add("glDeleteTextures", ids.slice(offset until offset + count))
     @JvmStatic fun glGenBuffers(count: Int, ids: IntArray, offset: Int) = generate("glGenBuffers", count, ids, offset)
     @JvmStatic fun glCreateProgram(): Int = names.incrementAndGet().also { GlTrace.add("glCreateProgram", it) }
     @JvmStatic fun glCreateShader(kind: Int): Int = names.incrementAndGet().also { GlTrace.add("glCreateShader", kind, it) }

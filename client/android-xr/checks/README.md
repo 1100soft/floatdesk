@@ -65,6 +65,7 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 | | `host_discovery`, `connection_health` | Hosts with two network interfaces, preference for a steady USB cable; problem messages and the thermal gate |
 | | `usb_relay` | The headset side of the USB relay over real sockets: frames, reply address, replaced control socket, loss, retry |
 | | `audio_stream` | Order, reserve and recovery of desktop sound, with a simulated speaker, uneven arrival, loss, stalls and clock drift |
+| | `patch_restart` | A desktop patch whose stream ended starts again while the same window is selected: delays, replaced renderer, end |
 | | `capture_rebuild` | Replacing the compositor of a window capture: order, no waiting on main, panes leaving during it, failure |
 | | `window_frames` | Which part of a captured frame a pane shows, what older hosts leave out, covered areas on the desktop, first picture |
 | | `control_ownership` | No step of an ended control loop after a disconnect or quick restart; video ports opened all or none |
@@ -76,7 +77,7 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 
 | Command | What it does |
 | --- | --- |
-| `python3 client/android-xr/checks/video_compositor_device.py` | Compiles the `*Smoke.java` files against the installed debug APK and runs them with `app_process`. It opens no activity and sends no desktop input. By default it runs the compositor, idle decoder, sharpening, window patch and Opus decoder smokes. The window patch smoke fails if a window with an odd height is scaled by a single row, or if the padding of its frame shows. None of them plays sound. Select others with `FLOATDESK_DEVICE_CHECKS=WindowFanoutSmoke,VideoCropSmoke`. Needs JDK 17 or newer and `ffmpeg`. |
+| `python3 client/android-xr/checks/video_compositor_device.py` | Compiles the `*Smoke.java` files against the installed debug APK and runs them with `app_process`. It opens no activity and sends no desktop input. By default it runs the compositor, idle decoder, sharpening, window patch, window handoff and Opus decoder smokes. The window handoff smoke fails if a window's patch stays away because the stream of the window before it is still ending. The window patch smoke fails if a window with an odd height is scaled by a single row, or if the padding of its frame shows. None of them plays sound. Select others with `FLOATDESK_DEVICE_CHECKS=WindowFanoutSmoke,VideoCropSmoke`. Needs JDK 17 or newer and `ffmpeg`. |
 | `python3 scripts/check-xr-wake.py` | Suspends and wakes the headset with Floatdesk open and requires the same process to recover. |
 | `python3 scripts/headset-matrix.py` | Runs the automatable device steps, asks the wearer about the rest and writes a dated result. A step without an answer is recorded as not run. |
 | `python3 scripts/headset-matrix.py --soak-since "1 hour ago"` | Summarizes the minute samples of CPU, memory, frame rates and native surfaces from the host's journal. |

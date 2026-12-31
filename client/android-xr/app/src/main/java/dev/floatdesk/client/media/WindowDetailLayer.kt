@@ -1,6 +1,7 @@
 package dev.floatdesk.client.media
 
 import android.graphics.SurfaceTexture
+import android.opengl.GLES20
 import android.os.Handler
 import android.view.Surface
 import dev.floatdesk.client.net.WindowDestination
@@ -17,6 +18,10 @@ import java.util.concurrent.atomic.AtomicLong
  *
  * A picture and its position arrive on different paths and are matched by presentation time. A
  * picture without a position is not shown. The drawing state is used on the GL thread.
+ *
+ * Every destination has an input of its own. An input accepts one producer at a time, so with a
+ * shared one a stream that is slow to end would keep the next from attaching, and pictures it left
+ * in the queue would be taken for those of the next.
  */
 internal class WindowDetailLayer(
     private val handler: Handler,
@@ -30,8 +35,10 @@ internal class WindowDetailLayer(
     /** Makes the compositor's own output current again. */
     private val restoreOutput: () -> Unit,
 ) {
-    var textureId = 0
-        private set
+    /** The input of the latest destination. Used on the GL thread. */
+    private var current: PatchInput? = null
+    val textureId
+        get() = current?.textureId ?: 0
 
     /** Texture matrix of the current picture. */
     val transform = FloatArray(16)
@@ -54,15 +61,13 @@ internal class WindowDetailLayer(
     var requested = false
         private set
 
-    private lateinit var texture: SurfaceTexture
-    private lateinit var input: Surface
     private val epochs = AtomicLong()
     private val frames = ConcurrentSkipListMap<Long, Pair<Long, WindowPatch>>()
     private val masks = ConcurrentSkipListMap<Long, FloatArray>()
 
     /**
      * Start showing another window. [onReady] is called on the GL thread when its first picture has
-     * been drawn. The first call waits for the GL thread to create the texture.
+     * been drawn. Waits for the GL thread to create the input.
      */
     @Synchronized
     fun destination(onReady: () -> Unit): WindowDestination {
@@ -71,12 +76,19 @@ internal class WindowDetailLayer(
         val epoch = epochs.incrementAndGet()
         val latch = CountDownLatch(1)
         var error: Throwable? = null
+        var created: PatchInput? = null
         handler.post {
             try {
                 patch = null
                 frames.clear()
-                if (textureId == 0) createTexture()
-                listen(epoch, onReady)
+                masks.clear()
+                check(egl.makeCurrent())
+                current?.release()
+                current = null
+                val input = PatchInput(newVideoTexture(), size)
+                current = input
+                listen(input, epoch, onReady)
+                created = input
             } catch (e: Throwable) {
                 error = e
             } finally {
@@ -92,8 +104,9 @@ internal class WindowDetailLayer(
             requested = false
             throw IllegalStateException("Window compositor unavailable", it)
         }
+        val input = checkNotNull(created)
         return WindowDestination(
-            input,
+            input.surface,
             frame = { pts, patch ->
                 if (epochs.get() == epoch) {
                     frames[pts] = epoch to patch
@@ -102,29 +115,27 @@ internal class WindowDetailLayer(
             },
             clear = { clear(epoch) },
             size = { w, h ->
-                size = w to h
-                texture.setDefaultBufferSize(w, h)
+                if (epochs.get() == epoch) {
+                    size = w to h
+                    input.texture.setDefaultBufferSize(w, h)
+                }
             },
             mask = { pts, mask ->
-                masks[pts] = mask
-                while (masks.size > MaxWaiting) masks.pollFirstEntry()
+                if (epochs.get() == epoch) {
+                    masks[pts] = mask
+                    while (masks.size > MaxWaiting) masks.pollFirstEntry()
+                }
             },
         )
     }
 
-    private fun createTexture() {
-        check(egl.makeCurrent())
-        textureId = newVideoTexture()
-        texture =
-            SurfaceTexture(textureId).also { it.setDefaultBufferSize(size.first, size.second) }
-        input = Surface(texture)
-    }
-
-    private fun listen(epoch: Long, onReady: () -> Unit) {
+    private fun listen(input: PatchInput, epoch: Long, onReady: () -> Unit) {
+        val texture = input.texture
         var first = true
         texture.setOnFrameAvailableListener(
             {
-                if (!closed())
+                // A call for a released input can still be waiting in the queue.
+                if (!closed() && current === input)
                     guard {
                         texture.updateTexImage()
                         val pts = texture.timestamp / 1000
@@ -162,8 +173,22 @@ internal class WindowDetailLayer(
     }
 
     fun release() {
-        if (::input.isInitialized) input.release()
-        if (::texture.isInitialized) texture.release()
+        current?.release()
+        current = null
+    }
+
+    /** What one stream draws into. Created and released on the GL thread. */
+    private class PatchInput(val textureId: Int, size: Pair<Int, Int>) {
+        val texture =
+            SurfaceTexture(textureId).also { it.setDefaultBufferSize(size.first, size.second) }
+        val surface = Surface(texture)
+
+        /** The surface goes first, because a stream that still draws looks at its validity. */
+        fun release() {
+            surface.release()
+            texture.release()
+            GLES20.glDeleteTextures(1, intArrayOf(textureId), 0)
+        }
     }
 
     private companion object {

@@ -84,7 +84,9 @@ read with a cubic filter, because the correction for a curved desktop moves its 
 
 `MonitorDecoder.kt` receives and queues the desktop stream, and `DesktopCodec.kt` owns its codec. A codec that throws or cannot accept input for 500 ms is
 released and replaced after a delay of 0.5 to 5 s, starting at a new keyframe. A window stream ends on the first error
-instead, and the panes that show it decide when to try again.
+instead, and the panes that show it decide when to try again. For the desktop patch `PatchRestart.kt` does so, with the
+same delays. Every patch gets an input surface of its own in `WindowDetailLayer.kt`. A surface accepts one producer at a
+time, so with a shared one the next window stayed without its patch while the stream before it was still ending.
 
 The compositor draws crops, cutouts, the cursor marker, outlines and typing ink into the video. Several producers may ask
 for a redraw, and one frame is drawn per display refresh.

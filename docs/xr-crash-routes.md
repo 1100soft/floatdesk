@@ -50,13 +50,15 @@ created by a request of its own, not in the stream of the other changes. SceneCo
 material, so how an unknown one gets into the stream is still open.
 
 The app asks for the stored error itself before each new shape (`RendererCheck`). It offers a registration whose stated
-size does not match its memory. The service refuses that without any change apart from its count of failures, so that
-count now grows with every shape. While the connection is alive the reason is the size, and after a rejection it is the
-stored error, both as an ordinary Java exception. `sendRequest` is no such test: it does not look at the error. After a
-rejection the app submits no more shapes and the picture stays frozen instead of the process aborting. The journal then
-has an `op=rejected` line with the reason, the time since the last healthy answer and the last eight shapes. An abort is
-still possible if the rejection comes between the question and the shape, or if a surface is created outside the
-submission gate, like the flat desktop that Compose creates.
+size does not match its memory. The service refuses that and only its statistics change: in `dumpsys spf_renderbridge`
+every question adds one to the failed registrations and takes one from the current buffers, which therefore goes below
+zero. On the headset a question takes 0.5 ms on average and 3.7 ms at most, about five times a second. While the
+connection is alive the reason is the size, and after a rejection it is the stored error, both as an ordinary Java
+exception. `sendRequest` is no such test: it does not look at the error. After a rejection the app submits no more
+shapes and the picture stays frozen instead of the process aborting. The journal then has an `op=rejected` line with the
+reason, the time since the last healthy answer and the last eight shapes. An abort is still possible if the rejection
+comes between the question and the shape, or if a surface is created outside the submission gate, like the flat desktop
+that Compose creates.
 
 ## Rules
 

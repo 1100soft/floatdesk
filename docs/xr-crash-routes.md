@@ -29,13 +29,15 @@ That call only hands over new shared memory and is not what failed:
 
 - SceneCore packs its changes into shared memory and announces them to the renderer in the system's process with a one-way
   call. The app gets no answer.
-- When the service rejects a change, for example in `UpdateRenderables`, it logs `Bridge error for ID …` and processes
-  nothing more from this app. The picture stands still from then on, and the connection does not recover.
+- When the service rejects a change, for example in `UpdateRenderables`, it processes nothing more from this app. The
+  picture stands still from then on, and the connection does not recover.
 - The app hears of it when it registers another buffer. It holds a few of 10 MB and reuses them, so this happens only once
   they are used up. The library then aborts the process.
 
-So the last lines of the journal before the abort did not necessarily cause it. The time that counts is that of the
-service's own line, under the tag `ImpView`. Catching the exception would not help, because the connection is dead.
+So the last lines of the journal before the abort did not necessarily cause it, and nothing records when the rejection
+happened. The service has a message for it, `Bridge error for ID …` under the tag `ImpView`, but writes it only when the
+system property `ix.sysui.imp_log_enabled` is on as the system UI starts. It is unset on the headset, and the built-in
+default is off. Catching the exception would not help, because the connection is dead.
 
 The material ID can be placed. Every shape makes two materials, and in eight processes the ID was twice the number of
 shapes plus 86 to 146 for everything else. Count the `op=shape` lines and the summaries to find the shape. A material is
@@ -67,8 +69,9 @@ material, so how an unknown one gets into the stream is still open.
 1. Do not clear logcat. `adb logcat -c` destroys the evidence.
 2. Run `python3 scripts/xr-crash-report.py`. It joins the crash buffer, the journal of the crashed process and the wake,
    layout, drag and cursor lines, and writes a report to `.agent-artifacts/crash-reports/`.
-3. Compare the journal's times with the line in the report's renderer service section. If there is none, use the fatal
-   signal, not the later tombstone.
+3. Compare the journal's times with the fatal signal, not with the later tombstone. For the SplitEngine signatures the
+   failure itself is older. If the renderer service section of the report has a `Bridge error` line, use its time. The
+   section is normally empty, which says nothing about the cause.
 4. Add the incident to [crash incidents](history/crash-incidents-2026.md): time, process, build, what the wearer did,
    the last native operations and the report's name. State what the trace does not show. If the signature or its state
    changed, update the table above.

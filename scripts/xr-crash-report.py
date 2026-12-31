@@ -139,8 +139,9 @@ def host_capture(pattern):
 def service_lines(text, crash_time):
     """What the system's renderer logged up to the crash, without its verbose lines.
 
-    It stops processing the app's changes at the first one it rejects and logs the reason. The
-    app aborts later, when it next needs a new shared buffer, so this time is the one that counts.
+    It stops processing the app's changes at the first one it rejects, and the app aborts later,
+    when it next needs a new shared buffer. The message about the rejection is switched off on the
+    headset by default, so finding none here is normal and says nothing about the cause.
     """
     return sorted(
         {
@@ -272,7 +273,7 @@ def main():
         f"Floatdesk crash report {stamp}",
         f"pid={pid} kind={kind} crash_lines={len(crash)} journal_lines={len(journal)} context_lines={len(context)}",
         "Native calls are journaled before submission. The renderer can abort asynchronously, so compare event times.",
-        "An abort in registerBuffer reports an older failure. Its time is in the renderer service section.",
+        "An abort in registerBuffer reports an older failure. The renderer service section has its time only if the headset logs it.",
         "",
         "== Crash buffer ==",
         *crash[-args.crash_lines :],
@@ -280,7 +281,7 @@ def main():
         f"== Renderer service (last {args.service_lines}) ==",
         *(
             service[-args.service_lines :]
-            or ["(none: the service logged nothing, or its lines were not captured)"]
+            or ["(none: normal, the headset keeps the rejection message off)"]
         ),
         "",
         f"== FloatdeskNative journal (last {args.journal_lines}) ==",

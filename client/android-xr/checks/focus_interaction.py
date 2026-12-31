@@ -698,8 +698,14 @@ internal fun checkReferenceDropBounds() {
 }
 fun checkWindowCaptureAndCanvasScale() {
   check(RenderPolicy.WindowFps==30 && RenderPolicy.WindowDimension==WindowCaptureFormat.MaxDimension && RenderPolicy.WindowPixels==WindowCaptureFormat.MaxPixels)
-  check(WindowCaptureFormat.size(1280,800)==(1280 to 800) && WindowCaptureFormat.size(1280,828)==(1280 to 828))
-  check(WindowCaptureFormat.size(854,534)==(854 to 534) && WindowCaptureFormat.size(838,520)==(838 to 520))
+  // Whole blocks around the window, so that no window is scaled. Same cases as in `atlas.rs`.
+  check(WindowCaptureFormat.size(1280,800)==(1280 to 800) && WindowCaptureFormat.size(2560,1600)==(2560 to 1600))
+  check(WindowCaptureFormat.size(853,533)==(864 to 544) && WindowCaptureFormat.size(838,521)==(848 to 528))
+  check(WindowCaptureFormat.size(623,36)==(624 to 128))
+  // The window has 1280 pixels of a magnifier's canvas, whatever its spare room, within the limits.
+  check(retainedCanvasPixels(1.85f,3.7f,true)==2560 && retainedCanvasPixels(2f,3f,true)==1920)
+  check(retainedCanvasPixels(1f,9f,true)==2560 && retainedCanvasPixels(1f,1f,true)==1448)
+  check(retainedCanvasPixels(1f,3f,false)==1448 && retainedCanvasPixels(0f,3f,true)==1448)
   check(WindowCaptureFormat.compositorNeedsRebuild(854,534,1280,828) && !WindowCaptureFormat.compositorNeedsRebuild(1280,828,1280,828))
   val radius=2.73f
   val eye=floatArrayOf(0f,0f,radius)
@@ -1762,10 +1768,10 @@ fun main() {
  contacts.clear();check(contacts.isEmpty() && contacts.window("LEFT")==null && contacts.beamContact("LEFT")==null)
  for((width,height) in listOf(800 to 600,7680 to 4320,2048 to 2048,1 to 100000)){
    val size=WindowCaptureFormat.size(width,height)
-   check(WindowCaptureFormat.valid(size.first,size.second) && size.first%2==0 && size.second%2==0)
+   check(WindowCaptureFormat.valid(size.first,size.second) && size.first%16==0 && size.second%16==0)
    val canvas=WindowCaptureFormat.canvasSize(width,height)
-   check(WindowCaptureFormat.valid(canvas.first,canvas.second) && canvas.first>=size.first && canvas.second>=size.second)
-   check(canvas.first.toLong()*canvas.second<=RenderPolicy.WindowPixels && maxOf(size.first,size.second)<=RenderPolicy.WindowDimension)
+   check(WindowCaptureFormat.valid(canvas.first,canvas.second) && minOf(canvas.first,canvas.second)>=1024)
+   check(canvas.first.toLong()*canvas.second<=RenderPolicy.CanvasPixels && maxOf(size.first,size.second)<=RenderPolicy.WindowDimension)
  }
  val zoom=magnifiedWindow(42,1600,900,Pose(),.6f,.5f,1f,true)
  val sphere=zoom.mesh!!

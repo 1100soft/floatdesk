@@ -102,6 +102,24 @@ internal fun retainedResizablePaneCanvasExtent(
 }
 
 /**
+ * Pixels along each side of a retained canvas. Only the [pane] in its middle is drawn, so a
+ * resizable canvas needs as many more pixels as it has spare room. Otherwise a magnifier shows a
+ * window with fewer pixels than the window has. [pane] and [canvas] are extents in the same unit.
+ */
+internal fun retainedCanvasPixels(pane: Float, canvas: Float, resizable: Boolean): Int {
+    if (!resizable || !(pane > 0f) || !canvas.isFinite()) return RetainedCanvasPixels
+    return (ResizablePanePixels * canvas / pane)
+        .coerceIn(RetainedCanvasPixels.toFloat(), MaxRetainedCanvasPixels.toFloat())
+        .toInt() / 2 * 2
+}
+
+private const val RetainedCanvasPixels = 1448
+/** Longer side of a resizable pane when its canvas is created: half a screen of 2560 pixels. */
+private const val ResizablePanePixels = 1280
+/** Bounds the memory of a pane to about 26 MB per buffer. */
+private const val MaxRetainedCanvasPixels = 2560
+
+/**
  * Where the producer draws. [aperture] is the drawn part of the canvas, and with [transparentFit]
  * the rest stays transparent.
  */

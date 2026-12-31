@@ -31,12 +31,12 @@ internal object SystemClock {
     fun uptimeMillis() = elapsedRealtime()
 }
 internal class Surface { val isValid = true }
-internal class FocusRect
+internal class WindowPatch
 internal class ViewProjection
 internal class VideoAim
 internal class ScreenPresentation
 internal class DetailDiagnostics
-internal object RenderPolicy { val WindowFps = 30; val WindowDimension = 2048; val WindowPixels = 4_000_000 }
+internal object RenderPolicy { val WindowFps = 30; val WindowDimension = 2048; val WindowPixels = 4_000_000L; val CanvasDimension = 2048; val CanvasPixels = 4_000_000L }
 internal class VideoCompositor(width: Int, height: Int) {
     val input = Surface()
     val lastPresentedAt = 0L

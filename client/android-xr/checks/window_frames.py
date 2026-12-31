@@ -54,7 +54,12 @@ private fun checkLayout() {
     check(layout.crop(layout.owner) == VideoCrop(0f, 0f, .5f, .5f, 2f))
     check(layout.crop(layout.regions[0]) == VideoCrop(.125f, .25f, .375f, .5f, 2f))
     // The desktop starts at -100, so host x 100 is a fifth of the way across.
-    check(layout.onDesktop(desktop) == FocusRect(.2f, .4f, .6f, .8f))
+    check(layout.onDesktop(desktop) == WindowPatch(FocusRect(.2f, .4f, .6f, .8f), 1f, 1f))
+    // A frame with padding: the area is as large on the desktop, but fills only part of the frame.
+    val padded = JSONObject(full.toString()).put("width", 800).put("height", 250).put("contentWidth", 400).put("contentHeight", 200)
+    val part = WindowCaptureLayout.parse(7, reported, padded)
+    check(part.onDesktop(desktop) == WindowPatch(FocusRect(.2f, .4f, .6f, .8f), .5f, .8f))
+    check(part.crop(part.owner) == VideoCrop(0f, 0f, .25f, .4f, 2f) && part.aspect == 2f)
     check(layout.masks(desktop).toList() == listOf(.2f, .4f, .24f, .44f)) { layout.masks(desktop).toList() }
     // An older host sends only the size of the frame, or an area without an owner.
     val bare = WindowCaptureLayout.parse(7, reported, JSONObject("{\\"width\\":320,\\"height\\":240}"))

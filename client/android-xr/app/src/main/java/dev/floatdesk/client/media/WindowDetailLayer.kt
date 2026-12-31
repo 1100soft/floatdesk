@@ -3,8 +3,8 @@ package dev.floatdesk.client.media
 import android.graphics.SurfaceTexture
 import android.os.Handler
 import android.view.Surface
-import dev.floatdesk.client.geometry.FocusRect
 import dev.floatdesk.client.net.WindowDestination
+import dev.floatdesk.client.net.WindowPatch
 import java.util.concurrent.ConcurrentSkipListMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -41,7 +41,12 @@ internal class WindowDetailLayer(
 
     /** Where the picture lies on the desktop, or null to show nothing. */
     @Volatile
-    var rect: FocusRect? = null
+    var patch: WindowPatch? = null
+        private set
+
+    /** Size of the pictures in pixels, padding included. */
+    @Volatile
+    var size = 2048 to 1536
         private set
 
     /** Whether there is a destination, even if it has no picture yet. */
@@ -52,7 +57,7 @@ internal class WindowDetailLayer(
     private lateinit var texture: SurfaceTexture
     private lateinit var input: Surface
     private val epochs = AtomicLong()
-    private val frames = ConcurrentSkipListMap<Long, Pair<Long, FocusRect>>()
+    private val frames = ConcurrentSkipListMap<Long, Pair<Long, WindowPatch>>()
     private val masks = ConcurrentSkipListMap<Long, FloatArray>()
 
     /**
@@ -68,7 +73,7 @@ internal class WindowDetailLayer(
         var error: Throwable? = null
         handler.post {
             try {
-                rect = null
+                patch = null
                 frames.clear()
                 if (textureId == 0) createTexture()
                 listen(epoch, onReady)
@@ -89,14 +94,17 @@ internal class WindowDetailLayer(
         }
         return WindowDestination(
             input,
-            frame = { pts, rect ->
+            frame = { pts, patch ->
                 if (epochs.get() == epoch) {
-                    frames[pts] = epoch to rect
+                    frames[pts] = epoch to patch
                     while (frames.size > MaxWaiting) frames.pollFirstEntry()
                 }
             },
             clear = { clear(epoch) },
-            size = { w, h -> texture.setDefaultBufferSize(w, h) },
+            size = { w, h ->
+                size = w to h
+                texture.setDefaultBufferSize(w, h)
+            },
             mask = { pts, mask ->
                 masks[pts] = mask
                 while (masks.size > MaxWaiting) masks.pollFirstEntry()
@@ -107,7 +115,8 @@ internal class WindowDetailLayer(
     private fun createTexture() {
         check(egl.makeCurrent())
         textureId = newVideoTexture()
-        texture = SurfaceTexture(textureId).also { it.setDefaultBufferSize(2048, 1536) }
+        texture =
+            SurfaceTexture(textureId).also { it.setDefaultBufferSize(size.first, size.second) }
         input = Surface(texture)
     }
 
@@ -123,7 +132,7 @@ internal class WindowDetailLayer(
                         frames.headMap(pts, false).clear()
                         if (frame?.first == epochs.get()) {
                             texture.getTransformMatrix(transform)
-                            rect = frame.second
+                            patch = frame.second
                             mask = masks[pts] ?: floatArrayOf()
                             masks.headMap(pts, false).clear()
                             requestDraw()
@@ -132,7 +141,7 @@ internal class WindowDetailLayer(
                                 afterDraw { if (epochs.get() == epoch) onReady() }
                             }
                         } else {
-                            rect = null
+                            patch = null
                             requestDraw()
                         }
                     }
@@ -145,7 +154,7 @@ internal class WindowDetailLayer(
         if (epochs.compareAndSet(epoch, epoch + 1)) {
             requested = false
             handler.post {
-                rect = null
+                patch = null
                 frames.clear()
                 requestDraw()
             }

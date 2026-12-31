@@ -14,7 +14,9 @@ import java.nio.ByteBuffer
  * 2. Picture to desktop: undo the gap between screens, and look up the correction that keeps
  *    straight lines straight on a curved surface. It fades out toward the edge of a screen.
  * 3. Desktop to source: where the focused window is not covered by others its own sharper capture,
- *    elsewhere the video, of which `videoCrop` selects the part to show.
+ *    elsewhere the video, of which `videoCrop` selects the part to show. The window is read with a
+ *    cubic filter, because the correction moves its pixels by fractions, where averaging the
+ *    neighbors would lose what the capture gained. Both get the wearer's sharpening.
  *
  * Texture units: 0 video, 1 projection lookup, 3 window detail.
  */
@@ -97,7 +99,8 @@ internal class VideoPass(
                 detail.mask,
                 0,
             )
-        val focusWindow = detail.rect
+        val patch = detail.patch
+        val focusWindow = patch?.rect
         GLES20.glUniform1i(program.uniform("windowEnabled"), if (focusWindow == null) 0 else 1)
         GLES20.glUniform4f(
             program.uniform("windowRect"),
@@ -106,6 +109,13 @@ internal class VideoPass(
             focusWindow?.right ?: 1f,
             focusWindow?.bottom ?: 1f,
         )
+        GLES20.glUniform2f(
+            program.uniform("windowContent"),
+            patch?.contentWidth ?: 1f,
+            patch?.contentHeight ?: 1f,
+        )
+        val (width, height) = detail.size
+        GLES20.glUniform2f(program.uniform("windowPixels"), width.toFloat(), height.toFloat())
         GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, detail.textureId)
         GLES20.glUniform1i(program.uniform("windowLayer"), 3)
@@ -230,6 +240,8 @@ internal class VideoPass(
             uniform samplerExternalOES windowLayer;
             uniform mat4 windowMatrix;
             uniform vec4 windowRect;
+            uniform vec2 windowContent;
+            uniform vec2 windowPixels;
             uniform int windowEnabled;
             uniform int windowMaskCount;
             uniform vec4 windowMasks[16];
@@ -246,6 +258,15 @@ internal class VideoPass(
                 point=mix(videoCrop.xy,videoCrop.zw,point);
                 return texture2D(video,(textureMatrix*vec4(point.x,1.0-point.y,0.0,1.0)).xy).rgb;
             }
+            vec3 sharpened(vec3 base,vec3 a,vec3 b,vec3 c,vec3 d){
+                if(sharpenStrength<0.001)return base;
+                vec3 weights=vec3(0.2126,0.7152,0.0722);
+                float y=dot(base,weights);float blur=dot((a+b+c+d)*0.25,weights);
+                float minimum=min(y,min(min(dot(a,weights),dot(b,weights)),min(dot(c,weights),dot(d,weights))));
+                float maximum=max(y,max(max(dot(a,weights),dot(b,weights)),max(dot(c,weights),dot(d,weights))));
+                float adjusted=clamp(y+sharpenStrength*(y-blur),minimum,maximum);
+                return clamp(base+vec3(adjusted-y),0.0,1.0);
+            }
             vec3 filteredVideo(vec2 point,vec4 bounds){
                 vec2 lo=bounds.xy+videoTexel*0.5;vec2 hi=bounds.zw-videoTexel*0.5;
                 vec3 base=videoAt(clamp(point,lo,hi));
@@ -254,12 +275,27 @@ internal class VideoPass(
                 vec3 b=videoAt(clamp(point-vec2(videoTexel.x,0.0),lo,hi));
                 vec3 c=videoAt(clamp(point+vec2(0.0,videoTexel.y),lo,hi));
                 vec3 d=videoAt(clamp(point-vec2(0.0,videoTexel.y),lo,hi));
-                vec3 weights=vec3(0.2126,0.7152,0.0722);
-                float y=dot(base,weights);float blur=dot((a+b+c+d)*0.25,weights);
-                float minimum=min(y,min(min(dot(a,weights),dot(b,weights)),min(dot(c,weights),dot(d,weights))));
-                float maximum=max(y,max(max(dot(a,weights),dot(b,weights)),max(dot(c,weights),dot(d,weights))));
-                float adjusted=clamp(y+sharpenStrength*(y-blur),minimum,maximum);
-                return clamp(base+vec3(adjusted-y),0.0,1.0);
+                return sharpened(base,a,b,c,d);
+            }
+            vec3 windowAt(vec2 pixel){
+                pixel=clamp(pixel,vec2(0.5),windowContent*windowPixels-0.5)/windowPixels;
+                return texture2D(windowLayer,(windowMatrix*vec4(pixel.x,1.0-pixel.y,0.0,1.0)).xy).rgb;
+            }
+            vec3 filteredWindow(vec2 local){
+                vec2 pixel=local*windowContent*windowPixels;
+                vec2 first=floor(pixel-0.5)+0.5;vec2 f=pixel-first;
+                vec2 before=f*(-0.5+f*(1.0-0.5*f));
+                vec2 after=f*f*(-0.5+0.5*f);
+                vec2 second=f*(0.5+f*(2.0-1.5*f));
+                vec2 middle=1.0-before-after;
+                vec2 center=first+second/middle;
+                vec3 base=windowAt(center);
+                vec3 a=windowAt(vec2(first.x+2.0,center.y));vec3 b=windowAt(vec2(first.x-1.0,center.y));
+                vec3 c=windowAt(vec2(center.x,first.y+2.0));vec3 d=windowAt(vec2(center.x,first.y-1.0));
+                float own=middle.x*middle.y;
+                vec4 around=vec4(after.x*middle.y,before.x*middle.y,middle.x*after.y,middle.x*before.y);
+                vec3 color=(base*own+a*around.x+b*around.y+c*around.z+d*around.w)/(own+dot(around,vec4(1.0)));
+                return sharpened(clamp(color,0.0,1.0),a,b,c,d);
             }
             varying vec2 uv;
             uniform vec2 framePadding;
@@ -312,7 +348,7 @@ internal class VideoPass(
                             for(int m=0;m<16;m++){if(m<windowMaskCount){vec4 c=windowMasks[m];if(source.x>=c.x && source.x<=c.z && source.y>=c.y && source.y<=c.w)windowHidden=true;}}
                             if(windowEnabled==1 && !windowHidden && source.x>=windowRect.x && source.x<=windowRect.z && source.y>=windowRect.y && source.y<=windowRect.w){
                                 vec2 local=(source-windowRect.xy)/(windowRect.zw-windowRect.xy);
-                                gl_FragColor=vec4(texture2D(windowLayer,(windowMatrix*vec4(local.x,1.0-local.y,0.0,1.0)).xy).rgb,1.0);
+                                gl_FragColor=vec4(filteredWindow(local),1.0);
                                 found=true;break;
                             }
                             gl_FragColor=vec4(filteredVideo(source,vec4(0.0,0.0,1.0,1.0)),1.0);

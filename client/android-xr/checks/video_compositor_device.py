@@ -77,6 +77,14 @@ def detail_pattern() -> bytes:
     )
 
 
+def striped_window() -> bytes:
+    """Return a frame of 208 by 128 pixels with a window of 200 by 101 whose rows alternate."""
+    white, black = (bytes([v]) * 200 + bytes(8) for v in (255, 0))
+    rows = (white + black) * 50 + white + bytes(208 * 27)
+    raw = ["-f", "rawvideo", "-pixel_format", "gray", "-video_size", "208x128"]
+    return encode([*raw, "-i", "pipe:0"], "-crf", "4", data=rows)
+
+
 def opus_tone() -> bytes:
     """Return 20 stereo Opus packets of 20 ms, each after its length as a big-endian u16."""
     ogg = subprocess.check_output(
@@ -114,6 +122,7 @@ def compile_smokes(folder: Path, frames: dict[str, bytes], platform: Path) -> No
     fixtures = {
         "WindowFrameFixture": {"DATA": frames["512x384"]},
         "ThinPanelFixture": {"WIDE": frames["590x128"], "TALL": frames["128x1600"]},
+        "WindowPatchFixture": {"DATA": frames["stripes"]},
         "OpusToneFixture": {"DATA": frames["opus"]},
     }
     for name, fields in fixtures.items():
@@ -200,6 +209,7 @@ def run_on_headset(folder: Path, platform: Path) -> None:
     assert installed.startswith("/data/app/") and "\n" not in installed, installed
     frames = {size: red_frame(size) for size in ("512x384", "590x128", "128x1600")}
     frames["opus"] = opus_tone()
+    frames["stripes"] = striped_window()
     (folder / "pattern.h264").write_bytes(detail_pattern())
     compile_smokes(folder, frames, platform)
     (folder / "dex").mkdir()
@@ -222,7 +232,7 @@ def run_on_headset(folder: Path, platform: Path) -> None:
     try:
         for main in os.environ.get(
             "FLOATDESK_DEVICE_CHECKS",
-            "VideoCompositorSmoke,DecoderIdleSmoke,SharpenSmoke,OpusDecoderSmoke",
+            "VideoCompositorSmoke,DecoderIdleSmoke,SharpenSmoke,WindowPatchSmoke,OpusDecoderSmoke",
         ).split(","):
             print("Running " + main, flush=True)
             subprocess.run(
@@ -245,7 +255,7 @@ def main() -> None:
     platform = sorted((SDK / "platforms").glob("android-*"))[-1] / "android.jar"
     with tempfile.TemporaryDirectory(prefix="floatdesk-compositor-") as temp:
         if args.compile_only:
-            sizes = ("512x384", "590x128", "128x1600", "opus")
+            sizes = ("512x384", "590x128", "128x1600", "opus", "stripes")
             compile_smokes(Path(temp), dict.fromkeys(sizes, b""), platform)
             check_reflection()
         else:

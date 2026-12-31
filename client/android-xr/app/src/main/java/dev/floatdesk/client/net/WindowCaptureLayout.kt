@@ -9,6 +9,17 @@ import org.json.JSONObject
 internal val EmptyWindowCrop = VideoCrop(0f, 0f, 0f, 0f, 1f)
 
 /**
+ * Where a captured picture lies on the desktop. [rect] is in normalized desktop coordinates. Only
+ * the share [contentWidth] by [contentHeight] of the picture, from its top left corner, belongs
+ * there. The rest is padding.
+ */
+internal data class WindowPatch(
+    val rect: FocusRect,
+    val contentWidth: Float,
+    val contentHeight: Float,
+)
+
+/**
  * What one captured frame shows, from the header that the host sends with it. All positions are
  * host pixels, but the frame itself may have been scaled down.
  */
@@ -24,6 +35,9 @@ internal class WindowCaptureLayout(
     val regions: List<DesktopWindow>,
     /** Areas where other windows cover the captured one, as arrays of x, y, width and height. */
     private val occluders: JSONArray?,
+    /** Share of the frame's width and height that shows the area. The rest is padding. */
+    val contentWidth: Float = 1f,
+    val contentHeight: Float = 1f,
 ) {
     /** Width of the area divided by its height. */
     val aspect
@@ -32,23 +46,27 @@ internal class WindowCaptureLayout(
     /** The part of the frame that shows [region]. */
     fun crop(region: DesktopWindow) =
         VideoCrop(
-            (region.x - x).toFloat() / width,
-            (region.y - y).toFloat() / height,
-            (region.x + region.width - x).toFloat() / width,
-            (region.y + region.height - y).toFloat() / height,
+            (region.x - x).toFloat() / width * contentWidth,
+            (region.y - y).toFloat() / height * contentHeight,
+            (region.x + region.width - x).toFloat() / width * contentWidth,
+            (region.y + region.height - y).toFloat() / height * contentHeight,
             region.width.toFloat() / region.height,
         )
 
     /**
-     * The captured area in normalized coordinates of the [desktop], which is given as left, top,
-     * width and height in host pixels.
+     * The captured area on the [desktop], which is given as left, top, width and height in host
+     * pixels.
      */
     fun onDesktop(desktop: IntArray) =
-        FocusRect(
-            (x - desktop[0]).toFloat() / desktop[2],
-            (y - desktop[1]).toFloat() / desktop[3],
-            (x + width - desktop[0]).toFloat() / desktop[2],
-            (y + height - desktop[1]).toFloat() / desktop[3],
+        WindowPatch(
+            FocusRect(
+                (x - desktop[0]).toFloat() / desktop[2],
+                (y - desktop[1]).toFloat() / desktop[3],
+                (x + width - desktop[0]).toFloat() / desktop[2],
+                (y + height - desktop[1]).toFloat() / desktop[3],
+            ),
+            contentWidth,
+            contentHeight,
         )
 
     /** The covered areas like [onDesktop], as left, top, right and bottom of up to 16. */
@@ -109,7 +127,16 @@ internal class WindowCaptureLayout(
                 owner,
                 regions,
                 meta.optJSONArray("occluders"),
+                share(meta, "contentWidth", "width"),
+                share(meta, "contentHeight", "height"),
             )
+        }
+
+        /** The share [part] has of [whole], or all of it if the host does not send both. */
+        private fun share(meta: JSONObject, part: String, whole: String): Float {
+            val all = meta.optInt(whole)
+            val shown = meta.optInt(part)
+            return if (all > 0 && shown in 1..all) shown.toFloat() / all else 1f
         }
     }
 }

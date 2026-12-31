@@ -509,6 +509,78 @@ fn server_downscale_keeps_crop_and_child_pixels() {
     link.conn.flush().unwrap();
 }
 #[test]
+#[ignore = "writes synthetic pixels; run only on a private Xvfb with FLOATDESK_SYNTHETIC_DISPLAY=1"]
+fn odd_sized_window_is_captured_pixel_for_pixel() {
+    assert_eq!(
+        std::env::var("FLOATDESK_SYNTHETIC_DISPLAY").as_deref(),
+        Ok("1")
+    );
+    const WIDTH: u16 = 201;
+    const HEIGHT: u16 = 101;
+    let link = X11Link::open().unwrap();
+    let window = link.conn.generate_id().unwrap();
+    let screen = &link.conn.setup().roots[link.screen];
+    let look = CreateWindowAux::new()
+        .background_pixel(0)
+        .override_redirect(1);
+    link.conn
+        .create_window(
+            screen.root_depth,
+            window,
+            screen.root,
+            700,
+            500,
+            WIDTH,
+            HEIGHT,
+            0,
+            WindowClass::INPUT_OUTPUT,
+            screen.root_visual,
+            &look,
+        )
+        .unwrap()
+        .check()
+        .unwrap();
+    link.conn.map_window(window).unwrap().check().unwrap();
+    // The window sends frames of whole blocks, so the capture is larger than the window.
+    let capture = X11Capture::window(window, 208, 128).unwrap();
+    let gc = link.conn.generate_id().unwrap();
+    let white = CreateGCAux::new().foreground(0xffffff);
+    link.conn.create_gc(gc, window, &white).unwrap();
+    let rows: Vec<_> = (0..HEIGHT as i16)
+        .step_by(2)
+        .map(|y| Rectangle {
+            x: 0,
+            y,
+            width: WIDTH,
+            height: 1,
+        })
+        .collect();
+    link.conn
+        .poly_fill_rectangle(window, gc, &rows)
+        .unwrap()
+        .check()
+        .unwrap();
+    let whole = MonitorRect {
+        index: 0,
+        x: 0,
+        y: 0,
+        width: WIDTH.into(),
+        height: HEIGHT.into(),
+    };
+    let frame = capture
+        .atlas_padded(&[(whole, 0, 0, WIDTH, HEIGHT)], 0)
+        .unwrap();
+    for y in 0..usize::from(HEIGHT) {
+        for x in 0..usize::from(WIDTH) {
+            let at = y * frame.stride as usize + x * 4;
+            let expected = if y % 2 == 0 { [255; 3] } else { [0; 3] };
+            assert_eq!(frame.bgra[at..at + 3], expected, "pixel {x},{y}");
+        }
+    }
+    link.conn.destroy_window(window).unwrap().check().unwrap();
+}
+
+#[test]
 #[ignore = "read-only timing on an explicitly selected live X11 display"]
 fn benchmark_full_vs_scaled_readback() {
     let sources = crate::platform::x11::monitor_pool::MonitorPool::observer()

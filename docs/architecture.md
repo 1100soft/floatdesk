@@ -76,6 +76,12 @@ connection per captured window, asks for each frame, and gets it with metadata t
 children's rectangles in that frame. `WindowCapturePool` shares one capture and one decoder between every pane that shows
 the same window. The desktop can also use a window capture as a sharper patch.
 
+A window frame shows the window pixel for pixel, up to a whole screen of 2560 by 1600. H.264 needs whole blocks of 16
+pixels, so the host pads the frame and says in its header how much of it is content. It never scales a window to a coded
+size that is a pixel smaller: that averages neighboring rows of text over the whole window. A frame that is not made of
+whole blocks is cropped by the decoder, and Android then stretches it by two pixels, with the same effect. The patch is
+read with a cubic filter, because the correction for a curved desktop moves its pixels by fractions.
+
 `MonitorDecoder.kt` receives and queues the desktop stream, and `DesktopCodec.kt` owns its codec. A codec that throws or cannot accept input for 500 ms is
 released and replaced after a delay of 0.5 to 5 s, starting at a new keyframe. A window stream ends on the first error
 instead, and the panes that show it decide when to try again.
@@ -307,7 +313,7 @@ entry points use these same rendering types.
 | `session/messages.rs` | JSON messages, and the replies kept for retried requests |
 | `session/display.rs`, `topology.rs` | Display changes by the client and by others, and the stream restart after them |
 | `session/streaming.rs`, `transport.rs` | Desktop stream: capture, encode, packetize, pace; outgoing control packets and the beacon |
-| `session/window.rs`, `window/stream.rs` | Window streams over TCP: connections and framing; capture with children composed into the owner's frame |
+| `session/window.rs`, `window/stream.rs`, `window/atlas.rs` | Window streams over TCP: connections and framing; capture with children composed into the owner's frame; the size of a frame and its padding |
 | `session/cursor.rs`, `cursor_map.rs` | Cursor image, and the logical map that decides where the real cursor goes |
 | `session/audio.rs` | Sound for a client that asked for it: capture, packets, retry |
 | `session/usb.rs` | The relay that stands in for a headset on a cable, and when its ports are published |

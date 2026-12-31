@@ -1,7 +1,8 @@
 //! Capture and encoding for one magnifier connection.
 //!
 //! A frame is an atlas: the owner window plus its attached companion windows, placed where
-//! they are on the desktop. The header maps the atlas back to root pixels.
+//! they are on the desktop. The header maps the atlas back to root pixels. `atlas.rs` has the sizes.
+use super::atlas::{coded_size, content_size, extend_edges, Atlas, Bounds};
 use super::Reply;
 use crate::core::{CapturedFrame, EncodeBackend, EncoderConfig, MonitorRect};
 use crate::error::{Error, Result};
@@ -19,9 +20,6 @@ use std::time::{Duration, Instant};
 use x11rb::connection::Connection as _;
 use x11rb::protocol::xproto::{ChangeWindowAttributesAux, ConnectionExt as _, EventMask, MapState};
 use x11rb::protocol::Event;
-
-/// X, y, width and height in root pixels.
-type Bounds = (i32, i32, u32, u32);
 
 const MAX_FRAME: usize = 8 * 1024 * 1024;
 /// Frames sent in full after a restart or pause, so that the client's decoder has output.
@@ -52,31 +50,6 @@ fn local_rect(x: i32, y: i32, width: u32, height: u32) -> MonitorRect {
 
 fn long_ago() -> Instant {
     Instant::now() - Duration::from_secs(1)
-}
-
-/// Placement of root pixels in the coded atlas.
-#[derive(Clone, Copy)]
-struct Atlas {
-    source: Bounds,
-    coded: (u16, u16),
-}
-impl Atlas {
-    /// Atlas pixels covered by a root rectangle. Never empty.
-    fn place(&self, (x, y, width, height): Bounds) -> (u16, u16, u16, u16) {
-        let (source_x, source_y, source_width, source_height) = self.source;
-        let (w, h) = self.coded;
-        // Float to integer casts saturate, so a position left of the atlas becomes 0.
-        let scale = |offset: f64, coded: u16, extent: u32| {
-            (offset * f64::from(coded) / f64::from(extent)).round() as u16
-        };
-        let left = f64::from(x - source_x);
-        let top = f64::from(y - source_y);
-        let x0 = scale(left, w, source_width).min(w - 1);
-        let y0 = scale(top, h, source_height).min(h - 1);
-        let x1 = scale(left + f64::from(width), w, source_width).min(w);
-        let y1 = scale(top + f64::from(height), h, source_height).min(h);
-        (x0, y0, (x1 - x0).max(1), (y1 - y0).max(1))
-    }
 }
 
 /// The window a request resolved to.
@@ -212,9 +185,10 @@ impl<'a> WindowStream<'a> {
         let atlas = Atlas {
             source,
             coded: active.coded,
+            content: content_size(request, (source.2, source.3), active.coded),
         };
         let mut image = if root_capture {
-            let (w, h) = atlas.coded;
+            let (w, h) = atlas.content;
             let source = local_rect(source.0, source.1, source.2, source.3);
             active.capture.atlas_padded(&[(source, 0, 0, w, h)], 0)?
         } else {
@@ -244,6 +218,7 @@ impl<'a> WindowStream<'a> {
                 .collect()
         };
         self.paint_cursor(&mut image, &regions, root_capture, atlas);
+        extend_edges(&mut image, atlas.content);
         let header = self.header(id, owner, atlas);
         self.encode(
             image,
@@ -491,7 +466,7 @@ impl<'a> WindowStream<'a> {
             .filter(|_| !attached.is_empty())
         {
             let (x, y, width, height) = atlas.source;
-            let (w, h) = atlas.coded;
+            let (w, h) = atlas.content;
             layers.push((background, local_rect(x, y, width, height), 0, 0, w, h));
         }
         let (x, y, w, h) = atlas.place(owner);
@@ -582,6 +557,8 @@ impl<'a> WindowStream<'a> {
             "windowId": id,
             "width": atlas.coded.0,
             "height": atlas.coded.1,
+            "contentWidth": atlas.content.0,
+            "contentHeight": atlas.content.1,
             "occluders": self.occluders,
             "ownerX": owner.0,
             "ownerY": owner.1,
@@ -639,25 +616,6 @@ impl<'a> WindowStream<'a> {
     }
 }
 
-/// Fit the source into the requested limits. H.264 needs even dimensions.
-fn coded_size(request: &Value, (width, height): (u32, u32)) -> (u16, u16) {
-    let (width, height) = (f64::from(width), f64::from(height));
-    let dimension = request["maxDimension"]
-        .as_u64()
-        .unwrap_or(2048)
-        .clamp(128, 2048) as f64;
-    let pixels = request["maxPixels"]
-        .as_u64()
-        .unwrap_or(2_097_152)
-        .clamp(16_384, 2_097_152) as f64;
-    let scale = 1f64
-        .min(dimension / width)
-        .min(dimension / height)
-        .min((pixels / (width * height)).sqrt());
-    let even = |extent: f64| ((extent * scale) as u32 / 2 * 2).max(128) as u16;
-    (even(width), even(height))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -674,32 +632,5 @@ mod tests {
         assert_eq!(window_stream_bitrate(12_000_000, 640, 400), 12_000_000);
         assert_eq!(window_stream_bitrate(2_000_000, 854, 534), 4_000_000);
         assert_eq!(window_stream_bitrate(80_000_000, 854, 534), 20_000_000);
-    }
-
-    #[test]
-    fn coded_sizes_are_even_and_respect_both_limits() {
-        assert_eq!(coded_size(&json!({}), (801, 601)), (800, 600));
-        assert_eq!(coded_size(&json!({}), (4096, 1024)), (2048, 512));
-        assert_eq!(
-            coded_size(&json!({"maxPixels": 250_000}), (1000, 1000)),
-            (500, 500)
-        );
-        assert_eq!(
-            coded_size(&json!({"maxDimension": 1}), (900, 90)),
-            (128, 128)
-        );
-    }
-
-    #[test]
-    fn atlas_places_companions_at_their_desktop_position() {
-        let atlas = Atlas {
-            source: (-100, 50, 800, 400),
-            coded: (400, 200),
-        };
-        assert_eq!(atlas.place(atlas.source), (0, 0, 400, 200));
-        assert_eq!(atlas.place((100, 150, 200, 100)), (100, 50, 100, 50));
-        // Outside the atlas and smaller than a pixel both still cover one pixel.
-        assert_eq!(atlas.place((-500, 50, 10, 10)), (0, 0, 1, 5));
-        assert_eq!(atlas.place((5000, 5000, 1, 1)), (399, 199, 1, 1));
     }
 }

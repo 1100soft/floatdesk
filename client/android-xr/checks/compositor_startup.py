@@ -7,9 +7,10 @@ from kotlin_harness import production, run_check
 stand_ins = """
 internal class ViewProjection { val encodedRgba = ByteArray(0); val columns = 0; val rows = 0 }
 internal data class VideoCursorGlow(val u: Float, val v: Float, val radiusU: Float, val radiusV: Float)
+internal data class WindowPatch(val rect: FocusRect, val contentWidth: Float, val contentHeight: Float)
 internal data class WindowDestination(
     val surface: Surface,
-    val frame: (Long, FocusRect) -> Unit,
+    val frame: (Long, WindowPatch) -> Unit,
     val clear: () -> Unit,
     val size: (Int, Int) -> Unit = { _, _ -> },
     val mask: (Long, FloatArray) -> Unit = { _, _ -> },

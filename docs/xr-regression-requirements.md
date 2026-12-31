@@ -292,6 +292,7 @@ Distances are between tracked joints, not skin. Do not change these values as a 
 - The visible image, the collider, the hit mapping and the two-hand contacts come from the same retained frame. The
   outside of a fitted image is transparent and not interactive.
 - A committed size change always changes the apparent size.
+- A window in a magnifier gets about 1280 pixels along its longer side, whatever spare room its canvas has for resizing.
 - A window snapped to the four-tile grid is as sharp as in the nine-tile grid. Never lower magnifier quality to reduce
   heat. A 30 FPS cap is acceptable.
 - A flat magnifier does not keep tilting with sideways head movement. The pin frame is outside the image. Pinning and
@@ -346,8 +347,9 @@ Dialogs, menus and other windows that belong to a window appear next to it in ev
 
 - The host sends one more paced frame after an isolated change, so that a decoder can deliver the last update on an
   otherwise static desktop.
-- Window-based detail patches give selected windows their native resolution. They never cover unrelated windows, and a
-  failed capture never erases desktop pixels.
+- Window-based detail patches give selected windows their native resolution, whatever their size, up to a whole screen
+  of 2560 by 1600. No window is scaled to fit the encoder, and the sharpening setting applies to the patch as to the
+  rest of the desktop. They never cover unrelated windows, and a failed capture never erases desktop pixels.
 - Encoder effort, bitrate and sharpening are adjustable.
 - Connection problems, screen-update progress and cooling pauses are shown in a readable panel centered in the current
   head view. The cooling warning comes first. If only the control channel fails, the message says so.

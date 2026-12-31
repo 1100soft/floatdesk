@@ -42,7 +42,7 @@ internal class FocusHover(val display: FocusTarget, val window: FocusTarget?)
 internal class FocusTarget(val rect: FocusRect, val name: String, val id: Long? = null, val contactU: Float = 0f, val contactV: Float = 0f)
 internal class VideoCursorGlow
 internal class WindowDestination(
-    val frame: (Long, FocusRect) -> Unit,
+    val frame: (Long, WindowPatch) -> Unit,
     val clear: () -> Unit,
     val size: (Int, Int) -> Unit,
     val mask: (Long, FloatArray) -> Unit,

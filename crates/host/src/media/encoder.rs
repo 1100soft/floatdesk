@@ -7,7 +7,7 @@ use crate::core::{CapturedFrame, EncodeBackend, EncodedAccessUnit, EncoderConfig
 use crate::error::{Error, Result};
 use std::borrow::Cow;
 use std::process::Command;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// How to use one GStreamer encoder: its input format and its properties for low latency.
 #[derive(Clone, Copy)]
@@ -103,14 +103,26 @@ pub fn available_encoders() -> Vec<&'static str> {
         .collect()
 }
 
-fn inspect(name: &str) -> bool {
-    Command::new("gst-inspect-1.0")
+/// Whether a GStreamer element can be used. Asking starts a program that takes about 0.1 s, and every
+/// window stream asks, so elements that were found are remembered. One that is missing is looked for
+/// again, because it can be installed while the host runs.
+fn inspect(name: &'static str) -> bool {
+    static FOUND: Mutex<Vec<&str>> = Mutex::new(Vec::new());
+    let found = || FOUND.lock().unwrap_or_else(PoisonError::into_inner);
+    if found().contains(&name) {
+        return true;
+    }
+    let usable = Command::new("gst-inspect-1.0")
         .arg(name)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status()
         .map(|status| status.success())
-        .unwrap_or(false)
+        .unwrap_or(false);
+    if usable {
+        found().push(name);
+    }
+    usable
 }
 
 /// Reads encoded access units, on another thread than the one that submits frames.

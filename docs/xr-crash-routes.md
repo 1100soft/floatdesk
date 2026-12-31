@@ -12,9 +12,9 @@ that passes, or a pane that reports ready, is no evidence that a crash is fixed.
 | Signature | Where it has happened | State |
 | --- | --- | --- |
 | SplitEngine `unknown material instance id`, SIGABRT on `imp_bg_wk` | Cold start, wake, Reset support, restoring a slot, companion windows, two-hand guides. Usually 50 to 500 ms after a curved surface was created, attached or first presented. | Open. Less frequent since allocations are serialized. The platform does not say which surface owns a material. |
-| Filament `Backend CommandStream overflow` in `flush` | Surface and collider creation during replacements, entering Layout, long curved desktop resizes. | Cause known: the renderer's command queue was never emptied, and something flushed it with more than 3 MB waiting. `RendererQueue` empties it every 2 seconds. It has run for 54 minutes and 14,500 shapes so far. |
+| Filament `Backend CommandStream overflow` in `flush` | Surface and collider creation during replacements, entering Layout, long curved desktop resizes. | Cause known: the renderer's command queue was never emptied, and something flushed it with more than 3 MB waiting. `RendererQueue` empties it every 2 seconds. Fixed: no such crash in 4.6 hours and 41,500 shapes. |
 | SplitEngine `Renderable doesn't exist for entity` | 40 to 600 ms after a wake from full standby, before the app creates anything. | Open. The stale entity is unknown. |
-| SIGSEGV in `nSetStereoSurfaceEntityCanvasShapeCustomMesh` | Curved desktop, after 8,000 to 14,000 shapes, usually 30 to 40 minutes. | Same cause: the queue ran past its 6 MB. Same fix. |
+| SIGSEGV in `nSetStereoSurfaceEntityCanvasShapeCustomMesh` | Curved desktop, after 8,000 to 14,000 shapes, usually 30 to 40 minutes. | Same cause: the queue ran past its 6 MB. Fixed the same way. |
 | Gray scene, process alive | Wake. Android XR withholds `SPATIAL_UI` and `SPATIAL_3D_CONTENT`. | Open. Restarting the task recovers it. This is not a surface problem. |
 | Duplicate material, texture still borrowed | Older mode switches and cancelled model loads. | Fixed by sharing the collider model per session. |
 | SIGSEGV in `nDisposeAllResources` | Final teardown of the activity. | Avoided: Back moves the task to the background. |

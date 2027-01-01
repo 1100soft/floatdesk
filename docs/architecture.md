@@ -257,7 +257,7 @@ Compose owns the flat surface of a desktop, and everything else follows it once 
 | `ViewFraming.kt` | The math of pan and zoom: which image point is in the middle of the view, size limits, the preview |
 | `CanvasFit.kt` | Where the present curve stands in for the next one during a pan |
 | `CanvasPreview.kt` | What the canvas shows during a zoom, and until the mesh of the new size is accepted |
-| `FrozenMonitor.kt` | The still image that is shown during a two-hand grab |
+| `FrozenMonitor.kt` | The still image that is shown during a two-hand grab: a model for each grab, created through the gate and destroyed in two steps |
 
 Pan and zoom produce the same placement as Focus: the home orientation, with another image point in the middle of the
 view. `unfocusedDesktop` keeps the authored placement, and nothing is saved. Repeated mesh uploads are a

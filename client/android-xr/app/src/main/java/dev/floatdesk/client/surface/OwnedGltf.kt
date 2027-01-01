@@ -1,22 +1,30 @@
+// Releasing a glTF model that was loaded for one use, such as the still image of a grab.
 package dev.floatdesk.client.surface
 
 import android.annotation.SuppressLint
 import androidx.xr.scenecore.Entity
 import androidx.xr.scenecore.GltfModel
 
-/** Destroy native instances before releasing the model/materials they still reference. */
-@Suppress("DEPRECATION")
+/**
+ * Destroy [entity], the only instance of [model], and some time later the model with its materials.
+ *
+ * The renderer gets the two on different ways. If the materials went at once, a change that is
+ * still under way could refer to them, which aborts the process. [retire] runs each step as a
+ * surface transaction of its own, in order, and lets the first settle before the second.
+ */
 @SuppressLint("RestrictedApi")
-internal fun releaseOwnedGltf(
+internal fun retireOwnedGltf(
     model: GltfModel,
     entity: Entity?,
-    tag: NativeTag = NativeTag("gltf"),
+    tag: NativeTag,
+    retire: (NativeTag, () -> Unit) -> Unit,
 ) {
-    // Detaching only changes visibility/parentage. GC may reclaim the native instance
-    // much later, after model.close() has destroyed its materials in SplitEngine.
-    // The pinned SDK's explicit dispose clears its Cleaner reference too.
-    if (entity?.isDisposed == true)
-        return // Session teardown already owns the native model resources.
-    entity?.let { NativeJournal.native(tag, "dispose", "target=gltf-entity") { it.dispose() } }
-    NativeJournal.native(tag, "gltf-release") { model.close() }
+    // The end of the session disposes the instance itself, and then owns the model too.
+    var owned = true
+    if (entity != null)
+        retire(tag) {
+            if (entity.isDisposed) owned = false
+            else NativeJournal.native(tag, "dispose", "target=gltf-entity") { entity.dispose() }
+        }
+    retire(tag) { if (owned) NativeJournal.native(tag, "gltf-release") { model.close() } }
 }

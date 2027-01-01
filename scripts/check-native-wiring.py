@@ -10,7 +10,25 @@ ROOT = (
 )
 
 
+def android_refuses(pattern):
+    """Whether a regular expression has a loose bracket or brace.
+
+    Android's engine refuses to compile it, while the JVM of the other checks takes it literally.
+    """
+    rest = re.sub(r"\\.", "x", pattern)
+    rest = re.sub(r"\[[^\]]*\]", "x", rest)
+    rest = re.sub(r"(?<!^)\{\d+(,\d*)?\}", "", rest)
+    return bool(re.search(r"[\[\]{}]", rest))
+
+
 def main():
+    literal = re.compile(r'\bRegex\(\s*"((?:[^"\\]|\\.)*)"')
+    for path in sorted(ROOT.rglob("*.kt")):
+        for text in literal.findall(path.read_text()):
+            pattern = re.sub(r"\\(.)", r"\1", text)
+            if android_refuses(pattern):
+                raise SystemExit(f"{path.name}: Android refuses the pattern {pattern}")
+
     # Native canvas replacement must remain under the surface owner and transaction gate.
     for path in sorted((ROOT / "pane").glob("*.kt")):
         if re.search(r"\bentity\s*\.\s*shape\s*=", path.read_text()):
@@ -36,7 +54,7 @@ def main():
     manifest = (ROOT.parents[3] / "AndroidManifest.xml").read_text()
     if 'android:launchMode="singleTask"' not in manifest:
         raise SystemExit("MainActivity can be started twice")
-    print("PASS native video ownership, hand-joint coverage and single activity")
+    print("PASS patterns, native video ownership, hand-joint coverage, single activity")
 
 
 if __name__ == "__main__":

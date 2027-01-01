@@ -167,7 +167,9 @@ internal fun snapshotGridGlb(png: ByteArray, columns: Int = 16, rows: Int = 10):
     json = json.substring(0, start) + "\"meshes\":[" + meshes + "]" + json.substring(end)
     json =
         json.replace(
-            Regex("\"buffers\":\\[\\{\"byteLength\":\\d+}]"),
+            // Android refuses a brace or bracket that is not escaped. The JVM of the checks does
+            // not.
+            Regex("\"buffers\":\\[\\{\"byteLength\":\\d+\\}\\]"),
             "\"buffers\":[{\"byteLength\":${binary.capacity()}}]",
         )
     json =

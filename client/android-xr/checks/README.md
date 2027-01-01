@@ -49,6 +49,7 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 | | `popup_sheet` | The surface that all levels of a menu share: place of each menu, touching edges, when its area is kept, all pixels on a canvas that was made for another distance, the parts of the picture and their sharpening, the touch layer and contacts |
 | | `diagnostics_geometry` | Placement of the diagnostics overlay and screen spacing |
 | | `frozen_frame` | The frozen image written as GLB |
+| | `frozen_monitor` | The still image of a grab: its turn at the gate, a grab that ends while it loads, the image destroyed before its model, the end of the session |
 | Native lifetime | `monitor_warp` | Flat and curved desktop surfaces, ownership and mode switches, zoom preview until the new mesh is accepted, uploads only after a pan or a very long slide, conversion of native rays |
 | | `desktop_surface_ticket` | The turn of a desktop to create a canvas or to resize its video: held until the first frame or the end of the resize, returned after every outcome |
 | | `magnifier_slots` | How many magnifiers there can be, which surfaces each gets and keeps, and that one prepared canvas shows any usual size at any distance as a canvas of its own would |

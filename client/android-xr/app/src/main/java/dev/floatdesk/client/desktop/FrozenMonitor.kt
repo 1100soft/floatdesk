@@ -19,7 +19,7 @@ import dev.floatdesk.client.geometry.MonitorMesh
 import dev.floatdesk.client.surface.NativeJournal
 import dev.floatdesk.client.surface.NativeTag
 import dev.floatdesk.client.surface.frozenFrameGlb
-import dev.floatdesk.client.surface.releaseOwnedGltf
+import dev.floatdesk.client.surface.retireOwnedGltf
 import dev.floatdesk.client.surface.snapshotGridGlb
 import dev.floatdesk.client.surface.updateMeshPatches
 import dev.floatdesk.client.workspace.MonitorPlacement
@@ -27,16 +27,26 @@ import java.io.ByteArrayOutputStream
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
-/** During a grab, display a native opaque mesh rather than a compositor-owned video layer. */
+/**
+ * During a grab, display a native opaque mesh rather than a compositor-owned video layer.
+ *
+ * Every grab loads a model of its own. Its instance is created through the shared gate, and both
+ * are destroyed through the queue for retired surfaces, see `docs/xr-crash-routes.md`.
+ */
 internal class FrozenMonitor
 private constructor(
     private val live: SurfaceEntity,
     private val model: GltfModel,
     private val entity: GltfModelEntity,
-    private val dynamic: Boolean = false,
+    private val dynamic: Boolean,
+    private val retire: (NativeTag, () -> Unit) -> Unit,
 ) : AutoCloseable {
     private val originallyEnabled = live.isEnabled(false)
     private var hidden = false
@@ -93,7 +103,8 @@ private constructor(
         hidden = false
     }
 
-    @android.annotation.SuppressLint("RestrictedApi")
+    /** Show the video again. The image disappears at once and is destroyed a little later. */
+    @SuppressLint("RestrictedApi")
     override fun close() {
         if (closed) return
         closed = true
@@ -103,19 +114,32 @@ private constructor(
                 live.setEnabled(originallyEnabled)
             }
         } finally {
-            releaseOwnedGltf(model, entity, NativeTag("frozen"))
+            if (!entity.isDisposed) {
+                NativeJournal.noteEnabled(NativeTag("frozen"), "snapshot", false)
+                entity.setEnabled(false)
+            }
+            retireOwnedGltf(model, entity, NativeTag("frozen"), retire)
         }
     }
 
     companion object {
+        /** Pause between two requests for a turn at the gate, in milliseconds. */
+        private const val GatePollMs = 16L
+
+        /**
+         * Make an image of [surface] and its native object. [submitModel] is the gate for new
+         * models, and [retire] the queue for old ones.
+         */
         @SuppressLint("RestrictedApi") // Byte-array loading exists in the pinned SceneCore 1.0 SDK.
         suspend fun create(
             session: Session,
             surface: Surface,
             width: Int,
             height: Int,
-            mesh: MonitorMesh? = null,
-            dynamic: Boolean = false,
+            mesh: MonitorMesh?,
+            dynamic: Boolean,
+            submitModel: (NativeTag, String, () -> Unit) -> Boolean,
+            retire: (NativeTag, () -> Unit) -> Unit,
         ): FrozenMonitor {
             val live =
                 session.scene.getEntitiesOfType(SurfaceEntity::class.java).firstOrNull {
@@ -136,20 +160,35 @@ private constructor(
                 } finally {
                     bitmap.recycle()
                 }
+            val tag = NativeTag("frozen")
+            currentCoroutineContext().ensureActive()
+            // A load that is cancelled half way leaves its materials behind in the renderer.
             val model =
-                NativeJournal.native(NativeTag("frozen"), "gltf-load", "bytes=${bytes.size}") {
-                    GltfModel.create(session, bytes, "floatdesk-frozen-${System.nanoTime()}")
-                }
-            try {
-                val entity =
-                    NativeJournal.native(NativeTag("frozen"), "create", "target=snapshot") {
-                        GltfModelEntity.create(session, model)
+                withContext(NonCancellable) {
+                    NativeJournal.native(tag, "gltf-load", "bytes=${bytes.size}") {
+                        GltfModel.create(session, bytes, "floatdesk-frozen-${System.nanoTime()}")
                     }
-                return FrozenMonitor(live, model, entity, dynamic && mesh != null)
-            } catch (failure: Throwable) {
-                NativeJournal.native(NativeTag("frozen"), "gltf-release", "failed=true") {
-                    model.close()
                 }
+            var entity: GltfModelEntity? = null
+            try {
+                currentCoroutineContext().ensureActive()
+                while (
+                    !submitModel(tag, "snapshot") {
+                        entity =
+                            NativeJournal.native(tag, "create", "target=snapshot") {
+                                GltfModelEntity.create(session, model)
+                            }
+                    }
+                ) delay(GatePollMs)
+                return FrozenMonitor(
+                    live,
+                    model,
+                    checkNotNull(entity),
+                    dynamic && mesh != null,
+                    retire,
+                )
+            } catch (failure: Throwable) {
+                retireOwnedGltf(model, entity, tag, retire)
                 throw failure
             }
         }

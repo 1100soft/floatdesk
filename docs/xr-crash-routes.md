@@ -150,8 +150,10 @@ the grab guides is now a single instance too. Three starts on the headset each b
    and for the warning that the queue cannot be flushed.
 9. Write a `NativeJournal` line before every native call. After an abort only the lines that already reached logcat
    exist.
-10. Make only one instance of a loaded glTF model. Never close the model of a touch layer. Keep a reference to every native object that is
-    still in use: SceneCore destroys it when its Java object is garbage collected.
+10. Make only one instance of a loaded glTF model. Never close the model of a touch layer. Keep a reference to every
+    native object that is still in use: SceneCore destroys it when its Java object is garbage collected.
+11. Never cancel the load of a glTF model. Where a model has to go, as after each two-hand grab, use `retireOwnedGltf`. It
+    destroys the instance first and the model with its materials in a later transaction.
 
 ## When it crashes
 

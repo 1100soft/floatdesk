@@ -27,6 +27,8 @@ or repeated stress runs.
 - The first Reset support press sizing a vertical panel correctly.
 - Hands off ending a fist-driven Follow, and rearming afterwards.
 - One hour of soak samples with active rendering.
+- The still image of the desktop during a two-hand grab on the curved desktop. It never appeared there before 2 January
+  2027: its place, shape and sharpness, and that the grab and its end cause no `op=rejected`.
 - The step with fewer pictures shortly before a cooling pause: that it comes before the pause, and how often.
 - The virtual mouse of the host: the touchpad gestures beside it. Clicks, right clicks, drags and the physical mouse
   across objects work.

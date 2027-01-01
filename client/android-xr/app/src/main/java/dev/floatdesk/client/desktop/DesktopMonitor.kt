@@ -121,6 +121,8 @@ private suspend fun showFrozen(
                 placement.pixelHeight,
                 hands.frozenMesh,
                 dynamic = scope.workspace.value.sphericalWarp,
+                submitModel = scope.connection::tryAuxiliaryModelUpdate,
+                retire = scope.connection::queueVideoRetirement,
             )
         // The hands have moved on while the image was made.
         val latest = scope.workspace.value.monitorAt(state.index) ?: return

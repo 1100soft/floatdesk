@@ -85,11 +85,10 @@ read with a cubic filter, because the correction for a curved desktop moves its 
 
 Menus lie in the frame of the window or menu that they belong to, and can need more room than it has. Then the host
 scales everything into the frame at first, so that a menu appears at once. After 250 ms it enlarges the frame, with a
-quarter to spare (`session/window/room.rs`). That restarts the encoder and replaces the client's decoder and compositor,
-which takes about half a second with the last picture on the pane. So the frame of a shell popup on a popup sheet starts
-with room for submenus (`WindowCaptureFormat.menuSize`), and a frame does not shrink when menus close. Each request names
-the frame size that the client has prepared. The host opens a new connection's encoder with that size, because any other
-size would replace the compositor again.
+quarter to spare when the encoding limits allow (`session/window/room.rs`). That restarts the encoder and replaces the
+client's decoder and compositor, which takes about half a second with the last picture on the pane. A shell popup on a
+sheet starts with room for submenus (`WindowCaptureFormat.menuSize`), and a running encoder keeps its size when menus close.
+The host starts a new connection at the prepared size when it can, avoiding another compositor replacement on reconnect.
 
 `MonitorDecoder.kt` receives and queues the desktop stream, and `DesktopCodec.kt` owns its codec. A codec that throws or cannot accept input for 500 ms is
 released and replaced after a delay of 0.5 to 5 s, starting at a new keyframe. A window stream ends on the first error
@@ -375,6 +374,13 @@ existing ones. Both decoders check the fields they know and ignore what follows.
 and unknown tags are skipped. `Cursor` ends in pixel data and cannot be extended this way. `Workspace` packets carry JSON.
 Add a case to `compatibility_tests` in `control.rs` and to `checks/monitor_management.py`.
 
+Window video requests can carry `frameWidth` and `frameHeight` in coded pixels. The host validates the pair using
+the capture sizing rules for the requested limits and padding. A valid pair supplies the client's prepared size on a
+new connection and signals that the client can follow encoder growth. Missing or invalid dimensions preserve the older
+sizing behavior.
+Rows in the `Workspace` packet's `systemWindows` list can carry `transient_for` with the X11 ID of a listed parent.
+When the parent is absent, popup placement falls back to the panel under the cursor or the nearest panel.
+
 ## Coordinate spaces
 
 Most placement bugs come from mixing these up.
@@ -481,11 +487,13 @@ known. `DesktopFrameLoop.kt` therefore releases the output, waits, requests the 
 
 A menu is the surface that opens most often while the workspace is in use, and new surfaces are what the renderer
 sometimes rejects. So on the curved desktop each magnifier has one transparent surface for all levels of its menus, and
-the panels have one together: the popup sheet. It covers about 69° of the view, is created soon after the start, and is
-only hidden between menus.
+the panels have one together: the popup sheet. It covers about 69° of the view. Preparation starts after the owner has
+presented, and goes through the shared surface ticket before attaching the touch layer. The sheet stays hidden between
+menus and retains its surface across capture changes.
 
 - The capture of a window contains its menus, also for a popup of the shell. Every frame is drawn in parts (`VideoTile`),
-  each menu where the desktop has it. All levels therefore change in step, and a deeper level creates and moves nothing.
+  each menu where the desktop has it. All levels change in step. A deeper level reuses the same surface and keeps its
+  placement when the existing sheet area still fits.
 - `net/PopupSheetArea.kt` is the rectangle of the desktop that the sheet stands for. It is laid out around the first menu
   and kept while that menu is open, unless another one lies beyond its edge. The surface has 2560 pixels on each side,
   so that areas of up to 2508 pixels are not scaled down.
@@ -496,7 +504,10 @@ only hidden between menus.
 - Each menu is published as a pane of its own with its usual key, and with the part of the sheet's mesh that it covers
   (`geometry/SphericalCrop.kt`). Aiming and the openings in the desktop do not know about sheets. For the mouse map a
   menu names the pane that it [continues](#one-map-for-the-mouse-and-the-layout-commands).
-- The touch layer covers the menus and nothing between them, so that the panes below can still be aimed at.
+- The capture member records the area and menu bounds used to draw each frame. `PopupSheetContent` uses the presented
+  frame to replace the surface owner's entire list in `SubmittedSurfaces` and to fit the touch layer over those menus.
+  Contacts in an overlap go to the topmost menu. Gaps let aiming reach the panes below. Hiding the sheet withdraws all
+  of its published panes.
 
 Detached dialogs, a second chain of panel popups at the same time and the flat desktop use separate panes. So does a
 submenu that the capture does not contain within 1.5 seconds, as with an older host.

@@ -549,9 +549,14 @@ A curved pane receives input through an invisible glTF model with a collider. `s
 also never closed, since the renderer may still use their material. So the layer of a closed pane waits in the pool for the
 next pane with the same grid. Loading another model takes about 0.1 seconds, and only happens when no layer is free.
 
-The outline around a grabbed screen follows the same rule (`manipulation/GrabOutlines.kt`). Its edges and points are nodes of
-one model, so that an outline is a single instance and only the transforms of its nodes change. The model is made by
-`tools/generate_grab_guides.py`, and the order of its nodes is fixed.
+`GrabGuideRenderer.kt` coordinates the outline, beams and origin marker. `manipulation/GrabOutlines.kt` owns the outline
+entities and their loaded models. `tools/generate_grab_guides.py` produces `grab-outline.glb` with 24 edge nodes, two pinch
+nodes and two contact nodes in that order. The `guide_renderer` check verifies the order and the outline lifecycle.
+
+Each additional simultaneous outline loads its own copy of the asset. Entity creation uses the shared native submission
+gate, and the outline stays hidden until the settle interval has passed and its nodes have been placed. Flat and curved
+grabs reuse the same entities by updating node transforms. On teardown, the outline entities are disposed before their
+models are released while the session is still alive.
 
 ### The renderer's command queue is emptied by the app
 

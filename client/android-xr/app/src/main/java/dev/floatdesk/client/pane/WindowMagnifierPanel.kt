@@ -165,6 +165,7 @@ internal fun WindowMagnifierPanel(
                 ?.takeUnless { it.isDisposed }
                 ?.let { resources.show(it, "video", false) }
             resources.hasFrame = false
+            submittedSurfaces.withdraw(resources)
             live.hover("LEFT", null, null)
             live.hover("RIGHT", null, null)
             clearPointerHover(resources, live)
@@ -244,6 +245,7 @@ private suspend fun runPane(request: PaneRequest, live: PaneLive, retry: PaneRet
         resources.entity?.let { resources.show(it, "video", false) }
         resources.curvedInput?.entity?.let { resources.show(it, "collider", false) }
         resources.hasFrame = false
+        withdrawPane(request)
     }
     live.hover("LEFT", null, null)
     live.hover("RIGHT", null, null)
@@ -300,6 +302,7 @@ private suspend fun runPane(request: PaneRequest, live: PaneLive, retry: PaneRet
                     "child canvas replace owner=${request.captureId} child=${request.regionId} previous=${fit.old?.id} generation=${resources.generation} requested=${requested.width}x${requested.height}",
                 )
             resources.detachSurface()
+            withdrawPane(request)
         }
         val canvas = paneCanvas(request, fit, requested, childAperture, keepGeometry)
         val reused = resources.entity != null
@@ -323,7 +326,7 @@ private suspend fun runPane(request: PaneRequest, live: PaneLive, retry: PaneRet
         retry.failureToken++
     } finally {
         try {
-            withdrawPane(request)
+            if (!request.pictureStays) withdrawPane(request)
             request.topologyKey?.let { request.tracking.paneGuides.remove(it) }
             resources.detachMirror()
             resources.clearInteraction()
@@ -331,8 +334,7 @@ private suspend fun runPane(request: PaneRequest, live: PaneLive, retry: PaneRet
             resources.visible = false
             resources.generation++
             resources.closeStream()
-            if (!request.retainLastFrame || !resources.hasFrame)
-                resources.entity?.let { resources.show(it, "video", false) }
+            if (!request.pictureStays) resources.entity?.let { resources.show(it, "video", false) }
             live.hover("LEFT", null, null)
             live.hover("RIGHT", null, null)
             clearPointerHover(resources, live)

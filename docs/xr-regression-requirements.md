@@ -276,6 +276,8 @@ Distances are between tracked joints, not skin. Do not change these values as a 
   brought forward to clear other surfaces does not matter. Where a menu covers its window or a lower menu, the cursor is
   on the menu exactly where the application has the mouse in it.
 - Overlap marks appear only where the shapes that are seen cover each other.
+- Whatever shows a picture can be reached by the mouse. A magnifier keeps its last picture while its stream stops, starts
+  again or changes its window, and stays in the map for all that time.
 - The cursor keeps its position on a pane when that pane's content changes. While its pane is missing, a still cursor
   keeps its position. Moving then continues from the nearest remaining surface. When the pane returns with other bounds,
   the cursor is clamped to its nearest point.

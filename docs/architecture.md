@@ -452,7 +452,9 @@ desktop, which is an object like any other.
 
 A surface publishes its pose, mesh, visible part and source mapping to `SubmittedSurfaces` after its producer has
 presented. Hit tests, cutouts, cursor placement, companion windows and foreground fitting read that registry. Using the
-intended geometry instead makes input and picture disagree while a surface is changing. The exceptions are layout previews,
+intended geometry instead makes input and picture disagree while a surface is changing. A pane is withdrawn when its
+picture disappears, not when its producer ends: a magnifier keeps its last picture through a pause of its stream, and while
+it was withdrawn for that time, the mouse could not enter it (`PaneRequest.pictureStays`). The exceptions are layout previews,
 the first request of a new surface, and direct decoding.
 
 ### Cutouts instead of depth sorting

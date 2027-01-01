@@ -155,7 +155,15 @@ fun main() {
     check(revisions==beforeFrame && registry.pane(submitted.key)?.framePts==124L)
     registry.update(owner,withSource.copy(source=FocusRect(20f,20f,50f,50f)),opaqueContentPresented=true)
     check(revisions==beforeFrame+1)
-    registry.withdraw(owner)
+    // A stream that stops while its last picture stays visible must not take the pane from the mouse.
+    registry.producerEnded(owner,pictureStays=true)
+    val stopped=registry.pane(submitted.key)!!
+    check(stopped.source==FocusRect(20f,20f,50f,50f) && revisions==beforeFrame+1)
+    val moved=MagnifiedWindow(1.1f,.9f,true)
+    registry.movePicture(owner,moved,null)
+    check(registry.pane(submitted.key)==stopped.copy(geometry=moved))
+    registry.producerEnded(owner,pictureStays=false)
+    registry.movePicture(owner,moved,null)
     check(registry.cutoutGeometry().isEmpty())
     val original=retainedChildSlots(emptyList(),listOf(41L,42L))
     check(original==listOf(41L,42L))

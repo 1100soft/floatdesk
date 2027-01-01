@@ -37,6 +37,7 @@ or repeated stress runs.
 - Popup sheets on the curved desktop: no old picture when one menu follows another, aiming at what lies between and beside
   the menus, and how noticeable the moment is in which a menu beyond the edge of a window turns sharp. Place, sharpness
   and the mouse were confirmed on 1 January 2027, for small and large windows.
+- The physical mouse entering a magnifier whose stream pauses or changes its window.
 - A new magnifier below the one whose button was pressed, for one that is turned or near the edge of the view.
 - Adding, removing and adding a magnifier again: its place, size and sharpness, and that the others do not blink. Four
   magnifiers pinned to different windows, with a dialog open.
@@ -80,7 +81,10 @@ or repeated stress runs.
   settle it.
 - With partly overlapping dialogs, a click on the visible part of a lower one is not confirmed on the headset. Low
   priority.
-- The cursor glow and the routing to supporting objects sometimes disappear after wake until Hand Mouse aims at one.
+- The cursor glow and the routing to supporting objects sometimes disappear after wake until Hand Mouse aims at one. One
+  cause is fixed: a magnifier left the mouse map while its stream paused. Whether wake had another one is not known.
+- All window streams sometimes stop together for more than two seconds, while the desktop video goes on. This was frequent
+  on 1 January 2027 with the computer overloaded by other programs. The cause inside the host is not known.
 - An idle screen sometimes keeps old content until something new is drawn on it.
 - Video packets sometimes stop for minutes while Wi-Fi stays connected. Receive timeouts are logged with the age of each
   stage.

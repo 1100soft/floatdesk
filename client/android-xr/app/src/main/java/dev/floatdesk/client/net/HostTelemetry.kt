@@ -45,7 +45,7 @@ internal fun soakSampleJson(
     local: LocalSoakSample,
     surfaces: NativeVideoCounts,
     rendering: Boolean,
-    thermalPaused: Boolean,
+    heat: HeatStep,
     frames: FrameRates?,
     host: HostSoakSample?,
 ): JSONObject {
@@ -60,7 +60,9 @@ internal fun soakSampleJson(
         .put("xrPssMiB", local.pssMiB ?: missing)
         .put("thermal", local.thermal)
         .put("rendering", rendering)
-        .put("thermalPaused", thermalPaused)
+        .put("thermalPaused", heat == HeatStep.Paused)
+        .put("sensorC", local.celsius ?: missing)
+        .put("heat", heat.name)
         .put("imageFps", frames?.imageFps ?: missing)
         .put("redrawFps", frames?.redrawFps ?: missing)
         .put("hostCpuPct", host?.cpuPct ?: missing)

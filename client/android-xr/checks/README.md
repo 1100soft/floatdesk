@@ -66,7 +66,7 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 | | `decoder_recovery` | Release and delayed replacement of failed codecs, over loopback; the end of a failed window stream; the frame size that it names |
 | | `compositor_startup` | Release of the compositor's thread and EGL objects after a failed, late or interrupted start |
 | | `pointer_protocol`, `pointer_dispatch` | Pointer and hello packets against the Rust fixture; outgoing queue and unmappable drag-release fallback over real UDP |
-| | `host_discovery`, `connection_health` | Hosts with two network interfaces, preference for a steady USB cable; problem messages and the thermal gate |
+| | `host_discovery`, `connection_health` | Hosts with two network interfaces, preference for a steady USB cable; problem messages, the heat steps and the heat sensor |
 | | `usb_relay` | The headset side of the USB relay over real sockets: frames, reply address, replaced control socket, loss, retry |
 | | `audio_stream` | Order, reserve and recovery of desktop sound, with a simulated speaker, uneven arrival, loss, stalls and clock drift |
 | | `patch_restart` | A desktop patch whose stream ended starts again while the same window is selected: delays, replaced renderer, end |

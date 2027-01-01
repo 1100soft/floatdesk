@@ -51,7 +51,8 @@ constructor(
     private val host: InetSocketAddress,
     private val session: Long,
     private val id: Long,
-    private val fps: Int,
+    /** The most frames per second, asked before each frame. */
+    private val fps: () -> Int,
     video: VideoCompositor,
     /** Called on the stream's thread with a message for the user. Not called after [stop]. */
     private val failed: (String) -> Unit,
@@ -121,7 +122,7 @@ constructor(
             JSONObject()
                 .put("sessionId", session)
                 .put("windowId", id)
-                .put("fps", minOf(fps, RenderPolicy.WindowFps))
+                .put("fps", fps())
                 .put("maxDimension", RenderPolicy.WindowDimension)
                 .put("maxPixels", RenderPolicy.WindowPixels)
                 .put("padded", true)

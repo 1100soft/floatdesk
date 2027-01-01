@@ -34,7 +34,7 @@ public final class InPlaceWindowSmoke {
   var reader=ImageReader.newInstance(64,48,PixelFormat.RGBA_8888,4);var video=new VideoCompositor(64,48);video.output(reader.getSurface());
   var canvas=video.getInput().lockCanvas(null);canvas.drawColor(Color.GREEN);video.getInput().unlockCanvasAndPost(canvas);
   var destination=video.windowDestination(()->{ready.incrementAndGet();return Unit.INSTANCE;});
-  var worker=new WindowVideo(new InetSocketAddress("127.0.0.1",server.getLocalPort()),123,42,30,video,message->{error.set(new AssertionError(message));return Unit.INSTANCE;},destination.getSurface(),(pts,meta)->{destination.getFrame().invoke(pts,new WindowPatch(new FocusRect(.25f,.25f,.75f,.75f),1f,1f));return Unit.INSTANCE;},true);
+  var worker=new WindowVideo(new InetSocketAddress("127.0.0.1",server.getLocalPort()),123,42,()->30,video,message->{error.set(new AssertionError(message));return Unit.INSTANCE;},destination.getSurface(),(pts,meta)->{destination.getFrame().invoke(pts,new WindowPatch(new FocusRect(.25f,.25f,.75f,.75f),1f,1f));return Unit.INSTANCE;},true);
   try{
    await(reader,true);if(ready.get()!=1)throw new AssertionError("First decoded frame callback must be once");
    done.set(true);worker.close();destination.getClear().invoke();await(reader,false);

@@ -18,8 +18,10 @@ import java.util.Locale
 internal class LocalResources(
     /** One of `PowerManager.THERMAL_STATUS_…`, or -1 if unknown. */
     private val thermalStatus: () -> Int = { -1 },
+    /** The temperature of the [HeatSensor], or null if unknown. */
+    private val celsius: () -> Float? = { null },
     private val memoryIntervalMs: Long = 5000,
-    private val onThermal: (Int, Long) -> Unit = { _, _ -> },
+    private val onThermal: (Int, Float?, Long) -> Unit = { _, _, _ -> },
     private val diagnosticsVisible: () -> Boolean = { true },
     private val onSoak: (LocalSoakSample) -> Unit = {},
     /** Receives the text for the resource display. */
@@ -69,7 +71,8 @@ internal class LocalResources(
     private fun sample(display: CpuMeter, soak: CpuMeter) {
         val now = SystemClock.elapsedRealtime()
         val thermal = runCatching { thermalStatus() }.getOrDefault(-1)
-        onThermal(thermal, now)
+        val sensor = celsius()
+        onThermal(thermal, sensor, now)
         val cpu = Process.getElapsedCpuTime()
         val percent = display.percent(now, cpu)
         display.restart(now, cpu)
@@ -82,7 +85,7 @@ internal class LocalResources(
         }
         if (sampleSoak) {
             runCatching {
-                onSoak(LocalSoakSample(now, soak.percent(now, cpu), pssMiB(), thermal))
+                onSoak(LocalSoakSample(now, soak.percent(now, cpu), pssMiB(), thermal, sensor))
             }
                 .onFailure { Log.w("Floatdesk", "Soak sample failed", it) }
             soak.restart(now, cpu)

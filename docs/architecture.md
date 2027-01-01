@@ -555,6 +555,24 @@ part of the heat. So it compares before it builds:
 
 The picture is never made coarser for this.
 
+### Heat takes pictures per second before it takes the picture
+
+`net/ThermalVideoGate.kt` turns the heat of the headset into one of three steps, once a second:
+
+| Step | When | What changes |
+| --- | --- | --- |
+| Full | Ordinary use | Nothing |
+| Eased | The sensor shows 79.5 °C, until it has been below 77.5 °C for 30 s. Also after every pause | 15 new pictures per second for the desktop and the windows instead of 30 |
+| Paused | Android's level is critical, until it has been moderate for 2 s | No video |
+
+Android's level alone is not enough for the eased step. On the Galaxy XR it is the same from 73 °C, which is ordinary use,
+up to the pause at 80 °C, and `getThermalHeadroom` has no value there. So `net/HeatSensor.kt` reads the temperature from a
+file of the kernel, which shows 1.1 to 1.5 °C more than the sensor behind the level. Where the file is missing, only a pause
+leads to the eased step, for five minutes.
+
+The rate is a wish to the host: `maxFps` in `renderState` for the desktop, and the `fps` in each request for a window. Neither
+restarts an encoder. Tracking, gestures and the size and quality of the pictures stay the same in this step.
+
 ### Every native instance has a model of its own
 
 A curved pane receives input through an invisible glTF model with a collider. `surface/CurvedMonitorInput.kt` shapes it, and

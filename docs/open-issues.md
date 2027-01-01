@@ -27,6 +27,7 @@ or repeated stress runs.
 - The first Reset support press sizing a vertical panel correctly.
 - Hands off ending a fist-driven Follow, and rearming afterwards.
 - One hour of soak samples with active rendering.
+- The step with fewer pictures shortly before a cooling pause: that it comes before the pause, and how often.
 - The virtual mouse of the host: the touchpad gestures beside it. Clicks, right clicks, drags and the physical mouse
   across objects work.
 - Double and triple clicks with a rest of 0.4 s after a click, now without a limit on the movement of the hand.

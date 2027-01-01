@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Private Xvfb: inactive XR clients must stop baseline capture without losing control."""
+"""Check in a private Xvfb how a client slows down and stops the desktop stream.
+
+An inactive client stops the capture without losing control, and a client that asks for fewer
+pictures gets them without a new encoder.
+"""
 
 from pathlib import Path
 import json
@@ -9,6 +13,7 @@ import socket
 import struct
 import subprocess
 import tempfile
+import threading
 import time
 
 root = Path(__file__).resolve().parents[1]
@@ -68,8 +73,9 @@ with tempfile.TemporaryDirectory(prefix="floatdesk-pause-") as temp:
             ("127.0.0.1", port),
         )
 
-    def state(active):
-        send(15, json.dumps({"type": "renderState", "active": active}).encode())
+    def state(active, **limit):
+        message = {"type": "renderState", "active": active, **limit}
+        send(15, json.dumps(message).encode())
 
     def packets(seconds):
         end = time.monotonic() + seconds
@@ -82,6 +88,28 @@ with tempfile.TemporaryDirectory(prefix="floatdesk-pause-") as temp:
                 pass
         return count
 
+    def frame_rate(seconds):
+        """Frames per second, counted by the RTP marker on the last packet of each."""
+        start = time.monotonic()
+        count = 0
+        while time.monotonic() < start + seconds:
+            try:
+                count += video.recv(65535)[1] >> 7
+            except socket.timeout:
+                pass
+        return count / (time.monotonic() - start)
+
+    still = threading.Event()
+
+    def animate():
+        """Change the whole screen faster than the stream's rate."""
+        shade = 0
+        while not still.wait(0.01):
+            shade = (shade + 37) % 256
+            color = f"#{shade:02x}{255 - shade:02x}40"
+            subprocess.run(["xsetroot", "-solid", color], env=env, check=False)
+
+    animation = threading.Thread(target=animate)
     try:
         deadline = time.monotonic() + 15
         while True:
@@ -104,8 +132,23 @@ with tempfile.TemporaryDirectory(prefix="floatdesk-pause-") as temp:
         state(True)
         send(4, bytes([0]))
         assert packets(1.5) > 0, "Video did not resume"
-        print("PASS baseline video pauses, control stays alive, and video resumes")
+        animation.start()
+        rates = []
+        for limit in ({}, {"maxFps": 15}, {}):
+            state(True, **limit)
+            frame_rate(0.5)
+            rates.append(frame_rate(3))
+        full, eased, again = rates
+        assert 11 < eased < 17, f"Not 15 frames per second: {rates}"
+        assert min(full, again) > eased * 1.4, f"No full rate without a limit: {rates}"
+        print("frames per second:", ", ".join(f"{rate:.1f}" for rate in rates))
+        print(
+            "PASS video pauses, control stays alive, video resumes, and the rate is limited"
+        )
     finally:
+        still.set()
+        if animation.is_alive():
+            animation.join()
         host.send_signal(signal.SIGTERM)
         host.wait(timeout=5)
         x.terminate()

@@ -97,6 +97,7 @@ empty places for magnifiers, four more with a touch layer. Started again and aga
 | The same with one or the other half of four speed-ups in the frame loops | 2 of 6 and 3 of 6 |
 | The commit before (`603d8db`) | 1 of 8 |
 | The first version without the spare surfaces | 1 of 8 |
+| The same with a model for each touch layer | 0 of 24 |
 
 Each rejection came within a quarter of a second of a new touch layer. Restarting the headset did not help. The speed-ups
 were blamed first and wrongly, because nobody had started the old version in the same way. About one start in eight is
@@ -122,8 +123,9 @@ The grab guides show the same without any touch layer. The up to 28 parts of an 
 models. On 23 December 2026, 12 processes built an outline, and 8 of them aborted on an unknown material 0.01 to 0.46
 seconds after such a part. The last touch layer was 5 to 163 seconds old by then.
 
-Each touch layer now has [a model of its own](architecture.md#every-touch-layer-has-a-model-of-its-own). This is not yet
-confirmed by repeated starts on the headset. The grab guides still make copies.
+Each touch layer now has [a model of its own](architecture.md#every-touch-layer-has-a-model-of-its-own). With
+that, 24 starts in a row with 216 touch layers passed. At the earlier rate of one in eight this has a probability of 0.04.
+That build also held the surface ticket during resizes of the desktop's video. The grab guides still make copies.
 
 ## Rules
 

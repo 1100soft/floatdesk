@@ -163,6 +163,8 @@ internal fun placePaneSurface(
     resources.retainedFrame = initial.retained
     resources.rendered = initial.submitted
     resources.authoredSize = request.authoredSize
+    resources.keptScale = canvas.keptScale
+    resources.newOccupant = false
     live.placement(initial.submitted, false)
     val base = resources.baseGeometry ?: target
     NativeJournal.native(

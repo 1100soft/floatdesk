@@ -26,8 +26,8 @@ internal fun canReuseNativePane(
             else -> sameNativePaneExtent(current, requested)
         }
 
-/** Keep existing children on their native slots when X11 changes stacking order. */
-internal fun retainedChildSlots(previous: List<Long?>, children: List<Long>): List<Long?> {
+/** Keep existing children on their native slots when others come, go or change order. */
+internal fun <T : Any> retainedChildSlots(previous: List<T?>, children: List<T>): List<T?> {
     val remaining = children.toMutableSet()
     val slots = previous.map { it?.takeIf(remaining::remove) }.toMutableList()
     for (id in remaining) {

@@ -33,6 +33,7 @@ import dev.floatdesk.client.palm.PalmInputEpoch
 import dev.floatdesk.client.palm.WorkspacePalmInteraction
 import dev.floatdesk.client.pane.MagnifiedWindow
 import dev.floatdesk.client.pane.MagnifierContacts
+import dev.floatdesk.client.pane.MagnifierSlots
 import dev.floatdesk.client.pane.WorkspaceWindowSelection
 import dev.floatdesk.client.pane.magnifiedWindow
 import dev.floatdesk.client.pane.saveFixedMagnifier
@@ -44,10 +45,12 @@ import dev.floatdesk.client.toolbar.ToolbarTarget
 import dev.floatdesk.client.toolbar.WorkspaceToolbarUi
 import dev.floatdesk.client.toolbar.workspaceToolbarStrip
 import dev.floatdesk.client.workspace.FixedMagnifierPlacement
+import dev.floatdesk.client.workspace.MaxMagnifiers
 import dev.floatdesk.client.workspace.Pose
 import dev.floatdesk.client.workspace.ViewLayers
 import dev.floatdesk.client.workspace.WorkspaceFile
 import dev.floatdesk.client.workspace.WorkspaceStore
+import dev.floatdesk.client.workspace.canAddMagnifier
 import dev.floatdesk.client.workspace.monitorAt
 import dev.floatdesk.client.workspace.rebaseLayoutOrigin
 import dev.floatdesk.client.workspace.rebaseSupportingPlacement
@@ -186,6 +189,7 @@ internal class WorkspaceRuntimeState(val store: WorkspaceStore, val connection: 
     }
 
     fun addFixedMagnifier() {
+        if (!workspace.canAddMagnifier()) return
         val desktop = workspace.monitorAt(0) ?: return
         val viewer = magnifierViewer.get() ?: displayHead.get() ?: return
         val id = UUID.randomUUID().toString()
@@ -314,6 +318,9 @@ internal class PaneRuntimeState {
     /** Which hand touches which pane. */
     val magnifierHands = MagnifierContacts()
     var magnifierMoving by mutableStateOf(false)
+
+    /** Where each magnifier has its surfaces. */
+    val magnifierSlots = MagnifierSlots(MaxMagnifiers)
 
     /** Live geometry by magnifier key, and the window that each pinned magnifier keeps. */
     val fixedRuntime = mutableStateMapOf<String, MagnifiedWindow>()

@@ -11,9 +11,10 @@ import dev.floatdesk.client.surface.SubmittedPane
  * The state of the popup sheet of [ownerKey], a magnifier, or of all panels if it is null. Main
  * thread only.
  */
-internal class PopupSheetState(private val ownerKey: String?) {
+internal class PopupSheetState(private var ownerKey: String?) {
     /** The surface's name in logs. No pane is published under it. */
-    val key = PaneKeys.sheet(ownerKey)
+    val key
+        get() = PaneKeys.sheet(ownerKey)
 
     /** Whether the captured window is a popup on the sheet itself. */
     val withOwner = ownerKey == null
@@ -37,6 +38,13 @@ internal class PopupSheetState(private val ownerKey: String?) {
 
     private val contacts = mutableMapOf<String, String>()
 
+    /** Serve another magnifier from now on, which has no menu open yet. */
+    fun moveTo(magnifierKey: String) {
+        ownerKey = magnifierKey
+        area = null
+        first = null
+    }
+
     /** The area to keep if possible while [firstPopup] comes first. */
     fun areaFor(firstPopup: Long) = area?.takeIf { first == firstPopup }
 
@@ -46,12 +54,14 @@ internal class PopupSheetState(private val ownerKey: String?) {
     }
 
     /** The key of the menu [id] of the capture [captureId]. */
-    fun popupKey(captureId: Long, id: Long): String =
-        when {
-            ownerKey != null -> PaneKeys.menu(id, ownerKey)
+    fun popupKey(captureId: Long, id: Long): String {
+        val owner = ownerKey
+        return when {
+            owner != null -> PaneKeys.menu(id, owner)
             id == captureId -> PaneKeys.shell(id)
             else -> PaneKeys.menu(id, PaneKeys.system(captureId))
         }
+    }
 
     /**
      * The key of the pane whose picture the menu [id] extends, or null for the popup that the

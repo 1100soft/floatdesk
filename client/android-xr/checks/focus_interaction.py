@@ -22,14 +22,20 @@ pane_panel = "".join(
         "PaneFrame.kt",
     )
 )
-for policy in ("keepsDepth(frame) -> frame", "keepsCanvas(target) -> 1f"):
+for policy in ("keepsDepth(frame) -> frame", "keepsCanvas(target) -> canvas.keptScale"):
     assert policy in pane_panel
 # A popup sheet keeps its depth, but its canvas was made for another one and has to follow.
 assert (
     "keepsCanvas(frame: MagnifiedWindow) = request.sheet == null && keepsDepth(frame)"
     in pane_panel
 )
-assert "if (fit.keepsCanvas(requested)) 1f" in pane_panel
+assert "if (fit.keepsCanvas(requested)) canvas.keptScale" in pane_panel
+# Only a magnifier can have a canvas that was made for another distance. All other panes that keep
+# their depth are presented exactly as their canvas was made.
+assert (
+    "if (request.slot == null || canvas == null || !requested.spherical) 1f"
+    in pane_panel
+)
 for shortcut in ("frame.fixed ->", "target.fixed ->", "if (requested.fixed)"):
     assert shortcut not in pane_panel
 editor_accessor = next(

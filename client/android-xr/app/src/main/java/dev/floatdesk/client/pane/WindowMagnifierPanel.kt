@@ -56,6 +56,7 @@ import kotlinx.coroutines.delay
  * @param foregroundBelowKeys further panes that this one must be in front of
  * @param attachedAt for a pane that is brought forward, a point at the depth of the pane it belongs
  *   to
+ * @param slot the place of a magnifier, which keeps its surface for the next one
  * @param sheet makes this a popup sheet, which shows all menus of the capture, and has its state
  */
 @android.annotation.SuppressLint("RestrictedApi")
@@ -99,6 +100,7 @@ internal fun WindowMagnifierPanel(
     foregroundBelowKeys: Set<String> = emptySet(),
     attachedAt: FloatArray? = null,
     sheet: PopupSheetState? = null,
+    slot: MagnifierSlot? = null,
 ) {
     val readyNow = rememberUpdatedState(onReady)
     val errorNow = rememberUpdatedState(onError)
@@ -201,6 +203,7 @@ internal fun WindowMagnifierPanel(
             transientSurface,
             retainLastFrame,
             sheet,
+            slot,
         )
     LaunchedEffect(
         resources,
@@ -214,8 +217,9 @@ internal fun WindowMagnifierPanel(
         captureEpoch,
         retry.retryToken,
         desktopMirror,
-        // Only while no menu is open, so that it never restarts a sheet that is shown.
-        sheet?.prepare == true && window == null,
+        topologyKey.takeIf { slot != null },
+        // Only while nothing is to be shown, so that it never restarts a pane that is.
+        request.prepares,
     ) {
         runPane(request, live, retry)
     }
@@ -235,7 +239,8 @@ private suspend fun runPane(request: PaneRequest, live: PaneLive, retry: PaneRet
     resources.applyPlacementRevision(live.placementRevision)
     resources.visible = false
     resources.closeStream()
-    if (!request.retainLastFrame || request.window == null) {
+    val handedOver = request.slot != null && resources.occupy(request.topologyKey)
+    if (!request.retainLastFrame || request.window == null || handedOver) {
         resources.entity?.let { resources.show(it, "video", false) }
         resources.curvedInput?.entity?.let { resources.show(it, "collider", false) }
         resources.hasFrame = false
@@ -250,8 +255,7 @@ private suspend fun runPane(request: PaneRequest, live: PaneLive, retry: PaneRet
             }
             ?.let(request::inProjectionMode)
     if (initial == null) {
-        if (request.sheet?.prepare == true && request.projectionMode)
-            preparePopupSheet(request, live)
+        if (request.prepares) preparePaneSurface(request, live)
         return
     }
     val captureSettle =

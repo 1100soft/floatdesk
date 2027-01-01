@@ -81,10 +81,34 @@ internal class PaneFit(
             RenderPolicy.CustomMeshes,
         )
 
+    /**
+     * The scale at which the canvas that exists now would show the magnifier [requested], see
+     * [PaneCanvas.keptScale]. It changes only with the magnifier or its size. Otherwise every other
+     * window in it would bend the picture a little differently, because the head has moved.
+     */
+    fun keptScale(requested: MagnifiedWindow): Float {
+        val canvas = resources.baseGeometry
+        return if (request.slot == null || canvas == null || !requested.spherical) 1f
+        else if (!resources.newOccupant && resources.authoredSize == request.authoredSize)
+            resources.keptScale
+        else magnifierCanvasScale(canvas, requested.pose, projectionEye)
+    }
+
     /** Whether the native canvas that exists now can also show [requested]. */
     fun canKeepGeometry(requested: MagnifiedWindow): Boolean {
+        val canvas = resources.baseGeometry
         // Every sheet takes the same share of the view, so one canvas fits all, see [keepsCanvas].
-        if (request.sheet != null) return resources.entity != null && resources.baseGeometry != null
+        if (request.sheet != null) return resources.entity != null && canvas != null
+        if (request.slot != null && requested.spherical)
+            return resources.entity != null &&
+                canvas != null &&
+                magnifierCanvasFits(
+                    canvas,
+                    keptScale(requested),
+                    requested.width,
+                    requested.height,
+                    requested.units,
+                )
         val childApertureFits: (() -> Boolean)? =
             if (usesChildAperture(requested))
                 ({

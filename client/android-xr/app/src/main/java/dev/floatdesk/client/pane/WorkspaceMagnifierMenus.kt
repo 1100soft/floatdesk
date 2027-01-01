@@ -11,9 +11,9 @@ import dev.floatdesk.client.surface.SubmittedPane
 import dev.floatdesk.client.workspace.Pose
 
 /**
- * Show what belongs to the window of each magnifier in [magnifiers], all keys of the workspace.
- * [rendered] are those that are to be shown now. Detached windows are left to
- * [WorkspaceCompanionPanes], because they have captures of their own.
+ * Show what belongs to the window of the magnifier in each of the [slots]. [rendered] are those
+ * that are to be shown now. Detached windows are left to [WorkspaceCompanionPanes], because they
+ * have captures of their own.
  *
  * [paneRevision] changes with every submitted pane, and [visible] is false while the workspace is
  * hidden.
@@ -21,18 +21,19 @@ import dev.floatdesk.client.workspace.Pose
 @Composable
 internal fun WorkspaceMagnifierMenus(
     scene: PopupSheetScene,
-    magnifiers: List<String>,
+    slots: List<MagnifierSlot>,
     rendered: List<Pair<String, MagnifiedWindow>>,
     paneRevision: Int,
     visible: Boolean,
     seat: Pose,
     viewHalfAngles: FloatArray,
 ) {
-    for (ownerKey in magnifiers) key(ownerKey) {
-        val state = remember { PopupSheetState(ownerKey) }
+    for (slot in slots) key(slot) {
+        val ownerKey = slot.key
+        val state = slot.sheet
         val ownerId = rendered.firstOrNull { it.first == ownerKey }?.second?.id
         val owner =
-            remember(paneRevision, ownerId) {
+            remember(paneRevision, ownerKey, ownerId) {
                 scene.submittedSurfaces.pane(ownerKey)?.takeIf { it.geometry.id == ownerId }
             }
         val popups =
@@ -54,7 +55,7 @@ internal fun WorkspaceMagnifierMenus(
             state,
             sheet,
             popups.firstOrNull()?.id,
-            ownerShown = { scene.submittedSurfaces.pane(ownerKey) != null },
+            ownerShown = { scene.submittedSurfaces.pane(slot.key) != null },
             seat = seat,
             ownerId = ownerId,
             attachedAt = owner?.let { (it.attached ?: it.geometry).pose.position },

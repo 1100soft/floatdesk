@@ -19,7 +19,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.floatdesk.client.net.DeskConnection
 import dev.floatdesk.client.net.WorkspaceInfo
+import dev.floatdesk.client.workspace.MaxMagnifiers
 import dev.floatdesk.client.workspace.WorkspaceFile
+import dev.floatdesk.client.workspace.canAddMagnifier
 
 /** Focus and magnifier toggles, availability, and typing lock duration. */
 @Composable
@@ -77,7 +79,13 @@ internal fun FocusMagnificationSettings(
             },
         )
     }
-    if (quality.magnifyWindow) Button(onClick = onAddFixed) { Text("Add magnifier") }
+    if (quality.magnifyWindow)
+        Button(onClick = onAddFixed, enabled = quality.canAddMagnifier()) {
+            Text(
+                if (quality.canAddMagnifier()) "Add magnifier"
+                else "No more than $MaxMagnifiers magnifiers"
+            )
+        }
     if (quality.gazeToFocus && connection.gazeFocusError.value.isNotEmpty())
         Text(
             connection.gazeFocusError.value,

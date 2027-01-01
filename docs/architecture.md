@@ -220,7 +220,9 @@ desktop, menus do not get a pane each. They share a [popup sheet](#menus-share-o
 | `PaneSurface.kt` | Creating the surface, its first placement and its collider |
 | `PaneInputListener.kt` | Native pointer events: hover, grab contacts, the one-hand move |
 | `PanePresentation.kt` | The producer, its first frame, publishing submitted geometry, and the frame loop |
-| `PopupSheetPane.kt`, `PopupSheetContent.kt` | The surface of a popup sheet: preparing it, publishing its menus, its touch layer |
+| `PanePreparation.kt` | Creating a popup sheet before there is a menu to show on it |
+| `WorkspaceFixedMagnifiers.kt`, `MagnifierSlots.kt` | The magnifiers, and the places that keep their surfaces |
+| `PopupSheetPane.kt`, `PopupSheetContent.kt` | The composition of a popup sheet, publishing its menus, its touch layer |
 | `WorkspaceMagnifierMenus.kt`, `PanelPopupSheet.kt` | Which menus are on the sheet of a magnifier, and on the one of the panels |
 | `PaneFrame.kt`, `PaneGrab.kt`, `PaneInk.kt` | One frame: placement and scale, hands that hold the pane, and what is drawn over the image |
 
@@ -229,6 +231,7 @@ The calculations have no Android types. `MagnifiedWindow.kt` describes a pane wi
 rays, pane and image, `SavedPanePlacement.kt` converts saved panes, `CompanionPaneGeometry.kt` places children, and
 `MagnifierDrag.kt` moves panes. `ShellPanelPlacement.kt` finds the panel or popup that a popup opened from, places it
 there, and holds it back until it has settled. The host names that parent (`transient_for` in `shell.rs`).
+`StandardCanvas.kt` has the size of the canvases that several panes use and decides whether a magnifier fits on one.
 `PopupSheet.kt` lays out a sheet and its menus, and `PopupSheetState.kt` keeps its area and passes contacts on to the menu
 under them. `PaneKeys.kt` is the only place that builds or reads a pane key.
 
@@ -514,6 +517,26 @@ menus and retains its surface across capture changes.
 Detached dialogs, a second chain of panel popups at the same time and the flat desktop use separate panes. So does a
 submenu that the capture does not contain within 1.5 seconds, as with an older host.
 
+### Magnifiers have places with surfaces of their own
+
+There can be four magnifiers (`MaxMagnifiers` in `workspace/MagnifierCap.kt`). Each can show another window at full
+resolution, and with two panels, a popup and the window patch that makes eight streams. The host allows twelve
+(`MAX_CONNECTIONS` in `session/window.rs`), so that dialogs with a stream of their own still open.
+
+On the curved desktop `MagnifierSlots` keeps a place for each of them, with a surface for the window and one for its menus.
+They are created for the first magnifier in a place. A removed magnifier leaves them to the next one, and nobody changes
+places. A saved layout with more magnifiers gets more places. It is shown completely, and only adding is refused.
+
+Empty places create nothing ahead. They did for a few hours on 1 January 2027, and the renderer rejected
+[nearly every start](xr-crash-routes.md#when-the-renderer-rejects).
+
+- Every place has the standard canvas: 2560 pixels for 69° of view, like a popup sheet. A magnifier of any usual size is
+  an opening in it, so resizing one creates no surface. Only one that is larger than the canvas gets another.
+- The canvas may have been made for a magnifier at another distance, so it is scaled (`PaneCanvas.keptScale`). The
+  scale is decided when a magnifier arrives or gets another size, and then stays. If it followed the head, every change
+  of the window would bend the picture a little differently.
+- On the flat desktop a magnifier fills a canvas of its own size.
+
 ### The renderer's command queue is emptied by the app
 
 SceneCore runs a copy of the Filament renderer in this process, but another process draws. Nothing here empties the
@@ -643,6 +666,7 @@ the client alone decides which way it uses. Do not add a check for USB to a send
 | Change what counts as a stopped renderer | `surface/RendererCheck.kt` |
 | Change what a hand or gaze targets | `input/WorkspacePointerRouting.kt` |
 | Change the curve or its input | `geometry/MonitorMesh.kt` for the shape, `MonitorRayHit.kt` for contacts, `InteractionPatches.kt` for the collider, `SphericalCrop.kt` for a part of it. Run the geometry, gesture and warp checks. |
+| Change how many magnifiers there can be | `workspace/MagnifierCap.kt`, and the streams that the host allows in `session/window.rs` |
 | Change how menus are laid out | `pane/PopupSheet.kt` on the curved desktop, `CompanionPaneGeometry.kt` and `ShellPanelPlacement.kt` for the first menu and for separate panes |
 | Change what is drawn into the video | `desktop/WorkspaceVideoOverlays.kt` for the content, `media/VideoPass.kt`, `InkPass.kt` and `KeyLabelPass.kt` for the drawing |
 | Change the depth order or distances | `ViewLayers` in `workspace/ViewLayers.kt` |

@@ -20,19 +20,6 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** Side of a sheet's canvas divided by its distance from the eye. About 69 degrees of view. */
-private const val CanvasSpan = 1.2f
-
-/** The share of the canvas that the sheet uses. The rest takes up rounding. */
-internal const val PopupSheetShare = .98f
-
-/**
- * Pixels along each side of the canvas: 26 MB for each buffer, and only while menus are shown. On
- * the headset most sheets have stood for up to 2425 pixels of the desktop, and the one of a small
- * magnifier with a tall window for 3032. Text that is scaled down much is hard to read.
- */
-internal const val PopupSheetPixels = 2560
-
 /** The area of the desktop that a sheet stands for, and the square pane that shows it. */
 internal data class PopupSheet(val pane: MagnifiedWindow, val area: PopupSheetArea)
 
@@ -55,7 +42,7 @@ internal fun popupSheet(
     previous: PopupSheetArea? = null,
 ): PopupSheet {
     val range = distance(anchor.pose.position, viewer.position)
-    val side = CanvasSpan * PopupSheetShare * range
+    val side = StandardCanvasSpan * StandardCanvasShare * range
     val all = shown + first
     val left = all.minOf { it.x }
     val top = all.minOf { it.y }
@@ -125,30 +112,6 @@ private fun poseAround(pose: Pose, viewer: Pose, x: Float, y: Float): Pose {
     return Pose(
         add(viewer.position, moved),
         multiplyQuaternion(quaternionBetween(ray, moved), pose.rotation),
-    )
-}
-
-/**
- * A pane for preparing a sheet before there is a menu. Only its distance matters, and a later sheet
- * at another one scales the surface.
- */
-internal fun popupSheetPlaceholder(viewer: Pose, units: Float, distanceM: Float): MagnifiedWindow {
-    val range = distanceM * units
-    val position = transformPoint(viewer, floatArrayOf(0f, 0f, -range))
-    val side = CanvasSpan * PopupSheetShare * range
-    return MagnifiedWindow(
-        0L,
-        Pose(position, viewer.rotation),
-        side,
-        side,
-        PopupSheetPixels,
-        PopupSheetPixels,
-        spherical = true,
-        units = units,
-        fixed = true,
-        desktopRotation = viewer.rotation,
-        requestedPosition = position,
-        layerDistanceM = distanceM,
     )
 }
 

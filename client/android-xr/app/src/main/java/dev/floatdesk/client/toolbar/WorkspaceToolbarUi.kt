@@ -35,6 +35,7 @@ import dev.floatdesk.client.surface.SubmittedSurfaces
 import dev.floatdesk.client.surface.meters
 import dev.floatdesk.client.workspace.Pose
 import dev.floatdesk.client.workspace.WorkspaceFile
+import dev.floatdesk.client.workspace.canAddMagnifier
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.delay
 
@@ -122,6 +123,7 @@ internal fun WorkspaceWindowToolbar(
             else toolbarWindow?.let { connection.windowAction(it, action) }
             toolbarUi.close()
         },
+        canAdd = workspace.canAddMagnifier(),
         onAdd = onAdd,
         onPin = {
             if (toolbarMagnifier != null) {
@@ -165,6 +167,7 @@ internal fun WorkspaceToolbarPanels(
     lastMagnifier: Boolean,
     reference: Boolean,
     onAction: (String) -> Unit,
+    canAdd: Boolean,
     onAdd: () -> Unit,
     onPin: () -> Unit,
     onRemove: () -> Unit,
@@ -228,6 +231,7 @@ internal fun WorkspaceToolbarPanels(
                     onSnapHover = { snapButtonHovered = it },
                     onSnapToggle = { toolbarUi.expanded = !toolbarUi.expanded },
                     onAction = onAction,
+                    canAdd = canAdd,
                     onAdd = onAdd,
                     pinned = pinned,
                     onPin = onPin,

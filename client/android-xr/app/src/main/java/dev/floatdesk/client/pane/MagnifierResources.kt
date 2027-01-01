@@ -126,6 +126,13 @@ internal class MagnifierResources(
     var mesh: MonitorMesh? = null
     var listener: ((InputEvent) -> Unit)? = null
     var authoredSize: Pair<Int, Int>? = null
+
+    /** See [PaneCanvas.keptScale]. It stays while the same pane keeps its size. */
+    var keptScale = 1f
+
+    /** The magnifier that the surface was last used for, and whether it has not been placed yet. */
+    private var occupant: String? = null
+    var newOccupant = false
     var baseGeometry: MagnifiedWindow? = null
     var retainedFrame: RetainedPaneFrame? = null
     var rendered: MagnifiedWindow? = null
@@ -167,6 +174,16 @@ internal class MagnifierResources(
         appliedPlacementRevision = revision
         freePlaced = false
         pending = null
+    }
+
+    /** Use the surface for the magnifier [key]. Returns whether it showed another one before. */
+    fun occupy(key: String?): Boolean {
+        if (key == occupant) return false
+        occupant = key
+        newOccupant = true
+        freePlaced = false
+        pending = null
+        return true
     }
 
     /** End a one-hand move. The caller commits or drops its placement. */

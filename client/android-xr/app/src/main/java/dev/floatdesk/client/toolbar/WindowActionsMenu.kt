@@ -33,6 +33,7 @@ import androidx.xr.compose.spatial.Subspace
 import androidx.xr.compose.subspace.SpatialPanel
 import androidx.xr.scenecore.PixelDensity
 import dev.floatdesk.client.desktop.placedPanel
+import dev.floatdesk.client.workspace.MaxMagnifiers
 
 /** The tooltip of the button at [index], counted from the left. */
 internal data class WindowToolbarTooltip(val label: String, val index: Int)
@@ -87,6 +88,7 @@ internal fun WindowToolbar(
     onSnapHover: (Boolean) -> Unit,
     onSnapToggle: () -> Unit,
     onAction: (String) -> Unit,
+    canAdd: Boolean,
     onAdd: () -> Unit,
     onRemove: () -> Unit,
     lastMagnifier: Boolean,
@@ -130,7 +132,15 @@ internal fun WindowToolbar(
                     Spacer(Modifier.size(cell))
                 } else {
                     if (magnifier) {
-                        MenuIcon("add", "Add a magnifier", cell, true, tooltip(0), onClick = onAdd)
+                        MenuIcon(
+                            "add",
+                            if (canAdd) "Add a magnifier"
+                            else "No more than $MaxMagnifiers magnifiers",
+                            cell,
+                            canAdd,
+                            tooltip(0),
+                            onClick = onAdd,
+                        )
                         MenuIcon(
                             "pin",
                             if (pinned) "Unpin this window" else "Pin this window",

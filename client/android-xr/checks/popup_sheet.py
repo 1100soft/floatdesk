@@ -16,6 +16,7 @@ sources = production(
     "PopupSheet.kt",
     "PopupSheetArea.kt",
     "PopupSheetState.kt",
+    "StandardCanvas.kt",
     "PaneClearance.kt",
     "RetainedPaneAperture.kt",
     "NativePaneReuse.kt",
@@ -118,12 +119,12 @@ private fun checkPlacement() {
 private fun checkPreparedCanvas() {
     for (viewer in viewers) for (prepared in listOf(Range, Range * 2.9f, Range * .6f)) {
         val sheet = popupSheet(10, anchor(viewer), first, listOf(first, second), true, viewer)
-        val extent = popupSheetPlaceholder(viewer, prepared, 1f).width / PopupSheetShare
+        val extent = canvasPlaceholder(viewer, prepared, 1f).width / StandardCanvasShare
         val canvas = sheet.pane.copy(width = extent, height = extent,
             mesh = MonitorMesh(extent, extent, floatArrayOf(0f, 0f, prepared), columns = 32, rows = 20))
         val scale = retainedPaneDepthScale(sheet.pane.pose, viewer, canvas.mesh!!)
         val frame = retainedPaneFrame(sheet.pane, canvas, scale)
-        check(abs(frame.canvasAperture.width / extent - PopupSheetShare) < .002f) { "the sheet has ${frame.canvasAperture.width / extent} of its canvas" }
+        check(abs(frame.canvasAperture.width / extent - StandardCanvasShare) < .002f) { "the sheet has ${frame.canvasAperture.width / extent} of its canvas" }
         val shown = frame.pane.copy(pose = aimRetainedPaneSphere(sheet.pane.pose, frame.presentedSphere, viewer))
         near(shown.pose.position, sheet.pane.pose.position, .004f) { "sheet" }
         near(popupOnSheet(shown, sheet.area, second)!!.pose.position,
@@ -154,7 +155,7 @@ private fun checkArea() {
     val tile = area.tiles(listOf(DesktopWindow(1, 1250, 600, 500, 100)), frame).single()
     check(tile.output == FocusRect(.25f, .2f, .75f, .4f) && tile.crop.aspect == 1f)
     // A prepared sheet has the size of every later one at its distance.
-    check(abs(popupSheetPlaceholder(viewer, Range, 1f).width - one.pane.width) < 1e-4f)
+    check(abs(canvasPlaceholder(viewer, Range, 1f).width - one.pane.width) < 1e-4f)
 }
 
 private fun checkTiles() {
@@ -201,6 +202,9 @@ private fun checkState() {
     val root = panels.popupKey(10, 10); val child = panels.popupKey(10, 11)
     check(root == PaneKeys.shell(10) && child == PaneKeys.menu(11, PaneKeys.system(10)))
     check(PopupSheetState("m1").popupKey(7, 11) == PaneKeys.menu(11, "m1"))
+    // The surface for the menus of one magnifier serves the next one, which starts without an area.
+    val moved = PopupSheetState("m1"); moved.layOut(PopupSheet(anchor(Pose()), area), 10); moved.moveTo("m2")
+    check(moved.popupKey(7, 11) == PaneKeys.menu(11, "m2") && moved.areaFor(10) == null && !moved.withOwner)
     panels.presentedArea = area
     panels.presented = listOf(pane(root, first), pane(child, second))
     // A menu continues its parent in the mouse map. The first popup of a panel has a place of its own.

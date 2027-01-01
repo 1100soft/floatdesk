@@ -37,6 +37,8 @@ or repeated stress runs.
 - Popup sheets on the curved desktop: no old picture when one menu follows another, aiming at what lies between and beside
   the menus, and how noticeable the moment is in which a menu beyond the edge of a window turns sharp. Place, sharpness
   and the mouse were confirmed on 1 January 2027, for small and large windows.
+- Adding, removing and adding a magnifier again: its place, size and sharpness, and that the others do not blink. Four
+  magnifiers pinned to different windows, with a dialog open.
 - Menus of a magnifier with the head beside the saved seat. They are much nearer than their window and placed for the
   seat, so they may seem to slide against the window.
 - The first menu after a start and after a long pause, and a second panel popup while one is open.

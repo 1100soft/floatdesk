@@ -85,7 +85,7 @@ internal fun WorkspaceWindowToolbar(
     connection: DeskConnection,
     fixedPins: MutableMap<String, Long>,
     requestFocus: (FocusTarget) -> Unit,
-    onAdd: () -> Unit,
+    onAdd: (String?) -> Unit,
     onRemove: (String?) -> Unit,
     onReferenceReset: () -> Unit,
     onReferenceGrid: (Int, Int) -> Unit,
@@ -124,7 +124,7 @@ internal fun WorkspaceWindowToolbar(
             toolbarUi.close()
         },
         canAdd = workspace.canAddMagnifier(),
-        onAdd = onAdd,
+        onAdd = { onAdd(toolbarMagnifier) },
         onPin = {
             if (toolbarMagnifier != null) {
                 if (toolbarMagnifier in fixedPins) fixedPins.remove(toolbarMagnifier)

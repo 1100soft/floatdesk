@@ -165,7 +165,7 @@ All under `dev.floatdesk.client`.
 | `tracking` | Head, eye and hand handles, tracking quality, recovery | `WorkspaceTrackingPlacement.kt` |
 | `input` | Pinch recognition, gaze, Hand Mouse, pan and zoom gestures, window dragging, aiming beams | `WorkspaceGestureDispatch.kt` |
 | `manipulation` | Moving and resizing objects and the origin, guides | `TwoHandState.kt` |
-| `layout` | Layout commands: align, snap, face, auto adjust, reset support, history | `WorkspaceLayoutCommands.kt`, `LayoutAdjustment.kt`, `SupportSeats.kt` |
+| `layout` | Layout commands: align, snap, face, auto adjust, reset support, history | `WorkspaceLayoutCommands.kt`, `LayoutAdjustment.kt`, `SupportSeats.kt`, `NewMagnifier.kt` |
 | `cursor` | The 2D map the mouse moves in, and publishing it to the host | `WorkspaceCursorMap.kt`, `CursorProjection.kt`, `WorkspaceCursorPublication.kt` |
 | `toolbar` | The menu above a window and the snap grid | `WorkspaceToolbarInteraction.kt` |
 | `palm` | The palm menu and its editor | `WorkspacePalmInteraction.kt` |
@@ -537,6 +537,10 @@ Empty places create nothing ahead. They did for a few hours on 1 January 2027, a
   of the window would bend the picture a little differently.
 - On the flat desktop a magnifier fills a canvas of its own size.
 
+A new magnifier is a copy of the one whose button was pressed (`layout/NewMagnifier.kt`). The copy is turned down around
+the saved seat, in the axes of the original, until it is free of the others. It never uses the head pose: a head that leans
+would tilt it.
+
 ### The renderer's command queue is emptied by the app
 
 SceneCore runs a copy of the Filament renderer in this process, but another process draws. Nothing here empties the
@@ -666,6 +670,7 @@ the client alone decides which way it uses. Do not add a check for USB to a send
 | Change what counts as a stopped renderer | `surface/RendererCheck.kt` |
 | Change what a hand or gaze targets | `input/WorkspacePointerRouting.kt` |
 | Change the curve or its input | `geometry/MonitorMesh.kt` for the shape, `MonitorRayHit.kt` for contacts, `InteractionPatches.kt` for the collider, `SphericalCrop.kt` for a part of it. Run the geometry, gesture and warp checks. |
+| Change where a new magnifier appears | `layout/NewMagnifier.kt` |
 | Change how many magnifiers there can be | `workspace/MagnifierCap.kt`, and the streams that the host allows in `session/window.rs` |
 | Change how menus are laid out | `pane/PopupSheet.kt` on the curved desktop, `CompanionPaneGeometry.kt` and `ShellPanelPlacement.kt` for the first menu and for separate panes |
 | Change what is drawn into the video | `desktop/WorkspaceVideoOverlays.kt` for the content, `media/VideoPass.kt`, `InkPass.kt` and `KeyLabelPass.kt` for the drawing |

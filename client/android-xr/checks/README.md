@@ -44,6 +44,7 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 | | `surface_input`, `resize_beam` | Contacts on large curved colliders; aiming beams after a resize |
 | Geometry | `dynamic_projection` | The curved mesh, its inverse, and recovery from tracking gaps |
 | | `workspace_chart` | Viewing directions to desktop pixels: exact on the desktop, continuous around it, independent of how the arrangement is turned; screen spacing and pane rectangles; menus that continue their window |
+| | `new_magnifier` | A new magnifier is below its original with the same size and turn, free of the others, from any seat and origin; the first one is level below the desktop |
 | | `curved_resize` | The resize frame around a curved screen |
 | | `popup_sheet` | The surface that all levels of a menu share: place of each menu, touching edges, when its area is kept, all pixels on a canvas that was made for another distance, the parts of the picture and their sharpening, the touch layer and contacts |
 | | `diagnostics_geometry` | Placement of the diagnostics overlay and screen spacing |

@@ -64,7 +64,8 @@ internal fun WorkspaceFile.moveLayoutOrigin(target: Pose, scale: Float = 1f): Wo
     )
 }
 
-private fun WorkspaceFile.localSeat(units: Float) =
+/** The seat in the space of the layout origin, which placements are saved in. */
+internal fun WorkspaceFile.localSeat(units: Float) =
     Pose(
         layoutSeat.position(farthestDistanceM * units),
         layoutSeat.rotation.toFloatArray(),

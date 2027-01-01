@@ -22,6 +22,8 @@ import dev.floatdesk.client.input.PointerControl
 import dev.floatdesk.client.input.ViewGestures
 import dev.floatdesk.client.input.WindowDragRay
 import dev.floatdesk.client.input.WindowGrabController
+import dev.floatdesk.client.layout.withCopiedMagnifier
+import dev.floatdesk.client.layout.withFirstMagnifier
 import dev.floatdesk.client.manipulation.GrabTracking
 import dev.floatdesk.client.manipulation.TwoHandManipulation
 import dev.floatdesk.client.manipulation.WorkspaceOriginInteraction
@@ -188,8 +190,24 @@ internal class WorkspaceRuntimeState(val store: WorkspaceStore, val connection: 
         panes.magnifierMoving = panes.editing.isNotEmpty()
     }
 
-    fun addFixedMagnifier() {
+    /** Add a magnifier below the magnifier [copyOf], or below the newest one if that is null. */
+    fun addFixedMagnifier(copyOf: String? = null) {
         if (!workspace.canAddMagnifier()) return
+        val shown =
+            panes.fixedRuntime.mapValues { (_, pane) ->
+                pane.width / pane.units to pane.height / pane.units
+            }
+        val copied = workspace.withCopiedMagnifier(UUID.randomUUID().toString(), copyOf, shown)
+        if (copied != null) {
+            store.recordLayout(workspace, "before adding magnifier")
+            workspace = copied.copy(magnifyWindow = true)
+            recordPlacement("add magnifier")
+            return
+        }
+        addFirstMagnifier()
+    }
+
+    private fun addFirstMagnifier() {
         val desktop = workspace.monitorAt(0) ?: return
         val viewer = magnifierViewer.get() ?: displayHead.get() ?: return
         val id = UUID.randomUUID().toString()
@@ -218,10 +236,13 @@ internal class WorkspaceRuntimeState(val store: WorkspaceStore, val connection: 
             )
         store.recordLayout(workspace, "before adding magnifier")
         workspace =
-            workspace.copy(
-                magnifyWindow = true,
-                fixedMagnifiers = workspace.fixedMagnifiers + record,
-            )
+            workspace
+                .withFirstMagnifier(
+                    record,
+                    window.sourceWidth.toFloat() / window.sourceHeight.coerceAtLeast(1),
+                    handTracking.unitsPerMeter,
+                )
+                .copy(magnifyWindow = true)
         recordPlacement("add magnifier")
     }
 

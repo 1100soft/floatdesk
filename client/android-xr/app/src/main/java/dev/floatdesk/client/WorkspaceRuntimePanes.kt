@@ -190,6 +190,7 @@ private fun fixedMagnifiers(
         state.magnifierViewer,
         state.connection,
         { state.workspace },
+        panes.magnifierSlots,
         panes.fixedRuntime,
         panes.fixedPins,
         state.toolbarUi,
@@ -233,7 +234,7 @@ private fun magnifierMenus(
 ) {
     WorkspaceMagnifierMenus(
         popupSheetScene(state, scene),
-        state.workspace.fixedMagnifiers.map { it.id },
+        state.panes.magnifierSlots.all,
         rendered,
         state.panes.submittedPaneRevision,
         visible,

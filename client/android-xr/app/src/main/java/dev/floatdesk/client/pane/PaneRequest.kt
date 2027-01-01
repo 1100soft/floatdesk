@@ -22,7 +22,8 @@ import java.util.concurrent.atomic.AtomicReference
  *
  * @property window the pane to show at the start, or null to hide it
  * @property projectionMode whether the pane is curved. Each mode has its own [resources].
- * @property authoredSize the saved size in millimetres. A new size needs a new canvas.
+ * @property authoredSize the saved size in millimetres. Except for magnifiers on the curved
+ *   desktop, a new size needs a new canvas.
  * @property savedPaneSize the saved size in metres of a pane that the wearer can resize
  */
 internal class PaneRequest(
@@ -53,7 +54,17 @@ internal class PaneRequest(
     val retainLastFrame: Boolean,
     /** The state of a popup sheet, or null for a pane that shows one window. */
     val sheet: PopupSheetState? = null,
+    /** The place of a magnifier, which has its surface before and after the magnifier. */
+    val slot: MagnifierSlot? = null,
 ) {
+    /** Whether the wearer can change the size of the pane, so that its canvas needs room. */
+    val resizable
+        get() = savedPaneSize != null || slot != null
+
+    /** Whether to create the surface now although there is nothing to show. */
+    val prepares
+        get() = window == null && projectionMode && (sheet?.prepare ?: slot?.prepare) == true
+
     /** The name of this pane in logs and grabs. [windowId] names panes without a key. */
     fun name(windowId: Long?) = topologyKey ?: PaneKeys.window(windowId)
 

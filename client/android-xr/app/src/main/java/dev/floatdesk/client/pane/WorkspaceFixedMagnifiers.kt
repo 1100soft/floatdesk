@@ -3,6 +3,8 @@ package dev.floatdesk.client.pane
 import android.os.SystemClock
 import android.util.Log
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.xr.runtime.Session
 import androidx.xr.scenecore.Entity
@@ -13,15 +15,23 @@ import dev.floatdesk.client.surface.RenderPolicy
 import dev.floatdesk.client.surface.SubmittedSurfaces
 import dev.floatdesk.client.toolbar.ToolbarTarget
 import dev.floatdesk.client.toolbar.WorkspaceToolbarUi
+import dev.floatdesk.client.workspace.FixedMagnifierPlacement
 import dev.floatdesk.client.workspace.MonitorPlacement
 import dev.floatdesk.client.workspace.Pose
 import dev.floatdesk.client.workspace.WorkspaceFile
 import dev.floatdesk.client.workspace.workspaceSeat
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.delay
+
+/** How often an empty place looks whether its surface may be created, in ms. */
+private const val PreparePollMs = 250L
 
 /**
- * The magnifiers placed in the scene. Each shows its pinned window, else the window its open
- * toolbar acts on, else the selected one. Returns the requested panes by record ID.
+ * The magnifiers placed in the scene, each in one of the [slots]. A magnifier shows its pinned
+ * window, else the window its open toolbar acts on, else the selected one. Returns the requested
+ * panes by record ID.
+ *
+ * Empty places are composed too. They create their surfaces ahead and keep them.
  */
 @Composable
 internal fun WorkspaceFixedMagnifiers(
@@ -32,6 +42,7 @@ internal fun WorkspaceFixedMagnifiers(
     viewer: AtomicReference<Pose?>,
     connection: DeskConnection,
     workspace: () -> WorkspaceFile,
+    slots: MagnifierSlots,
     fixedRuntime: Map<String, MagnifiedWindow>,
     fixedPins: Map<String, Long>,
     toolbar: WorkspaceToolbarUi,
@@ -48,55 +59,36 @@ internal fun WorkspaceFixedMagnifiers(
     onPointerHover: (String, Boolean, Boolean) -> Unit,
 ): List<Pair<String, MagnifiedWindow>> {
     val rendered = mutableListOf<Pair<String, MagnifiedWindow>>()
-    for (record in workspace().fixedMagnifiers) key(record.id) {
-        val id = record.id
-        val selected =
-            fixedPins[id]
-                ?: toolbar.window?.takeIf {
-                    (toolbar.target as? ToolbarTarget.Magnifier)?.key == id
-                }
-                ?: selectedWindow()
-                ?: connection.workspaceInfo.value?.windows?.firstOrNull()?.id
-        val capture = selected?.let { connection.workspaceInfo.value?.magnificationOwner(it) ?: it }
-        val previous = fixedRuntime[id]
-        val source =
-            connection.windowCaptures.source(capture)
-                ?: previous
-                    ?.takeIf { it.id == capture }
-                    ?.let {
-                        DesktopWindow(it.id, 0, 0, it.sourceWidth, it.sourceHeight)
-                    }
+    val curved = workspace().sphericalWarp && RenderPolicy.CustomMeshes
+    val records = workspace().fixedMagnifiers.associateBy { it.id }
+    for (slot in slots.assign(records.keys.toList())) key(slot) {
+        val record = slot.record?.let(records::get)
+        val id = record?.id
+        val source = id?.let {
+            magnifierSource(it, connection, fixedRuntime[it], fixedPins, toolbar, selectedWindow)
+        }
         val enabled =
             source != null &&
                 source.id > 0L &&
                 magnifierSurfacesAllowed(workspace().magnifyWindow, sceneReady(), displaysOpen)
-        val pane =
-            if (enabled)
-                fixedMagnifier(
-                    record,
-                    layoutBasis,
-                    source,
-                    fixedViewer,
-                    tracking.unitsPerMeter,
-                    workspace().sphericalWarp && RenderPolicy.CustomMeshes,
-                    previous = previous,
-                    updateGeometry = false,
-                )
-            else
-                previous
-                    ?: fixedMagnifier(
-                        record,
-                        layoutBasis,
-                        source,
-                        fixedViewer,
-                        tracking.unitsPerMeter,
-                        false,
-                    )
-        if (enabled) rendered.add(id to pane)
+        val pane = record?.let {
+            magnifierPane(
+                it,
+                source,
+                enabled,
+                layoutBasis,
+                fixedViewer,
+                tracking,
+                curved,
+                fixedRuntime,
+            )
+        }
+        if (enabled && id != null && pane != null) rendered.add(id to pane)
+        PrepareSlot(slot, curved) { sceneReady() && connection.workspaceInfo.value != null }
         WindowMagnifierPanel(
             session,
             root,
-            pane.takeIf { enabled },
+            pane?.takeIf { enabled },
             connection,
             id in fixedPins,
             viewer,
@@ -106,27 +98,91 @@ internal fun WorkspaceFixedMagnifiers(
             onReady = onReady,
             onError = { Log.w("Floatdesk", it) },
             onHover = { side, uv, contact ->
-                contacts.update(
-                    id,
-                    side,
-                    uv,
-                    pane.id,
-                    now = SystemClock.uptimeMillis(),
-                    beamContact = contact,
-                )
+                if (id != null && pane != null)
+                    contacts.update(
+                        id,
+                        side,
+                        uv,
+                        pane.id,
+                        now = SystemClock.uptimeMillis(),
+                        beamContact = contact,
+                    )
             },
-            onPlacement = { next, manipulated -> onPlacement(id, next, manipulated) },
-            onMoving = { onMoving(id, it) },
-            onPointerHover = { hands, gaze -> onPointerHover(id, hands, gaze) },
+            onPlacement = { next, manipulated ->
+                if (id != null) onPlacement(id, next, manipulated)
+            },
+            onMoving = { if (id != null) onMoving(id, it) },
+            onPointerHover = { hands, gaze -> if (id != null) onPointerHover(id, hands, gaze) },
             allowManipulation = workspace().layoutModeActive,
             freeManipulation = workspace().layoutModeActive,
-            topologyKey = id,
+            topologyKey = slot.key,
             projectionMode = workspace().sphericalWarp,
             retainLastFrame = true,
-            savedPaneSize = record.widthM to record.heightM,
+            savedPaneSize = record?.let { it.widthM to it.heightM },
             placementOrigin = workspace().workspaceSeat(tracking.unitsPerMeter),
             placementRevision = placementRevision,
+            slot = slot,
         )
     }
     return rendered
+}
+
+/** Let an empty place create its surface once [ready], and forget that when the scene goes. */
+@Composable
+private fun PrepareSlot(slot: MagnifierSlot, curved: Boolean, ready: () -> Boolean) {
+    LaunchedEffect(slot, curved) {
+        if (!curved) return@LaunchedEffect
+        while (!ready()) delay(PreparePollMs)
+        slot.prepare = true
+    }
+    DisposableEffect(slot) { onDispose { slot.release() } }
+}
+
+/** The window that the magnifier [id] shows, or null before the host has named any. */
+private fun magnifierSource(
+    id: String,
+    connection: DeskConnection,
+    previous: MagnifiedWindow?,
+    fixedPins: Map<String, Long>,
+    toolbar: WorkspaceToolbarUi,
+    selectedWindow: () -> Long?,
+): DesktopWindow? {
+    val info = connection.workspaceInfo.value
+    val selected =
+        fixedPins[id]
+            ?: toolbar.window?.takeIf { (toolbar.target as? ToolbarTarget.Magnifier)?.key == id }
+            ?: selectedWindow()
+            ?: info?.windows?.firstOrNull()?.id
+    val capture = selected?.let { info?.magnificationOwner(it) ?: it }
+    return connection.windowCaptures.source(capture)
+        ?: previous
+            ?.takeIf { it.id == capture }
+            ?.let { DesktopWindow(it.id, 0, 0, it.sourceWidth, it.sourceHeight) }
+}
+
+/** The pane for [record]. While it is not [enabled] it stays what it was last. */
+private fun magnifierPane(
+    record: FixedMagnifierPlacement,
+    source: DesktopWindow?,
+    enabled: Boolean,
+    layoutBasis: MonitorPlacement,
+    fixedViewer: Pose,
+    tracking: GrabTracking,
+    curved: Boolean,
+    fixedRuntime: Map<String, MagnifiedWindow>,
+): MagnifiedWindow {
+    val previous = fixedRuntime[record.id]
+    val units = tracking.unitsPerMeter
+    return if (enabled)
+        fixedMagnifier(
+            record,
+            layoutBasis,
+            source,
+            fixedViewer,
+            units,
+            curved,
+            previous = previous,
+            updateGeometry = false,
+        )
+    else previous ?: fixedMagnifier(record, layoutBasis, source, fixedViewer, units, false)
 }

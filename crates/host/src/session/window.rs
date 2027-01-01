@@ -18,7 +18,9 @@ use std::thread;
 use std::time::Duration;
 use stream::WindowStream;
 
-const MAX_CONNECTIONS: usize = 8;
+/// Four magnifiers with a window each, two panels, a popup and the sharper window on the desktop are
+/// eight. The rest is for dialogs, which have a stream of their own.
+const MAX_CONNECTIONS: usize = 12;
 const MAX_REQUEST: usize = 1024;
 const IO_TIMEOUT: Duration = Duration::from_millis(700);
 

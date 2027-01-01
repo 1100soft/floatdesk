@@ -50,6 +50,7 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 | | `frozen_frame` | The frozen image written as GLB |
 | Native lifetime | `monitor_warp` | Flat and curved desktop surfaces, ownership and mode switches, zoom preview until the new mesh is accepted, uploads only after a pan or a very long slide, conversion of native rays |
 | | `desktop_surface_ticket` | The turn of a desktop to create a canvas: held until its first frame, returned after every outcome |
+| | `magnifier_slots` | How many magnifiers there can be, which surfaces each gets and keeps, and that one prepared canvas shows any usual size at any distance as a canvas of its own would |
 | | `magnifier_transition` | Reuse of pane canvases, child slots and colliders |
 | | `native_surface_lifecycle` | The enforced order of allocation, attachment and retirement |
 | | `native_journal`, `native_updates` | Journal lines before native calls; suppression of repeated updates |

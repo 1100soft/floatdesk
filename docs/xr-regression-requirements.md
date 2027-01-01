@@ -290,12 +290,17 @@ Distances are between tracked joints, not skin. Do not change these values as a 
 - Selecting any window of a group magnifies the owner. A newly magnified owner is raised once, so that clicks reach the
   window that is visible.
 - Magnifiers keep their position and size between restarts. A magnifier keeps its video surface and input collider when
-  the captured window changes aspect ratio: the image is fitted inside the authored frame. Only an authored resize or a
-  projection change may need new native geometry.
+  the captured window changes aspect ratio: the image is fitted inside the authored frame. On the curved desktop only a
+  magnifier that is made wider than 69° may need new native geometry, on the flat one any authored resize.
+- There can be four magnifiers. Then the buttons for adding one are disabled and say why. A saved layout with more is
+  still shown completely.
+- On the curved desktop, adding or removing a magnifier creates no surface, and leaves the others as they are. Preparing
+  surfaces after the start never delays what is visible.
 - The visible image, the collider, the hit mapping and the two-hand contacts come from the same retained frame. The
   outside of a fitted image is transparent and not interactive.
 - A committed size change always changes the apparent size.
-- A window in a magnifier gets about 1280 pixels along its longer side, whatever spare room its canvas has for resizing.
+- A magnifier on the curved desktop has about 37 pixels for each degree, whatever its size, so one that covers 35° or more
+  has at least 1280 along its longer side. On the flat desktop it has the pixels of its window.
 - A window snapped to the four-tile grid is as sharp as in the nine-tile grid. Never lower magnifier quality to reduce
   heat. A 30 FPS cap is acceptable.
 - A flat magnifier does not keep tilting with sideways head movement. The pin frame is outside the image. Pinning and

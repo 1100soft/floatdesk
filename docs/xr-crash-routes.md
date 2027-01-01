@@ -81,7 +81,8 @@ The journals of 54 processes, 40 hours in all, were compared on 1 January 2027:
 The difference between the last two rows has a probability below 1 in 1000 if the touch layer did not matter. The touch
 layer is a glTF model with a collider, so its materials are the main suspect. That is a correlation, not a proof. Popups
 of the panels (221) and menus (24) were by far the most frequent surfaces created in use. So they now
-[share surfaces that are created in advance](architecture.md#menus-share-one-surface).
+[share surfaces that are created in advance](architecture.md#menus-share-one-surface), and
+[magnifiers have theirs in advance](architecture.md#magnifiers-have-places-with-surfaces-of-their-own).
 
 ## Rules
 
@@ -96,7 +97,8 @@ of the panels (221) and menus (24) were by far the most frequent surfaces create
 6. Send every mesh through `DeskConnection.tryNativeMeshUpdate`, which paces and limits the uploads.
    `nativeVideoMesh` validates the arrays and uploads independent triangles, because the indexed path faulted.
 7. Create what will be needed soon after the start, not when it is needed. Reuse surfaces across hide, show, pose and
-   source changes. Only a larger authored size or a projection change allocates a new canvas.
+   source changes, and from one magnifier to the next. Only a size beyond the canvas or a projection change allocates
+   a new one.
 8. Keep `RendererQueue` running while the app is resumed. SceneCore's renderer in this process never empties its command
    queue by itself, and every native change adds to it. After an update of SceneCore, look for `op=queue-flush` lines
    and for the warning that the queue cannot be flushed.

@@ -364,6 +364,7 @@ Dialogs, menus and other windows that belong to a window appear next to it in ev
 - Reconnecting refreshes the window list. The client recovers from host hangs, VPN changes, restart and sleep.
 - After wake, the app reacquires Full Space and tracking, keeps its attached scene, and asks for new video. A gray scene
   is a failure even when the process is alive.
+- The app does not start while the headset sleeps. It closes at once, and the next start is an ordinary one.
 - Diagnostics show CPU with units, thermal state and frame rates on a translucent background in front of everything, and
   gaze does not pass through them.
 

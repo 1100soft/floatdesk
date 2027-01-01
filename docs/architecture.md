@@ -48,7 +48,8 @@ docs/                     This guide, requirements, open issues, crash routes; h
 1. `floatdesk serve --existing` opens the X11 display, reads the active outputs, binds the control socket and starts the
    stream, cursor, topology and window-capture threads (`session/control.rs`).
 2. `MainActivity` creates the `WorkspaceStore` and shows `FloatdeskApp` in `WorkspaceRuntime.kt`. `DeskConnection.start`
-   opens the sockets. The manifest allows one activity only, because a stopped one keeps its sockets and scene.
+   opens the sockets. The manifest allows one activity only, because a stopped one keeps its sockets and scene. If the
+   headset sleeps, `MainActivity` ends its task instead, because Android XR never gives such an activity its scene.
 3. The host broadcasts a beacon. The client answers with a hello, and the host replies with its monitors and a session ID.
 4. The client waits for stable tracking, places the saved layout in front of the wearer and presents the first frame.
 

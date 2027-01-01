@@ -1,6 +1,7 @@
 package dev.floatdesk.client
 
 import android.os.Bundle
+import android.os.PowerManager
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
@@ -23,7 +24,15 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WakeTrace.install(filesDir)
-        WakeTrace.record("activity create")
+        val awake = getSystemService(PowerManager::class.java).isInteractive
+        WakeTrace.record("activity create awake=$awake")
+        // An activity created while the headset sleeps is never given the spatial capabilities, not
+        // even after waking, and shows a gray scene until its task is removed. Leave no such task
+        // behind. The next start is then an ordinary one.
+        if (!awake) {
+            finishAndRemoveTask()
+            return
+        }
         NativeJournal.install(android.os.Process.myPid(), android.os.SystemClock::uptimeMillis) {
             android.util.Log.i(NativeJournal.Tag, it)
         }

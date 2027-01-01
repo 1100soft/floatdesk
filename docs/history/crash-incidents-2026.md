@@ -366,3 +366,11 @@ PID 7818 aborted at 05:10:42.880 headset time in SplitEngine on `imp_bg_wk` with
 Reconnect detached the producers of the desktop, the reference, a magnifier and two shell panels within 60 ms. Ticket 25 retired the curved desktop canvas, ticket 26 brought back the reference, and ticket 27 was to create the new desktop. The abort came during that sequence. This is the open unknown-material abort, not the fixed crash of the curved desktop. The trace does not name the surface that the material belonged to. Report: `.agent-artifacts/crash-reports/xr-crash-20261231-021045-pid7818.txt`.
 
 The stack shows that the abort only reported an earlier failure, as described in the [crash routes](../xr-crash-routes.md#aborts-that-report-an-older-failure). The desktop's shape 2 ms before it is therefore not shown to be the cause.
+
+## Cause of the gray screen, 1 January 2027
+
+The wearer reported a gray screen again and suspected installations during sleep. PID 9084 was started right after an installation at 23:30:06 headset time on 31 December, while the headset slept. Android paused its activity 20 ms after the first resume, and the session was first observed with `resumed=false spatial=false`. At 01:30:35 the headset was awake and the activity resumed. The app asked for Full Space every second and never received the spatial capabilities. The wearer removed the task, and PID 10896, started at 01:30:47, was ready within 1.5 seconds.
+
+All wake histories that were kept show the same split. Every start whose session was first observed as not resumed stayed gray: PIDs 25023, 25257, 14654 and 14910 on 22 December, 15324 on 23 December, 10764 on 30 December, and 12822 and 9084 on 31 December. Every start whose session was first observed as resumed became ready. The duplicate task of 23 December was therefore not the cause. Why Android XR does not give such an activity its capabilities later is not known.
+
+`MainActivity` now ends its task when it is created while the headset is not interactive.

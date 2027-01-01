@@ -26,6 +26,17 @@ internal data class DesktopWindow(
      */
     val drawable: Boolean
         get() = width > 0 && height > 0
+
+    /**
+     * Whether [other] is the same window in the same place. The frame of a capture describes its
+     * window by this only, so the other fields can differ from those in a catalogue.
+     */
+    fun sameBounds(other: DesktopWindow) =
+        id == other.id &&
+            x == other.x &&
+            y == other.y &&
+            width == other.width &&
+            height == other.height
 }
 
 /**

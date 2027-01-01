@@ -4,7 +4,15 @@ import dev.floatdesk.client.geometry.FocusRect
 import dev.floatdesk.client.media.ScreenPresentation
 import dev.floatdesk.client.pane.MagnifiedWindow
 
-/** Submitted pane geometry includes the visible aperture in pane coordinates. */
+/**
+ * Submitted pane geometry includes the visible aperture in pane coordinates.
+ *
+ * [attached] is set for a pane that was brought in front of others: the same picture at the depth
+ * of the pane it belongs to. Only the mouse map uses it. Drawing and input use [geometry].
+ *
+ * [continues] is the key of the pane whose picture a menu on a popup sheet extends. The mouse map
+ * then takes the menu's place from that pane.
+ */
 internal data class SubmittedPane(
     val key: String,
     val ownerId: Long,
@@ -14,11 +22,13 @@ internal data class SubmittedPane(
     val source: FocusRect? = null,
     val framePts: Long? = null,
     val sourceMapping: ScreenPresentation? = null,
+    val attached: MagnifiedWindow? = null,
+    val continues: String? = null,
 )
 
 /** Scene-thread registry. A native owner publishes only after its producer presents. */
 internal class SubmittedSurfaces(private val onGeometryChanged: () -> Unit = {}) {
-    private val presented = mutableMapOf<Any, SubmittedPane>()
+    private val presented = mutableMapOf<Any, List<SubmittedPane>>()
 
     private val desktops = mutableMapOf<Int, Pair<Any, SubmittedDesktop>>()
 
@@ -40,11 +50,17 @@ internal class SubmittedSurfaces(private val onGeometryChanged: () -> Unit = {})
 
     /** Publish the [pane] of [owner], or withdraw it while it has no visible opaque frame. */
     fun update(owner: Any, pane: SubmittedPane?, opaqueContentPresented: Boolean) {
-        if (pane == null || !opaqueContentPresented) withdraw(owner)
-        else {
-            val previous = presented.put(owner, pane)
-            if (previous?.copy(framePts = pane.framePts) != pane) onGeometryChanged()
+        update(owner, listOfNotNull(pane.takeIf { opaqueContentPresented }))
+    }
+
+    /** Publish all [panes] that one surface shows, or withdraw it while there are none. */
+    fun update(owner: Any, panes: List<SubmittedPane>) {
+        if (panes.isEmpty()) {
+            withdraw(owner)
+            return
         }
+        fun withoutFrames(shown: List<SubmittedPane>?) = shown?.map { it.copy(framePts = null) }
+        if (withoutFrames(presented.put(owner, panes)) != withoutFrames(panes)) onGeometryChanged()
     }
 
     /** The pane of [owner] is no longer visible. */
@@ -53,11 +69,12 @@ internal class SubmittedSurfaces(private val onGeometryChanged: () -> Unit = {})
     }
 
     /** The visible pane with this slot key. */
-    fun pane(key: String): SubmittedPane? = presented.values.firstOrNull { it.key == key }
+    fun pane(key: String): SubmittedPane? =
+        presented.values.firstNotNullOfOrNull { panes -> panes.firstOrNull { it.key == key } }
 
     /** All visible panes, in the order in which they appeared. */
-    fun visiblePanes(): List<SubmittedPane> = presented.values.toList()
+    fun visiblePanes(): List<SubmittedPane> = presented.values.flatten()
 
     /** The geometry of all visible panes, for cutting them out of a curved desktop. */
-    fun cutoutGeometry(): List<MagnifiedWindow> = presented.values.map { it.geometry }
+    fun cutoutGeometry(): List<MagnifiedWindow> = visiblePanes().map { it.geometry }
 }

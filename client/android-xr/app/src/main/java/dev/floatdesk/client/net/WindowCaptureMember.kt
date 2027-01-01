@@ -4,6 +4,7 @@ import android.util.Log
 import dev.floatdesk.client.media.VideoAim
 import dev.floatdesk.client.media.VideoCrop
 import dev.floatdesk.client.media.VideoMirror
+import dev.floatdesk.client.media.VideoTile
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -27,9 +28,15 @@ internal class WindowCaptureMember(
     private val previewBounds: DesktopWindow? = null,
     /** If set, only frames are shown in which the region has this width and height. */
     private val expectedRegionSize: Pair<Int, Int>? = null,
+    /** If set, the menus of the capture are shown together on a popup sheet for this area. */
+    @Volatile var sheet: PopupSheetArea? = null,
 ) {
     /** Part of the frame that is being drawn. Null shows all of it. */
     var crop: VideoCrop? = null
+        private set
+
+    /** The menus on a popup sheet in the frame that is being drawn. */
+    var tiles: List<VideoTile> = emptyList()
         private set
 
     private var candidate: WindowCapturePool.PresentedFrame? = null
@@ -62,14 +69,26 @@ internal class WindowCaptureMember(
             }
             return
         }
+        sheet?.let {
+            prepareSheet(it, pts, layout)
+            return
+        }
         val region = region(layout)
         if (regionId != null) logRegion(capture, region, layout)
         if (region != null) candidate = WindowCapturePool.PresentedFrame(pts, region)
         crop = if (output != null) null else region?.let(layout::crop) ?: EmptyWindowCrop
     }
 
+    /** Without a menu in the frame nothing is drawn, as for a region that is missing. */
+    private fun prepareSheet(area: PopupSheetArea, pts: Long, layout: WindowCaptureLayout) {
+        val popups = area.shown(layout)
+        tiles = area.tiles(popups, layout)
+        crop = EmptyWindowCrop.takeIf { popups.isEmpty() }
+        candidate = WindowCapturePool.PresentedFrame(pts, layout.owner, popups, area)
+    }
+
     private fun region(layout: WindowCaptureLayout): DesktopWindow? =
-        if (regionId == null) layout.owner.takeIf { previewBounds == null || previewBounds == it }
+        if (regionId == null) layout.owner.takeIf { previewBounds?.sameBounds(it) != false }
         else
             layout.regions.firstOrNull {
                 it.id == regionId &&

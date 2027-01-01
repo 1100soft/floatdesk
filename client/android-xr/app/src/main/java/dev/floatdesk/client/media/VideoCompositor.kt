@@ -33,7 +33,7 @@ import kotlin.concurrent.withLock
  * outputs are drawn or changed, so that main can alter the shape of a native surface in between
  * ([tryShapeUpdate]). The constructor waits until the thread is ready, or throws.
  */
-internal class VideoCompositor(private val width: Int, private val height: Int) : AutoCloseable {
+internal class VideoCompositor(val width: Int, val height: Int) : AutoCloseable {
     /** Aspect of the shown source in host pixels, which the video size only approximates. */
     @Volatile var sourceAspect = width.toFloat() / height
     private val thread = HandlerThread("floatdesk-video-gl").also { it.start() }

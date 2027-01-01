@@ -106,6 +106,30 @@ private fun meanPoint(points: List<Pair<Float, Float>>): Pair<Float, Float> {
     return mean { it.first } to mean { it.second }
 }
 
+/**
+ * The rectangle in the map for [source], if it continues the picture of a pane that shows
+ * [shownSource] in [shown].
+ *
+ * The cursor then crosses from the pane to its menu at the pixel where the desktop has it. The
+ * menu's own footprint is off by up to 85 pixels where panes are turned or far from the middle, and
+ * there the cursor would be on the pane while the application has it in the menu.
+ */
+internal fun continuedBounds(
+    shown: FocusRect,
+    shownSource: FocusRect,
+    source: FocusRect,
+): FocusRect? {
+    val scaleX = (shown.right - shown.left) / (shownSource.right - shownSource.left)
+    val scaleY = (shown.bottom - shown.top) / (shownSource.bottom - shownSource.top)
+    if (!(scaleX > 0f && scaleY > 0f) || !scaleX.isFinite() || !scaleY.isFinite()) return null
+    return FocusRect(
+        shown.left + (source.left - shownSource.left) * scaleX,
+        shown.top + (source.top - shownSource.top) * scaleY,
+        shown.left + (source.right - shownSource.left) * scaleX,
+        shown.top + (source.bottom - shownSource.top) * scaleY,
+    )
+}
+
 /** The patch of a rectangle [bounds] in the map that shows [source]. */
 internal fun cursorPatch(
     key: String,

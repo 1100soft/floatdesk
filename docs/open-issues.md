@@ -12,7 +12,8 @@ or repeated stress runs.
 | Issue | What is known | Next step |
 | --- | --- | --- |
 | X server crash that logs the wearer out | An upstream bug in the modesetting driver before X.Org 26.1 (fixed by `e19e86c2`): after an XTest click it can read a freed cursor at the next warp. The host now uses a virtual mouse for all moves and buttons and no longer triggers it. In a virtual machine with the faulty driver 600 drags and clicks passed, in a state where one warp crashed the server in 3 of 3 runs. Other programs that click through XTest, such as `xdotool`, can still trigger it, and so can their warps after an earlier XTest click in the same login. Evidence is in the [crash history](history/crash-incidents-2026.md). | Watch ordinary use of Hand Mouse. If it happens again, the patched driver packages in `.agent-artifacts/xorg-cursor-crash/` fix the driver itself. |
-| Unknown-material abort | The renderer in the system rejects a change that uses a material it does not know, and stops. The app aborts [with its next shape](xr-crash-routes.md#aborts-that-report-an-older-failure). In all nine reports with a usable journal the last logged shape before that had created a new surface. Also happens when allocations are serialized. Reconnect is one way to meet it ([PID 7818](history/crash-incidents-2026.md)). | Keep the transaction scheduler and the journal. The app now asks the renderer before each shape and holds the shape back after a rejection, which leaves a frozen picture. Wait for an `op=rejected` line in the saved log. If it appears as expected, find the cause from its last shapes and decide on one bounded restart of the scene. |
+| Unknown-material abort | The renderer in the system rejects a change that uses a material it does not know, and stops. The app aborts [soon after](xr-crash-routes.md#aborts-that-report-an-older-failure). In 40 hours of journals it followed only surfaces with a touch layer that were created while the workspace was in use, [10 of 229](xr-crash-routes.md#when-the-renderer-rejects). Why it rejects is unknown. The app holds shapes back after a rejection, but reusing a surface still aborts. | Menus now share surfaces that are created soon after the start. See whether the abort disappears with them. New magnifiers and the drag preview still create surfaces in use. If the popup sheets hold up, keep one or two spare magnifier surfaces ready in the same way. A restart right after a rejection stays the last resort. |
+| Drag previews replace their surface | The preview of a dragged window retires its canvas and creates another for every new size: 38 of 104 video surfaces on 31 December. | If the popup sheets look right on the headset, give the preview one kept canvas as well. |
 | Desktop patch missing while the reference is sharp | Cause found on 1 January 2027: the desktop was still drawn at 3456 by 2160 after 5120 by 3200 had been requested, because Android XR [loses such requests](architecture.md#the-desktop-is-resized-without-a-producer). The desktop is now released before each request, and a lost one is repeated. | Remove this entry when the patch no longer goes missing in ordinary use. Lines with `desktop output size … after … repeats` show requests that were still lost. |
 | Missing renderable after full standby | Aborts 40 to 600 ms after the scene becomes ready, before the app creates anything. | Find which retained entity is stale. |
 | Crashes during window focus without magnifiers | The wearer reported many. The one that was captured, PID 28975, has the signature of the full command queue, and changes of focus submit many shapes. That cause is [fixed](history/crash-incidents-2026.md). | Compare each new report before assigning it. |
@@ -33,8 +34,13 @@ or repeated stress runs.
 - Hand Mouse on the native ray: drags along and past an edge, on the flat and curved desktop and in magnifiers, and
   whether the cursor still jumps at the release.
 - Corner resizing while reclining, now that its ray is converted correctly.
-- Panel popups that appear only after they have settled: whether the delay is noticeable, and whether the unknown-material
-  aborts around the clock's calendar become rarer.
+- Popup sheets on the curved desktop: no old picture when one menu follows another, aiming at what lies between and beside
+  the menus, and how noticeable the moment is in which a menu beyond the edge of a window turns sharp. Place, sharpness
+  and the mouse were confirmed on 1 January 2027, for small and large windows.
+- Menus of a magnifier with the head beside the saved seat. They are much nearer than their window and placed for the
+  seat, so they may seem to slide against the window.
+- The first menu after a start and after a long pause, and a second panel popup while one is open.
+- Panel popups that appear only after 0.2 seconds: whether the delay is noticeable.
 - No gray scene after a build was installed while the headset slept.
 - Sharpness of the window patch on the desktop and of magnifiers, now that windows are no longer scaled: with small and
   full-screen windows, on the flat and curved desktop, and whether thin lines flicker while the head moves. A magnifier's
@@ -67,7 +73,8 @@ or repeated stress runs.
 
 ## Windows and cursor
 
-- Nested menus are slightly misaligned. Their placement does not use the 2D map, so the new map does not settle it.
+- Nested menus of applications are slightly misaligned. Their placement does not use the 2D map, so the new map does not
+  settle it.
 - With partly overlapping dialogs, a click on the visible part of a lower one is not confirmed on the headset. Low
   priority.
 - The cursor glow and the routing to supporting objects sometimes disappear after wake until Hand Mouse aims at one.
@@ -95,8 +102,7 @@ Found during the December 2026 restructuring and left unchanged. None has been s
 
 | Where | Suspicion |
 | --- | --- |
-| Shell slots | They are assigned by list position, so adding or removing a panel can replace several canvases at once. A known crash risk. |
-| Companion depth | The depth scale is always 1. A reused child canvas may sit at the wrong depth. Needs a look on the headset. |
+| Companion depth | For companions with a pane of their own the depth scale is always 1. A reused child canvas may sit at the wrong depth, as the popup sheets did until they were scaled. Needs a look on the headset. |
 | Desktop decoder shutdown | `MonitorDecoder.stop()` waits only 500 ms for each thread. Codec shutdown itself may take longer. |
 | Main thread of the client | `windowDestination` can wait 5 s, and the first capture waits for its compositor. |
 | Disconnecting | The last, empty cursor map is probably dropped because the epoch has already changed. |

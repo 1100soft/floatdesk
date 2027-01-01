@@ -50,4 +50,6 @@ constructor(
     val aperture: Pair<Float, Float>? = null,
     /** Called with the screen mapping that the presented frame was drawn with. */
     val desktopMappingPresented: ((ScreenPresentation) -> Unit)? = null,
+    /** Parts of the video to draw instead of one picture. Everything around them is transparent. */
+    val tiles: (() -> List<VideoTile>)? = null,
 )

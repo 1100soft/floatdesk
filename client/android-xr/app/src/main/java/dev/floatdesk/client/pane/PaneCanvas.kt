@@ -7,17 +7,18 @@ import dev.floatdesk.client.surface.RenderPolicy
 /**
  * The native canvas for one run of a pane, and how the pane lies on it.
  *
- * A saved or companion pane that is curved gets a square canvas on a sphere around the viewer. The
- * pane is an opening in it, so moving and resizing never uploads a mesh. Every other pane fills its
- * own canvas.
+ * A saved pane, companion or shell popup that is curved gets a square canvas on a sphere around the
+ * viewer. The pane is an opening in it, so moving and resizing never uploads a mesh. Every other
+ * pane fills its own canvas.
  *
  * @property target the pane in canvas units, at presentation scale 1
  * @property base the retained square canvas, or null
  * @property sphericalFit whether the pane is an opening in a retained canvas
- * @property childAperture whether that opening shows a companion
- * @property resizable whether that opening can change size
- * @property childSphere the canvas sphere of a companion
- * @property initialScale the first scale of a companion's sphere, from the depth of its placement
+ * @property childAperture whether that opening shows a companion or shell popup
+ * @property resizable whether the wearer can change the size of that opening
+ * @property panePixels pixels of the pane's longer side that the canvas must have room for, or null
+ * @property childSphere the canvas sphere of a companion or popup
+ * @property initialScale the first scale of that sphere, from the depth of the placement
  * @property fixedSphere the canvas sphere of a saved pane
  */
 internal class PaneCanvas(
@@ -26,6 +27,7 @@ internal class PaneCanvas(
     val sphericalFit: Boolean,
     val childAperture: Boolean,
     val resizable: Boolean,
+    val panePixels: Int?,
     val childSphere: MonitorMesh?,
     val initialScale: Float,
     val fixedSphere: MonitorMesh?,
@@ -57,6 +59,7 @@ internal fun paneCanvas(
         )
     val resizablePane =
         sphericalFit && request.savedPaneSize != null && request.companionOwnerId == null
+    val shellPopup = childAperture && request.companionOwnerId == null
     val baseCanvas =
         if (sphericalFit) {
             resources.baseGeometry
@@ -69,8 +72,16 @@ internal fun paneCanvas(
                         )
                     val radius = kotlin.math.sqrt(eye.sumOf { (it * it).toDouble() }).toFloat()
                     val extent =
-                        if (resizablePane)
+                        if (request.sheet != null) requested.width / PopupSheetShare
+                        else if (resizablePane)
                             retainedResizablePaneCanvasExtent(
+                                requested.width,
+                                requested.height,
+                                requested.units,
+                                radius,
+                            )
+                        else if (shellPopup)
+                            retainedPopupCanvasExtent(
                                 requested.width,
                                 requested.height,
                                 requested.units,
@@ -123,6 +134,12 @@ internal fun paneCanvas(
         sphericalFit,
         childAperture,
         resizablePane,
+        when {
+            request.sheet != null -> (PopupSheetPixels * PopupSheetShare).toInt()
+            resizablePane -> ResizablePanePixels
+            shellPopup -> maxOf(requested.sourceWidth, requested.sourceHeight)
+            else -> null
+        },
         childSphere,
         initialScale,
         fixedSphere,
@@ -163,7 +180,7 @@ internal fun initialPaneFrame(
     val target = canvas.target
     val tracking = request.tracking
     val initialPresentationScale =
-        if (fit.keepsDepth(requested)) 1f
+        if (fit.keepsCanvas(requested)) 1f
         else
             canvas.fixedSphere?.let {
                 retainedDesktopClearanceScale(requested, it, tracking.desktopSphereRadius)

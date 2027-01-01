@@ -66,7 +66,7 @@ internal class PaneFrame(
     private fun layerScale(presented: MagnifiedWindow, projectionEye: Pose): Float =
         when {
             nativeSphere == null -> flatPaneScale(presented, target)
-            fit.keepsDepth(target) -> 1f
+            fit.keepsCanvas(target) -> 1f
             resources.freePlaced || canvas.childAperture || fit.coversPanes() ->
                 retainedPaneDepthScale(presented.pose, projectionEye, nativeSphere)
             canvas.fixedSphere != null ->
@@ -85,7 +85,7 @@ internal class PaneFrame(
         projectionEye: Pose,
     ): Pose =
         when {
-            fit.keepsDepth(target) -> presented.pose
+            fit.keepsCanvas(target) -> presented.pose
             placedSphere == null -> presented.pose
             fit.coversPanes() ||
                 canvas.base != null && (presented.anchoredPlacement || canvas.childAperture) ->
@@ -171,7 +171,12 @@ internal class PaneFrame(
             )
         }
         presentation.updateStreamFrame(localPresented)
-        if (canvas.sphericalFit && (sizeChanged || scaleChanged || sizeScaleChanged)) {
+        // The touch layer of a popup sheet follows its menus instead, see [PopupSheetContent].
+        if (
+            request.sheet == null &&
+                canvas.sphericalFit &&
+                (sizeChanged || scaleChanged || sizeScaleChanged)
+        ) {
             val inputMesh =
                 retainedFrame?.canvasAperture?.mesh ?: localPresented.mesh ?: target.mesh
             if (inputMesh != null)
@@ -186,6 +191,7 @@ internal class PaneFrame(
         if (!poseChanged && !scaleChanged && !sizeChanged) {
             if (released) {
                 resources.rendered = next
+                resources.attached = fit.attached(next, projectionEye)
                 prior = next
                 presentation.publish()
                 live.placement(next, resources.dragged)
@@ -206,6 +212,7 @@ internal class PaneFrame(
             )
         }
         resources.rendered = next
+        resources.attached = fit.attached(next, projectionEye)
         prior = next
         presentation.publish()
         live.placement(next, released && resources.dragged)

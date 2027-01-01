@@ -1,7 +1,7 @@
 //! Rules as unit tests, and window handling on private displays.
 
 use super::bounds::client_geometry_from_presented;
-use super::companions::order_by_stack;
+use super::companions::{attach_submenus, order_by_stack};
 use super::grouping::*;
 use super::shell::dock_content_bounds;
 use super::*;
@@ -519,6 +519,46 @@ fn far_children_leave_the_owner_atlas_with_their_descendants() {
 }
 
 #[test]
+fn far_submenu_belongs_to_the_menu_it_opened_from() {
+    let popup = |id, x, y, width, height, parent| FocusWindow {
+        id,
+        x,
+        y,
+        width,
+        height,
+        panel: false,
+        transient_for: Some(parent),
+        modal: false,
+        detached: false,
+    };
+    // Recorded from Brave, which names the browser (1) for the menu and its submenu.
+    let owner = (2560, 1078, 838, 522);
+    let menu = popup(2, 3314, 808, 447, 541, 1);
+    let submenu = popup(3, 3761, 1132, 243, 136, 1);
+    let deeper = popup(4, 4004, 1200, 200, 100, 1);
+    let parents = |rows: &[FocusWindow], menus: &[bool]| -> Vec<_> {
+        let mut rows = rows.to_vec();
+        attach_submenus(&mut rows, menus, owner);
+        rows.iter().map(|row| row.transient_for.unwrap()).collect()
+    };
+    let chain = [menu.clone(), submenu.clone(), deeper.clone()];
+    assert_eq!(parents(&chain, &[true; 3]), [1, 2, 3]);
+    let mut attached = chain.to_vec();
+    attach_submenus(&mut attached, &[true; 3], owner);
+    detach_far_popups(1, owner, &mut attached);
+    assert_eq!(attached.len(), 3);
+    assert!(attached.iter().all(|row| !row.detached));
+    // Dialogs, and a menu that is near no other one, stay with the window they name.
+    assert_eq!(parents(&chain, &[true, false, false]), [1, 1, 1]);
+    assert_eq!(parents(&[menu.clone(), deeper], &[true; 2]), [1, 1]);
+    // A menu near its window stays there, and one with another parent is not taken over.
+    let near = popup(5, 3300, 1300, 200, 100, 1);
+    assert_eq!(parents(&[menu.clone(), near], &[true; 2]), [1, 1]);
+    let other = popup(3, 3761, 1132, 243, 136, 9);
+    assert_eq!(parents(&[menu, other], &[true; 2]), [1, 9]);
+}
+
+#[test]
 fn brave_popup_requires_an_unambiguous_containing_window() {
     let row = |id, x, y, width, height| FocusWindow {
         id,
@@ -710,6 +750,30 @@ fn taskbar_preview_private_kwin() {
         .iter()
         .any(|w| w.id == preview && !w.panel && w.width == 280 && w.height == 160));
     assert!(!catalogue.iter().any(|w| w.id == text || w.id == unrelated));
+    // A submenu names the menu it opened from. A parent that is not listed is left out.
+    let submenu = create_tooltip(b"plasmashell\0plasmashell\0", 200, 120);
+    let set_parent = |id: u32, parent: u32| {
+        link.conn
+            .change_property32(
+                PropMode::REPLACE,
+                id,
+                link.atom(b"WM_TRANSIENT_FOR").unwrap(),
+                AtomEnum::WINDOW,
+                &[parent],
+            )
+            .unwrap()
+            .check()
+            .unwrap();
+    };
+    let parent_of = |id: u32| {
+        let rows = system_catalogue().unwrap();
+        rows.iter().find(|w| w.id == id).unwrap().transient_for
+    };
+    set_parent(submenu, preview);
+    assert_eq!(parent_of(submenu), Some(preview));
+    assert_eq!(parent_of(preview), None);
+    set_parent(submenu, unrelated);
+    assert_eq!(parent_of(submenu), None);
 }
 
 #[test]

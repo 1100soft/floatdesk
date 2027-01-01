@@ -12,7 +12,9 @@ import androidx.xr.scenecore.InputEvent
 import androidx.xr.scenecore.InteractableComponent
 import androidx.xr.scenecore.SpatialPointerComponent
 import androidx.xr.scenecore.SpatialPointerIcon
+import dev.floatdesk.client.geometry.InteractionPatch
 import dev.floatdesk.client.geometry.MonitorMesh
+import dev.floatdesk.client.geometry.interactionAreaPatches
 import dev.floatdesk.client.geometry.interactionPatches
 import kotlinx.coroutines.launch
 
@@ -46,6 +48,16 @@ private constructor(
         mesh = next
         this.width = width
         this.height = height
+    }
+
+    /** Cover only [areas] of [next], as in [interactionAreaPatches]. At least one is needed. */
+    fun updateAreas(next: MonitorMesh, areas: List<FloatArray>) {
+        if (closed) return
+        applyPatches(entity, interactionAreaPatches(areas, next, columns * rows * 2))
+        // The next whole shape differs from this one in any case.
+        mesh = null
+        width = 0f
+        height = 0f
     }
 
     @android.annotation.SuppressLint("RestrictedApi")
@@ -226,7 +238,10 @@ internal fun updateMeshPatches(
     width: Float = requireNotNull(mesh).width,
     height: Float = requireNotNull(mesh).height,
 ) {
-    val patches = interactionPatches(width, height, mesh, columns, rows)
+    applyPatches(entity, interactionPatches(width, height, mesh, columns, rows))
+}
+
+private fun applyPatches(entity: GltfModelEntity, patches: List<InteractionPatch>) {
     check(entity.nodes.size == patches.size * 2)
     patches.forEachIndexed { i, p ->
         val q = p.rotation

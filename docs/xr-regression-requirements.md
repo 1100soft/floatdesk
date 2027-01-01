@@ -272,6 +272,9 @@ Distances are between tracked joints, not skin. Do not change these values as a 
 - Map bounds come from what is visibly presented, seen from the saved seat. On the desktop a point of the map is the pixel
   seen there, in flat and curved mode. Beside it, equal angles are equal distances. The seams between screens stay exact,
   and an object that touches the visible edge of a screen touches it in the map.
+- A popup or submenu lies in the map where it is seen beside the pane it opened from, wherever the head is. How far it was
+  brought forward to clear other surfaces does not matter. Where a menu covers its window or a lower menu, the cursor is
+  on the menu exactly where the application has the mouse in it.
 - Overlap marks appear only where the shapes that are seen cover each other.
 - The cursor keeps its position on a pane when that pane's content changes. While its pane is missing, a still cursor
   keeps its position. Moving then continues from the nearest remaining surface. When the pane returns with other bounds,
@@ -317,6 +320,7 @@ Dialogs, menus and other windows that belong to a window appear next to it in ev
 | Bitwarden popout | That extension's popup, which may extend below its browser, matching the upper-right anchor of one browser of the same process. |
 | Blender secondary window | Exactly one main Blender window in the same process. |
 | VRoid file-location dropdown | An unowned override-redirect window of the VRoid class and process, inside the one dialog already owned by the capture. |
+| Submenu beyond its window | A menu that names the same window as the menu below it in the stack, lies far from that window and near that menu. Chromium names the window at every level. It keeps its owner and is only placed beside the menu. |
 
 - A detached ChatGPT window uses the same Chromium popup role and is magnified on its own. Independent browser and
   password-manager windows stay separate.
@@ -325,7 +329,8 @@ Dialogs, menus and other windows that belong to a window appear next to it in ev
 
 - A child near its parent keeps its offset from it. A child farther away than a tenth of the parent's size on that axis
   opens centered on the magnifier and is streamed from its own capture. Its own children keep their offsets from it. The
-  host and the client apply the same limit.
+  host and the client apply the same limit. A submenu lies beside the menu it opened from, however far that is from the
+  window.
 - Each magnifier has its own copy of a child, with its own geometry and input, sharing one capture.
 - A child is drawn only from a frame whose metadata matches it. A live child keeps its native surface when siblings open,
   close or change order.
@@ -340,8 +345,18 @@ Dialogs, menus and other windows that belong to a window appear next to it in ev
   window they belong to, in front of every magnifier and panel they overlap.
 - Horizontal and vertical panels are cropped the same way, without excess margin. A preview never shows the previous
   icon's content, and single and multi-window previews use the same scale.
-- A popup appears after it has been open for 0.2 seconds, so that one Plasma shows only for a moment never creates a
-  pane. A popup that stays keeps its pane when others open or close. Panels appear at once.
+- A popup lies where the desktop has it, seen from the panel or popup it opened from, and touches it. A submenu has the
+  scale of its menu at every level, so the pointer goes from an entry straight into its submenu. A preview that is made
+  smaller to fit the view stays next to the task it opened from.
+- A popup appears after it has been open for 0.2 seconds, so that one Plasma shows only for a moment is never shown. Its
+  submenus then appear at once. A popup that stays keeps its place when others open or close. Panels appear at once.
+- On the curved desktop all levels of a menu share one surface, for the panels and for each magnifier. Opening a deeper
+  level creates no surface and does not move the levels that are open, unless it would lie beyond the surface. The first
+  menu has the size, place and depth that it would have alone. If the levels together need more room than there is, all
+  are smaller and none is cut off.
+- The text of a menu is as sharp for a large window as for a small one, and stays so when submenus open beside it. A
+  menu beyond the edge of its window may look soft for a moment, until the stream has grown.
+- What lies between the menus can be seen and aimed at as if the surface were not there.
 
 ## Streaming and recovery
 

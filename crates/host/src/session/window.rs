@@ -4,6 +4,7 @@
 //! a time. A request and a reply header are JSON with a big-endian `u32` length in front.
 //! `bytes` in the header counts the H.264 bytes that follow it.
 mod atlas;
+mod room;
 mod stream;
 
 use super::shared::Shared;

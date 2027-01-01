@@ -44,7 +44,8 @@ import kotlinx.coroutines.delay
  * @param projectFrame whether the pane is turned and fitted to the viewer, or kept exactly as given
  * @param desktopMirror show the desktop stream instead of a window capture
  * @param mirrorOverlay further ink for a mirror
- * @param transientSurface let the capture size settle before a new canvas is made
+ * @param transientSurface a companion or shell popup, which comes and goes with changing sizes: its
+ *   capture size settles first, and it is shown as an opening in a canvas that stays
  * @param retainLastFrame keep the last image while the capture restarts
  * @param savedPaneSize the saved size in metres of a pane that the wearer can resize
  * @param placementViewer the seat that a saved layout is projected for, instead of the head
@@ -53,6 +54,9 @@ import kotlinx.coroutines.delay
  * @param companionOwnerId the owner window of a companion
  * @param foregroundOwnerKey a pane that this one must be in front of
  * @param foregroundBelowKeys further panes that this one must be in front of
+ * @param attachedAt for a pane that is brought forward, a point at the depth of the pane it belongs
+ *   to
+ * @param sheet makes this a popup sheet, which shows all menus of the capture, and has its state
  */
 @android.annotation.SuppressLint("RestrictedApi")
 @Composable
@@ -93,6 +97,8 @@ internal fun WindowMagnifierPanel(
     companionOwnerId: Long? = null,
     foregroundOwnerKey: String? = null,
     foregroundBelowKeys: Set<String> = emptySet(),
+    attachedAt: FloatArray? = null,
+    sheet: PopupSheetState? = null,
 ) {
     val readyNow = rememberUpdatedState(onReady)
     val errorNow = rememberUpdatedState(onError)
@@ -110,6 +116,7 @@ internal fun WindowMagnifierPanel(
     val mirrorOverlayNow = rememberUpdatedState(mirrorOverlay)
     val pinnedNow = rememberUpdatedState(pinned)
     val foregroundBelowNow = rememberUpdatedState(foregroundBelowKeys)
+    val attachedAtNow = rememberUpdatedState(attachedAt)
     val live = remember {
         PaneLive(
             readyNow,
@@ -128,6 +135,7 @@ internal fun WindowMagnifierPanel(
             mirrorOverlayNow,
             pinnedNow,
             foregroundBelowNow,
+            attachedAtNow,
         )
     }
     // Native mesh materials belong to their surface. Keep one surface per mode, so switching
@@ -192,6 +200,7 @@ internal fun WindowMagnifierPanel(
             desktopMirror,
             transientSurface,
             retainLastFrame,
+            sheet,
         )
     LaunchedEffect(
         resources,
@@ -205,6 +214,8 @@ internal fun WindowMagnifierPanel(
         captureEpoch,
         retry.retryToken,
         desktopMirror,
+        // Only while no menu is open, so that it never restarts a sheet that is shown.
+        sheet?.prepare == true && window == null,
     ) {
         runPane(request, live, retry)
     }
@@ -237,7 +248,12 @@ private suspend fun runPane(request: PaneRequest, live: PaneLive, retry: PaneRet
             ?.takeIf {
                 (request.desktopMirror || it.id > 0L) && it.sourceWidth > 0 && it.sourceHeight > 0
             }
-            ?.let(request::inProjectionMode) ?: return
+            ?.let(request::inProjectionMode)
+    if (initial == null) {
+        if (request.sheet?.prepare == true && request.projectionMode)
+            preparePopupSheet(request, live)
+        return
+    }
     val captureSettle =
         transientPaneDelayMs(
             request.transientSurface,
@@ -287,6 +303,7 @@ private suspend fun runPane(request: PaneRequest, live: PaneLive, retry: PaneRet
         val entity = resources.entity!!
         val initialFrame = initialPaneFrame(request, fit, requested, canvas)
         val submittedScale = placePaneSurface(request, live, canvas, initialFrame, entity, reused)
+        resources.attached = fit.attached(initialFrame.submitted, fit.projectionEye)
         attachPaneInput(request, canvas, initialFrame, entity)
         val generation = ++resources.generation
         lease.awaitPresentation()
@@ -302,7 +319,7 @@ private suspend fun runPane(request: PaneRequest, live: PaneLive, retry: PaneRet
         retry.failureToken++
     } finally {
         try {
-            request.submittedSurfaces.withdraw(resources)
+            withdrawPane(request)
             request.topologyKey?.let { request.tracking.paneGuides.remove(it) }
             resources.detachMirror()
             resources.clearInteraction()

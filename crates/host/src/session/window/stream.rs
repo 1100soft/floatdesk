@@ -1,8 +1,10 @@
 //! Capture and encoding for one magnifier connection.
 //!
 //! A frame is an atlas: the owner window plus its attached companion windows, placed where
-//! they are on the desktop. The header maps the atlas back to root pixels. `atlas.rs` has the sizes.
-use super::atlas::{coded_size, content_size, extend_edges, Atlas, Bounds};
+//! they are on the desktop. The header maps the atlas back to root pixels. `atlas.rs` has the sizes,
+//! and `room.rs` decides when a frame grows.
+use super::atlas::{content_size, extend_edges, Atlas, Bounds};
+use super::room::{opening_size, FrameRoom};
 use super::Reply;
 use crate::core::{CapturedFrame, EncodeBackend, EncoderConfig, MonitorRect};
 use crate::error::{Error, Result};
@@ -60,7 +62,8 @@ struct Target {
 }
 
 /// What the capture and encoder must match for the next frame.
-struct CapturePlan {
+struct CapturePlan<'a> {
+    request: &'a Value,
     window: u32,
     root_capture: bool,
     /// The window's pixmap was replaced, so the capture must reopen.
@@ -68,8 +71,6 @@ struct CapturePlan {
     fps: u32,
     owner: Bounds,
     source: Bounds,
-    /// Coded size to use if the capture reopens.
-    fitted: (u16, u16),
 }
 
 /// A capture and encoder pair. Both are replaced together.
@@ -113,6 +114,7 @@ pub(super) struct WindowStream<'a> {
     occluders: Vec<[i32; 4]>,
     occluders_at: Instant,
     active: Option<ActiveCapture>,
+    room: FrameRoom,
     /// Pixels and header of the last frame, kept only for clients that skip identical ones.
     last_sent: Option<(Vec<u8>, Value)>,
     priming: u8,
@@ -142,6 +144,7 @@ impl<'a> WindowStream<'a> {
             occluders: Vec::new(),
             occluders_at: long_ago(),
             active: None,
+            room: FrameRoom::default(),
             last_sent: None,
             priming: 0,
             pending_tail: false,
@@ -161,7 +164,7 @@ impl<'a> WindowStream<'a> {
         let owner = self.owner_bounds(id, &target.window)?;
         let remapped = target.shell_preview && self.poll_preview(id)?;
         let root_capture = request["rootCapture"].as_bool().unwrap_or(false);
-        self.refresh_popups(id, owner, root_capture || target.shell_preview);
+        self.refresh_popups(id, owner, root_capture);
         let attached: Vec<_> = self
             .popups
             .iter()
@@ -171,13 +174,13 @@ impl<'a> WindowStream<'a> {
         let source = windows::capture_bounds(owner, &attached);
         let fps = self.pace(request);
         self.prepare_capture(&CapturePlan {
+            request,
             window: id,
             root_capture,
             remapped,
             fps,
             owner,
             source,
-            fitted: coded_size(request, (source.2, source.3)),
         })?;
         let Some(active) = &self.active else {
             return Err(Error::Msg("Window capture is not running".into()));
@@ -366,8 +369,8 @@ impl<'a> WindowStream<'a> {
         } = plan;
         let source_size = (source.2, source.3);
         let owner_size = (owner.2 as u16, owner.3 as u16);
-        // The client crops from per-frame source coordinates. Changes
-        // to atlas bounds do not require replacing its codec or EGL input.
+        // The client crops from per-frame source coordinates, so new atlas bounds do not need
+        // another codec or EGL input as long as the frame has room for them.
         let kept = self.active.as_ref().filter(|active| {
             !plan.remapped
                 && active.root_capture == root_capture
@@ -375,7 +378,13 @@ impl<'a> WindowStream<'a> {
                 && active.owner_size == owner_size
                 && (!root_capture || active.source_size == source_size)
         });
-        let (w, h) = kept.map_or(plan.fitted, |kept| kept.coded);
+        let (w, h) = match kept {
+            Some(kept) => {
+                let now = Instant::now();
+                (self.room).running_size(plan.request, source_size, kept.coded, now)
+            }
+            None => opening_size(plan.request, source_size, self.frames == 0),
+        };
         let encoder_generation = self.shared.encoder.generation();
         let bitrate = window_stream_bitrate(
             self.shared.encoder.bitrate.load(Ordering::Relaxed),
@@ -383,7 +392,9 @@ impl<'a> WindowStream<'a> {
             u32::from(h),
         );
         if kept.is_some_and(|kept| {
-            kept.encoder_generation == encoder_generation && kept.bitrate == bitrate
+            kept.coded == (w, h)
+                && kept.encoder_generation == encoder_generation
+                && kept.bitrate == bitrate
         }) {
             return Ok(());
         }

@@ -31,24 +31,20 @@ internal class PaneInk(
     fun update(now: Long) {
         if (inkAt != Long.MIN_VALUE && now - inkAt < InkIntervalMs) return
         inkAt = now
-        val rect = paneVideoContentRect(canvas.target, canvas.base, request.showFrame)
-        fun surfaceCoordinates(values: FloatArray) =
-            FloatArray(values.size) { i ->
-                if (i % 2 == 0) rect.left + values[i] * (rect.right - rect.left)
-                else rect.top + values[i] * (rect.bottom - rect.top)
-            }
-        val wire = connection.cursorWires[request.topologyKey]
-        val pane = resources.rendered
-        val segments = surfaceCoordinates(wire ?: floatArrayOf())
-        val keyLabel = connection.typingLabel(now)?.takeIf { connection.typingWindow == pane?.id }
+        val pictures = pictures()
+        val segments =
+            pictures
+                .map { (key, _, rect) -> wire(key, rect) }
+                .fold(floatArrayOf()) { all, next -> all + next }
+        val typing = connection.typingLabel(now)
+        val typed = typing?.let { pictures.firstOrNull { connection.typingWindow == it.pane?.id } }
         val overlay =
             VideoAim(
                 segments,
                 opacity = .85f,
                 colors = FloatArray(segments.size / 4 * 3) { listOf(.6f, .85f, 1f)[it % 3] },
-                keyLabel =
-                    if (keyLabel != null && pane != null) VideoKeyLabel(keyLabel, rect) else null,
-                cursorGlow = pane?.let { cursorGlow(it, rect) },
+                keyLabel = typed?.let { VideoKeyLabel(typing, it.rect) },
+                cursorGlow = pictures.firstNotNullOfOrNull(::cursorGlow),
             )
         resources.stream?.overlay(overlay)
         if (request.desktopMirror) {
@@ -64,19 +60,44 @@ internal class PaneInk(
         }
     }
 
-    /** The glow around the cursor while it is on this pane, sized for the distance to the eye. */
-    private fun cursorGlow(pane: MagnifiedWindow, content: FocusRect): VideoCursorGlow? {
-        val uv = cursorUv() ?: return null
+    /** One window on the surface: its pane, and its place [rect] in the output. */
+    private data class Picture(val key: String?, val pane: MagnifiedWindow?, val rect: FocusRect)
+
+    /** The pane's only picture, or every menu on a popup sheet. */
+    private fun pictures(): List<Picture> {
+        val rect = paneVideoContentRect(canvas.target, canvas.base, request.showFrame)
+        val sheet =
+            request.sheet ?: return listOf(Picture(request.topologyKey, resources.rendered, rect))
+        val area = sheet.presentedArea ?: return emptyList()
+        return resources.stream?.presentedFrame()?.popups.orEmpty().mapNotNull { window ->
+            val pane = sheet.presented.firstOrNull { it.geometry.id == window.id }
+            pane?.let { Picture(it.key, it.geometry, popupOutputRect(area.place(window), rect)) }
+        }
+    }
+
+    /** The lines of the cursor map on a picture, in coordinates of the output. */
+    private fun wire(key: String?, rect: FocusRect): FloatArray {
+        val values = connection.cursorWires[key] ?: return floatArrayOf()
+        return FloatArray(values.size) { i ->
+            if (i % 2 == 0) rect.left + values[i] * (rect.right - rect.left)
+            else rect.top + values[i] * (rect.bottom - rect.top)
+        }
+    }
+
+    /** The glow around the cursor while it is on a picture, sized for the distance to the eye. */
+    private fun cursorGlow(picture: Picture): VideoCursorGlow? {
+        val pane = picture.pane ?: return null
+        val content = picture.rect
+        val uv = cursorUv(picture.key) ?: return null
         val head = request.viewer.get() ?: return null
         val range = distance(magnifierCursorPoint(pane, uv.first, uv.second), head.position)
         return videoCursorGlow(uv, content, pane.width, pane.height, range)
     }
 
     /** The cursor in the UV of the image that is presented, or null when it is elsewhere. */
-    private fun cursorUv(): Pair<Float, Float>? {
-        val location =
-            connection.cursorLocation?.takeIf { it.key == request.topologyKey } ?: return null
-        val source = request.submittedSurfaces.pane(request.topologyKey ?: "")?.source
+    private fun cursorUv(key: String?): Pair<Float, Float>? {
+        val location = connection.cursorLocation?.takeIf { it.key == key } ?: return null
+        val source = request.submittedSurfaces.pane(key ?: "")?.source
         if (source != null)
             return cursorSourceUv(
                 location,

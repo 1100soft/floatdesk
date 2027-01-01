@@ -8,7 +8,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -28,14 +27,16 @@ import dev.floatdesk.client.workspace.ViewLayers
 import dev.floatdesk.client.workspace.WorkspaceFile
 import dev.floatdesk.client.workspace.workspaceSeat
 import java.util.concurrent.atomic.AtomicReference
-import kotlinx.coroutines.delay
 
 /**
  * The panes for Plasma's panels and popups. Returns the requested panes.
  *
  * Panes belong to slots. A window stays in its slot while others come and go, and a slot keeps its
- * surface when its window goes away. Placements belong to the output edge of a panel and not to its
- * window.
+ * surface when its window goes away. A popup's surface also stays when the size changes. Placements
+ * belong to the output edge of a panel and not to its window.
+ *
+ * One chain of popups is shown on the popup sheet of [sheets]. Further ones, and all popups on a
+ * flat workspace, use the slots.
  */
 @Composable
 internal fun WorkspaceShellPanels(
@@ -56,18 +57,20 @@ internal fun WorkspaceShellPanels(
     magnifierHands: MagnifierContacts,
     systemRuntime: MutableMap<Long, MagnifiedWindow>,
     systemPlacements: MutableMap<String, FixedMagnifierPlacement>,
+    sheets: PopupSheetScene,
     editing: (Long) -> Boolean,
     onMoving: (Long, Boolean) -> Unit,
     savePlacement: (FixedMagnifierPlacement, Boolean) -> Unit,
 ): List<MagnifiedWindow> {
     val renderedSystem = mutableListOf<MagnifiedWindow>()
-    val slotRows = shellSlotRows(systemInfo?.systemWindows.orEmpty())
-    val shellRows = slotRows.mapNotNull { it.second }
+    val sheetRows = shellSheetRows(systemInfo?.systemWindows.orEmpty(), sheets)
+    val slotRows = shellSlotRows(sheetRows.separate)
+    val shellRows = slotRows.mapNotNull { it.row }
     // The capture reports its own extent, which can be missing until its first frame.
     fun capturedExtent(row: DesktopWindow) =
         connection.windowCaptures.source(row.id)?.takeIf { it.drawable } ?: row
-    for ((slot, row) in slotRows) {
-        key("system-slot", slot) {
+    for ((panelSlot, slot, row) in slotRows) {
+        key("system-slot", panelSlot, slot) {
             var retainedRow by remember { mutableStateOf(row) }
             if (row != null) retainedRow = row
             val live = row ?: requireNotNull(retainedRow)
@@ -120,38 +123,26 @@ internal fun WorkspaceShellPanels(
                             }
                     }
             // Capture reconnects must not resize a persisted visual element.
-            val panels = renderedSystem.mapNotNull { pane ->
+            val shown = renderedSystem.mapNotNull { pane ->
                 shellRows
-                    .firstOrNull { it.id == pane.id && it.panel }
-                    ?.let { pane to capturedExtent(it) }
+                    .firstOrNull { it.id == pane.id }
+                    ?.let { pane to if (it.panel) capturedExtent(it) else it }
             }
             val entry =
-                remember(row, panels.map { it.first.id }) {
+                remember(row, shown.map { it.first.id }) {
                     if (live.panel) null
-                    else {
-                        val cursor =
-                            androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
-                                connection.cursors.value[0]?.fragment
-                            }
-                        val bounds = systemInfo?.bounds()
-                        val cursorPoint =
-                            if (cursor?.visible == true && bounds != null)
-                                (bounds[0] + cursor.normX * bounds[2]) to
-                                    (bounds[1] + cursor.normY * bounds[3])
-                            else connection.cursorLocation?.let { it.sourceX to it.sourceY }
-                        shellPopupAnchor(source, panels, cursorPoint)
-                    }
+                    else shellPopupAnchor(source, shown, cursorPoint(connection, systemInfo))
                 }
-            val attached = entry?.let { (id, _) -> panels.firstOrNull { it.first.id == id } }
+            val attached = entry?.let { (id, _) -> shown.firstOrNull { it.first.id == id } }
             val pane =
                 if (attached != null)
-                    stickyMagnifier(
+                    shellPopupPane(
                         attached.first,
                         attached.second,
                         source,
+                        entry.second,
                         fixedViewer,
-                        viewHalfAngles = viewHalfAngles.get(),
-                        panelAnchor = entry.second,
+                        viewHalfAngles.get(),
                     )
                 else
                     fixedMagnifier(
@@ -167,6 +158,13 @@ internal fun WorkspaceShellPanels(
                     )
             val enabled = row != null && magnifierSurfacesAllowed(true, sceneReady(), displaysOpen)
             if (enabled) renderedSystem.add(pane)
+            LaunchedEffect(row?.id, attached?.first?.id) {
+                if (row != null && !row.panel)
+                    Log.i(
+                        "Floatdesk",
+                        "shell popup id=${row.id} parent=${attached?.first?.id} named=${row.transientFor}",
+                    )
+            }
             // Keyed by the window shown here, not by the one retained while the slot is empty: that
             // window may already be live in another slot. The panel's own cleanup reaches only the
             // callbacks of the window that replaced it.
@@ -240,10 +238,39 @@ internal fun WorkspaceShellPanels(
                         workspace().fixedMagnifiers.map { it.id }.toSet() +
                             PaneKeys.Reference +
                             shellRows.filter { it.panel }.map { PaneKeys.shell(it.id) },
+                attachedAt = pane.pose.position.takeUnless { live.panel },
             )
         }
     }
+    val visible = magnifierSurfacesAllowed(true, sceneReady(), displaysOpen)
+    PanelPopupSheet(
+        sheets,
+        sheetRows.state,
+        sheetRows.root.takeIf { visible },
+        sheetRows.root?.let { connection.windowCaptures.popups(it.id) }.orEmpty(),
+        renderedSystem.mapNotNull { pane ->
+            shellRows
+                .firstOrNull { it.panel && it.id == pane.id }
+                ?.let { pane to capturedExtent(it) }
+        },
+        systemInfo,
+        fixedViewer,
+        viewHalfAngles.get(),
+        workspace().fixedMagnifiers.map { it.id }.toSet() + PaneKeys.Reference,
+    )
     return renderedSystem
+}
+
+/** The cursor in desktop pixels, or null while it is unknown. Changes do not compose again. */
+internal fun cursorPoint(connection: DeskConnection, info: WorkspaceInfo?): Pair<Float, Float>? {
+    val cursor =
+        androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+            connection.cursors.value[0]?.fragment
+        }
+    val bounds = info?.bounds()
+    return if (cursor?.visible == true && bounds != null)
+        (bounds[0] + cursor.normX * bounds[2]) to (bounds[1] + cursor.normY * bounds[3])
+    else connection.cursorLocation?.let { it.sourceX to it.sourceY }
 }
 
 /**
@@ -251,21 +278,16 @@ internal fun WorkspaceShellPanels(
  * attach to the panes that are already there.
  */
 @Composable
-private fun shellSlotRows(windows: List<DesktopWindow>): List<Pair<Int, DesktopWindow?>> {
-    val present = shellPaneRows(windows)
-    val settling = remember { ShellPopupSettling() }
-    var settledCount by remember { mutableIntStateOf(0) }
-    val rows = settling.settled(present, SystemClock.uptimeMillis())
-    // Compose again when the next popup is due. Nothing else has to change until then.
-    LaunchedEffect(present.map { it.id }, settledCount) {
-        settling.remaining(SystemClock.uptimeMillis())?.let { wait ->
-            delay(wait)
-            settledCount++
-        }
-    }
+private fun shellSlotRows(rows: List<DesktopWindow>): List<ShellSlot> {
+    val (panels, popups) = rows.partition { it.panel }
+    return retainedShellSlots(true, panels) + retainedShellSlots(false, popups)
+}
+
+/** Assign [rows] of one kind to slots, and remember which window has which slot. */
+@Composable
+private fun retainedShellSlots(panel: Boolean, rows: List<DesktopWindow>): List<ShellSlot> {
     var retained by remember { mutableStateOf(emptyList<Long?>()) }
-    val slots = retainedChildSlots(retained, rows.map { it.id })
-    SideEffect { retained = slots }
-    return rows.map { slots.indexOf(it.id) to it } +
-        slots.indices.filter { slots[it] == null }.map { it to null }
+    val ids = retainedChildSlots(retained, rows.map { it.id })
+    SideEffect { retained = ids }
+    return shellSlots(panel, ids, rows)
 }

@@ -51,6 +51,8 @@ internal class PaneRequest(
     val desktopMirror: Boolean,
     val transientSurface: Boolean,
     val retainLastFrame: Boolean,
+    /** The state of a popup sheet, or null for a pane that shows one window. */
+    val sheet: PopupSheetState? = null,
 ) {
     /** The name of this pane in logs and grabs. [windowId] names panes without a key. */
     fun name(windowId: Long?) = topologyKey ?: PaneKeys.window(windowId)
@@ -79,6 +81,7 @@ internal class PaneLive(
     mirrorOverlay: State<(() -> VideoAim)?>,
     pinned: State<Boolean>,
     foregroundBelowKeys: State<Set<String>>,
+    attachedAt: State<FloatArray?>,
 ) {
     val ready by ready
     val error by error
@@ -102,6 +105,7 @@ internal class PaneLive(
     val mirrorOverlay by mirrorOverlay
     val pinned by pinned
     val foregroundBelowKeys by foregroundBelowKeys
+    val attachedAt by attachedAt
 }
 
 /** Capture failures of one pane surface. Raising [retryToken] starts the native effect again. */

@@ -22,8 +22,14 @@ pane_panel = "".join(
         "PaneFrame.kt",
     )
 )
-for policy in ("keepsDepth(frame) -> frame", "keepsDepth(target) -> 1f"):
+for policy in ("keepsDepth(frame) -> frame", "keepsCanvas(target) -> 1f"):
     assert policy in pane_panel
+# A popup sheet keeps its depth, but its canvas was made for another one and has to follow.
+assert (
+    "keepsCanvas(frame: MagnifiedWindow) = request.sheet == null && keepsDepth(frame)"
+    in pane_panel
+)
+assert "if (fit.keepsCanvas(requested)) 1f" in pane_panel
 for shortcut in ("frame.fixed ->", "target.fixed ->", "if (requested.fixed)"):
     assert shortcut not in pane_panel
 editor_accessor = next(
@@ -541,6 +547,30 @@ internal fun checkPopupSettling() {
  check(at(220,panel,calendar)==listOf(1L) && at(300,panel,calendar,tooltip)==listOf(1L))
  check(at(420,panel,calendar,tooltip)==listOf(1L,3L) && settling.remaining(420)==80L)
 }
+/** One chain of popups goes on the sheet. Its submenus get panes only if the capture never has them. */
+internal fun checkSheetChain() {
+ val panel=DesktopWindow(1,0,0,1000,40,panel=true)
+ val menu=DesktopWindow(30,0,50,300,400,transientFor=1); val sub=DesktopWindow(20,300,90,200,200,transientFor=30)
+ val deep=DesktopWindow(10,500,90,200,200,transientFor=20); val other=DesktopWindow(40,800,50,100,40)
+ val rows=shellPaneRows(listOf(deep,sub,menu,other,panel))
+ check(popupSheetRoot(null,rows)==30L && popupSheetRoot(40,rows)==40L && popupSheetRoot(20,rows)==30L)
+ check(popupSheetRoot(30,listOf(panel,other))==40L && popupSheetRoot(30,listOf(panel))==null)
+ check(popupDescendants(30,rows)==setOf(20L,10L) && popupDescendants(null,rows).isEmpty() && popupDescendants(40,rows).isEmpty())
+ // A loop of names ends.
+ check(popupDescendants(20,listOf(sub.copy(transientFor=10),deep))==setOf(10L))
+ val settling=ShellPopupSettling(); val submenus=popupDescendants(30,rows)
+ fun at(now:Long)=settling.settled(rows,now,submenus).map{it.id}.toSet()
+ check(at(0)==setOf(1L) && settling.remaining(0)==200L)
+ check(at(200)==setOf(1L,30L,40L) && settling.remaining(200)==1_300L)
+ check(at(1_500)==setOf(1L,30L,20L,10L,40L) && settling.remaining(1_500)==null)
+ // Several menus on one surface are published and withdrawn together.
+ val registry=SubmittedSurfaces(); val owner=Any()
+ fun pane(id:Long)=SubmittedPane("menu:$id",1,id,0,MagnifiedWindow(id,Pose(),1f,1f,10,10))
+ registry.update(owner,listOf(pane(30),pane(20)))
+ check(registry.visiblePanes().map{it.key}==listOf("menu:30","menu:20") && registry.pane("menu:20")!=null)
+ registry.update(owner,listOf(pane(30))); check(registry.pane("menu:20")==null)
+ registry.update(owner,emptyList()); check(registry.visiblePanes().isEmpty())
+}
 internal fun checkCoincidentChildren() {
  val older=DesktopWindow(10,100,120,640,480,transientFor=1,detached=true)
  val newer=older.copy(id=11)
@@ -563,6 +593,139 @@ internal fun checkWindowsWithoutExtent() {
  // Panels come first, then window ID.
  val rows=listOf(menu.copy(id=5),menu.copy(id=9,panel=true),menu.copy(id=3),menu.copy(id=7,panel=true))
  check(shellPaneRows(rows).map{it.id}==listOf(7L,9L,3L,5L))
+}
+/** Where [pane] shows the desktop pixel [x],[y], as a direction from the origin. */
+private fun shownPixel(pane:MagnifiedWindow,source:DesktopWindow,x:Float,y:Float):FloatArray{
+ val flat=floatArrayOf((x-source.x-source.width*.5f)*pane.width/source.width,-(y-source.y-source.height*.5f)*pane.height/source.height,0f)
+ return normalize3(transformPoint(pane.pose,pane.mesh?.project(flat) ?: flat))
+}
+/**
+ * A shell popup is where the desktop has it, seen from the menu it opened from. The pointer can go
+ * from an entry straight into its submenu, at every level.
+ */
+internal fun checkNestedShellPopups() {
+ val viewer=Pose(); val angles=floatArrayOf(.45f,.35f)
+ val right=DesktopWindow(1,5072,0,48,1600,panel=true); val top=DesktopWindow(2,2560,0,2560,36,panel=true)
+ // A context menu with two levels of submenus, which open to the left beside the right edge.
+ val menu=DesktopWindow(30,4772,700,300,400,transientFor=1)
+ val sub=DesktopWindow(20,4484,860,290,240,transientFor=30)
+ val deep=DesktopWindow(10,4266,1010,220,158,transientFor=20)
+ // Parents come first, although their IDs are higher. A loop of names ends.
+ val rows=shellPaneRows(listOf(deep,sub,menu,top,right))
+ check(rows.map{it.id}==listOf(1L,2L,30L,20L,10L)){"$rows"}
+ check(shellPaneRows(listOf(sub.copy(transientFor=10),deep)).size==2)
+ for(curved in listOf(false,true)) for(bar in listOf(right,top)) {
+  val distance=ViewLayers.ShellDistanceM
+  val seed=magnifiedWindow(bar.id,bar.width,bar.height,viewer,.5f,.45f,1f,curved,layerDistanceM=distance)
+  val side=if(bar===right)floatArrayOf(.3f,0f,-distance) else floatArrayOf(0f,.2f,-distance)
+  val panel=magnifierFrame(seed.copy(pose=Pose(side),requestedPosition=side,fixed=true),seed,viewer,1f,true)
+  val chain=if(bar===right)listOf(menu,sub,deep) else listOf(
+   DesktopWindow(30,3000,44,300,400,transientFor=2),DesktopWindow(20,3298,200,290,240,transientFor=30),DesktopWindow(10,3586,350,220,158,transientFor=20))
+  val shown=mutableListOf(panel to bar)
+  for((level,popup) in chain.withIndex()) {
+   // The cursor is on the panel for the first one and in the parent menu later.
+   val (parent,parentRow)=shown.last()
+   val cursor=(parentRow.x+parentRow.width*.5f) to (popup.y+20f).coerceIn(parentRow.y.toFloat(),parentRow.y+parentRow.height-1f)
+   val (id,from)=shellPopupAnchor(popup,shown,cursor)!!
+   check(id==parentRow.id && from==cursor){"level=$level owner=$id from=$from cursor=$cursor"}
+   val pane=shellPopupPane(parent,parentRow,popup,from,viewer,angles)
+   check(pane.layerDistanceM<parent.layerDistanceM){"level=$level"}
+   // The scale of a menu holds for its submenus.
+   if(level>0)check(abs(pane.width/pane.layerDistanceM/popup.width-parent.width/parent.layerDistanceM/parentRow.width)<1e-6f){"scale at level $level: ${pane.width/pane.layerDistanceM/popup.width} ${parent.width/parent.layerDistanceM/parentRow.width}"}
+   // The pixels at the shared edge are at the same place in both. A gap to the panel is closed.
+   val left=popup.x+popup.width<=parentRow.x+parentRow.width/2
+   val closed=if(bar===top && level==0)8f else 0f
+   val edge=if(left)popup.x+popup.width.toFloat() else popup.x.toFloat()
+   for(y in listOf(popup.y+1f,popup.y+popup.height*.5f)) {
+    val own=shownPixel(pane,popup,edge,y); val onParent=shownPixel(parent,parentRow,edge,y-closed)
+    check(distance(own,onParent)<.006f){"curved=$curved bar=${bar.id} level=$level y=$y: ${distance(own,onParent)}"}
+   }
+   // In front of its menu, also after both were fitted in front of the panel.
+   val fitted=foregroundMagnifierPopup(listOf(panel),pane,viewer,ViewLayers.DesktopDistanceM)
+   if(level>0){
+    val parentFit=foregroundMagnifierPopup(listOf(panel),parent,viewer,ViewLayers.DesktopDistanceM)
+    check(distance(fitted.pose.position,viewer.position)<distance(parentFit.pose.position,viewer.position)-.002f){"depth at level $level"}
+   }
+   shown.add(pane to popup)
+  }
+  // Without a name the panel is the owner, never another popup.
+  check(shellPopupAnchor(chain.last().copy(transientFor=null),shown,null)!!.first==bar.id)
+ }
+ // A wide preview shrinks towards the task that it was opened from, which stays below it.
+ val panel=magnifiedWindow(2,2560,36,viewer,.6f,.3f,1f,true,layerDistanceM=ViewLayers.ShellDistanceM)
+ for(task in listOf(2700f,3400f,4900f)) {
+  val wide=DesktopWindow(9,2570,36,2540,300,transientFor=2)
+  val pane=shellPopupPane(panel,top,wide,task to 18f,viewer,floatArrayOf(.3f,.3f))
+  check(pane.width/pane.layerDistanceM/wide.width<.9f*panel.width/panel.layerDistanceM/top.width){"not smaller: ${pane.width/pane.layerDistanceM} ${panel.width/panel.layerDistanceM}"}
+  check(distance(shownPixel(pane,wide,task,36f),shownPixel(panel,top,task,36f))<.006f){"task $task: ${distance(shownPixel(pane,wide,task,36f),shownPixel(panel,top,task,36f))}"}
+ }
+}
+/**
+ * In the mouse map a popup and its submenu lie beside what they opened from, also when they were
+ * brought far forward for a head that is not in the seat.
+ */
+internal fun checkForwardPopupsInCursorMap() {
+ val desk=Pose(floatArrayOf(0f,0f,-1.2f)); val head=Pose(floatArrayOf(.04f,-.02f,-.06f))
+ val screen=ScreenPresentation(sourceBounds=FocusRect(0f,0f,2000f,1000f))
+ val file=WorkspaceFile(layoutOrigin=desk,cursorRemap=true)
+ val bar=DesktopWindow(1,1000,0,1000,40,panel=true)
+ val menu=DesktopWindow(2,1600,40,300,400,transientFor=1); val sub=DesktopWindow(3,1300,200,300,240,transientFor=2)
+ fun bounds(window:DesktopWindow)=FocusRect(window.x.toFloat(),window.y.toFloat(),(window.x+window.width).toFloat(),(window.y+window.height).toFloat())
+ for(curved in listOf(false,true)) {
+  val center=floatArrayOf(.3f,.25f,-.9f)
+  val seed=MagnifiedWindow(1,Pose(center),.6f,.024f,1000,40,curved,fixed=true,requestedPosition=center,layerDistanceM=.9f)
+  val panel=magnifierFrame(seed,seed,head,1f,true)
+  val near=magnifiedWindow(9,800,600,head,.5f,.4f,1f,curved,layerDistanceM=.35f)
+  fun gaps(attach:Boolean):List<Float>{
+   val surfaces=SubmittedSurfaces()
+   surfaces.update(1,SubmittedPane("1",1L,null,1,panel,bounds(bar)),true)
+   var parent=panel; var parentRow=bar
+   for(popup in listOf(menu,sub)) {
+    val placed=stickyMagnifier(parent,parentRow,popup,head,openedFrom=1750f to 20f)
+    val shown=foregroundMagnifierPopup(listOf(near,panel),placed,head,null)
+    check(distance(shown.pose.position,head.position)<.4f){"the popup was not brought forward"}
+    val attached=paneAtAttachedDepth(shown,placed.pose.position,head)
+    check(distance(attached.pose.position,placed.pose.position)<1e-4f && abs(attached.width-placed.width)<1e-4f)
+    surfaces.update(popup.id,SubmittedPane("${popup.id}",popup.id,null,1,shown,bounds(popup),attached=attached.takeIf{attach}),true)
+    parent=placed;parentRow=popup
+   }
+   val desktop=SubmittedDesktop(desk,1.6f,.8f,if(curved)MonitorMesh(1.6f,.8f,floatArrayOf(0f,0f,1.2f),columns=32,rows=20)else null,screen)
+   val map=workspaceCursorMap(file,desktop,1f,surfaces){_,_->true}
+   fun patch(window:DesktopWindow)=map.patches.single{it.key=="${window.id}"}.viewBounds
+   val scale=(patch(bar).right-patch(bar).left)/bar.width
+   // The menu hangs from the bar at its own pixels, and the submenu opens from the menu's left edge.
+   return listOf(patch(menu).top-patch(bar).bottom,patch(menu).centerU-patch(bar).left-(menu.x+menu.width*.5f-bar.x)*scale,
+    patch(sub).right-patch(menu).left,patch(sub).top-patch(menu).top-(sub.y-menu.y)*scale)
+  }
+  check(gaps(true).all{abs(it)<20f}){"curved=$curved: ${gaps(true)}"}
+  check(gaps(false).take(2).any{abs(it)>50f}){"the check does not show the shift: ${gaps(false)}"}
+ }
+}
+/** A menu on a sheet has each pixel where its window has it in the map, also far from the middle. */
+internal fun checkContinuedMenuInCursorMap() {
+ val desk=Pose(floatArrayOf(0f,0f,-1.2f))
+ val screen=ScreenPresentation(sourceBounds=FocusRect(0f,0f,2000f,1000f))
+ val desktop=SubmittedDesktop(desk,1.6f,.8f,MonitorMesh(1.6f,.8f,floatArrayOf(0f,0f,1.2f),columns=32,rows=20),screen)
+ val center=floatArrayOf(.75f,-.55f,-.75f)
+ val seed=MagnifiedWindow(1,Pose(center),.6f,.45f,800,600,true,fixed=true,requestedPosition=center,layerDistanceM=1.1f)
+ val pane=magnifierFrame(seed,seed,Pose(),1f,true)
+ val window=DesktopWindow(1,100,100,800,600); val menu=DesktopWindow(2,600,500,300,400,transientFor=1)
+ fun bounds(w:DesktopWindow)=FocusRect(w.x.toFloat(),w.y.toFloat(),(w.x+w.width).toFloat(),(w.y+w.height).toFloat())
+ val placed=stickyMagnifier(pane,window,menu,Pose())
+ fun off(continues:String?):Float {
+  val surfaces=SubmittedSurfaces()
+  surfaces.update(1,SubmittedPane("m",1L,null,1,pane,bounds(window)),true)
+  surfaces.update(2,SubmittedPane("menu:2:m",1L,2L,1,placed,bounds(menu),continues=continues),true)
+  val map=workspaceCursorMap(WorkspaceFile(layoutOrigin=desk,cursorRemap=true),desktop,1f,surfaces){_,_->true}
+  val parent=map.patches.single{it.key=="m"}.viewBounds; val child=map.patches.single{it.key=="menu:2:m"}.viewBounds
+  val x=(parent.right-parent.left)/window.width; val y=(parent.bottom-parent.top)/window.height
+  return listOf(child.left-parent.left-(menu.x-window.x)*x,child.top-parent.top-(menu.y-window.y)*y,
+   child.right-parent.left-(menu.x+menu.width-window.x)*x,child.bottom-parent.top-(menu.y+menu.height-window.y)*y).maxOf{abs(it)}
+ }
+ check(off("m")<.05f){"the menu is off by ${off("m")}"}
+ check(off(null)>3f){"the check does not show the shift: ${off(null)}"}
+ // While the parent is not shown, the menu has its own place.
+ check(off("gone")==off(null))
 }
 /** Saved placements, logs and submitted panes depend on the exact text of these keys. */
 internal fun checkPaneKeys() {
@@ -696,6 +859,53 @@ internal fun checkReferenceDropBounds() {
  val bounded=constrainWindowMove(WindowMove(5,-4000,-50),large,listOf(left,right))
  check(bounded.x == -2936 && bounded.y == 0)
 }
+/** Popups of different sizes share one canvas, and each looks as large as on a canvas of its own. */
+fun checkShellPopupCanvas() {
+  val units=.56f; val eye=Pose(); val radius=.84f
+  fun popup(width:Float,height:Float,x:Float,range:Float):MagnifiedWindow {
+    val ray=normalize3(floatArrayOf(x,-.1f,-1f))
+    val pose=Pose(FloatArray(3){ray[it]*range},quaternionBetween(floatArrayOf(0f,0f,-1f),ray))
+    val local=viewerInMonitor(eye.position,pose.position,pose.rotation)
+    return MagnifiedWindow(5,pose,width,height,(width*1400).toInt(),(height*1400).toInt(),spherical=true,units=units,
+        mesh=MonitorMesh(width,height,local,columns=32,rows=20))
+  }
+  // The angle between the middles of two opposite edges, seen by the wearer.
+  fun span(pane:MagnifiedWindow,across:Boolean):Double {
+    val edges=listOf(-.5f,.5f).map { side ->
+      val flat=if(across) floatArrayOf(side*pane.width,0f,0f) else floatArrayOf(0f,side*pane.height,0f)
+      normalize3(subtract(transformPoint(pane.pose,pane.mesh!!.project(flat)),eye.position))
+    }
+    return kotlin.math.acos((0..2).sumOf{(edges[0][it]*edges[1][it]).toDouble()}.coerceIn(-1.0,1.0))
+  }
+  val first=popup(.35f,.14f,.2f,radius)
+  val extent=retainedPopupCanvasExtent(first.width,first.height,units,radius)
+  check(abs(extent-.7f)<1e-5f)
+  val canvas=first.copy(width=extent,height=extent,mesh=MonitorMesh(extent,extent,first.mesh!!.eye,columns=32,rows=20))
+  // The sizes that one session needed five surfaces for, at the depth of different panels.
+  for((width,height) in listOf(.35f to .14f,.54f to .24f,.06f to .04f,.09f to .07f,.67f to .18f)) for(range in listOf(.84f,.83f,.9f)) {
+    val wanted=popup(width,height,-.3f,range)
+    val scale=retainedPaneDepthScale(wanted.pose,eye,canvas.mesh!!)
+    val (w,h)=companionApertureSize(wanted.width,wanted.height,scale)
+    check(w<=canvas.width && h<=canvas.height){"$width x $height at $range needs a new canvas"}
+    val opening=retainedPaneAperture(wanted,canvas,eye,true,scale)
+    check(opening.width==w && opening.height==h)
+    val frame=retainedPaneFrame(wanted,canvas,scale)
+    val shown=frame.pane.copy(pose=aimRetainedPaneSphere(wanted.pose,frame.presentedSphere,eye))
+    for(across in listOf(true,false)) check(abs(span(shown,across)-span(wanted,across))<.004){"$width x $height at $range: ${span(shown,across)} instead of ${span(wanted,across)}"}
+    check(distance(normalize3(shown.pose.position),normalize3(wanted.pose.position))<1e-4f)
+    check(abs(distance(shown.pose.position,eye.position)-range)<.002f)
+  }
+  // A canvas stops growing before it would show its content smaller, but holds the popup itself.
+  val safe=UnfocusedCanvasAngularSpan*radius/kotlin.math.sqrt(2f)
+  check(abs(retainedPopupCanvasExtent(.6f,.4f,units,radius)-.9f)<1e-5f && abs(retainedPopupCanvasExtent(1f,.45f,units,radius)-safe)<1e-5f){"$safe"}
+  check(abs(retainedPopupCanvasExtent(1f,.45f,units,.4f)-(1f+.01f*units))<1e-6f)
+  // It has at least as many pixels for the popup as the popup has.
+  check(retainedCanvasPixels(1f,1.3f,1400)>=1400*1.3f-2 && retainedCanvasPixels(.35f,.7f,490)==1448)
+  // Panels and popups never take each other's slot, and a window keeps its own.
+  val panel=DesktopWindow(1,0,0,1000,40,panel=true); val menu=DesktopWindow(2,0,50,100,40); val tip=DesktopWindow(3,0,50,90,40)
+  check(shellSlots(true,listOf(1L),listOf(panel))==listOf(ShellSlot(true,0,panel)))
+  check(shellSlots(false,listOf(null,3L,2L),listOf(menu,tip))==listOf(ShellSlot(false,2,menu),ShellSlot(false,1,tip),ShellSlot(false,0,null)))
+}
 fun checkWindowCaptureAndCanvasScale() {
   check(RenderPolicy.WindowFps==30 && RenderPolicy.WindowDimension==WindowCaptureFormat.MaxDimension && RenderPolicy.WindowPixels==WindowCaptureFormat.MaxPixels)
   // Whole blocks around the window, so that no window is scaled. Same cases as in `atlas.rs`.
@@ -703,9 +913,9 @@ fun checkWindowCaptureAndCanvasScale() {
   check(WindowCaptureFormat.size(853,533)==(864 to 544) && WindowCaptureFormat.size(838,521)==(848 to 528))
   check(WindowCaptureFormat.size(623,36)==(624 to 128))
   // The window has 1280 pixels of a magnifier's canvas, whatever its spare room, within the limits.
-  check(retainedCanvasPixels(1.85f,3.7f,true)==2560 && retainedCanvasPixels(2f,3f,true)==1920)
-  check(retainedCanvasPixels(1f,9f,true)==2560 && retainedCanvasPixels(1f,1f,true)==1448)
-  check(retainedCanvasPixels(1f,3f,false)==1448 && retainedCanvasPixels(0f,3f,true)==1448)
+  check(retainedCanvasPixels(1.85f,3.7f,ResizablePanePixels)==2560 && retainedCanvasPixels(2f,3f,ResizablePanePixels)==1920)
+  check(retainedCanvasPixels(1f,9f,ResizablePanePixels)==2560 && retainedCanvasPixels(1f,1f,ResizablePanePixels)==1448)
+  check(retainedCanvasPixels(1f,3f,null)==1448 && retainedCanvasPixels(0f,3f,ResizablePanePixels)==1448)
   check(WindowCaptureFormat.compositorNeedsRebuild(854,534,1280,828) && !WindowCaptureFormat.compositorNeedsRebuild(1280,828,1280,828))
   val radius=2.73f
   val eye=floatArrayOf(0f,0f,radius)
@@ -719,6 +929,9 @@ fun checkWindowCaptureAndCanvasScale() {
 }
 fun main() {
  checkFrameFailureRelease()
+ checkNestedShellPopups()
+ checkContinuedMenuInCursorMap();checkForwardPopupsInCursorMap()
+ checkShellPopupCanvas()
  checkWindowCaptureAndCanvasScale()
  checkReferenceDropBounds()
  checkCoincidentChildren()
@@ -729,7 +942,7 @@ fun main() {
  checkNestedCompanionFitUsesRootDepth()
  checkDragContinuity()
  checkRayBeyondEdges()
- checkPopupSettling()
+ checkPopupSettling(); checkSheetChain()
  checkPalmEditorTransitions()
  checkReferenceDragFeedback()
  checkToolbarPanels()
@@ -1715,11 +1928,9 @@ fun main() {
   val bar=DesktopWindow(3,0,950,1600,50,true)
   val anchor=640f to 975f
   val panel=pane.copy(sourceWidth=bar.width,sourceHeight=bar.height,width=1.6f,height=.05f,mesh=null)
-  val one=stickyMagnifier(panel,bar,popup,layerViewer,viewHalfAngles=floatArrayOf(.45f,.35f),panelAnchor=anchor)
-  val group=stickyMagnifier(panel,bar,popup.copy(x=400,width=1800),layerViewer,viewHalfAngles=floatArrayOf(.45f,.35f),panelAnchor=anchor)
+  val one=stickyMagnifier(panel,bar,popup,layerViewer,viewHalfAngles=floatArrayOf(.45f,.35f),openedFrom=anchor)
+  val group=stickyMagnifier(panel,bar,popup.copy(x=400,width=1800),layerViewer,viewHalfAngles=floatArrayOf(.45f,.35f),openedFrom=anchor)
   check(one.layerDistanceM==group.layerDistanceM && one.spherical==group.spherical)
-  check(abs(viewerInMonitor(one.requestedPosition!!,panel.pose.position,panel.pose.rotation)[0]-viewerInMonitor(group.requestedPosition!!,panel.pose.position,panel.pose.rotation)[0])<.0001f)
-
 
   check(pane.sourceWidth==1200 && pane.width<=distance*4 && abs(pane.width/pane.height-1.5f)<.0001f)
   check(magnifierFrame(pane,pane,Pose(floatArrayOf(.02f,0f,0f)),1f,false).mesh===pane.mesh)

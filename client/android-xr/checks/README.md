@@ -38,13 +38,14 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 | Input | `gestures` | Two-point manipulation, grab guides, palm alignment and touches, which palm opens the menu, spherical projection of contacts |
 | | `mouse_gestures` | Click, double and triple click with a slow second pinch, right click, scroll and drag recognition, buffered pinch frames, gaze filtering, refusal by the gaze check, cancellation |
 | | `view_gestures` | Pan, zoom and restore pinches; an index pinch that does both, and its preview; the ring pinch, and fists and other pinches that look like one; the gaze check; pans upright like Focus, the curve that stands in during a pan, zoom around the held point, size limits |
-| | `focus_interaction` | Focus and window selection, window snapping and grab/ray routing, Hand Mouse drags by the native ray and past the edges, the rest after a click, the free cursor only near the gaze, aim and gaze routing, popup settling, toolbar targets, pane inclusion, focus framing, overlay ink, live palm editor input gating, exclusion between Hand Mouse and the view gestures, also for a ring pinch, failed frame conversion and held-input release |
+| | `focus_interaction` | Focus and window selection, window snapping and grab/ray routing, Hand Mouse drags by the native ray and past the edges, the rest after a click, the free cursor only near the gaze, aim and gaze routing, popup settling, the chain that goes on the popup sheet, toolbar targets, pane inclusion, focus framing, overlay ink, live palm editor input gating, exclusion between Hand Mouse and the view gestures, also for a ring pinch, failed frame conversion and held-input release |
 | | `panel_input` | Palm panel gaze activation and the eye tracking lifecycle |
 | | `hand_quality`, `hand_snapshot` | Rejection of pose jumps and duplicate hands; which joints are read |
 | | `surface_input`, `resize_beam` | Contacts on large curved colliders; aiming beams after a resize |
 | Geometry | `dynamic_projection` | The curved mesh, its inverse, and recovery from tracking gaps |
-| | `workspace_chart` | Viewing directions to desktop pixels: exact on the desktop, continuous around it, independent of how the arrangement is turned; screen spacing and pane rectangles |
+| | `workspace_chart` | Viewing directions to desktop pixels: exact on the desktop, continuous around it, independent of how the arrangement is turned; screen spacing and pane rectangles; menus that continue their window |
 | | `curved_resize` | The resize frame around a curved screen |
+| | `popup_sheet` | The surface that all levels of a menu share: place of each menu, touching edges, when its area is kept, all pixels on a canvas that was made for another distance, the parts of the picture and their sharpening, the touch layer and contacts |
 | | `diagnostics_geometry` | Placement of the diagnostics overlay and screen spacing |
 | | `frozen_frame` | The frozen image written as GLB |
 | Native lifetime | `monitor_warp` | Flat and curved desktop surfaces, ownership and mode switches, zoom preview until the new mesh is accepted, uploads only after a pan or a very long slide, conversion of native rays |
@@ -60,7 +61,7 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 | | `workspace_regressions` | Desktop framing, depth policy, origin transforms, saved layouts, cutouts and tracking recovery |
 | | `screen_arrangement`, `monitor_management` | Snapping in the arrangement editor; display messages and layout reconciliation |
 | Network and video | `rtp`, `annex_b` | Packet reordering and reassembly; keyframe detection |
-| | `decoder_recovery` | Release and delayed replacement of failed codecs, over loopback; the end of a failed window stream |
+| | `decoder_recovery` | Release and delayed replacement of failed codecs, over loopback; the end of a failed window stream; the frame size that it names |
 | | `compositor_startup` | Release of the compositor's thread and EGL objects after a failed, late or interrupted start |
 | | `pointer_protocol`, `pointer_dispatch` | Pointer and hello packets against the Rust fixture; outgoing queue and unmappable drag-release fallback over real UDP |
 | | `host_discovery`, `connection_health` | Hosts with two network interfaces, preference for a steady USB cable; problem messages and the thermal gate |
@@ -68,8 +69,8 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 | | `audio_stream` | Order, reserve and recovery of desktop sound, with a simulated speaker, uneven arrival, loss, stalls and clock drift |
 | | `patch_restart` | A desktop patch whose stream ended starts again while the same window is selected: delays, replaced renderer, end |
 | | `video_output` | The size of the desktop video: kept between two windows, requested again until it is drawn at that size |
-| | `capture_rebuild` | Replacing the compositor of a window capture: order, no waiting on main, panes leaving during it, failure |
-| | `window_frames` | Which part of a captured frame a pane shows, what older hosts leave out, covered areas on the desktop, first picture |
+| | `capture_rebuild` | Replacing the compositor of a window capture: order, no waiting on main, panes leaving during it, room for submenus, failure |
+| | `window_frames` | Which part of a captured frame a pane shows, what older hosts leave out, the menus on a popup sheet, covered areas on the desktop, first picture |
 | | `control_ownership` | No step of an ended control loop after a disconnect or quick restart; video ports opened all or none |
 | | `host_requests` | Focus, window and typing requests, telemetry text, cursor images, repeats of the cursor map, pacing of native submissions |
 | | `display_requests` | Retries and reconciliation of display changes |

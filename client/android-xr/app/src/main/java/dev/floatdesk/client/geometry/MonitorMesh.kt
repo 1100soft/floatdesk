@@ -3,6 +3,23 @@ package dev.floatdesk.client.geometry
 import kotlin.math.sqrt
 
 /**
+ * How a crop that is not centered lies on the mesh it was cut from. Its own space has the origin in
+ * the middle of the crop, which shows the flat point [center] of that mesh.
+ */
+internal interface CropPlacement {
+    val center: FloatArray
+
+    /** A point of the full mesh's space in the crop's own space. */
+    fun toCrop(point: FloatArray): FloatArray
+
+    /** The inverse of [toCrop]. */
+    fun toBase(point: FloatArray): FloatArray
+
+    /** The same placement after all lengths were multiplied by [factor]. */
+    fun scaled(factor: Float): CropPlacement
+}
+
+/**
  * The surface one image is drawn on: part of a sphere around the viewer, or a plane.
  *
  * Two coordinate systems describe a place on the image, and every function in this package names
@@ -20,7 +37,7 @@ import kotlin.math.sqrt
  * edges. [center] is the flat point that lies on the sphere, which fixes the radius.
  * [minimumGeometryRadius] pushes the triangles out along the view rays until none of them comes
  * closer to the eye. [nativeBase] is the retained canvas this mesh reuses: a scaled copy of its
- * triangles, or with [sphericalAperture] a centered crop of them.
+ * triangles, or with [sphericalAperture] a crop of them, centered unless it has a [placement].
  */
 internal class MonitorMesh(
     val width: Float,
@@ -34,6 +51,7 @@ internal class MonitorMesh(
     private val minimumGeometryRadius: Float = 0f,
     private val nativeBase: MonitorMesh? = null,
     private val sphericalAperture: Boolean = false,
+    private val placement: CropPlacement? = null,
 ) {
     /** Distance from the eye to [center], in scene units. */
     val radius =
@@ -351,13 +369,13 @@ internal class MonitorMesh(
             val point =
                 base.project(
                     floatArrayOf(
-                        (texCoords[i * 2] - .5f) * width,
-                        (.5f - texCoords[i * 2 + 1]) * height,
+                        (texCoords[i * 2] - .5f) * width + (placement?.center?.get(0) ?: 0f),
+                        (.5f - texCoords[i * 2 + 1]) * height + (placement?.center?.get(1) ?: 0f),
                         0f,
                     ),
                     onTriangles = true,
                 )
-            point.copyInto(positions, i * 3)
+            (placement?.toCrop(point) ?: point).copyInto(positions, i * 3)
         }
         geometryRadius = base.geometryRadius
     }
@@ -401,6 +419,8 @@ internal class MonitorMesh(
      * native canvas, including the part an aperture hides.
      */
     fun canvasNearDistance(point: FloatArray): Float {
+        if (placement != null)
+            return requireNotNull(nativeBase).canvasNearDistance(placement.toBase(point))
         val (low, high) = canvasBounds
         return sqrt(
                 point.indices.sumOf { axis ->
@@ -430,6 +450,7 @@ internal class MonitorMesh(
             minimumGeometryRadius * factor,
             base,
             sphericalAperture,
+            placement?.scaled(factor),
         )
     }
 

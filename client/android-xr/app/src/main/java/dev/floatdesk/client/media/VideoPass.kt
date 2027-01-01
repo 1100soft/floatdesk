@@ -61,9 +61,30 @@ internal class VideoPass(
         setPane(mirror, sourceAspect)
         setWindowDetail()
         GLES20.glUniform1f(program.uniform("sharpenStrength"), sharpening)
-        GLES20.glUniform2f(program.uniform("videoTexel"), 1f / videoWidth, 1f / videoHeight)
         setProjection(projection)
-        drawScreens(mapping)
+        clear()
+        val tiles = mirror?.tiles?.invoke()
+        if (tiles == null) drawScreens(mapping)
+        else drawTiles(tiles, mirror.aperture, sourceAspect, width, height, mapping)
+    }
+
+    /** Draw each tile like an output of its own, and leave the viewport at the whole output. */
+    private fun drawTiles(
+        tiles: List<VideoTile>,
+        aperture: Pair<Float, Float>?,
+        sourceAspect: Float,
+        width: Int,
+        height: Int,
+        mapping: ScreenPresentation,
+    ) {
+        setPane(null, sourceAspect)
+        for (tile in tiles) {
+            val (x, y, w, h) = tileViewport(tile.output, aperture, width, height)
+            GLES20.glViewport(x, y, w, h)
+            setCrop(tile.crop)
+            drawScreens(mapping)
+        }
+        GLES20.glViewport(0, 0, width, height)
     }
 
     private fun setPane(mirror: VideoMirror?, sourceAspect: Float) {
@@ -81,6 +102,13 @@ internal class VideoPass(
         )
         val crop = mirror?.crop?.invoke()
         GLES20.glUniform1f(program.uniform("sourceAspect"), crop?.aspect ?: sourceAspect)
+        setCrop(crop)
+    }
+
+    /** Show [crop] of the video. Points are shares of that part, and so is the size of a pixel. */
+    private fun setCrop(crop: VideoCrop?) {
+        val texel = videoTexel(crop, videoWidth, videoHeight)
+        GLES20.glUniform2f(program.uniform("videoTexel"), texel.first, texel.second)
         GLES20.glUniform4f(
             program.uniform("videoCrop"),
             crop?.left ?: 0f,
@@ -195,11 +223,14 @@ internal class VideoPass(
         uploadedProjection = projection
     }
 
-    /** The shader handles six screens at a time and leaves the pixels of others untouched. */
-    private fun drawScreens(mapping: ScreenPresentation) {
+    private fun clear() {
         GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
         GLES20.glClearColor(0f, 0f, 0f, 0f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+    }
+
+    /** The shader handles six screens at a time and leaves the pixels of others untouched. */
+    private fun drawScreens(mapping: ScreenPresentation) {
         GLES20.glUniform1f(
             program.uniform("contentScale"),
             1f - mapping.spacing.coerceIn(0f, .15f),

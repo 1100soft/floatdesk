@@ -175,6 +175,33 @@ internal fun foregroundMagnifierPopup(
 }
 
 /**
+ * Undo a forward fit for the mouse map: [pane] as [viewer] sees it, but as far away as
+ * [attachedAt], a point at the depth of the pane it belongs to.
+ *
+ * The map is seen from the saved seat. A popup that is much nearer than its owner would shift
+ * against it there whenever the head is beside the seat, although the wearer sees both together.
+ */
+internal fun paneAtAttachedDepth(
+    pane: MagnifiedWindow,
+    attachedAt: FloatArray,
+    viewer: Pose,
+): MagnifiedWindow {
+    val scale =
+        distance(attachedAt, viewer.position) / distance(pane.pose.position, viewer.position)
+    if (!scale.isFinite() || scale <= 0f) return pane
+    val position =
+        FloatArray(3) {
+            viewer.position[it] + (pane.pose.position[it] - viewer.position[it]) * scale
+        }
+    return pane.copy(
+        pose = pane.pose.copy(position = position),
+        width = pane.width * scale,
+        height = pane.height * scale,
+        mesh = pane.mesh?.uniformlyScaled(scale),
+    )
+}
+
+/**
  * Whether a pane stays on the radial layer it was placed on, even where another surface overlaps
  * it.
  *

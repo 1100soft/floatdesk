@@ -25,6 +25,8 @@ internal class WindowCaptureSource(
     private val capture:
         (Long, VideoCompositor, (String) -> Unit, (Long, JSONObject) -> Unit) -> WindowVideo?,
     private val active: () -> Boolean,
+    /** Whether a popup sheet shows [id], a menu, and its submenus in the same frames. */
+    menus: Boolean,
     /** Left, top, width and height of the desktop in host pixels. */
     private val desktopBounds: () -> IntArray?,
     /** Called on main when the layout of the drawn frames has changed. */
@@ -40,7 +42,9 @@ internal class WindowCaptureSource(
 
     /** What a frame shows if its header does not say it. */
     private val window = info ?: DesktopWindow(id, 0, 0, 1280, 800)
-    private val size = WindowCaptureFormat.size(window.width, window.height)
+    private val size =
+        if (menus) WindowCaptureFormat.menuSize(window.width, window.height)
+        else WindowCaptureFormat.size(window.width, window.height)
     /** Size of [video]. Written on main, compared on the stream's thread. */
     @Volatile private var compositorSize = size
     /** Used on main. While [replacing] this is the old compositor, which is being closed. */
@@ -143,6 +147,7 @@ internal class WindowCaptureSource(
                     before = { pts -> prepare(member, compositor, pts) },
                     ink = { member.ink },
                     crop = { member.crop },
+                    tiles = member.sheet?.let { { member.tiles } },
                     presented = {
                         if (member.presented())
                             main.post { if (!retired && member in members.values) member.ready() }

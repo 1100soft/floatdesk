@@ -38,13 +38,48 @@ internal fun interactionPatches(
     mesh: MonitorMesh?,
     columns: Int = 12,
     rows: Int = 8,
+): List<InteractionPatch> =
+    gridPatches(
+        floatArrayOf(-.5f * width, .5f * height, .5f * width, -.5f * height),
+        mesh,
+        columns,
+        rows,
+    )
+
+/**
+ * The same [count] triangles divided among several [areas] of [mesh], so that everything between
+ * them lets a pointer through. An area is its left, top, right and bottom edge in flat scene units.
+ * Later ones are in front. If there are more than the triangles can cover, the first are left out.
+ */
+internal fun interactionAreaPatches(
+    areas: List<FloatArray>,
+    mesh: MonitorMesh,
+    count: Int,
+): List<InteractionPatch> {
+    val cells = count / 2
+    val covered = areas.takeLast(cells)
+    require(covered.isNotEmpty())
+    val each = cells / covered.size
+    val rows = sqrt(each.toFloat()).toInt()
+    val patches = covered.flatMap { gridPatches(it, mesh, each / rows, rows) }
+    // The model always has all its triangles. Those left over lie on ones that are in use.
+    return patches + List(count - patches.size) { patches[it % patches.size] }
+}
+
+/** Two triangles for each cell of a grid over [area], given as its left, top, right and bottom. */
+private fun gridPatches(
+    area: FloatArray,
+    mesh: MonitorMesh?,
+    columns: Int,
+    rows: Int,
 ): List<InteractionPatch> = buildList {
+    val (left, top, right, bottom) = area
     for (row in 0 until rows) for (col in 0 until columns) {
         fun p(x: Int, y: Int): FloatArray {
             val flat =
                 floatArrayOf(
-                    ((col + x).toFloat() / columns - .5f) * width,
-                    (.5f - (row + y).toFloat() / rows) * height,
+                    left + (right - left) * (col + x) / columns,
+                    top + (bottom - top) * (row + y) / rows,
                     0f,
                 )
             return mesh?.project(flat) ?: flat

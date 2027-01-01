@@ -93,6 +93,7 @@ run_check(
     )
     + production(
         "VideoMirror.kt",
+        "VideoTile.kt",
         "EglSession.kt",
         "GlProgram.kt",
         "VideoPass.kt",

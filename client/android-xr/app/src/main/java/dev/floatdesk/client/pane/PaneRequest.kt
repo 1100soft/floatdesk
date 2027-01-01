@@ -65,6 +65,11 @@ internal class PaneRequest(
     val prepares
         get() = window == null && projectionMode && sheet?.prepare == true
 
+    /** Whether the last picture stays visible when its stream ends or is replaced. */
+    @get:android.annotation.SuppressLint("RestrictedApi")
+    val pictureStays
+        get() = retainLastFrame && resources.hasFrame && resources.entity?.isDisposed == false
+
     /** The name of this pane in logs and grabs. [windowId] names panes without a key. */
     fun name(windowId: Long?) = topologyKey ?: PaneKeys.window(windowId)
 

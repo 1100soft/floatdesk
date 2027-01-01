@@ -7,8 +7,8 @@ private const val ReadyTimeoutMs = 4000L
 private const val DepartureMs = 1000L
 
 /**
- * Decides which window is enlarged in place, from gaze alone. Only valid, sustained gaze can switch
- * or dismiss it. A blink never starts a departure.
+ * Decides which window is enlarged in place, from gaze and aim. Only valid, sustained gaze can
+ * switch or dismiss it. A blink never starts a departure. [select] overrides both.
  *
  * All times are uptime milliseconds from the caller. After a pane becomes ready, it stays for
  * [travelMs], so that the eyes can travel to it.
@@ -28,17 +28,33 @@ internal class WindowMagnification(
     private var readyAt = 0L
     private var departed = 0L
 
-    fun dismiss(now: Long) {
-        active = null
+    /** What was targeted when [select] overruled it. It does not count until that changes. */
+    private var overruled: Long? = null
+    private var overrules = false
+
+    /** Show [window] now. What is targeted at this moment does not take its place again. */
+    fun select(now: Long, window: Long) {
+        overrules = true
+        active = window
+        entered = now
         candidate = null
         readyAt = 0
         departed = 0
     }
 
+    fun dismiss(now: Long) {
+        active = null
+        candidate = null
+        readyAt = 0
+        departed = 0
+        overruled = null
+        overrules = false
+    }
+
     /**
      * Advance to [now] and return the window to show.
      *
-     * [target] is the window under gaze, and [inside] tells whether the wearer aims at the open
+     * [targeted] is the window under gaze, and [inside] tells whether the wearer aims at the open
      * pane. [ready] is true once the open pane shows a frame. [hold] pauses switching and departure
      * during an interaction, and [retain] permits switching but not departure.
      */
@@ -46,7 +62,7 @@ internal class WindowMagnification(
         now: Long,
         enabled: Boolean,
         blocked: Boolean,
-        target: Long?,
+        targeted: Long?,
         inside: Boolean,
         ready: Boolean,
         hold: Boolean = false,
@@ -57,6 +73,9 @@ internal class WindowMagnification(
             dismiss(now)
             return null
         }
+        if (overrules || targeted != overruled) overruled = targeted.takeIf { overrules }
+        overrules = false
+        val target = targeted.takeIf { it != overruled }
         if (active != null && !ready) {
             if (now - entered > ReadyTimeoutMs) dismiss(now)
             return active

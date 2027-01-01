@@ -26,7 +26,10 @@ internal data class SubmittedPane(
     val continues: String? = null,
 )
 
-/** Scene-thread registry. A native owner publishes only after its producer presents. */
+/**
+ * Scene-thread registry. A native owner publishes only after its producer presents, and stays
+ * published for as long as its picture can be seen, also when that picture no longer changes.
+ */
 internal class SubmittedSurfaces(private val onGeometryChanged: () -> Unit = {}) {
     private val presented = mutableMapOf<Any, List<SubmittedPane>>()
 
@@ -61,6 +64,20 @@ internal class SubmittedSurfaces(private val onGeometryChanged: () -> Unit = {})
         }
         fun withoutFrames(shown: List<SubmittedPane>?) = shown?.map { it.copy(framePts = null) }
         if (withoutFrames(presented.put(owner, panes)) != withoutFrames(panes)) onGeometryChanged()
+    }
+
+    /**
+     * The producer of [owner] has ended. If its last picture stays on the surface, so does the
+     * pane. Otherwise the mouse could not reach a pane that the wearer sees.
+     */
+    fun producerEnded(owner: Any, pictureStays: Boolean) {
+        if (!pictureStays) withdraw(owner)
+    }
+
+    /** The last picture of [owner] was moved. It still shows the same window and source. */
+    fun movePicture(owner: Any, geometry: MagnifiedWindow, attached: MagnifiedWindow?) {
+        val panes = presented[owner] ?: return
+        update(owner, panes.map { it.copy(geometry = geometry, attached = attached) })
     }
 
     /** The pane of [owner] is no longer visible. */

@@ -153,7 +153,8 @@ the grab guides is now a single instance too. Three starts on the headset each b
 10. Make only one instance of a loaded glTF model. Never close the model of a touch layer. Keep a reference to every
     native object that is still in use: SceneCore destroys it when its Java object is garbage collected.
 11. Never cancel the load of a glTF model. Where a model has to go, as after each two-hand grab, use `retireOwnedGltf`. It
-    destroys the instance first and the model with its materials in a later transaction.
+    destroys the instance first and the model with its materials in a later transaction. The first eight grabs on the headset,
+    four of which ended before the image was ready, caused no rejection.
 
 ## When it crashes
 

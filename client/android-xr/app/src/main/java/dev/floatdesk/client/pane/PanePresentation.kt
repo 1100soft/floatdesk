@@ -58,6 +58,10 @@ internal class PanePresentation(
             sheet.publish(frame, shown && resources.visible)
             return
         }
+        if (!resources.visible && request.pictureStays) {
+            geometry?.let { submittedSurfaces.movePicture(resources, it, resources.attached) }
+            return
+        }
         val source =
             frame?.source?.let {
                 FocusRect(
@@ -154,9 +158,8 @@ internal class PanePresentation(
                     { message ->
                         if (resources.generation == generation) {
                             resources.visible = false
-                            submittedSurfaces.withdraw(resources)
-                            if (!request.retainLastFrame || !resources.hasFrame)
-                                resources.show(entity, "video", false)
+                            submittedSurfaces.producerEnded(resources, request.pictureStays)
+                            if (!request.pictureStays) resources.show(entity, "video", false)
                             live.hover("LEFT", null, null)
                             live.hover("RIGHT", null, null)
                             clearPointerHover(resources, live)

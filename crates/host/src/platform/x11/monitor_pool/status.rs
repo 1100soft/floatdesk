@@ -2,7 +2,9 @@
 
 use super::outputs::{output_role, query, virtual_name};
 use super::{desktop_limits, power, MonitorPool};
-use crate::platform::x11::windows::{observed_catalogue, observed_system_catalogue};
+use crate::platform::x11::windows::{
+    observed_active_window, observed_catalogue, observed_system_catalogue,
+};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
@@ -74,6 +76,8 @@ impl MonitorPool {
             "screens": screens,
             "windows": windows,
             "systemWindows": observed_system_catalogue(),
+            // Not in `windows` if it is a panel or the desktop. Null while nothing has the focus.
+            "activeWindow": observed_active_window(),
             // The client checks these three abilities separately. All need the window catalogue.
             "windowFocus": window_focus,
             "gazeFocus": window_focus,

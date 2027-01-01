@@ -195,9 +195,22 @@ fn vroid_windows(link: &X11Link) -> [u32; 4] {
             .check()
             .unwrap();
     }
+    link.conn
+        .change_property32(
+            PropMode::REPLACE,
+            link.root,
+            active,
+            AtomEnum::WINDOW,
+            &[dialog],
+        )
+        .unwrap()
+        .check()
+        .unwrap();
     link.conn.flush().unwrap();
     for _ in 0..30 {
-        if observed_catalogue().1.iter().any(|w| w.id == vanishing) {
+        if observed_catalogue().1.iter().any(|w| w.id == vanishing)
+            && observed_active_window() == Some(dialog)
+        {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
@@ -212,6 +225,7 @@ fn vroid_dropdown_is_discovered_under_its_dialog() {
     use x11rb::wrapper::ConnectionExt as _;
     let link = X11Link::open().unwrap();
     let [owner, dialog, popup, _] = vroid_windows(&link);
+    assert_eq!(observed_active_window(), Some(dialog));
     let rows = window_popups(&link, owner).unwrap();
     assert_eq!(
         rows.iter()

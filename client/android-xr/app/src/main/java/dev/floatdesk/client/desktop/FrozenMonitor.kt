@@ -104,6 +104,7 @@ private constructor(
     }
 
     /** Show the video again. The image disappears at once and is destroyed a little later. */
+    @SuppressLint("RestrictedApi")
     override fun close() {
         if (closed) return
         closed = true

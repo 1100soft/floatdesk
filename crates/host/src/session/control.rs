@@ -46,7 +46,8 @@ pub(super) struct Session<'a> {
     /// The workspace status outgrew a datagram. Kept so that it is reported once.
     pub status_oversized: bool,
     resources: Sampler,
-    shell_revision: u64,
+    /// The shell's windows and the focused window, as the client was last told.
+    window_state: (u64, Option<u32>),
     last_heartbeat: Instant,
     last_stats: Instant,
     /// Capture progress at the previous watchdog check.
@@ -54,6 +55,14 @@ pub(super) struct Session<'a> {
     audio_thread: JoinHandle<()>,
     cursor_thread: JoinHandle<()>,
     topology_thread: JoinHandle<()>,
+}
+
+/// What [`Session::publish_window_change`] compares.
+fn observed_window_state() -> (u64, Option<u32>) {
+    (
+        x11::windows::system_revision(),
+        x11::windows::observed_active_window(),
+    )
 }
 
 impl<'a> Session<'a> {
@@ -125,7 +134,7 @@ impl<'a> Session<'a> {
             topology_epoch: Instant::now(),
             status_oversized: false,
             resources: Sampler::new(),
-            shell_revision: x11::windows::system_revision(),
+            window_state: observed_window_state(),
             last_heartbeat: Instant::now() - Duration::from_secs(2),
             last_stats: Instant::now(),
             last_progress: [0; MAX_MONITORS],
@@ -151,7 +160,7 @@ impl<'a> Session<'a> {
             self.finish_display_job()?;
             self.apply_topology_change()?;
             self.pointer.expire();
-            self.publish_shell_change();
+            self.publish_window_change();
             self.send_heartbeat();
             self.check_streams();
             thread::sleep(Duration::from_millis(8));
@@ -190,14 +199,14 @@ impl<'a> Session<'a> {
         }
     }
 
-    /// The shell's own windows changed, so do not wait for the next heartbeat.
-    fn publish_shell_change(&mut self) {
-        let revision = x11::windows::system_revision();
-        if self.display_job.is_none() && revision != self.shell_revision {
+    /// The shell's own windows or the focus changed, so do not wait for the next heartbeat.
+    fn publish_window_change(&mut self) {
+        let state = observed_window_state();
+        if self.display_job.is_none() && state != self.window_state {
             if let Some(client) = self.shared.client_address() {
                 self.publish_workspace(client, 0);
             }
-            self.shell_revision = revision;
+            self.window_state = state;
         }
     }
 

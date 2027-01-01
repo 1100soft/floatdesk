@@ -116,25 +116,58 @@ fn visible_window(
     Ok((window.width > 0 && window.height > 0).then_some(window))
 }
 
+/// The window that has the focus according to the window manager, or `None` if there is none. It
+/// can be one that the catalogue leaves out, such as a panel or the desktop.
+fn active_window() -> Result<Option<u32>> {
+    let link = X11Link::open()?;
+    let active = link.atom(b"_NET_ACTIVE_WINDOW")?;
+    let active = link.first_value(link.root, active, AtomEnum::WINDOW)?;
+    Ok(active.filter(|id| *id != 0))
+}
+
+/// What the sampling thread of this file saw last.
+struct Observed {
+    supported: bool,
+    windows: Vec<FocusWindow>,
+    active: Option<u32>,
+}
+
 /// The catalogue as sampled in the last half second, without the windows of the desktop shell.
 ///
 /// It never waits for X, so the control and input loops can call it. A listed window may already
 /// be gone: anything that acts on one has to check it again.
 pub fn observed_catalogue() -> (bool, Vec<FocusWindow>) {
-    static SNAPSHOT: RwLock<(bool, Vec<FocusWindow>)> = RwLock::new((false, Vec::new()));
+    observed(|seen| (seen.supported, seen.windows.clone()))
+}
+
+/// The focused window, from the same sample as [`observed_catalogue`].
+pub fn observed_active_window() -> Option<u32> {
+    observed(|seen| seen.active)
+}
+
+/// Read the last sample. The first call starts the thread that takes them.
+fn observed<T>(read: impl FnOnce(&Observed) -> T) -> T {
+    static SNAPSHOT: RwLock<Observed> = RwLock::new(Observed {
+        supported: false,
+        windows: Vec::new(),
+        active: None,
+    });
     static WATCH: OnceLock<()> = OnceLock::new();
     WATCH.get_or_init(|| {
         std::thread::spawn(|| loop {
-            let mut value = catalogue().unwrap_or_default();
+            // Read first, so that a window that has just opened with the focus is listed too.
+            let active = active_window().unwrap_or_default();
+            let (supported, mut windows) = catalogue().unwrap_or_default();
             let system = observed_system_catalogue();
-            value.1.retain(|w| !system.iter().any(|s| s.id == w.id));
-            value.1.truncate(MAX_WINDOWS);
-            *SNAPSHOT.write().unwrap_or_else(PoisonError::into_inner) = value;
+            windows.retain(|w| !system.iter().any(|s| s.id == w.id));
+            windows.truncate(MAX_WINDOWS);
+            *SNAPSHOT.write().unwrap_or_else(PoisonError::into_inner) = Observed {
+                supported,
+                windows,
+                active,
+            };
             std::thread::sleep(REFRESH);
         });
     });
-    SNAPSHOT
-        .read()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone()
+    read(&SNAPSHOT.read().unwrap_or_else(PoisonError::into_inner))
 }

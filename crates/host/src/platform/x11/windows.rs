@@ -21,7 +21,7 @@ mod tests;
 
 pub use actions::{activate, focus_without_raise, raise_owned_popup, window_action};
 pub use bounds::{window_capture_target, window_frame_bounds, WindowCaptureBounds};
-pub use catalogue::{catalogue, observed_catalogue};
+pub use catalogue::{catalogue, observed_active_window, observed_catalogue};
 pub use companions::{capture_bounds, detach_far_popups, owned_popup, window_popups};
 pub use occluders::occluders;
 #[cfg(test)]

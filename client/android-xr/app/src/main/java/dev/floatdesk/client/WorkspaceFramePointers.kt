@@ -324,6 +324,7 @@ internal class WorkspaceFramePointers(
             handTracking.nowMs,
             workspace,
             focusInfo,
+            state.panes.fixedPins.values,
             capturedChildren,
             paneGaze,
             paneOwner,

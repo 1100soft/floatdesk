@@ -73,6 +73,7 @@ code = (
         "LayoutRecords.kt",
         "WorkspaceInfo.kt",
         "WindowMagnification.kt",
+        "FocusedWindow.kt",
         "MagnifiedWindow.kt",
         "MagnifierGeometry.kt",
         "PaneClearance.kt",
@@ -2381,9 +2382,10 @@ fun main() {
  val selectionWorkspace=WorkspaceFile(gazeToFocus=true,magnifyWindow=true)
  val selectionHit=PointerTarget(0,.05f,.2f,FloatArray(3))
  val selectionPointer=PointerControl();val selectionHands=MagnifierContacts()
+ var hostFocus:Long?=null;var selectionPins=emptyList<Long>();var selectionGaze:PointerTarget?=selectionHit
  fun selectAt(at:Long,toolbar:Boolean=false,layout:Boolean=false) {
-    windowSelection.update(at,selectionWorkspace.copy(layoutMode=layout),selectionInfo,emptyMap(),
-       null,null,false,null,false,selectionHit,selectionHit,selectionPointer,selectionHands,emptyMap(),emptyMap(),
+    windowSelection.update(at,selectionWorkspace.copy(layoutMode=layout),selectionInfo.copy(activeWindow=hostFocus),selectionPins,emptyMap(),
+       null,null,false,null,false,selectionGaze,selectionGaze,selectionPointer,selectionHands,emptyMap(),emptyMap(),
        pointerMode=PointerMode.GAZE,hasEyeRays=true,toolbarGaze=toolbar,toolbarEngaged=toolbar,
        windowGrabbing=false,mouseEngaged=false,typingLocked=false,hudReading=false,magnifierMoving=false,
        reliable=true,resumed=true,displaysOpen=false,palmOpen=false,monitorGrab=false,nativeManipulation=false)
@@ -2396,6 +2398,45 @@ fun main() {
  check(windowSelection.inPlaceWindow==42L && selectionConnection.events.last()=="focus:cancel")
  selectAt(900,layout=true)
  check(windowSelection.inPlaceWindow==42L && windowSelection.gazeDetailWindow==null)
+ // The focus of the host moves the magnifier, without a raise and without asking for the focus.
+ val raisesBefore=selectionConnection.events.count{it=="window:raise"}
+ val focusBefore=selectionConnection.events.count{it=="focus:43"}
+ hostFocus=43L;selectAt(1000,layout=true)
+ check(windowSelection.inPlaceWindow==42L) // Arranging the desk waits with it.
+ selectAt(1100)
+ check(windowSelection.inPlaceWindow==43L && windowSelection.lastFixedWindow==43L)
+ check(selectionConnection.events.count{it=="window:raise"}==raisesBefore)
+ check(selectionConnection.events.count{it=="focus:43"}==focusBefore)
+ // The gaze is still on 42, which the focus has overruled. It counts again after it was elsewhere.
+ windowSelection.magnifierReady=true
+ for(at in 1200L..4000L step 100)selectAt(at)
+ check(windowSelection.inPlaceWindow==43L)
+ selectionGaze=null;selectAt(4100);selectionGaze=selectionHit
+ for(at in 4200L..4900L step 100)selectAt(at)
+ check(windowSelection.inPlaceWindow==42L) // An unchanged focus does not take it back.
+ // With gaze and aim switched off the focus still chooses.
+ val plain=WorkspaceWindowSelection(selectionConnection)
+ fun plainAt(at:Long,info:WorkspaceInfo,pins:List<Long> =emptyList())=plain.update(at,
+    WorkspaceFile(magnifyWindow=true),info,pins,emptyMap(),null,null,false,null,false,null,null,selectionPointer,
+    selectionHands,emptyMap(),emptyMap(),pointerMode=PointerMode.GAZE,hasEyeRays=true,toolbarGaze=false,
+    toolbarEngaged=false,windowGrabbing=false,mouseEngaged=false,typingLocked=true,hudReading=false,
+    magnifierMoving=false,reliable=true,resumed=true,displaysOpen=false,palmOpen=false,monitorGrab=false,
+    nativeManipulation=false)
+ plainAt(100,selectionInfo);check(plain.lastFixedWindow==null)
+ plainAt(200,selectionInfo.copy(activeWindow=43));check(plain.lastFixedWindow==43L)
+ plainAt(300,selectionInfo.copy(activeWindow=42));check(plain.lastFixedWindow==42L && plain.inPlaceWindow==null)
+ // When the magnified window closes, the focused one takes its place.
+ plain.lastFixedWindow=99;plainAt(400,selectionInfo.copy(activeWindow=42))
+ plainAt(500,selectionInfo.copy(activeWindow=42));check(plain.lastFixedWindow==42L)
+ val dialogInfo=info.copy(windows=info.windows+DesktopWindow(44,0,0,50,50,transientFor=43))
+ val follow=FocusedWindow()
+ fun focusOn(id:Long?,pins:List<Long> =emptyList(),hold:Boolean=false)=follow.update(dialogInfo.copy(activeWindow=id),pins,hold)
+ check(focusOn(null)==null && focusOn(7)==null) // No focus, or a panel.
+ check(focusOn(42)==42L && focusOn(42)==null)
+ check(focusOn(44,hold=true)==null && focusOn(44)==43L && focusOn(43)==null) // A dialog stands for its owner.
+ check(focusOn(42,listOf(42))==null && focusOn(42,listOf(42))==null) // Already in a magnifier of its own.
+ check(focusOn(43,listOf(42))==43L && focusOn(42,listOf(42))==null && focusOn(42)==42L) // Unpinned.
+ follow.forget();check(focusOn(42)==42L)
 
  val viewer=Pose(floatArrayOf(2f,1f,3f),floatArrayOf(0f,.70710677f,0f,.70710677f))
  val original=MonitorPlacement("desk","desktop",Pose(),4f,2.5f,0f,3840,2400,60)

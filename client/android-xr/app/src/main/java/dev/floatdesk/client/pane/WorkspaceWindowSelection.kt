@@ -14,11 +14,15 @@ import dev.floatdesk.client.net.DesktopWindow
 import dev.floatdesk.client.net.WorkspaceInfo
 import dev.floatdesk.client.workspace.WorkspaceFile
 
-/** Own the windows selected for gaze focus, magnification and detail patches. */
+/**
+ * Own the windows selected for gaze focus, magnification and detail patches. The magnified window
+ * is the one that was chosen last: by the focus of the host, by gaze or by aim.
+ */
 internal class WorkspaceWindowSelection(private val connection: DeskConnection) {
     private val gazeWindowFocus = GazeWindowFocus()
     private val gazeDetail = GazeWindowFocus(dwellMs = 300)
     private val magnification = WindowMagnification()
+    private val focusedWindow = FocusedWindow()
     private var detailSeenAt = 0L
     var gazeDetailWindow by mutableStateOf<Long?>(null)
         private set
@@ -36,10 +40,22 @@ internal class WorkspaceWindowSelection(private val connection: DeskConnection) 
         magnification.dismiss(now)
     }
 
+    /** Magnify [window], which has just got the focus. It is not raised: focus may not do that. */
+    private fun followFocus(now: Long, window: Long, magnifierHands: MagnifierContacts) {
+        if (window == (inPlaceWindow ?: lastFixedWindow)) return
+        magnification.select(now, window)
+        inPlaceWindow = window
+        lastFixedWindow = window
+        magnifierReady = false
+        magnifierHands.clear()
+    }
+
+    /** [pinnedWindows] are the windows that magnifiers are pinned to. */
     fun update(
         now: Long,
         workspace: WorkspaceFile,
         focusInfo: WorkspaceInfo?,
+        pinnedWindows: Collection<Long>,
         capturedChildren: Map<Long, List<DesktopWindow>>,
         paneGaze: Triple<MagnifiedWindow, Pair<Float, Float>, String>?,
         paneOwner: Long?,
@@ -162,6 +178,18 @@ internal class WorkspaceWindowSelection(private val connection: DeskConnection) 
             detailSeenAt = now
         }
         if (!canPatchByGaze || now - detailSeenAt > 500) gazeDetailWindow = null
+        // A held object would be dropped if its magnifier started to show another window.
+        val holdsObject =
+            workspace.layoutModeActive ||
+                windowGrabbing ||
+                mouseEngaged ||
+                magnifierMoving ||
+                toolbarEngaged ||
+                monitorGrab ||
+                nativeManipulation
+        focusedWindow.update(focusInfo, pinnedWindows, holdsObject)?.let {
+            followFocus(now, it, magnifierHands)
+        }
         val currentMagnifier = inPlaceWindow
         val magnifierChanged =
             currentMagnifier?.let { id -> focusInfo?.windows?.none { it.id == id } ?: true } == true
@@ -228,8 +256,10 @@ internal class WorkspaceWindowSelection(private val connection: DeskConnection) 
             lastFixedWindow != null &&
                 focusInfo != null &&
                 focusInfo.windows.none { it.id == lastFixedWindow }
-        )
+        ) {
             lastFixedWindow = null
+            focusedWindow.forget()
+        }
         magnifierFailed = false
     }
 }

@@ -43,6 +43,7 @@ private fun parseStatus(j: JSONObject): WorkspaceInfo {
             )
         },
         j.optBoolean("virtualScreensDisabled", false),
+        j.optLong("activeWindow").takeIf { it > 0 },
     )
 }
 

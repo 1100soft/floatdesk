@@ -74,7 +74,8 @@ internal data class DesktopOutput(
  *
  * [available] is how many virtual screens can still be added. [limits] is the largest desktop in
  * pixels. [windows] is the catalogue of application windows and [systemWindows] that of the desktop
- * shell. [windowFocus], [gazeFocus] and [windowMagnify] tell what the host supports.
+ * shell. [activeWindow] has the focus of the host, and is null if an older host does not say.
+ * [windowFocus], [gazeFocus] and [windowMagnify] tell what the host supports.
  */
 internal data class WorkspaceInfo(
     val screens: List<DesktopOutput>,
@@ -92,6 +93,7 @@ internal data class WorkspaceInfo(
     val windowMagnify: Boolean = false,
     val systemWindows: List<DesktopWindow> = emptyList(),
     val virtualScreensDisabled: Boolean = false,
+    val activeWindow: Long? = null,
 ) {
     /** Follow explicit ownership only. A separate top-level window is its own content. */
     fun magnificationOwner(id: Long): Long {

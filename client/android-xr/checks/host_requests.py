@@ -230,9 +230,17 @@ private fun checkNativeGate() {
     advance(0); check(retired == 3) { "a stopped renderer held up a retirement" }
 }
 
+private fun checkFocusedWindow() {
+    fun status(extra: String) = parseWorkspaceInfo(
+        "{type:status,screens:[],available:0,cpuThreads:8,recommendedPixels:1,targetFps:30,estimate:'',setupRequired:false$extra}"
+    )!!.activeWindow
+    check(status(",activeWindow:42") == 42L)
+    check(status(",activeWindow:null") == null && status("") == null) { "no focus, or a host that does not tell" }
+}
+
 fun main() {
-    checkFocus(); checkWindowActions(); checkTyping(); checkTelemetry(); checkCursorImages(); checkCursorMap(); checkNativeGate()
-    println("PASS focus and window requests, typing, telemetry, cursor images, cursor map and native gate")
+    checkFocusedWindow(); checkFocus(); checkWindowActions(); checkTyping(); checkTelemetry(); checkCursorImages(); checkCursorMap(); checkNativeGate()
+    println("PASS the focused window, focus and window requests, typing, telemetry, cursor images, cursor map and native gate")
 }
 """
 
@@ -262,6 +270,7 @@ code = (
         "MonitorStatusDecoder.kt",
         "CursorAssembler.kt",
         "WorkspaceInfo.kt",
+        "WorkspaceInfoJson.kt",
         "FocusRect.kt",
         "PoseMath.kt",
         "VectorMath.kt",

@@ -37,6 +37,8 @@ or repeated stress runs.
 - Popup sheets on the curved desktop: no old picture when one menu follows another, aiming at what lies between and beside
   the menus, and how noticeable the moment is in which a menu beyond the edge of a window turns sharp. Place, sharpness
   and the mouse were confirmed on 1 January 2027, for small and large windows.
+- Magnifiers following the focus of the host: switching by mouse, keyboard and Hand Mouse, with pinned magnifiers and with
+  Aim to magnify.
 - The physical mouse entering a magnifier whose stream pauses or changes its window.
 - A new magnifier below the one whose button was pressed, for one that is turned or near the edge of the view.
 - Adding, removing and adding a magnifier again: its place, size and sharpness, and that the others do not blink. Four

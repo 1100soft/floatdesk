@@ -222,6 +222,7 @@ desktop, menus do not get a pane each. They share a [popup sheet](#menus-share-o
 | `PanePresentation.kt` | The producer, its first frame, publishing submitted geometry, and the frame loop |
 | `PanePreparation.kt` | Creating a popup sheet before there is a menu to show on it |
 | `WorkspaceFixedMagnifiers.kt`, `MagnifierSlots.kt` | The magnifiers, and the places that keep their surfaces |
+| `WorkspaceWindowSelection.kt`, `WindowMagnification.kt`, `FocusedWindow.kt` | Which window is magnified: the dwell of gaze and aim, and following the focus of the host |
 | `PopupSheetPane.kt`, `PopupSheetContent.kt` | The composition of a popup sheet, publishing its menus, its touch layer |
 | `WorkspaceMagnifierMenus.kt`, `PanelPopupSheet.kt` | Which menus are on the sheet of a magnifier, and on the one of the panels |
 | `PaneFrame.kt`, `PaneGrab.kt`, `PaneInk.kt` | One frame: placement and scale, hands that hold the pane, and what is drawn over the image |
@@ -343,7 +344,7 @@ entry points use these same rendering types.
 | `platform/x11/capture.rs` | Screen capture through shared memory, driven by damage events for the whole desktop |
 | `capture/render_target.rs`, `atlas.rs`, `window.rs` | Scaling on the X server; several rectangles in one image; the backing pixmap of one window |
 | `platform/x11/windows.rs` | The window row sent to the headset, and the entry points of `windows/` |
-| `windows/catalogue.rs`, `shell.rs` | Application windows; panels and Plasma surfaces, with the parent of each popup |
+| `windows/catalogue.rs`, `shell.rs` | Application windows and which one has the focus; panels and Plasma surfaces, with the parent of each popup |
 | `windows/grouping.rs`, `companions.rs` | Owners that applications do not name; the menus and dialogs shown with a window. With a panel or shell popup, only menus |
 | `windows/bounds.rs`, `occluders.rs` | Rectangles with and without the frame; what covers a window |
 | `windows/actions.rs`, `kwin.rs` | Focus, raise, move, resize and close; leaving KWin's quick tiling |
@@ -381,6 +382,9 @@ Window video requests can carry `frameWidth` and `frameHeight` in coded pixels. 
 the capture sizing rules for the requested limits and padding. A valid pair supplies the client's prepared size on a
 new connection and signals that the client can follow encoder growth. Missing or invalid dimensions preserve the older
 sizing behavior.
+`activeWindow` in the `Workspace` packet is the X11 ID of the focused window, also if no list has it. Without the field
+the client follows no focus. The host sends the packet at once when it changes.
+
 Rows in the `Workspace` packet's `systemWindows` list can carry `transient_for` with the X11 ID of a listed parent.
 When the parent is absent, popup placement falls back to the panel under the cursor or the nearest panel.
 

@@ -287,10 +287,19 @@ Distances are between tracked joints, not skin. Do not change these values as a 
 
 ## Magnifiers
 
-- **Gaze to magnify** and **Aim to magnify** select a window after a short dwell. Blinks and brief tracking gaps do not
-  switch it. Aim to magnify also needs the [gaze check](#gaze-check).
-- Selecting any window of a group magnifies the owner. A newly magnified owner is raised once, so that clicks reach the
-  window that is visible.
+- Magnifiers without a pin show the window that has the focus of the host. Whenever the focus moves to another window,
+  they follow, whatever moved it: a click, the keyboard or the host itself. There is no switch for this. A pin keeps a
+  window.
+  - Panels and the desktop are not followed, and a dialog stands for its owner. A window that a magnifier is pinned to is
+    not shown in a second one.
+  - Following never raises a window and never asks for the focus.
+  - While a window, a magnifier or a gesture is held, a magnifier's toolbar is used or Workspace is open, the change
+    waits until that ends.
+- **Gaze to magnify** and **Aim to magnify** also select a window, after a short dwell. Blinks and brief tracking gaps do
+  not switch it. Aim to magnify also needs the [gaze check](#gaze-check). The latest choice counts: a window chosen by gaze
+  or aim stays until the focus moves, and what was looked or aimed at when the focus moved has to be targeted again.
+- Selecting any window of a group magnifies the owner. An owner newly chosen by gaze or aim is raised once, so that clicks
+  reach the window that is visible.
 - Magnifiers keep their position and size between restarts. A magnifier keeps its video surface and input collider when
   the captured window changes aspect ratio: the image is fitted inside the authored frame. On the curved desktop only a
   magnifier that is made wider than 69° may need new native geometry, on the flat one any authored resize.

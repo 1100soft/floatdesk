@@ -22,8 +22,14 @@ pane_panel = "".join(
         "PaneFrame.kt",
     )
 )
-for policy in ("keepsDepth(frame) -> frame", "keepsDepth(target) -> 1f"):
+for policy in ("keepsDepth(frame) -> frame", "keepsCanvas(target) -> 1f"):
     assert policy in pane_panel
+# A popup sheet keeps its depth, but its canvas was made for another one and has to follow.
+assert (
+    "keepsCanvas(frame: MagnifiedWindow) = request.sheet == null && keepsDepth(frame)"
+    in pane_panel
+)
+assert "if (fit.keepsCanvas(requested)) 1f" in pane_panel
 for shortcut in ("frame.fixed ->", "target.fixed ->", "if (requested.fixed)"):
     assert shortcut not in pane_panel
 editor_accessor = next(
@@ -695,6 +701,32 @@ internal fun checkForwardPopupsInCursorMap() {
   check(gaps(false).take(2).any{abs(it)>50f}){"the check does not show the shift: ${gaps(false)}"}
  }
 }
+/** A menu on a sheet has each pixel where its window has it in the map, also far from the middle. */
+internal fun checkContinuedMenuInCursorMap() {
+ val desk=Pose(floatArrayOf(0f,0f,-1.2f))
+ val screen=ScreenPresentation(sourceBounds=FocusRect(0f,0f,2000f,1000f))
+ val desktop=SubmittedDesktop(desk,1.6f,.8f,MonitorMesh(1.6f,.8f,floatArrayOf(0f,0f,1.2f),columns=32,rows=20),screen)
+ val center=floatArrayOf(.75f,-.55f,-.75f)
+ val seed=MagnifiedWindow(1,Pose(center),.6f,.45f,800,600,true,fixed=true,requestedPosition=center,layerDistanceM=1.1f)
+ val pane=magnifierFrame(seed,seed,Pose(),1f,true)
+ val window=DesktopWindow(1,100,100,800,600); val menu=DesktopWindow(2,600,500,300,400,transientFor=1)
+ fun bounds(w:DesktopWindow)=FocusRect(w.x.toFloat(),w.y.toFloat(),(w.x+w.width).toFloat(),(w.y+w.height).toFloat())
+ val placed=stickyMagnifier(pane,window,menu,Pose())
+ fun off(continues:String?):Float {
+  val surfaces=SubmittedSurfaces()
+  surfaces.update(1,SubmittedPane("m",1L,null,1,pane,bounds(window)),true)
+  surfaces.update(2,SubmittedPane("menu:2:m",1L,2L,1,placed,bounds(menu),continues=continues),true)
+  val map=workspaceCursorMap(WorkspaceFile(layoutOrigin=desk,cursorRemap=true),desktop,1f,surfaces){_,_->true}
+  val parent=map.patches.single{it.key=="m"}.viewBounds; val child=map.patches.single{it.key=="menu:2:m"}.viewBounds
+  val x=(parent.right-parent.left)/window.width; val y=(parent.bottom-parent.top)/window.height
+  return listOf(child.left-parent.left-(menu.x-window.x)*x,child.top-parent.top-(menu.y-window.y)*y,
+   child.right-parent.left-(menu.x+menu.width-window.x)*x,child.bottom-parent.top-(menu.y+menu.height-window.y)*y).maxOf{abs(it)}
+ }
+ check(off("m")<.05f){"the menu is off by ${off("m")}"}
+ check(off(null)>3f){"the check does not show the shift: ${off(null)}"}
+ // While the parent is not shown, the menu has its own place.
+ check(off("gone")==off(null))
+}
 /** Saved placements, logs and submitted panes depend on the exact text of these keys. */
 internal fun checkPaneKeys() {
  check(PaneKeys.Reference=="reference" && PaneKeys.DragPreview=="window-drag-preview")
@@ -898,7 +930,7 @@ fun checkWindowCaptureAndCanvasScale() {
 fun main() {
  checkFrameFailureRelease()
  checkNestedShellPopups()
- checkForwardPopupsInCursorMap()
+ checkContinuedMenuInCursorMap();checkForwardPopupsInCursorMap()
  checkShellPopupCanvas()
  checkWindowCaptureAndCanvasScale()
  checkReferenceDropBounds()

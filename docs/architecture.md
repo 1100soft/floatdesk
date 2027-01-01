@@ -488,8 +488,13 @@ only hidden between menus.
 - `net/PopupSheetArea.kt` is the rectangle of the desktop that the sheet stands for. It is laid out around the first menu
   and kept while that menu is open, unless another one lies beyond its edge. The surface has 2560 pixels on each side,
   so that areas of up to 2508 pixels are not scaled down.
+- The surface is made before its menus are known, and menus in front of a magnifier are often at a third of its distance.
+  So the sheet is always scaled to the distance of its menus (`PaneFit.keepsCanvas`), although it keeps its depth like
+  other fixed panes. Unscaled, it had a third of its pixels left, and menus were the harder to read the larger their
+  window was.
 - Each menu is published as a pane of its own with its usual key, and with the part of the sheet's mesh that it covers
-  (`geometry/SphericalCrop.kt`). The mouse map, aiming, and the openings in the desktop do not know about sheets.
+  (`geometry/SphericalCrop.kt`). Aiming and the openings in the desktop do not know about sheets. For the mouse map a
+  menu names the pane that it [continues](#one-map-for-the-mouse-and-the-layout-commands).
 - The touch layer covers the menus and nothing between them, so that the panes below can still be aimed at.
 
 Detached dialogs, a second chain of panel popups at the same time and the flat desktop use separate panes. So does a
@@ -568,6 +573,12 @@ Popups are brought forward along the line of sight from the head, often to a thi
 the seat they would then shift against their owner by several degrees, so that the mouse cannot follow what the eyes see.
 `SubmittedPane.attached` is therefore the same picture at the owner's depth (`paneAtAttachedDepth`), and the map uses it.
 Drawing and input use the real geometry.
+
+A menu on a popup sheet extends the picture of the pane it opened from, `SubmittedPane.continues`. Its rectangle in the
+map is that pane's, continued to the menu's pixels (`continuedBounds`), and not its own footprint. The edges of two
+footprints bow differently, which moved a menu by up to 85 pixels against its window. There the cursor was drawn on the
+window while the application already had it in the menu. The first popup of a panel keeps its own footprint, because it
+may have been moved or made smaller to fit the view.
 
 ### The host owns the cursor
 

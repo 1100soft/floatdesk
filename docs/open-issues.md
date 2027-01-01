@@ -34,10 +34,11 @@ or repeated stress runs.
 - Hand Mouse on the native ray: drags along and past an edge, on the flat and curved desktop and in magnifiers, and
   whether the cursor still jumps at the release.
 - Corner resizing while reclining, now that its ray is converted correctly.
-- Popup sheets on the curved desktop, for panel popups (taskbar, launcher, Mountlet) and menus in a magnifier (Brave): all
-  levels where the desktop has them, sharp, clean edges, clicks in every level, no old picture when one menu follows
-  another, and aiming at what lies between and beside the menus. Text in deep chains (Mountlet, third level), and how
-  noticeable the moment is in which a menu beyond the edge of a window turns sharp.
+- Popup sheets on the curved desktop, for panel popups (taskbar, launcher, Mountlet) and menus in a magnifier (Brave):
+  all levels where the desktop has them, sharp, clean edges, clicks in every level, no old picture when one menu follows
+  another, and aiming at what lies between and beside the menus. Menus of small and large windows equally sharp, and the
+  cursor on the entry that the application highlights, also at the edges of a menu. Text in deep chains (Mountlet, third
+  level), and how noticeable the moment is in which a menu beyond the edge of a window turns sharp.
 - The first menu after a start and after a long pause, and a second panel popup while one is open.
 - Panel popups that appear only after 0.2 seconds: whether the delay is noticeable.
 - No gray scene after a build was installed while the headset slept.

@@ -23,6 +23,13 @@ internal class PaneFit(
     fun keepsDepth(frame: MagnifiedWindow) =
         keepsAuthoredPaneDepth(frame.fixed, request.foregroundOwnerKey, live.foregroundBelowKeys)
 
+    /**
+     * Whether the canvas is presented as it was built. The canvas of a popup sheet exists before
+     * its menus and serves all of them, so it is scaled to their distance even where they keep it.
+     * Otherwise a near menu would get only the middle of the canvas, and few pixels.
+     */
+    fun keepsCanvas(frame: MagnifiedWindow) = request.sheet == null && keepsDepth(frame)
+
     /** Whether this is a transient pane that must be shown in front of others. */
     fun coversPanes() = request.foregroundOwnerKey != null || live.foregroundBelowKeys.isNotEmpty()
 
@@ -76,7 +83,7 @@ internal class PaneFit(
 
     /** Whether the native canvas that exists now can also show [requested]. */
     fun canKeepGeometry(requested: MagnifiedWindow): Boolean {
-        // Every sheet takes the same share of the view, so one canvas fits all.
+        // Every sheet takes the same share of the view, so one canvas fits all, see [keepsCanvas].
         if (request.sheet != null) return resources.entity != null && resources.baseGeometry != null
         val childApertureFits: (() -> Boolean)? =
             if (usesChildAperture(requested))

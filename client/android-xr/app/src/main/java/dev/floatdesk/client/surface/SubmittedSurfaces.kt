@@ -9,6 +9,9 @@ import dev.floatdesk.client.pane.MagnifiedWindow
  *
  * [attached] is set for a pane that was brought in front of others: the same picture at the depth
  * of the pane it belongs to. Only the mouse map uses it. Drawing and input use [geometry].
+ *
+ * [continues] is the key of the pane whose picture a menu on a popup sheet extends. The mouse map
+ * then takes the menu's place from that pane.
  */
 internal data class SubmittedPane(
     val key: String,
@@ -20,6 +23,7 @@ internal data class SubmittedPane(
     val framePts: Long? = null,
     val sourceMapping: ScreenPresentation? = null,
     val attached: MagnifiedWindow? = null,
+    val continues: String? = null,
 )
 
 /** Scene-thread registry. A native owner publishes only after its producer presents. */

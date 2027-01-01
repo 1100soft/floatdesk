@@ -180,7 +180,7 @@ internal fun initialPaneFrame(
     val target = canvas.target
     val tracking = request.tracking
     val initialPresentationScale =
-        if (fit.keepsDepth(requested)) 1f
+        if (fit.keepsCanvas(requested)) 1f
         else
             canvas.fixedSphere?.let {
                 retainedDesktopClearanceScale(requested, it, tracking.desktopSphereRadius)

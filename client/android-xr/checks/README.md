@@ -43,9 +43,9 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 | | `hand_quality`, `hand_snapshot` | Rejection of pose jumps and duplicate hands; which joints are read |
 | | `surface_input`, `resize_beam` | Contacts on large curved colliders; aiming beams after a resize |
 | Geometry | `dynamic_projection` | The curved mesh, its inverse, and recovery from tracking gaps |
-| | `workspace_chart` | Viewing directions to desktop pixels: exact on the desktop, continuous around it, independent of how the arrangement is turned; screen spacing and pane rectangles |
+| | `workspace_chart` | Viewing directions to desktop pixels: exact on the desktop, continuous around it, independent of how the arrangement is turned; screen spacing and pane rectangles; menus that continue their window |
 | | `curved_resize` | The resize frame around a curved screen |
-| | `popup_sheet` | The surface that all levels of a menu share: place of each menu, touching edges, when its area is kept, the parts of the picture, the touch layer and contacts |
+| | `popup_sheet` | The surface that all levels of a menu share: place of each menu, touching edges, when its area is kept, all pixels on a canvas that was made for another distance, the parts of the picture and their sharpening, the touch layer and contacts |
 | | `diagnostics_geometry` | Placement of the diagnostics overlay and screen spacing |
 | | `frozen_frame` | The frozen image written as GLB |
 | Native lifetime | `monitor_warp` | Flat and curved desktop surfaces, ownership and mode switches, zoom preview until the new mesh is accepted, uploads only after a pan or a very long slide, conversion of native rays |

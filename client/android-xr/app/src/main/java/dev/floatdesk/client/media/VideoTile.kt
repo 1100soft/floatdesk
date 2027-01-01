@@ -1,4 +1,4 @@
-// One of several parts of a video that are drawn side by side into the same output.
+// The parts of a video that an output shows: where each is drawn, and how large its pixels are.
 package dev.floatdesk.client.media
 
 import dev.floatdesk.client.geometry.FocusRect
@@ -25,4 +25,15 @@ internal fun tileViewport(
     val top = place(output.top, shareY, height)
     val bottom = place(output.bottom, shareY, height)
     return intArrayOf(left, height - bottom, maxOf(1, right - left), maxOf(1, bottom - top))
+}
+
+/**
+ * The size of a pixel of a video of [width] by [height], as a share of the part [crop] of it.
+ * Sharpening compares neighboring pixels. With shares of the whole video they would lie closer
+ * together than pixels, and a small part of a large video would hardly be sharpened.
+ */
+internal fun videoTexel(crop: VideoCrop?, width: Int, height: Int): Pair<Float, Float> {
+    val shareX = crop?.takeUnless { it.empty }?.let { it.right - it.left } ?: 1f
+    val shareY = crop?.takeUnless { it.empty }?.let { it.bottom - it.top } ?: 1f
+    return 1f / (width * shareX) to 1f / (height * shareY)
 }

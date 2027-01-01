@@ -128,7 +128,28 @@ internal fun checkPaneBounds() {
     }
 }
 
+/** A menu continues its parent's picture, so a pixel has one place whichever of them shows it. */
+internal fun checkContinuedMenu() {
+    val shown = FocusRect(-300f, 120f, 500f, 620f)
+    val window = FocusRect(18f, 2400f, 1298f, 3200f)
+    val menu = FocusRect(905f, 2552f, 1352f, 3093f)
+    val own = cursorPatch("window", shown, window, 1f, true)
+    val on = cursorPatch("menu", continuedBounds(shown, window, menu)!!, menu, 1f, true)
+    for (x in listOf(905f, 967f, 1297f)) for (y in listOf(2552f, 3072f, 3092f)) {
+        fun place(patch: CursorPatch): Pair<Float, Float> {
+            val (bounds, source) = patch.viewBounds to patch.source
+            return bounds.left + (x - source.left) / (source.right - source.left) * (bounds.right - bounds.left) to
+                bounds.top + (y - source.top) / (source.bottom - source.top) * (bounds.bottom - bounds.top)
+        }
+        val a = place(own)
+        val b = place(on)
+        check(near(a.first, b.first, .01f) && near(a.second, b.second, .01f)) { "$x,$y is at $a and $b" }
+    }
+    check(continuedBounds(shown, FocusRect(5f, 5f, 5f, 9f), menu) == null)
+}
+
 fun main() {
+    checkContinuedMenu()
     checkSpacing()
     checkInverse()
     checkPaneBounds()

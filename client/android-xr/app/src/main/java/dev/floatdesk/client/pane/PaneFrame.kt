@@ -66,7 +66,7 @@ internal class PaneFrame(
     private fun layerScale(presented: MagnifiedWindow, projectionEye: Pose): Float =
         when {
             nativeSphere == null -> flatPaneScale(presented, target)
-            fit.keepsDepth(target) -> 1f
+            fit.keepsCanvas(target) -> 1f
             resources.freePlaced || canvas.childAperture || fit.coversPanes() ->
                 retainedPaneDepthScale(presented.pose, projectionEye, nativeSphere)
             canvas.fixedSphere != null ->
@@ -85,7 +85,7 @@ internal class PaneFrame(
         projectionEye: Pose,
     ): Pose =
         when {
-            fit.keepsDepth(target) -> presented.pose
+            fit.keepsCanvas(target) -> presented.pose
             placedSphere == null -> presented.pose
             fit.coversPanes() ||
                 canvas.base != null && (presented.anchoredPlacement || canvas.childAperture) ->

@@ -71,6 +71,7 @@ internal class PopupSheetContent(
             ),
             pts,
             attached = attached?.let { popupOnSheet(it, area, window) },
+            continues = state.continuedKey(captureId, window.id),
         )
     }
 

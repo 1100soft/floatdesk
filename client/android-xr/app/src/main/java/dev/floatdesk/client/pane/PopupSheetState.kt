@@ -53,6 +53,14 @@ internal class PopupSheetState(private val ownerKey: String?) {
             else -> PaneKeys.menu(id, PaneKeys.system(captureId))
         }
 
+    /**
+     * The key of the pane whose picture the menu [id] extends, or null for the popup that the
+     * capture [captureId] belongs to. That one lies beside its panel, where the desktop may not
+     * have it.
+     */
+    fun continuedKey(captureId: Long, id: Long): String? =
+        ownerKey ?: PaneKeys.shell(captureId).takeIf { id != captureId }
+
     fun holds(key: String?) = key != null && presented.any { it.key == key }
 
     /** Pass a contact on the sheet to the menu below it, and take it from the one it has left. */

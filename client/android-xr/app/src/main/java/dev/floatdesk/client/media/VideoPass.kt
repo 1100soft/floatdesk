@@ -61,7 +61,6 @@ internal class VideoPass(
         setPane(mirror, sourceAspect)
         setWindowDetail()
         GLES20.glUniform1f(program.uniform("sharpenStrength"), sharpening)
-        GLES20.glUniform2f(program.uniform("videoTexel"), 1f / videoWidth, 1f / videoHeight)
         setProjection(projection)
         clear()
         val tiles = mirror?.tiles?.invoke()
@@ -106,7 +105,10 @@ internal class VideoPass(
         setCrop(crop)
     }
 
+    /** Show [crop] of the video. Points are shares of that part, and so is the size of a pixel. */
     private fun setCrop(crop: VideoCrop?) {
+        val texel = videoTexel(crop, videoWidth, videoHeight)
+        GLES20.glUniform2f(program.uniform("videoTexel"), texel.first, texel.second)
         GLES20.glUniform4f(
             program.uniform("videoCrop"),
             crop?.left ?: 0f,

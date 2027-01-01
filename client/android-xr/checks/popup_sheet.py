@@ -16,6 +16,11 @@ sources = production(
     "PopupSheet.kt",
     "PopupSheetArea.kt",
     "PopupSheetState.kt",
+    "PaneClearance.kt",
+    "RetainedPaneAperture.kt",
+    "NativePaneReuse.kt",
+    "MonitorRayHit.kt",
+    "VideoGeometry.kt",
     "VideoTile.kt",
 )
 checks = """
@@ -25,14 +30,18 @@ internal class Pose(val position: FloatArray = floatArrayOf(0f, 0f, 0f), val rot
 }
 internal data class DesktopWindow(val id: Long, val x: Int, val y: Int, val width: Int, val height: Int,
     val transientFor: Long? = null, val detached: Boolean = false, val drawable: Boolean = true)
-internal data class VideoCrop(val left: Float, val top: Float, val right: Float, val bottom: Float, val aspect: Float)
+internal data class VideoCrop(val left: Float, val top: Float, val right: Float, val bottom: Float, val aspect: Float) {
+    val empty get() = right <= left || bottom <= top
+}
 internal class WindowCaptureLayout(val owner: DesktopWindow, val regions: List<DesktopWindow>) {
     fun crop(window: DesktopWindow) = VideoCrop(0f, 0f, 1f, 1f, window.id.toFloat())
 }
 internal data class MagnifiedWindow(val id: Long, val pose: Pose, val width: Float, val height: Float,
     val sourceWidth: Int, val sourceHeight: Int, val spherical: Boolean = false, val mesh: MonitorMesh? = null,
     val units: Float = 1f, val fixed: Boolean = false, val desktopRotation: FloatArray? = null,
-    val requestedPosition: FloatArray? = null, val layerDistanceM: Float = 1f)
+    val requestedPosition: FloatArray? = null, val layerDistanceM: Float = 1f,
+    val nominalLayerDistanceM: Float? = null, val anchoredPlacement: Boolean = false)
+internal object ViewLayers { const val DesktopDistanceM = 5f }
 internal class SubmittedPane(val key: String, val ownerId: Long, val geometry: MagnifiedWindow, val source: FocusRect?)
 internal class MagnifierContacts {
     val calls = mutableListOf<String>()
@@ -102,6 +111,26 @@ private fun checkPlacement() {
     }
 }
 
+/**
+ * The surface is made before there is a menu, at a distance of its own. Menus in front of a
+ * magnifier are at a third of it. They still get all pixels, and lie where they belong.
+ */
+private fun checkPreparedCanvas() {
+    for (viewer in viewers) for (prepared in listOf(Range, Range * 2.9f, Range * .6f)) {
+        val sheet = popupSheet(10, anchor(viewer), first, listOf(first, second), true, viewer)
+        val extent = popupSheetPlaceholder(viewer, prepared, 1f).width / PopupSheetShare
+        val canvas = sheet.pane.copy(width = extent, height = extent,
+            mesh = MonitorMesh(extent, extent, floatArrayOf(0f, 0f, prepared), columns = 32, rows = 20))
+        val scale = retainedPaneDepthScale(sheet.pane.pose, viewer, canvas.mesh!!)
+        val frame = retainedPaneFrame(sheet.pane, canvas, scale)
+        check(abs(frame.canvasAperture.width / extent - PopupSheetShare) < .002f) { "the sheet has ${frame.canvasAperture.width / extent} of its canvas" }
+        val shown = frame.pane.copy(pose = aimRetainedPaneSphere(sheet.pane.pose, frame.presentedSphere, viewer))
+        near(shown.pose.position, sheet.pane.pose.position, .004f) { "sheet" }
+        near(popupOnSheet(shown, sheet.area, second)!!.pose.position,
+            popupOnSheet(presented(sheet, viewer), sheet.area, second)!!.pose.position, .006f) { "menu on a prepared sheet" }
+    }
+}
+
 private fun checkArea() {
     val viewer = Pose(); val seed = anchor(viewer)
     val one = popupSheet(10, seed, first, listOf(first), true, viewer)
@@ -139,6 +168,14 @@ private fun checkTiles() {
     check(a[0] + a[2] == b[0])
 }
 
+private fun checkSharpening() {
+    // A pixel is a pixel, whatever part of the video is shown.
+    check(videoTexel(null, 2000, 1000) == 1f / 2000 to 1f / 1000)
+    val (x, y) = videoTexel(VideoCrop(.25f, .5f, .5f, 1f, 1f), 2000, 1000)
+    check(abs(x * 500 - 1f) < 1e-4f && abs(y * 500 - 1f) < 1e-4f)
+    check(videoTexel(VideoCrop(.5f, .5f, .5f, .5f, 1f), 2000, 1000) == 1f / 2000 to 1f / 1000)
+}
+
 private fun checkTouchLayer() {
     val viewer = Pose(); val sheet = presented(popupSheet(10, anchor(viewer), first, listOf(first, second), true, viewer), viewer)
     val area = popupSheet(10, anchor(viewer), first, listOf(first, second), true, viewer).area
@@ -166,6 +203,9 @@ private fun checkState() {
     check(PopupSheetState("m1").popupKey(7, 11) == PaneKeys.menu(11, "m1"))
     panels.presentedArea = area
     panels.presented = listOf(pane(root, first), pane(child, second))
+    // A menu continues its parent in the mouse map. The first popup of a panel has a place of its own.
+    check(PopupSheetState("m1").continuedKey(7, 11) == "m1")
+    check(panels.continuedKey(10, 11) == root && panels.continuedKey(10, 10) == null)
     check(panels.holds(child) && !panels.holds(panels.key) && !panels.holds(null))
     // In an overlap the upper menu counts. Between the menus there is nothing.
     fun at(x: Int, y: Int) = (x - area.x) / 1000f to (y - area.y) / 1000f
@@ -186,8 +226,8 @@ private fun checkState() {
 }
 
 fun main() {
-    checkPlacement(); checkArea(); checkTiles(); checkTouchLayer(); checkState()
-    println("PASS popup sheet: placement, kept area, tiles, touch layer, contacts")
+    checkPlacement(); checkPreparedCanvas(); checkArea(); checkTiles(); checkSharpening(); checkTouchLayer(); checkState()
+    println("PASS popup sheet: placement, prepared canvas, kept area, tiles, sharpening, touch layer, contacts")
 }
 """
 run_check("PopupSheetCheck", "import kotlin.math.*\n" + sources + checks)

@@ -273,7 +273,8 @@ Distances are between tracked joints, not skin. Do not change these values as a 
   seen there, in flat and curved mode. Beside it, equal angles are equal distances. The seams between screens stay exact,
   and an object that touches the visible edge of a screen touches it in the map.
 - A popup or submenu lies in the map where it is seen beside the pane it opened from, wherever the head is. How far it was
-  brought forward to clear other surfaces does not matter.
+  brought forward to clear other surfaces does not matter. Where a menu covers its window or a lower menu, the cursor is
+  on the menu exactly where the application has the mouse in it.
 - Overlap marks appear only where the shapes that are seen cover each other.
 - The cursor keeps its position on a pane when that pane's content changes. While its pane is missing, a still cursor
   keeps its position. Moving then continues from the nearest remaining surface. When the pane returns with other bounds,
@@ -353,8 +354,8 @@ Dialogs, menus and other windows that belong to a window appear next to it in ev
   level creates no surface and does not move the levels that are open, unless it would lie beyond the surface. The first
   menu has the size, place and depth that it would have alone. If the levels together need more room than there is, all
   are smaller and none is cut off.
-- The text of a menu stays as sharp when submenus open beside it. A menu beyond the edge of its window may look soft for
-  a moment, until the stream has grown.
+- The text of a menu is as sharp for a large window as for a small one, and stays so when submenus open beside it. A
+  menu beyond the edge of its window may look soft for a moment, until the stream has grown.
 - What lies between the menus can be seen and aimed at as if the surface were not there.
 
 ## Streaming and recovery

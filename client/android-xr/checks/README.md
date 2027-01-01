@@ -53,7 +53,7 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 | | `native_surface_lifecycle` | The enforced order of allocation, attachment and retirement |
 | | `native_journal`, `native_updates` | Journal lines before native calls; suppression of repeated updates |
 | | `renderer_queue` | Emptying the renderer's command queue: pace, waiting for surface transactions, journal line, failures |
-| | `renderer_check` | Asking the renderer before shapes: healthy, stopped and unfamiliar answers, a late renderer, the journal line, measured time |
+| | `renderer_check` | Asking the renderer before shapes and for a while after creations: healthy, stopped and unfamiliar answers, a late renderer, the journal line, measured time |
 | | `guide_renderer` | Grab guides, layout marker and axes: gated allocation, visibility, journal lines, teardown |
 | | `gltf_lifecycle` | Teardown of collider models |
 | Workspace | `workspace_store` | JSON recovery, legacy migration, archive contents, history and slot isolation, failed writes and retries |

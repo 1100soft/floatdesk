@@ -162,6 +162,7 @@ private class WorkspaceFrameLoop(
             resumeIfPaused()
             processFrame()
             rendererQueue.pump(SystemClock.uptimeMillis())
+            rendererCheck.watch(SystemClock.uptimeMillis())
         }
     }
 

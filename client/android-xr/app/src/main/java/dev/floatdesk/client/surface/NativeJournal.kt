@@ -29,6 +29,11 @@ internal object NativeJournal {
     @Volatile private var sink: (String) -> Unit = {}
     @Volatile private var clock: () -> Long = { System.nanoTime() / 1_000_000L }
     @Volatile private var pid = 0
+    /** Uptime of the last native object that was created, which [RendererCheck] watches closely. */
+    @Volatile
+    var createdAt: Long? = null
+        private set
+
     private val ring = ArrayDeque<String>(Capacity)
     // Keyed by pane slot, not generation, so the maps stay bounded by the number of slots.
     private val shapes = HashMap<String, String>()
@@ -49,6 +54,7 @@ internal object NativeJournal {
      * later one.
      */
     fun record(tag: NativeTag, operation: String, detail: String = "") {
+        if (operation == "create") createdAt = clock()
         append(
             "${prefix()} pane=${tag.pane} owner=${tag.owner} child=${tag.child} gen=${tag.generation} mode=${if(tag.curved)"curved" else "flat"} op=$operation" +
                 if (detail.isEmpty()) "" else " $detail"

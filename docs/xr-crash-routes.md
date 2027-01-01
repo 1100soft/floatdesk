@@ -60,6 +60,15 @@ reason, the time since the last healthy answer and the last eight shapes. An abo
 comes between the question and the shape, or if a surface is created outside the submission gate, like the flat desktop
 that Compose creates.
 
+Reusing a surface aborts as well. In PID 16965 no new shape followed the `op=rejected` line. A menu took over an existing
+surface 0.3 seconds later (parent, collider transforms, producer), and the process aborted 11 ms after the last of the
+collider's lines. Which of these calls registered the buffer is not known. They do not pass the submission gate.
+
+That line also narrows the cause. The renderer was still healthy 74 ms after a new video surface was created and failed
+within the next 0.47 seconds, while the surface got its collider and producer, was shown, and was hidden again. For 1.5
+seconds after a new object the app now asks in every frame, so `healthy_ms_ago` is about one frame for the next one.
+
+
 ## Rules
 
 1. Replacing a surface, material, mesh or collider is a transaction. Detach the producer, then the input, then unparent

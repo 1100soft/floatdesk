@@ -465,11 +465,12 @@ newer SceneCore flushes by itself or offers a call, use that and remove `Rendere
 ### The renderer is asked before each shape whether it still works
 
 After the system's renderer rejects a change, the app's next shape [aborts the process](xr-crash-routes.md#aborts-that-report-an-older-failure).
-`NativeSubmissionGate` therefore asks `surface/RendererCheck.kt` whenever a submission is due. After a rejection it submits
-nothing more and the journal records the reason, the time and the last shapes. The picture stays frozen then, because the
-connection cannot recover. The check reaches the system's extension library by reflection, starting at
-`SceneCoreRenderer.kt`. It must stay optional: only an answer that differs from an earlier healthy one may hold shapes back.
-These two uses are the only reflection in the client.
+`NativeSubmissionGate` therefore asks `surface/RendererCheck.kt` whenever a submission is due. After a rejection it
+submits nothing more and the journal records the reason, the time and the last shapes. The picture stays frozen then,
+because the connection cannot recover. The check reaches the system's extension library by reflection, starting at
+`SceneCoreRenderer.kt`. For 1.5 seconds after each new native object it also asks in every frame, so that the journal
+shows when a rejection came. It must stay optional: only an answer that differs from an earlier healthy one may hold
+shapes back. These two uses are the only reflection in the client.
 
 ### Four identities
 

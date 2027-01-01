@@ -572,6 +572,8 @@ leads to the eased step, for five minutes.
 
 The rate is a wish to the host: `maxFps` in `renderState` for the desktop, and the `fps` in each request for a window. Neither
 restarts an encoder. Tracking, gestures and the size and quality of the pictures stay the same in this step.
+In one comparison of 2.5 minutes each, the headset was 1.9 °C cooler at 15 pictures per second than at about 22, with the
+same fan speed. The load of the app hardly changes, because its frame loops do not depend on the pictures.
 
 ### Every native instance has a model of its own
 

@@ -465,8 +465,9 @@ pane is `fixed`. Use that function in each new fit or scale path.
 ### Native surfaces are reused and serialized
 
 Creating or replacing surfaces is the main crash route. A curved pane keeps one canvas and moves a transparent opening
-inside it. Panels and popups have separate slots, because a panel fills its canvas. Allocations wait for a shared ticket, meshes go
-through one gate, and retired surfaces are never disposed. The full rules are in [crash routes](xr-crash-routes.md#rules).
+inside it. Panels and popups have separate slots, because a panel fills its canvas. Allocations wait for a shared
+ticket, meshes go through one gate, and retired surfaces are never disposed. The full rules are in [crash
+routes](xr-crash-routes.md#rules).
 
 ### The desktop is resized without a producer
 
@@ -511,12 +512,12 @@ newer SceneCore flushes by itself or offers a call, use that and remove `Rendere
 ### The renderer is asked before each shape whether it still works
 
 After the system's renderer rejects a change, the app's next shape [aborts the process](xr-crash-routes.md#aborts-that-report-an-older-failure).
-`NativeSubmissionGate` therefore asks `surface/RendererCheck.kt` whenever a submission is due. After a rejection it submits
-nothing more and the journal records the reason, the time and the last shapes. The picture stays frozen then, because the
-connection cannot recover. The check reaches the system's extension library by reflection, starting at
+`NativeSubmissionGate` therefore asks `surface/RendererCheck.kt` whenever a submission is due. After a rejection it
+submits nothing more and the journal records the reason, the time and the last shapes. The picture stays frozen then,
+because the connection cannot recover. The check reaches the system's extension library by reflection, starting at
 `SceneCoreRenderer.kt`. For 1.5 seconds after each new native object it also asks in every frame, so that the journal
-shows when a rejection came. It must stay optional: only an answer that differs from an earlier healthy one may hold shapes back.
-These two uses are the only reflection in the client.
+shows when a rejection came. It must stay optional: only an answer that differs from an earlier healthy one may hold
+shapes back. These two uses are the only reflection in the client.
 
 ### Four identities
 

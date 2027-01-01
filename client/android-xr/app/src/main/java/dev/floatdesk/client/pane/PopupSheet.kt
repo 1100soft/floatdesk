@@ -28,8 +28,8 @@ internal const val PopupSheetShare = .98f
 
 /**
  * Pixels along each side of the canvas: 26 MB for each buffer, and only while menus are shown. On
- * the headset a sheet has stood for up to 2425 pixels of the desktop, and text that is scaled down
- * is hard to read.
+ * the headset most sheets have stood for up to 2425 pixels of the desktop, and the one of a small
+ * magnifier with a tall window for 3032. Text that is scaled down much is hard to read.
  */
 internal const val PopupSheetPixels = 2560
 

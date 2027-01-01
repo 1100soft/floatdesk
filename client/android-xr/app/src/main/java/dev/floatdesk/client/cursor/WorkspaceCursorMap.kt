@@ -57,6 +57,7 @@ internal fun workspaceCursorMap(
             mapping::surroundingDesktopPoint,
         )
     }
+    // Null for a pane that continues no other one, or while that one is not shown.
     fun continued(submission: SubmittedPane, source: FocusRect): FocusRect? {
         val parent = submission.continues?.let(submissions::pane) ?: return null
         return continuedBounds(

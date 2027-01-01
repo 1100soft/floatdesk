@@ -33,7 +33,6 @@ internal fun tileViewport(
  * together than pixels, and a small part of a large video would hardly be sharpened.
  */
 internal fun videoTexel(crop: VideoCrop?, width: Int, height: Int): Pair<Float, Float> {
-    val shareX = crop?.takeUnless { it.empty }?.let { it.right - it.left } ?: 1f
-    val shareY = crop?.takeUnless { it.empty }?.let { it.bottom - it.top } ?: 1f
-    return 1f / (width * shareX) to 1f / (height * shareY)
+    if (crop == null || crop.empty) return 1f / width to 1f / height
+    return 1f / (width * (crop.right - crop.left)) to 1f / (height * (crop.bottom - crop.top))
 }

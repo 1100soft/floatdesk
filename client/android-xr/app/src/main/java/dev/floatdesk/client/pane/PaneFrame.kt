@@ -171,6 +171,7 @@ internal class PaneFrame(
             )
         }
         presentation.updateStreamFrame(localPresented)
+        // The touch layer of a popup sheet follows its menus instead, see [PopupSheetContent].
         if (
             request.sheet == null &&
                 canvas.sphericalFit &&

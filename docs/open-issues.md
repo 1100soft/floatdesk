@@ -34,16 +34,14 @@ or repeated stress runs.
 - Hand Mouse on the native ray: drags along and past an edge, on the flat and curved desktop and in magnifiers, and
   whether the cursor still jumps at the release.
 - Corner resizing while reclining, now that its ray is converted correctly.
-- Popup sheets on the curved desktop, for panel popups (taskbar, launcher, Mountlet) and menus in a magnifier (Brave):
-  all levels where the desktop has them, sharp, clean edges, clicks in every level, no old picture when one menu follows
-  another, and aiming at what lies between and beside the menus. Menus of small and large windows equally sharp, and the
-  cursor on the entry that the application highlights, also at the edges of a menu. Text in deep chains (Mountlet, third
-  level), and how noticeable the moment is in which a menu beyond the edge of a window turns sharp.
+- Popup sheets on the curved desktop: no old picture when one menu follows another, aiming at what lies between and beside
+  the menus, and how noticeable the moment is in which a menu beyond the edge of a window turns sharp. Place, sharpness
+  and the mouse were confirmed on 1 January 2027, for small and large windows.
+- Menus of a magnifier with the head beside the saved seat. They are much nearer than their window and placed for the
+  seat, so they may seem to slide against the window.
 - The first menu after a start and after a long pause, and a second panel popup while one is open.
 - Panel popups that appear only after 0.2 seconds: whether the delay is noticeable.
 - No gray scene after a build was installed while the headset slept.
-- Shell popups, their submenus and menus of magnifiers are reached with the mouse where they are seen, also with the head
-  beside its usual place.
 - Sharpness of the window patch on the desktop and of magnifiers, now that windows are no longer scaled: with small and
   full-screen windows, on the flat and curved desktop, and whether thin lines flicker while the head moves. A magnifier's
   canvas now uses up to 26 MB per buffer instead of 8.
@@ -104,7 +102,7 @@ Found during the December 2026 restructuring and left unchanged. None has been s
 
 | Where | Suspicion |
 | --- | --- |
-| Companion depth | The depth scale is always 1. A reused child canvas may sit at the wrong depth. Needs a look on the headset. |
+| Companion depth | For companions with a pane of their own the depth scale is always 1. A reused child canvas may sit at the wrong depth, as the popup sheets did until they were scaled. Needs a look on the headset. |
 | Desktop decoder shutdown | `MonitorDecoder.stop()` waits only 500 ms for each thread. Codec shutdown itself may take longer. |
 | Main thread of the client | `windowDestination` can wait 5 s, and the first capture waits for its compositor. |
 | Disconnecting | The last, empty cursor map is probably dropped because the epoch has already changed. |

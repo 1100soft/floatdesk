@@ -319,7 +319,7 @@ private suspend fun runPane(request: PaneRequest, live: PaneLive, retry: PaneRet
         retry.failureToken++
     } finally {
         try {
-            clearPopupSheet(request)
+            withdrawPane(request)
             request.topologyKey?.let { request.tracking.paneGuides.remove(it) }
             resources.detachMirror()
             resources.clearInteraction()

@@ -95,8 +95,8 @@ of the panels (221) and menus (24) were by far the most frequent surfaces create
    other order.
 6. Send every mesh through `DeskConnection.tryNativeMeshUpdate`, which paces and limits the uploads.
    `nativeVideoMesh` validates the arrays and uploads independent triangles, because the indexed path faulted.
-7. Create what will be needed soon after the start, not when it is needed. Reuse surfaces across hide, show, pose and source changes. Only a larger authored size or a projection change
-   allocates a new canvas.
+7. Create what will be needed soon after the start, not when it is needed. Reuse surfaces across hide, show, pose and
+   source changes. Only a larger authored size or a projection change allocates a new canvas.
 8. Keep `RendererQueue` running while the app is resumed. SceneCore's renderer in this process never empties its command
    queue by itself, and every native change adds to it. After an update of SceneCore, look for `op=queue-flush` lines
    and for the warning that the queue cannot be flushed.

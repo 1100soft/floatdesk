@@ -34,7 +34,7 @@ internal class PopupSheetContent(
         val area = frame?.sheet
         if (!visible || sheet == null || area == null) {
             published = null
-            clearPopupSheet(request)
+            withdrawPane(request)
             return
         }
         val attached = resources.attached
@@ -98,8 +98,8 @@ internal class PopupSheetContent(
     private fun MagnifiedWindow.identity() = System.identityHashCode(this)
 }
 
-/** Forget the menus of a sheet that is hidden. */
-internal fun clearPopupSheet(request: PaneRequest) {
+/** Take back what a hidden pane has published, which for a popup sheet is every menu on it. */
+internal fun withdrawPane(request: PaneRequest) {
     request.submittedSurfaces.withdraw(request.resources)
     request.sheet?.presented = emptyList()
     request.sheet?.presentedArea = null

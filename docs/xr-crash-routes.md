@@ -85,16 +85,17 @@ of the panels (221) and menus (24) were by far the most frequent surfaces create
 [magnifiers have theirs in advance](architecture.md#magnifiers-have-places-with-surfaces-of-their-own).
 
 The desktop's video is also resized now and then. Before 1 January 2027 a pane could begin to create its surface in the
-middle of that. Of 12 such cases in the journals 5 were followed by a rejection, 2 of them with the build below. At any
+middle of that. Of 12 such cases in the journals 5 were followed by a rejection, 2 of them in the cluster below. At any
 other time it was 8 of about 3,700. Others passed without trouble, so this is a risk and not the cause. The resize now
 holds the ticket itself.
 
-A build of the same day did less work on main in each frame: it reused the meshes of unchanged panes, tested fewer
-triangles for a ray, clipped the desktop faster, and no longer called `setEnabled(false)` on the hidden flat desktop in
-every frame. The renderer rejected 6 of its 7 starts, each time 80 to 220 ms after a new touch layer was created. None of
-the nine starts before was rejected, and the same build without these changes started normally. Which of the changes
-matters is open. The call in every frame is the main suspect, because it also submits a transaction. Do not bring any of
-them back together.
+Rejections come in clusters, and a cluster is not tied to a build. On 1 January 2027, from 18:17 headset time, about half
+of all starts were rejected within 15 seconds, each time shortly after a new touch layer. None of the starts of the two
+days before was. It began with a build that did less work in each frame, which was blamed first. Started in turn under the
+same conditions, every version failed: 2 of 6 and 3 of 6 starts with one half of the changes each, and 2 of 3 without
+any of them. A similar cluster was on 30 December. So look at the state of the headset before blaming a change, and
+always start the old version in the same way as a control. The system had been up for 4.3 days, and its interface process,
+which hosts the renderer, held 1.4 GB of graphics memory. Whether a restart of the headset ends a cluster is not known.
 
 ## Rules
 

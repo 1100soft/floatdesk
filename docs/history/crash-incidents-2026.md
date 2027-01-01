@@ -398,8 +398,8 @@ PID 19634 aborted 1.13 seconds after the renderer's rejection, which the journal
 
 This and the previous incident led to a comparison of all journals that were kept, see [when the renderer rejects](../xr-crash-routes.md#when-the-renderer-rejects). Afterwards all levels of a menu got one shared surface that is created soon after the start.
 
-## Six rejected starts with less work in each frame, 1 January 2027
+## A cluster of rejected starts, 1 January 2027
 
-A client build with four speed-ups in the frame loops was installed at 18:17 headset time. The renderer rejected six of its seven starts: PID 5859, 6391, 6848, 7174, 7658 and 8015, between 3.9 and 10.6 seconds after the start, with unknown material instances between 70 and 133. All of them aborted afterwards. PID 8266 was not rejected.
+From 18:17 headset time the renderer rejected about half of all starts of the client, between 2.5 and 15 seconds after the start. The first six were PID 5859, 6391, 6848, 7174, 7658 and 8015, with unknown material instances between 70 and 133. In each of these a pane had created its touch layer 84 to 213 ms before. In PID 5859 and 6391 the desktop's video was also resized during that time.
 
-In each case a pane had created its video surface 215 to 408 ms and its touch layer 84 to 213 ms before. In PID 5859 and 6391 the desktop's video was also resized during that time, in the other four it was not. The build without the speed-ups (PID 9101) had such a resize too and started normally. See [when the renderer rejects](../xr-crash-routes.md#when-the-renderer-rejects).
+The build of 18:17 had four speed-ups in the frame loops and was blamed first. Later the same evening test builds were started in turn. With only the change to hiding the flat desktop 2 of 6 starts were rejected, with only the other speed-ups 3 of 6, and without any of them 2 of 3. The speed-ups are therefore not the cause. The headset had been up for 4.3 days. `dumpsys spf_renderbridge` showed 122 sessions in total and 4 open ones, 199,276 failed registrations, which are the questions of `RendererCheck`, and a buffer count of -199,057 for the same reason. See [when the renderer rejects](../xr-crash-routes.md#when-the-renderer-rejects).

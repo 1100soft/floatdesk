@@ -1,17 +1,23 @@
 #!/usr/bin/env python3
 """Run the production grab guides and layout axes against recording SceneCore substitutes."""
 
+import json
+import struct
+from pathlib import Path
+
 from kotlin_harness import production, run_check
 
 platform = """
+import kotlinx.coroutines.*
 internal object Native {
     val lines=mutableListOf<String>()
     val calls=mutableListOf<String>()
     private var used=0
+    var strict=true
     /** A native call. Unless it only moves something, a journal line of its own must precede it. */
     fun call(what:String,operation:String?=null) {
         calls.add(what)
-        if(operation==null)return
+        if(operation==null || !strict)return
         check(lines.size>used && lines.last().contains("op=$operation ")){"$what without its journal line; last: ${lines.lastOrNull()}"}
         used=lines.size
     }
@@ -36,7 +42,11 @@ internal data class Quaternion(val x:Float,val y:Float,val z:Float,val w:Float) 
 internal data class ScenePose(val translation:Vector3,val rotation:Quaternion=Quaternion(0f,0f,0f,1f))
 internal data class Pose(val position:FloatArray,val rotation:FloatArray=floatArrayOf(0f,0f,0f,1f))
 internal class Lifecycle { enum class State {DESTROYED,RESUMED};var currentState=State.RESUMED }
-internal class LifecycleOwner { val lifecycle=Lifecycle() }
+internal class LifecycleOwner {
+    val lifecycle=Lifecycle()
+    val lifecycleScope=kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
+}
+internal object Log { fun e(tag:String,text:String,failure:Throwable)=0 }
 internal class Session { val lifecycleOwner=LifecycleOwner() }
 internal class InputEvent
 internal class InteractableComponent
@@ -45,11 +55,9 @@ internal object SurfaceInput { var works=true;fun disableCollider(surface:Surfac
 internal open class Entity(val name:String="") {
     var isDisposed=false
     @JvmField var enabled=true
-    /** Parts of a guide are shown together with their root, whose line stands for all of them. */
-    open val journaled get()=true
     var parent:Entity?=null
-        set(value){check(!isDisposed);Native.call("parent $name ${value!=null}",if(journaled)"parent" else null);field=value}
-    fun setEnabled(value:Boolean){check(!isDisposed);Native.call("enabled $name $value",if(journaled)"enabled" else null);enabled=value}
+        set(value){check(!isDisposed);Native.call("parent $name ${value!=null}","parent");field=value}
+    fun setEnabled(value:Boolean){check(!isDisposed);Native.call("enabled $name $value","enabled");enabled=value}
     fun setPose(value:ScenePose){Native.call("pose $name $value")}
     fun setScale(value:Float){Native.call("scale $name $value")}
     fun setScale(value:Vector3){Native.call("scale $name $value")}
@@ -59,18 +67,23 @@ internal open class Entity(val name:String="") {
     companion object { fun create(session:Session,name:String):Entity{Native.call("create $name","create");return Entity(name)} }
 }
 internal class GltfModel(val asset:String) {
-    fun close(){Native.call("release $asset");closed.add(asset)}
+    var instances=0
+    fun close(){check(GltfModelEntity.all.none{it.model===this && !it.isDisposed}){"Released before its instance"};Native.call("release $asset");closed.add(asset)}
     companion object {
         val closed=mutableListOf<String>()
-        var failAt=""
-        suspend fun create(session:Session,path:java.nio.file.Path):GltfModel{Native.call("load $path","gltf-load");check(failAt.isEmpty() || failAt !in path.toString());return GltfModel(path.toString())}
+        var loads=0
+        var waiting:kotlinx.coroutines.CompletableDeferred<Unit>?=null
+        suspend fun create(session:Session,path:java.nio.file.Path):GltfModel{Native.call("load $path","gltf-load");loads++;waiting?.await();return GltfModel(path.toString())}
     }
 }
-internal class GltfModelEntity(name:String):Entity(name) {
-    class Node { var localScale=Vector3(1f,1f,1f) }
-    val nodes=listOf(Node())
-    override val journaled get()=false
-    companion object { val all=mutableListOf<GltfModelEntity>();fun create(session:Session,model:GltfModel,parent:Entity):GltfModelEntity{Native.call("create part","create");return GltfModelEntity("part${all.size}").also{all.add(it)}} }
+internal class GltfModelEntity(val model:GltfModel,name:String):Entity(name) {
+    class Node {
+        var localPose=ScenePose(Vector3(0f,0f,0f));set(value){Native.call("node pose");field=value}
+        var localScale=Vector3(1f,1f,1f);set(value){Native.call("node scale");field=value}
+    }
+    init {check(++model.instances==1){"A second instance copies the material"}}
+    val nodes=List(28){Node()}
+    companion object { val all=mutableListOf<GltfModelEntity>();fun create(session:Session,model:GltfModel,parent:Entity):GltfModelEntity{Native.call("create outline","create");return GltfModelEntity(model,"outline${all.size}").also{all.add(it)}} }
 }
 internal class Paint { var shader:Any?=null }
 internal class LinearGradient { constructor(a:Float,b:Float,c:Float,d:Float,colors:IntArray,stops:FloatArray,mode:Any);constructor(a:Float,b:Float,c:Float,d:Float,from:Int,to:Int,mode:Any) }
@@ -97,6 +110,7 @@ internal class SurfaceEntity(name:String):Entity(name) {
 """
 guides = production(
     "GrabGuideRenderer.kt",
+    "GrabOutlines.kt",
     "GuideBeams.kt",
     "LayoutOriginMarker.kt",
     "WorldLayoutAxes.kt",
@@ -108,10 +122,12 @@ for namespace in (
     "androidx.lifecycle.",
     "android.graphics.",
     "android.os.",
+    "android.util.",
 ):
     guides = guides.replace(namespace, "")
 # These files use SceneCore's Pose; the others use the workspace's.
 guides = guides.replace("Pose(", "ScenePose(").replace("Pose?", "ScenePose?")
+guides = guides.replace("<Pose>", "<ScenePose>")
 guides = guides.replace("value: Pose)", "value: ScenePose)").replace(
     "setScenePose(", "setPose("
 )
@@ -138,7 +154,7 @@ suspend fun main() {
     NativeJournal.install(1,{SystemClock.now}){Native.lines.add(it)}
     val session=Session();val desk=Entity("desk")
     val renderer=GrabGuideRenderer.create(session)
-    check(GltfModel.closed.isEmpty())
+    check(GltfModel.loads==1)
     var gate=true
     val surfaces:(NativeTag,String,()->Unit)->Boolean={_,_,create->if(gate)create();gate}
     fun square(size:Float,collapsed:Boolean=false):GrabGuide {
@@ -158,21 +174,41 @@ suspend fun main() {
     check(GltfModelEntity.all.isEmpty() && SurfaceEntity.all.isEmpty()) // A closed gate creates nothing.
     gate=true
     frame(square(.4f))
-    check(GltfModelEntity.all.size==1) // One model per frame, so each material can settle.
-    repeat(40){frame(square(.4f))}
-    val parts=GltfModelEntity.all
-    check(parts.size==28 && parts.all{it.enabled} && SurfaceEntity.all.size==2)
-    val calls=Native.calls.size
+    val outline=GltfModelEntity.all.single()
+    check(!outline.enabled && outline.parent===desk) // The whole outline is one native object, hidden until it has settled.
+    repeat(2){frame(square(.4f))}
+    check(!outline.enabled)
     frame(square(.4f))
-    check(Native.calls.drop(calls).none{it.startsWith("enabled") || it.startsWith("parent") || it.startsWith("create")})
+    check(outline.enabled)
+    repeat(10){frame(square(.4f))}
+    check(GltfModelEntity.all.size==1 && SurfaceEntity.all.size==2)
+    fun long(part:Int)=outline.nodes[part].localScale.x
+    check((0 until 24).all{kotlin.math.abs(long(it)-.8f/6)<1e-4f}) // Six parts for each side of .8 units.
+    check((24 until 26).all{long(it)==.004f} && (26 until 28).all{long(it)==.006f})
+    check(outline.nodes[0].localPose.translation.let{kotlin.math.abs(it.x+.4f-.4f/6)<1e-4f && it.y==.4f && it.z==-1f})
+    check(outline.nodes[24].localPose.translation.x<0f && outline.nodes[25].localPose.translation.x>0f) // Left hand, right hand.
+    var calls=Native.calls.size
+    frame(square(.4f))
+    check(Native.calls.drop(calls).none{it.startsWith("enabled") || it.startsWith("parent") || it.startsWith("create") || it.startsWith("node")})
 
-    // An edge without a length is hidden, and comes back when it has one again.
+    // An edge without a length is too small to be seen, and comes back when it has one again.
     frame(square(.4f,collapsed=true))
-    check(parts.take(24).count{!it.enabled}==6){parts.map{it.enabled}}
+    check((0 until 24).count{long(it)<1e-5f}==6)
     frame(square(.4f))
-    check(parts.all{it.enabled}){"An edge stays hidden after the outline recovered"}
+    check((0 until 24).none{long(it)<1e-5f}){"An edge stays hidden after the outline recovered"}
     frame()
-    check(parts.first().let{part->Native.calls.last{it.startsWith("enabled Floatdesk")}.endsWith("false")})
+    check(!outline.enabled)
+
+    // A second outline at the same time waits for a model of its own, without touching the first.
+    val loaded=kotlinx.coroutines.CompletableDeferred<Unit>();GltfModel.waiting=loaded
+    repeat(5){frame(square(.4f),square(.3f))}
+    check(GltfModel.loads==2 && GltfModelEntity.all.size==1 && outline.enabled)
+    loaded.complete(Unit);GltfModel.waiting=null
+    repeat(5){frame(square(.4f),square(.3f))}
+    check(GltfModelEntity.all.size==2 && GltfModelEntity.all.all{it.enabled} && GltfModel.loads==2)
+    frame(square(.4f))
+    check(outline.enabled && !GltfModelEntity.all[1].enabled)
+    frame()
 
     val viewer=Pose(floatArrayOf(0f,0f,0f));val origin=Pose(floatArrayOf(0f,0f,-1f))
     val guide=layoutOriginGuide(origin,viewer,.6f,1.2f,true)!!
@@ -186,13 +222,29 @@ suspend fun main() {
 
     renderer.close();renderer.close()
     check(markers.none{it.isDisposed || it.enabled || it.parent!=null}) // SceneCore may still hold their material.
-    check(GltfModel.closed.size==4 && Native.calls.last().startsWith("release"))
+    check(GltfModelEntity.all.all{it.isDisposed} && GltfModel.closed.size==2 && Native.calls.last().startsWith("release"))
 
-    // A guide model that fails to load releases the ones before it.
-    GltfModel.closed.clear();GltfModel.failAt="cyan-point"
-    check(runCatching{GrabGuideRenderer.create(session)}.isFailure && GltfModel.closed.size==2)
-    check(Native.lines.last().contains("op=gltf-release"))
-    println("Passed: guides allocate one gated part at a time, hidden edges recover, layout markers are retained, and every native lifetime call has its own journal line")
+    // A model that arrives after the renderer was closed is released. The journal does not repeat
+    // that a second renderer hides its outline, because the first one ended hidden too.
+    Native.strict=false
+    val late=GrabGuideRenderer.create(session);GltfModel.closed.clear()
+    val gateOpen=kotlinx.coroutines.CompletableDeferred<Unit>()
+    val two=listOf(square(.4f),square(.3f))
+    GltfModel.waiting=gateOpen;late.update(desk,two,2f,surfaces,surfaces)
+    late.close();check(GltfModel.closed.size==1)
+    gateOpen.complete(Unit);check(GltfModel.closed.size==2)
+    println("Passed: an outline is one gated instance of its own model, hidden edges recover, layout markers are retained, and every native lifetime call has its own journal line")
 }
 """
-run_check("GuideRendererCheck", platform + sources + checks)
+run_check(
+    "GuideRendererCheck",
+    platform + sources + checks,
+    libraries=("kotlinx-coroutines-core-jvm",),
+)
+
+# The app addresses the parts by their place in the model: 24 edges, two pinches, two held places.
+asset = Path(__file__).parents[1] / "app/src/main/assets/grab-guides/grab-outline.glb"
+data = asset.read_bytes()
+model = json.loads(data[20 : 20 + struct.unpack("<I", data[12:16])[0]])
+assert model["scenes"][0]["nodes"] == list(range(28))
+assert [node["mesh"] for node in model["nodes"]] == [0] * 24 + [1, 2, 1, 2]

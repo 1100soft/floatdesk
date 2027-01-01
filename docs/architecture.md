@@ -164,7 +164,7 @@ All under `dev.floatdesk.client`.
 | `net` | Connection, protocol, USB relay, window captures, outgoing input, resource samples | `DeskConnection.kt`, `Protocol.kt` |
 | `tracking` | Head, eye and hand handles, tracking quality, recovery | `WorkspaceTrackingPlacement.kt` |
 | `input` | Pinch recognition, gaze, Hand Mouse, pan and zoom gestures, window dragging, aiming beams | `WorkspaceGestureDispatch.kt` |
-| `manipulation` | Moving and resizing objects and the origin, guides | `TwoHandState.kt` |
+| `manipulation` | Moving and resizing objects and the origin, guides | `TwoHandState.kt`, `GrabGuideRenderer.kt`, `GrabOutlines.kt` |
 | `layout` | Layout commands: align, snap, face, auto adjust, reset support, history | `WorkspaceLayoutCommands.kt`, `LayoutAdjustment.kt`, `SupportSeats.kt`, `NewMagnifier.kt` |
 | `cursor` | The 2D map the mouse moves in, and publishing it to the host | `WorkspaceCursorMap.kt`, `CursorProjection.kt`, `WorkspaceCursorPublication.kt` |
 | `toolbar` | The menu above a window and the snap grid | `WorkspaceToolbarInteraction.kt` |
@@ -541,13 +541,17 @@ A new magnifier is a copy of the one whose button was pressed (`layout/NewMagnif
 the saved seat, in the axes of the original, until it is free of the others. It never uses the head pose: a head that leans
 would tilt it.
 
-### Every touch layer has a model of its own
+### Every native instance has a model of its own
 
 A curved pane receives input through an invisible glTF model with a collider. `surface/CurvedMonitorInput.kt` shapes it, and
 `surface/TouchLayerPool.kt` creates it. Each model is used for one instance only, because
 [later instances of a model](xr-crash-routes.md#copies-of-a-loaded-model) are the ones the renderer has rejected. Models are
 also never closed, since the renderer may still use their material. So the layer of a closed pane waits in the pool for the
 next pane with the same grid. Loading another model takes about 0.1 seconds, and only happens when no layer is free.
+
+The outline around a grabbed screen follows the same rule (`manipulation/GrabOutlines.kt`). Its edges and points are nodes of
+one model, so that an outline is a single instance and only the transforms of its nodes change. The model is made by
+`tools/generate_grab_guides.py`, and the order of its nodes is fixed.
 
 ### The renderer's command queue is emptied by the app
 

@@ -16,6 +16,9 @@ import java.lang.reflect.InvocationTargetException
  * Only an answer that differs from an earlier healthy one counts as a rejection. If the renderer
  * cannot be reached or answers in another way, [report] says so once and nothing is held back.
  *
+ * [watch] also asks in every frame for a while after a native object was created, so that the log
+ * shows within one frame when the rejection came, and not only before which shape.
+ *
  * One object belongs to one session, like the renderer's connection. All calls run on main and wait
  * for the other process, so the time they take is reported every [ReportMs].
  */
@@ -60,6 +63,11 @@ internal class RendererCheck(
         measure(started, now)
         judge(answer, now)
         return stopped
+    }
+
+    /** Ask at [now] if a native object was created in the last [WatchMs]. Both in uptime. */
+    fun watch(now: Long, createdAt: Long? = NativeJournal.createdAt) {
+        if (createdAt != null && now - createdAt in 0..WatchMs) rejected()
     }
 
     private fun judge(answer: Throwable?, now: Long) {
@@ -125,5 +133,7 @@ internal class RendererCheck(
         /** Android's exception for an error that a service returns. Apps cannot name the type. */
         const val ServiceError = "ServiceSpecificException"
         const val ReportMs = 60_000L
+        /** Rejections have followed the creation of an object by up to about this time. */
+        const val WatchMs = 1_500L
     }
 }

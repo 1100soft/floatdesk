@@ -28,10 +28,11 @@ internal class FocusTarget(val rect: FocusRect, val name: String, val id: Long? 
 internal class WindowDestination
 internal class VideoAim
 internal class VideoMirror(val surface: Any = Any())
+internal data class VideoTile(val output: FocusRect, val crop: VideoCrop)
 internal data class VideoCrop(val left: Float, val top: Float, val right: Float, val bottom: Float, val aspect: Float) {
     val empty get() = right <= left || bottom <= top
 }
-internal class WindowCapturePool { data class PresentedFrame(val pts: Long, val source: DesktopWindow) }
+internal class WindowCapturePool { data class PresentedFrame(val pts: Long, val source: DesktopWindow, val popups: List<DesktopWindow> = emptyList(), val sheet: PopupSheetArea? = null) }
 """
 
 checks = """
@@ -118,6 +119,18 @@ private fun checkMembers() {
     patch.prepare(7, 1, layout) { "" }
     check(patch.crop == null && patch.presented())
 
+    // A popup sheet shows every attached window of the frame, and is transparent without one.
+    val area = PopupSheetArea(100, 200, 400, 200, withOwner = true)
+    val attached = WindowCaptureLayout(100, 200, 400, 200, layout.owner, layout.regions.map { it.copy(detached = false) }, null)
+    val sheet = member().apply { sheet = area }
+    sheet.prepare(7, 1, attached) { "" }
+    check(sheet.crop == null && sheet.presented() && sheet.tiles.map { it.crop } == listOf(layout.crop(layout.owner), layout.crop(layout.regions[0])))
+    check(sheet.tiles[1].output == FocusRect(.125f, .25f, .375f, .5f)) { sheet.tiles }
+    check(sheet.presentedFrame!!.popups.map { it.id } == listOf(7L, 8L) && sheet.presentedFrame!!.sheet == area)
+    sheet.sheet = area.copy(withOwner = false)
+    sheet.prepare(7, 2, layout) { "" }; sheet.presented()
+    check(sheet.crop!!.empty && sheet.tiles.isEmpty() && sheet.presentedFrame!!.popups.isEmpty())
+
     // Each problem is logged once per pane, not per frame.
     Log.lines.clear()
     val quiet = member(region = 9)
@@ -150,6 +163,7 @@ code = (
     + production(
         "WindowCaptureLayout.kt",
         "WindowCaptureMember.kt",
+        "PopupSheetArea.kt",
         "WorkspaceInfoJson.kt",
         "WorkspaceInfo.kt",
         "FocusRect.kt",

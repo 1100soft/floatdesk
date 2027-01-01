@@ -171,7 +171,11 @@ internal class PaneFrame(
             )
         }
         presentation.updateStreamFrame(localPresented)
-        if (canvas.sphericalFit && (sizeChanged || scaleChanged || sizeScaleChanged)) {
+        if (
+            request.sheet == null &&
+                canvas.sphericalFit &&
+                (sizeChanged || scaleChanged || sizeScaleChanged)
+        ) {
             val inputMesh =
                 retainedFrame?.canvasAperture?.mesh ?: localPresented.mesh ?: target.mesh
             if (inputMesh != null)

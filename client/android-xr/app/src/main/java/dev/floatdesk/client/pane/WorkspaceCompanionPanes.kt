@@ -37,6 +37,10 @@ private data class PopupOwner(
  *
  * A detached child becomes an owner itself, so the list grows while it is worked through. Children
  * are placed from the submitted geometry of the parent, and wait until it has been shown.
+ *
+ * With [popupSheets] the attached children of a magnifier are on its sheet instead, see
+ * [WorkspaceMagnifierMenus]. Windows that are or were in [shellIds] get their panes from
+ * [WorkspaceShellPanels].
  */
 @Composable
 internal fun WorkspaceCompanionPanes(
@@ -54,7 +58,11 @@ internal fun WorkspaceCompanionPanes(
     handTracking: GrabTracking,
     magnifierHands: MagnifierContacts,
     sphericalWarp: Boolean,
+    popupSheets: Boolean,
 ) {
+    // A closing menu can leave the list of shell windows before it leaves the panel's capture.
+    val shellIds = remember { mutableSetOf<Long>() }
+    systemInfo?.systemWindows?.forEach { shellIds.add(it.id) }
     val submissions =
         remember(submittedPaneRevision) {
             submittedSurfaces.visiblePanes().associateBy { it.key }
@@ -73,6 +81,7 @@ internal fun WorkspaceCompanionPanes(
                     it.geometry.id == requestedOwner.id
                 }
             val ownerId = requestedOwner.id
+            val onSheet = popupSheets && ownerKey == rootKey && !PaneKeys.isSystem(ownerKey)
             val popups =
                 childPaneOrder(
                         ownerId,
@@ -80,8 +89,7 @@ internal fun WorkspaceCompanionPanes(
                         else connection.windowCaptures.popups(ownerId),
                     )
                     .filter { p ->
-                        systemInfo?.systemWindows?.none { it.id == p.id } != false &&
-                            assignedPopups.add(p.id)
+                        p.id !in shellIds && (!onSheet || p.detached) && assignedPopups.add(p.id)
                     }
             var priorStack by remember(ownerId) { mutableStateOf(emptyList<Long>()) }
             val currentStack = popups.map { it.id }
@@ -109,7 +117,9 @@ internal fun WorkspaceCompanionPanes(
             for (slot in order) key(slot) {
                 val popup = byId[slots[slot]]
                 val parentId = popup?.transientFor ?: ownerId
-                val parentSubmission = visibleParents[parentId]
+                val parentSubmission =
+                    visibleParents[parentId]
+                        ?: submissions[PaneKeys.menu(parentId, rootKey)].takeIf { onSheet }
                 val placement = popup?.let {
                     companionPanePlacement(
                         ownerKey,

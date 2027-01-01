@@ -541,6 +541,30 @@ internal fun checkPopupSettling() {
  check(at(220,panel,calendar)==listOf(1L) && at(300,panel,calendar,tooltip)==listOf(1L))
  check(at(420,panel,calendar,tooltip)==listOf(1L,3L) && settling.remaining(420)==80L)
 }
+/** One chain of popups goes on the sheet. Its submenus get panes only if the capture never has them. */
+internal fun checkSheetChain() {
+ val panel=DesktopWindow(1,0,0,1000,40,panel=true)
+ val menu=DesktopWindow(30,0,50,300,400,transientFor=1); val sub=DesktopWindow(20,300,90,200,200,transientFor=30)
+ val deep=DesktopWindow(10,500,90,200,200,transientFor=20); val other=DesktopWindow(40,800,50,100,40)
+ val rows=shellPaneRows(listOf(deep,sub,menu,other,panel))
+ check(popupSheetRoot(null,rows)==30L && popupSheetRoot(40,rows)==40L && popupSheetRoot(20,rows)==30L)
+ check(popupSheetRoot(30,listOf(panel,other))==40L && popupSheetRoot(30,listOf(panel))==null)
+ check(popupDescendants(30,rows)==setOf(20L,10L) && popupDescendants(null,rows).isEmpty() && popupDescendants(40,rows).isEmpty())
+ // A loop of names ends.
+ check(popupDescendants(20,listOf(sub.copy(transientFor=10),deep))==setOf(10L))
+ val settling=ShellPopupSettling(); val submenus=popupDescendants(30,rows)
+ fun at(now:Long)=settling.settled(rows,now,submenus).map{it.id}.toSet()
+ check(at(0)==setOf(1L) && settling.remaining(0)==200L)
+ check(at(200)==setOf(1L,30L,40L) && settling.remaining(200)==1_300L)
+ check(at(1_500)==setOf(1L,30L,20L,10L,40L) && settling.remaining(1_500)==null)
+ // Several menus on one surface are published and withdrawn together.
+ val registry=SubmittedSurfaces(); val owner=Any()
+ fun pane(id:Long)=SubmittedPane("menu:$id",1,id,0,MagnifiedWindow(id,Pose(),1f,1f,10,10))
+ registry.update(owner,listOf(pane(30),pane(20)))
+ check(registry.visiblePanes().map{it.key}==listOf("menu:30","menu:20") && registry.pane("menu:20")!=null)
+ registry.update(owner,listOf(pane(30))); check(registry.pane("menu:20")==null)
+ registry.update(owner,emptyList()); check(registry.visiblePanes().isEmpty())
+}
 internal fun checkCoincidentChildren() {
  val older=DesktopWindow(10,100,120,640,480,transientFor=1,detached=true)
  val newer=older.copy(id=11)
@@ -886,7 +910,7 @@ fun main() {
  checkNestedCompanionFitUsesRootDepth()
  checkDragContinuity()
  checkRayBeyondEdges()
- checkPopupSettling()
+ checkPopupSettling(); checkSheetChain()
  checkPalmEditorTransitions()
  checkReferenceDragFeedback()
  checkToolbarPanels()

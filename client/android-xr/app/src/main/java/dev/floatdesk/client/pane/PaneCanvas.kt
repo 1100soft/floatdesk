@@ -72,7 +72,8 @@ internal fun paneCanvas(
                         )
                     val radius = kotlin.math.sqrt(eye.sumOf { (it * it).toDouble() }).toFloat()
                     val extent =
-                        if (resizablePane)
+                        if (request.sheet != null) requested.width / PopupSheetShare
+                        else if (resizablePane)
                             retainedResizablePaneCanvasExtent(
                                 requested.width,
                                 requested.height,
@@ -134,6 +135,7 @@ internal fun paneCanvas(
         childAperture,
         resizablePane,
         when {
+            request.sheet != null -> (PopupSheetPixels * PopupSheetShare).toInt()
             resizablePane -> ResizablePanePixels
             shellPopup -> maxOf(requested.sourceWidth, requested.sourceHeight)
             else -> null

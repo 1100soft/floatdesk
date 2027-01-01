@@ -45,6 +45,39 @@ internal fun shellSlots(
 private const val PopupSettleMs = 200L
 
 /**
+ * The same for a submenu that the popup sheet will show as soon as its capture contains it. Only if
+ * that never happens, as with an older host, it gets a pane of its own.
+ */
+private const val SubmenuSettleMs = 1_500L
+
+/**
+ * The popup whose chain is shown on the popup sheet: [previous] as long as it is there, or else the
+ * first that did not open from another popup. A second chain at the same time gets separate panes.
+ */
+internal fun popupSheetRoot(previous: Long?, rows: List<DesktopWindow>): Long? {
+    val popups = rows.filter { !it.panel }
+    val ids = popups.map { it.id }.toSet()
+    val roots = popups.filter { it.transientFor !in ids }.map { it.id }
+    return previous?.takeIf { it in roots } ?: roots.firstOrNull()
+}
+
+/** The popups that opened from [root], directly or through others. */
+internal fun popupDescendants(root: Long?, rows: List<DesktopWindow>): Set<Long> {
+    val found = linkedSetOf<Long>()
+    if (root == null) return found
+    do {
+        val more = rows.filter {
+            !it.panel &&
+                it.id != root &&
+                it.id !in found &&
+                (it.transientFor == root || it.transientFor in found)
+        }
+        found += more.map { it.id }
+    } while (more.isNotEmpty())
+    return found
+}
+
+/**
  * Holds back popups that have only just appeared.
  *
  * Plasma shows some popups for a moment while it replaces one by another, such as the tooltip of
@@ -53,18 +86,28 @@ private const val PopupSettleMs = 200L
  */
 internal class ShellPopupSettling {
     private val since = mutableMapOf<Long, Long>()
+    private var submenus = emptySet<Long>()
 
-    /** The [rows] that get a pane at [now], in uptime milliseconds. */
-    fun settled(rows: List<DesktopWindow>, now: Long): List<DesktopWindow> {
+    private fun settleMs(id: Long) = if (id in submenus) SubmenuSettleMs else PopupSettleMs
+
+    /**
+     * The [rows] that get a pane at [now], in uptime milliseconds. Those in [submenus] wait longer.
+     */
+    fun settled(
+        rows: List<DesktopWindow>,
+        now: Long,
+        submenus: Set<Long> = emptySet(),
+    ): List<DesktopWindow> {
+        this.submenus = submenus
         since.keys.retainAll(rows.filter { !it.panel }.map { it.id }.toSet())
         return rows.filter { row ->
-            row.panel || now - since.getOrPut(row.id) { now } >= PopupSettleMs
+            row.panel || now - since.getOrPut(row.id) { now } >= settleMs(row.id)
         }
     }
 
     /** Milliseconds until the next popup has settled, or null when none is held back. */
     fun remaining(now: Long): Long? =
-        since.values.map { PopupSettleMs - (now - it) }.filter { it > 0 }.minOrNull()
+        since.map { (id, at) -> settleMs(id) - (now - at) }.filter { it > 0 }.minOrNull()
 }
 
 /** The output that holds the centre of [source]. */

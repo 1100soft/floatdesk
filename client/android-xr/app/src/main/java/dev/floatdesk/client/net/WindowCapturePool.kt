@@ -85,7 +85,13 @@ constructor(
     }
 
     /** The frame that a pane shows: its presentation time and the bounds of what is in it. */
-    internal data class PresentedFrame(val pts: Long, val source: DesktopWindow)
+    internal data class PresentedFrame(
+        val pts: Long,
+        val source: DesktopWindow,
+        /** What a popup sheet showed of the frame, the lowest first, and the area it stood for. */
+        val popups: List<DesktopWindow> = emptyList(),
+        val sheet: PopupSheetArea? = null,
+    )
 
     /** The right of one pane to show a capture. After [close] all calls do nothing. */
     internal class Lease(
@@ -94,6 +100,7 @@ constructor(
         private val closeAction: () -> Unit,
         private val overlayAction: (VideoAim) -> Unit,
         private val lastFrame: () -> PresentedFrame?,
+        private val sheetAction: (PopupSheetArea) -> Unit = {},
     ) : AutoCloseable {
         private var closed = false
 
@@ -105,6 +112,11 @@ constructor(
         /** Lines drawn over this pane only. */
         fun overlay(value: VideoAim) {
             if (!closed) overlayAction(value)
+        }
+
+        /** The part of the desktop that a popup sheet stands for, from its next frame on. */
+        fun sheet(area: PopupSheetArea) {
+            if (!closed) sheetAction(area)
         }
 
         fun update(
@@ -141,6 +153,7 @@ constructor(
         transparentFit: Boolean = false,
         aperture: Pair<Float, Float>? = null,
         expectedRegionSize: Pair<Int, Int>? = null,
+        sheet: PopupSheetArea? = null,
     ): Lease {
         val source = sources.getOrPut(id) { open(id) }
         val key = Any()
@@ -159,6 +172,7 @@ constructor(
                 regionId,
                 previewBounds,
                 expectedRegionSize,
+                sheet,
             )
         source.members[key] = member
         source.update()
@@ -200,6 +214,12 @@ constructor(
                 }
             },
             { member.presentedFrame },
+            { area ->
+                if (member.sheet != area) {
+                    member.sheet = area
+                    source.update()
+                }
+            },
         )
     }
 

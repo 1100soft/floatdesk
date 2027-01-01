@@ -51,6 +51,8 @@ internal class PaneRequest(
     val desktopMirror: Boolean,
     val transientSurface: Boolean,
     val retainLastFrame: Boolean,
+    /** The state of a popup sheet, or null for a pane that shows one window. */
+    val sheet: PopupSheetState? = null,
 ) {
     /** The name of this pane in logs and grabs. [windowId] names panes without a key. */
     fun name(windowId: Long?) = topologyKey ?: PaneKeys.window(windowId)

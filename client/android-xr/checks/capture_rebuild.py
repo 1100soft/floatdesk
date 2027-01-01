@@ -88,8 +88,10 @@ internal class VideoMirror(
         aspect: Float = this.aspect, aperture: Pair<Float, Float>? = this.aperture,
         before: ((Long) -> Unit)? = null, presented: (() -> Unit)? = null,
         crop: (() -> VideoCrop?)? = null, ink: (() -> VideoAim)? = null,
+        tiles: (() -> List<VideoTile>)? = null,
     ) = VideoMirror(surface, padX, padY, pinned, aspect, transparentFit, aperture)
 }
+internal data class VideoTile(val output: FocusRect, val crop: VideoCrop)
 internal data class VideoCrop(val left: Float, val top: Float, val right: Float, val bottom: Float, val aspect: Float) {
     val empty get() = right <= left || bottom <= top
 }
@@ -303,6 +305,7 @@ code = (
         "WindowCapturePool.kt",
         "WindowCaptureSource.kt",
         "WindowCaptureMember.kt",
+        "PopupSheetArea.kt",
         "WindowCaptureLayout.kt",
         "WindowCaptureFormat.kt",
         "BackgroundRelease.kt",

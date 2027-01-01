@@ -84,6 +84,16 @@ fun main() {
     check(reports.size == 1 && reports[0].second != null)
     late.ready = true; check(!renderer.rejected() && bridge.calls == 1)
 
+    // For a short time after a creation it is asked in every frame, and not before or later.
+    bridge = SplitEngineSharedMemoryBridge(); renderer = checker(FakeRenderer(bridge))
+    renderer.watch(500, null); renderer.watch(500, 600); renderer.watch(500 + RendererCheck.WatchMs + 1, 500)
+    check(bridge.calls == 0)
+    renderer.watch(500, 500); renderer.watch(500 + RendererCheck.WatchMs, 500)
+    check(bridge.calls == 2)
+    NativeJournal.record(tag, "shape"); now = 7_000; NativeJournal.record(tag, "create", "target=collider")
+    now = 9_000; NativeJournal.record(tag, "created")
+    check(NativeJournal.createdAt == 7_000L) { "${NativeJournal.createdAt}" }
+
     // The time it takes is reported about once a minute.
     bridge = SplitEngineSharedMemoryBridge(); renderer = checker(FakeRenderer(bridge)); step = 200_000
     repeat(10) { renderer.rejected() }

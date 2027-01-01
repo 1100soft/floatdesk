@@ -390,4 +390,10 @@ PID 16965 aborted at 02:39:02.982 headset time in SplitEngine on `imp_bg_wk` wit
 | 313520581 to 313520588 | The next menu reused the first surface: parent, collider transforms, producer |
 | about 313520598 | Abort |
 
-The process had submitted 2326 shapes, and twice that plus 130 is 4782. The material therefore belongs to one of the two new surfaces, most likely the second. The trace does not show which change named it. No shape was submitted after the rejection, so holding back shapes alone does not prevent the abort. Report: `.agent-artifacts/crash-reports/xr-crash-20261231-233906-pid16965.txt`.
+The ID was one of the newest of the process, which fits either of the two new surfaces. The trace does not show which change named it. No shape was submitted after the rejection, so holding back shapes alone does not prevent the abort. Report: `.agent-artifacts/crash-reports/xr-crash-20261231-233906-pid16965.txt`.
+
+## Unknown material with the third level of a panel menu, 1 January 2027
+
+PID 19634 aborted 1.13 seconds after the renderer's rejection, which the journal has at 315437287 ms (03:11:00.802 headset time). The wearer had opened the third level of the Mountlet icon's menu. Its popup `shell:6294628` had just received a surface of its own. The unknown material instance was 2376, and the last healthy answer was 1014 ms old. Report: `.agent-artifacts/crash-reports/xr-crash-20270101-001103-pid19634.txt`.
+
+This and the previous incident led to a comparison of all journals that were kept, see [when the renderer rejects](../xr-crash-routes.md#when-the-renderer-rejects). Afterwards all levels of a menu got one shared surface that is created soon after the start.

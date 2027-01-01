@@ -56,6 +56,7 @@ import kotlinx.coroutines.delay
  * @param foregroundBelowKeys further panes that this one must be in front of
  * @param attachedAt for a pane that is brought forward, a point at the depth of the pane it belongs
  *   to
+ * @param sheet makes this a popup sheet, which shows all menus of the capture, and has its state
  */
 @android.annotation.SuppressLint("RestrictedApi")
 @Composable
@@ -97,6 +98,7 @@ internal fun WindowMagnifierPanel(
     foregroundOwnerKey: String? = null,
     foregroundBelowKeys: Set<String> = emptySet(),
     attachedAt: FloatArray? = null,
+    sheet: PopupSheetState? = null,
 ) {
     val readyNow = rememberUpdatedState(onReady)
     val errorNow = rememberUpdatedState(onError)
@@ -198,6 +200,7 @@ internal fun WindowMagnifierPanel(
             desktopMirror,
             transientSurface,
             retainLastFrame,
+            sheet,
         )
     LaunchedEffect(
         resources,
@@ -211,6 +214,8 @@ internal fun WindowMagnifierPanel(
         captureEpoch,
         retry.retryToken,
         desktopMirror,
+        // Only while no menu is open, so that it never restarts a sheet that is shown.
+        sheet?.prepare == true && window == null,
     ) {
         runPane(request, live, retry)
     }
@@ -243,7 +248,12 @@ private suspend fun runPane(request: PaneRequest, live: PaneLive, retry: PaneRet
             ?.takeIf {
                 (request.desktopMirror || it.id > 0L) && it.sourceWidth > 0 && it.sourceHeight > 0
             }
-            ?.let(request::inProjectionMode) ?: return
+            ?.let(request::inProjectionMode)
+    if (initial == null) {
+        if (request.sheet?.prepare == true && request.projectionMode)
+            preparePopupSheet(request, live)
+        return
+    }
     val captureSettle =
         transientPaneDelayMs(
             request.transientSurface,
@@ -309,7 +319,7 @@ private suspend fun runPane(request: PaneRequest, live: PaneLive, retry: PaneRet
         retry.failureToken++
     } finally {
         try {
-            request.submittedSurfaces.withdraw(resources)
+            clearPopupSheet(request)
             request.topologyKey?.let { request.tracking.paneGuides.remove(it) }
             resources.detachMirror()
             resources.clearInteraction()

@@ -8,7 +8,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -28,7 +27,6 @@ import dev.floatdesk.client.workspace.ViewLayers
 import dev.floatdesk.client.workspace.WorkspaceFile
 import dev.floatdesk.client.workspace.workspaceSeat
 import java.util.concurrent.atomic.AtomicReference
-import kotlinx.coroutines.delay
 
 /**
  * The panes for Plasma's panels and popups. Returns the requested panes.
@@ -36,6 +34,9 @@ import kotlinx.coroutines.delay
  * Panes belong to slots. A window stays in its slot while others come and go, and a slot keeps its
  * surface when its window goes away. A popup's surface also stays when the size changes. Placements
  * belong to the output edge of a panel and not to its window.
+ *
+ * One chain of popups is shown on the popup sheet of [sheets]. Further ones, and all popups on a
+ * flat workspace, use the slots.
  */
 @Composable
 internal fun WorkspaceShellPanels(
@@ -56,12 +57,14 @@ internal fun WorkspaceShellPanels(
     magnifierHands: MagnifierContacts,
     systemRuntime: MutableMap<Long, MagnifiedWindow>,
     systemPlacements: MutableMap<String, FixedMagnifierPlacement>,
+    sheets: PopupSheetScene,
     editing: (Long) -> Boolean,
     onMoving: (Long, Boolean) -> Unit,
     savePlacement: (FixedMagnifierPlacement, Boolean) -> Unit,
 ): List<MagnifiedWindow> {
     val renderedSystem = mutableListOf<MagnifiedWindow>()
-    val slotRows = shellSlotRows(systemInfo?.systemWindows.orEmpty())
+    val sheetRows = shellSheetRows(systemInfo?.systemWindows.orEmpty(), sheets)
+    val slotRows = shellSlotRows(sheetRows.separate)
     val shellRows = slotRows.mapNotNull { it.row }
     // The capture reports its own extent, which can be missing until its first frame.
     fun capturedExtent(row: DesktopWindow) =
@@ -128,19 +131,7 @@ internal fun WorkspaceShellPanels(
             val entry =
                 remember(row, shown.map { it.first.id }) {
                     if (live.panel) null
-                    else {
-                        val cursor =
-                            androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
-                                connection.cursors.value[0]?.fragment
-                            }
-                        val bounds = systemInfo?.bounds()
-                        val cursorPoint =
-                            if (cursor?.visible == true && bounds != null)
-                                (bounds[0] + cursor.normX * bounds[2]) to
-                                    (bounds[1] + cursor.normY * bounds[3])
-                            else connection.cursorLocation?.let { it.sourceX to it.sourceY }
-                        shellPopupAnchor(source, shown, cursorPoint)
-                    }
+                    else shellPopupAnchor(source, shown, cursorPoint(connection, systemInfo))
                 }
             val attached = entry?.let { (id, _) -> shown.firstOrNull { it.first.id == id } }
             val pane =
@@ -251,7 +242,35 @@ internal fun WorkspaceShellPanels(
             )
         }
     }
+    val visible = magnifierSurfacesAllowed(true, sceneReady(), displaysOpen)
+    PanelPopupSheet(
+        sheets,
+        sheetRows.state,
+        sheetRows.root.takeIf { visible },
+        sheetRows.root?.let { connection.windowCaptures.popups(it.id) }.orEmpty(),
+        renderedSystem.mapNotNull { pane ->
+            shellRows
+                .firstOrNull { it.panel && it.id == pane.id }
+                ?.let { pane to capturedExtent(it) }
+        },
+        systemInfo,
+        fixedViewer,
+        viewHalfAngles.get(),
+        workspace().fixedMagnifiers.map { it.id }.toSet() + PaneKeys.Reference,
+    )
     return renderedSystem
+}
+
+/** The cursor in desktop pixels, or null while it is unknown. Changes do not compose again. */
+internal fun cursorPoint(connection: DeskConnection, info: WorkspaceInfo?): Pair<Float, Float>? {
+    val cursor =
+        androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+            connection.cursors.value[0]?.fragment
+        }
+    val bounds = info?.bounds()
+    return if (cursor?.visible == true && bounds != null)
+        (bounds[0] + cursor.normX * bounds[2]) to (bounds[1] + cursor.normY * bounds[3])
+    else connection.cursorLocation?.let { it.sourceX to it.sourceY }
 }
 
 /**
@@ -259,18 +278,7 @@ internal fun WorkspaceShellPanels(
  * attach to the panes that are already there.
  */
 @Composable
-private fun shellSlotRows(windows: List<DesktopWindow>): List<ShellSlot> {
-    val present = shellPaneRows(windows)
-    val settling = remember { ShellPopupSettling() }
-    var settledCount by remember { mutableIntStateOf(0) }
-    val rows = settling.settled(present, SystemClock.uptimeMillis())
-    // Compose again when the next popup is due. Nothing else has to change until then.
-    LaunchedEffect(present.map { it.id }, settledCount) {
-        settling.remaining(SystemClock.uptimeMillis())?.let { wait ->
-            delay(wait)
-            settledCount++
-        }
-    }
+private fun shellSlotRows(rows: List<DesktopWindow>): List<ShellSlot> {
     val (panels, popups) = rows.partition { it.panel }
     return retainedShellSlots(true, panels) + retainedShellSlots(false, popups)
 }

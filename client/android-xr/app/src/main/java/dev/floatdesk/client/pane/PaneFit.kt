@@ -76,6 +76,8 @@ internal class PaneFit(
 
     /** Whether the native canvas that exists now can also show [requested]. */
     fun canKeepGeometry(requested: MagnifiedWindow): Boolean {
+        // Every sheet takes the same share of the view, so one canvas fits all.
+        if (request.sheet != null) return resources.entity != null && resources.baseGeometry != null
         val childApertureFits: (() -> Boolean)? =
             if (usesChildAperture(requested))
                 ({

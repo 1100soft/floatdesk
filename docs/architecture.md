@@ -200,7 +200,8 @@ framing uses it, and `monitorPlaced` keeps the desktop's viewing distance with i
 ### Panes
 
 A magnifier, the desktop reference, a companion, a panel, a popup and the drag preview are all one `WindowMagnifierPanel`
-with its own native surface. The `Workspace*Panes.kt` files decide which panes exist and where they are.
+with its own native surface. The `Workspace*Panes.kt` files decide which panes exist and where they are. On the curved
+desktop, menus do not get a pane each. They share a [popup sheet](#menus-share-one-surface).
 
 | File | Owns |
 | --- | --- |
@@ -212,13 +213,17 @@ with its own native surface. The `Workspace*Panes.kt` files decide which panes e
 | `PaneSurface.kt` | Creating the surface, its first placement and its collider |
 | `PaneInputListener.kt` | Native pointer events: hover, grab contacts, the one-hand move |
 | `PanePresentation.kt` | The producer, its first frame, publishing submitted geometry, and the frame loop |
+| `PopupSheetPane.kt`, `PopupSheetContent.kt` | The surface of a popup sheet: preparing it, publishing its menus, its touch layer |
+| `WorkspaceMagnifierMenus.kt`, `PanelPopupSheet.kt` | Which menus are on the sheet of a magnifier, and on the one of the panels |
 | `PaneFrame.kt`, `PaneGrab.kt`, `PaneInk.kt` | One frame: placement and scale, hands that hold the pane, and what is drawn over the image |
 
 The calculations have no Android types. `MagnifiedWindow.kt` describes a pane with its units and spaces,
 `MagnifierGeometry.kt` builds its mesh, `PaneClearance.kt` holds the depth rules, `PaneHitMapping.kt` converts between
 rays, pane and image, `SavedPanePlacement.kt` converts saved panes, `CompanionPaneGeometry.kt` places children, and
 `MagnifierDrag.kt` moves panes. `ShellPanelPlacement.kt` finds the panel or popup that a popup opened from, places it
-there, and holds it back until it has settled. The host names that parent (`transient_for` in `shell.rs`). `PaneKeys.kt` is the only place that builds or reads a pane key.
+there, and holds it back until it has settled. The host names that parent (`transient_for` in `shell.rs`).
+`PopupSheet.kt` lays out a sheet and its menus, and `PopupSheetState.kt` keeps its area and passes contacts on to the menu
+under them. `PaneKeys.kt` is the only place that builds or reads a pane key.
 
 A run is cancelled and started again when one of the effect's keys changes. The surface and its input listener survive
 that, so the listener keeps the request that created it.
@@ -328,7 +333,7 @@ entry points use these same rendering types.
 | `capture/render_target.rs`, `atlas.rs`, `window.rs` | Scaling on the X server; several rectangles in one image; the backing pixmap of one window |
 | `platform/x11/windows.rs` | The window row sent to the headset, and the entry points of `windows/` |
 | `windows/catalogue.rs`, `shell.rs` | Application windows; panels and Plasma surfaces, with the parent of each popup |
-| `windows/grouping.rs`, `companions.rs` | Owners that applications do not name; the menus and dialogs shown with a window |
+| `windows/grouping.rs`, `companions.rs` | Owners that applications do not name; the menus and dialogs shown with a window. With a panel or shell popup, only menus |
 | `windows/bounds.rs`, `occluders.rs` | Rectangles with and without the frame; what covers a window |
 | `windows/actions.rs`, `kwin.rs` | Focus, raise, move, resize and close; leaving KWin's quick tiling |
 | `platform/x11/monitor_pool.rs`, `monitor_pool/change.rs` | Moves screens; adds, resizes and removes virtual ones through Plasma or XRandR |
@@ -451,9 +456,26 @@ pane is `fixed`. Use that function in each new fit or scale path.
 ### Native surfaces are reused and serialized
 
 Creating or replacing surfaces is the main crash route. A curved pane keeps one canvas and moves a transparent opening
-inside it. This includes shell popups: the next popup, or a new size of the same one, only moves the opening. Panels and
-popups therefore have separate slots, because a panel fills its canvas. Allocations wait for a shared ticket, meshes go
+inside it. Panels and popups have separate slots, because a panel fills its canvas. Allocations wait for a shared ticket, meshes go
 through one gate, and retired surfaces are never disposed. The full rules are in [crash routes](xr-crash-routes.md#rules).
+
+### Menus share one surface
+
+A menu is the surface that opens most often while the workspace is in use, and new surfaces are what the renderer
+sometimes rejects. So on the curved desktop each magnifier has one transparent surface for all levels of its menus, and
+the panels have one together: the popup sheet. It covers about 69° of the view, is created soon after the start, and is
+only hidden between menus.
+
+- The capture of a window contains its menus, also for a popup of the shell. Every frame is drawn in parts (`VideoTile`),
+  each menu where the desktop has it. All levels therefore change in step, and a deeper level creates and moves nothing.
+- `net/PopupSheetArea.kt` is the rectangle of the desktop that the sheet stands for. It is laid out around the first menu
+  and kept while that menu is open, unless another one lies beyond its edge.
+- Each menu is published as a pane of its own with its usual key, and with the part of the sheet's mesh that it covers
+  (`geometry/SphericalCrop.kt`). The mouse map, aiming, and the openings in the desktop do not know about sheets.
+- The touch layer covers the menus and nothing between them, so that the panes below can still be aimed at.
+
+Detached dialogs, a second chain of panel popups at the same time and the flat desktop use separate panes. So does a
+submenu that the capture does not contain within 1.5 seconds, as with an older host.
 
 ### The renderer's command queue is emptied by the app
 
@@ -469,7 +491,8 @@ After the system's renderer rejects a change, the app's next shape [aborts the p
 `NativeSubmissionGate` therefore asks `surface/RendererCheck.kt` whenever a submission is due. After a rejection it submits
 nothing more and the journal records the reason, the time and the last shapes. The picture stays frozen then, because the
 connection cannot recover. The check reaches the system's extension library by reflection, starting at
-`SceneCoreRenderer.kt`. It must stay optional: only an answer that differs from an earlier healthy one may hold shapes back.
+`SceneCoreRenderer.kt`. For 1.5 seconds after each new native object it also asks in every frame, so that the journal
+shows when a rejection came. It must stay optional: only an answer that differs from an earlier healthy one may hold shapes back.
 These two uses are the only reflection in the client.
 
 ### Four identities
@@ -576,7 +599,8 @@ the client alone decides which way it uses. Do not add a check for USB to a send
 | Change when the renderer's command queue is emptied | `surface/RendererQueue.kt` |
 | Change what counts as a stopped renderer | `surface/RendererCheck.kt` |
 | Change what a hand or gaze targets | `input/WorkspacePointerRouting.kt` |
-| Change the curve or its input | `geometry/MonitorMesh.kt` for the shape, `MonitorRayHit.kt` for contacts, `InteractionPatches.kt` for the collider. Run the geometry, gesture and warp checks. |
+| Change the curve or its input | `geometry/MonitorMesh.kt` for the shape, `MonitorRayHit.kt` for contacts, `InteractionPatches.kt` for the collider, `SphericalCrop.kt` for a part of it. Run the geometry, gesture and warp checks. |
+| Change how menus are laid out | `pane/PopupSheet.kt` on the curved desktop, `CompanionPaneGeometry.kt` and `ShellPanelPlacement.kt` for the first menu and for separate panes |
 | Change what is drawn into the video | `desktop/WorkspaceVideoOverlays.kt` for the content, `media/VideoPass.kt`, `InkPass.kt` and `KeyLabelPass.kt` for the drawing |
 | Change the depth order or distances | `ViewLayers` in `workspace/ViewLayers.kt` |
 | Group another application's windows | A link function in the host's `platform/x11/windows/grouping.rs` and a test in `windows/tests.rs` |

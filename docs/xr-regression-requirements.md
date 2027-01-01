@@ -347,10 +347,13 @@ Dialogs, menus and other windows that belong to a window appear next to it in ev
 - A popup lies where the desktop has it, seen from the panel or popup it opened from, and touches it. A submenu has the
   scale of its menu at every level, so the pointer goes from an entry straight into its submenu. A preview that is made
   smaller to fit the view stays next to the task it opened from.
-- A popup appears after it has been open for 0.2 seconds, so that one Plasma shows only for a moment never creates a
-  pane. A popup that stays keeps its pane when others open or close. Panels appear at once.
-- On the curved desktop, a popup of another size uses the surface that is there, and a new one is made only if it does not
-  fit. It has the same apparent size, place and depth as on a surface of its own.
+- A popup appears after it has been open for 0.2 seconds, so that one Plasma shows only for a moment is never shown. Its
+  submenus then appear at once. A popup that stays keeps its place when others open or close. Panels appear at once.
+- On the curved desktop all levels of a menu share one surface, for the panels and for each magnifier. Opening a deeper
+  level creates no surface and does not move the levels that are open, unless it would lie beyond the surface. The first
+  menu has the size, place and depth that it would have alone. If the levels together need more room than there is, all
+  are smaller and none is cut off.
+- What lies between the menus can be seen and aimed at as if the surface were not there.
 
 ## Streaming and recovery
 

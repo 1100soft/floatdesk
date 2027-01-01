@@ -143,6 +143,7 @@ internal class WindowCaptureSource(
                     before = { pts -> prepare(member, compositor, pts) },
                     ink = { member.ink },
                     crop = { member.crop },
+                    tiles = member.sheet?.let { { member.tiles } },
                     presented = {
                         if (member.presented())
                             main.post { if (!retired && member in members.values) member.ready() }

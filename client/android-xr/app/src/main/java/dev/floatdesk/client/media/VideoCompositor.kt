@@ -150,6 +150,8 @@ internal class VideoCompositor(private val width: Int, private val height: Int) 
     @Volatile private var outputPixels = 0 to 0
     private var primaryPixels = 0 to 0
     private var primaryChanges = 0
+    private var loggedPixels = 0 to 0
+    private var pixelsLoggedAt = 0L
 
     private var basePresented: (() -> Unit)? = null
 
@@ -475,15 +477,23 @@ internal class VideoCompositor(private val width: Int, private val height: Int) 
         return true
     }
 
+    /**
+     * Log the size that the desktop is really drawn at, which can differ from the requested one. At
+     * most once in [OutputLogMs], but a size that stays is always logged.
+     */
     private fun logPrimarySize(size: Pair<Int, Int>) {
-        if (primaryPixels == size) return
-        primaryPixels = size
-        primaryChanges++
-        if (primaryChanges <= 6 || primaryChanges % 200 == 0)
-            Log.i(
-                "Floatdesk",
-                "desktop output ${size.first}x${size.second} base ${width}x$height changes=$primaryChanges",
-            )
+        if (primaryPixels != size) {
+            primaryPixels = size
+            primaryChanges++
+        }
+        val now = SystemClock.elapsedRealtime()
+        if (loggedPixels == size || now - pixelsLoggedAt < OutputLogMs) return
+        loggedPixels = size
+        pixelsLoggedAt = now
+        Log.i(
+            "Floatdesk",
+            "desktop output ${size.first}x${size.second} base ${width}x$height changes=$primaryChanges",
+        )
     }
 
     /** Release everything and wait up to a second, so that the outputs are free afterwards. */
@@ -513,6 +523,7 @@ internal class VideoCompositor(private val width: Int, private val height: Int) 
 
     companion object {
         private const val StartupTimeoutMs = 5_000L
+        private const val OutputLogMs = 1_000L
         private val nextFrameCounterGeneration = AtomicLong()
     }
 }

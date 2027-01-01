@@ -15,6 +15,8 @@ mod kwin;
 mod occluders;
 mod shell;
 #[cfg(test)]
+mod shell_menu_checks;
+#[cfg(test)]
 mod tests;
 
 pub use actions::{activate, focus_without_raise, raise_owned_popup, window_action};

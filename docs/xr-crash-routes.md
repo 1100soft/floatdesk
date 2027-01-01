@@ -11,7 +11,7 @@ that passes, or a pane that reports ready, is no evidence that a crash is fixed.
 
 | Signature | Where it has happened | State |
 | --- | --- | --- |
-| SplitEngine `unknown material instance id`, SIGABRT on `imp_bg_wk` | Cold start, wake, Reset support, Reconnect, restoring a slot, companion windows, two-hand guides. Usually 50 to 800 ms after a curved surface was created, attached or first presented. | Open. The abort [reports an older failure](#aborts-that-report-an-older-failure). The material belongs to one of the last shapes, not to a retired surface. |
+| SplitEngine `unknown material instance id`, SIGABRT on `imp_bg_wk` | Cold start, wake, Reset support, Reconnect, restoring a slot, companion windows, two-hand guides. Usually 50 to 800 ms after a curved surface was created, attached or first presented. | Open. The abort [reports an older failure](#aborts-that-report-an-older-failure). It has followed only new surfaces that were created [while the workspace was in use](#when-the-renderer-rejects). |
 | Filament `Backend CommandStream overflow` in `flush` | Surface and collider creation during replacements, entering Layout, long curved desktop resizes. | Cause known: the renderer's command queue was never emptied, and something flushed it with more than 3 MB waiting. `RendererQueue` empties it every 2 seconds. Fixed: no such crash in 4.6 hours and 41,500 shapes. |
 | SplitEngine `Renderable doesn't exist for entity` | 40 to 600 ms after a wake from full standby, before the app creates anything. | Open. The stale entity is unknown. It aborts in the same call as the one above, for the same reason. |
 | SIGSEGV in `nSetStereoSurfaceEntityCanvasShapeCustomMesh` | Curved desktop, after 8,000 to 14,000 shapes, usually 30 to 40 minutes. | Same cause: the queue ran past its 6 MB. Fixed the same way. |
@@ -44,10 +44,10 @@ The service has a message for the rejection, `Bridge error for ID …` under the
 system property `ix.sysui.imp_log_enabled` is on as the system UI starts. It is unset on the headset, and the built-in
 default is off. `adb shell dumpsys spf_renderbridge` shows how many buffers and failed registrations there were.
 
-The material ID can be placed. Every shape makes two materials, and in eight processes the ID was twice the number of
-shapes plus 86 to 146 for everything else. Count the `op=shape` lines and the summaries to find the shape. A material is
-created by a request of its own, not in the stream of the other changes. SceneCore waits for the reply before it uses the
-material, so how an unknown one gets into the stream is still open.
+The material ID does not tell which surface is concerned. The app's side counts all its objects with it. In eight
+processes it was twice the number of shapes plus 86 to 146, which only shows that the object was new. A material is created
+by a request of its own, not in the stream of the other changes. SceneCore waits for the reply before it uses the material,
+so how an unknown one gets into the stream is still open.
 
 The app asks for the stored error itself before each new shape (`RendererCheck`). It offers a registration whose stated
 size does not match its memory. The service refuses that and only its statistics change: in `dumpsys spf_renderbridge`
@@ -65,8 +65,23 @@ surface 0.3 seconds later (parent, collider transforms, producer), and the proce
 collider's lines. Which of these calls registered the buffer is not known. They do not pass the submission gate.
 
 That line also narrows the cause. The renderer was still healthy 74 ms after a new video surface was created and failed
-within the next 0.47 seconds, while the surface got its collider and producer, was shown, and was hidden again. The
-material ID was twice the number of shapes plus 130, so the material belongs to that surface or the one just before it.
+within the next 0.47 seconds, while the surface got its collider and producer, was shown, and was hidden again. For 1.5
+seconds after a new object the app now asks in every frame, so `healthy_ms_ago` is about one frame for the next one.
+
+## When the renderer rejects
+
+The journals of 54 processes, 40 hours in all, were compared on 1 January 2027:
+
+| Created | Number | Followed by the abort |
+| --- | --- | --- |
+| Surface with a touch layer, in the first 30 seconds of a process | 253 | 0 |
+| Surface with a touch layer, later | 229 | 10 |
+| Surface without a touch layer, later | 116 | 0 |
+
+The difference between the last two rows has a probability below 1 in 1000 if the touch layer did not matter. The touch
+layer is a glTF model with a collider, so its materials are the main suspect. That is a correlation, not a proof. Popups
+of the panels (221) and menus (24) were by far the most frequent surfaces created in use. So they now
+[share surfaces that are created in advance](architecture.md#menus-share-one-surface).
 
 ## Rules
 
@@ -80,7 +95,7 @@ material ID was twice the number of shapes plus 130, so the material belongs to 
    other order.
 6. Send every mesh through `DeskConnection.tryNativeMeshUpdate`, which paces and limits the uploads.
    `nativeVideoMesh` validates the arrays and uploads independent triangles, because the indexed path faulted.
-7. Reuse surfaces across hide, show, pose and source changes. Only a larger authored size or a projection change
+7. Create what will be needed soon after the start, not when it is needed. Reuse surfaces across hide, show, pose and source changes. Only a larger authored size or a projection change
    allocates a new canvas.
 8. Keep `RendererQueue` running while the app is resumed. SceneCore's renderer in this process never empties its command
    queue by itself, and every native change adds to it. After an update of SceneCore, look for `op=queue-flush` lines

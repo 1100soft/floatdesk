@@ -44,6 +44,7 @@ internal class PanePresentation(
     private val submittedSurfaces = request.submittedSurfaces
     private val target = canvas.target
     private val ink = PaneInk(request, live, canvas)
+    private val sheet = request.sheet?.let { PopupSheetContent(request, it) }
     private var shown = false
 
     /** The arrangement of screens in the mirrored frame that was presented last. */
@@ -53,6 +54,10 @@ internal class PanePresentation(
     fun publish() {
         val geometry = resources.rendered
         val frame = resources.stream?.presentedFrame()
+        if (sheet != null) {
+            sheet.publish(frame, shown && resources.visible)
+            return
+        }
         val source =
             frame?.source?.let {
                 FocusRect(
@@ -166,12 +171,14 @@ internal class PanePresentation(
                     expectedRegionSize =
                         if (request.regionId != null) target.sourceWidth to target.sourceHeight
                         else null,
+                    sheet = request.sheet?.area,
                 )
             }
         }
     }
 
     private fun showSurface() {
+        sheet?.updateInput(resources.stream?.presentedFrame())
         resources.show(entity, "video", true)
         resources.curvedInput?.entity?.let { resources.show(it, "collider", true) }
     }
@@ -223,6 +230,7 @@ internal class PanePresentation(
             }
             val now = SystemClock.uptimeMillis()
             if (mirror != null) updateMirror(mirror)
+            request.sheet?.area?.let { resources.stream?.sheet(it) }
             lease.update(shown, now)
             if (!shown || !connection.isVideoActive()) {
                 delay(80)
@@ -234,6 +242,7 @@ internal class PanePresentation(
             grab.endLostMove()
             grab.followOneHand(head)
             frame.present(head, released)
+            sheet?.updateInput(resources.stream?.presentedFrame())
         }
     }
 

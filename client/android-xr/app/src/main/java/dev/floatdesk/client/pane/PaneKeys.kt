@@ -29,6 +29,9 @@ internal object PaneKeys {
     fun menuChild(key: String): Long? =
         key.takeIf(::isMenu)?.removePrefix(Menu)?.substringBefore(':')?.toLongOrNull()
 
+    /** The name of the popup sheet of a magnifier, or of the panels. No pane has this key. */
+    fun sheet(ownerKey: String?) = "sheet:${ownerKey ?: "panels"}"
+
     /** The hover name of a companion slot that shows no window. */
     fun emptySlot(ownerKey: String, slot: Int) = "popup:$ownerKey:$slot"
 

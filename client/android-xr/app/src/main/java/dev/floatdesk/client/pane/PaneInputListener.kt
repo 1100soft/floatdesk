@@ -87,13 +87,17 @@ internal class PaneInputListener(
         if (contact.hit != null)
             updateSurfaceAimingIcon(
                 contact.expected,
-                contact.gaze ||
-                    request.connection.cursorLocation?.key == live.topologyKey && contact.hands,
+                contact.gaze || contact.hands && holdsCursor(),
             )
         if (contact.hands && !contact.keepsHover) updateHover(contact)
         if (live.freeManipulation && contact.hands) updateGrabContact(contact)
         updatePointing(contact)
         updateMove(contact)
+    }
+
+    private fun holdsCursor(): Boolean {
+        val key = request.connection.cursorLocation?.key
+        return request.sheet?.holds(key) ?: (key == live.topologyKey)
     }
 
     /** Find the point on the presented pane that an event refers to. */

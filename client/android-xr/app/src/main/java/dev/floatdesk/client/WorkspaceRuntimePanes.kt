@@ -20,12 +20,15 @@ import dev.floatdesk.client.net.WorkspaceInfo
 import dev.floatdesk.client.pane.InPlaceWindowDetail
 import dev.floatdesk.client.pane.MagnifiedWindow
 import dev.floatdesk.client.pane.PaneKeys
+import dev.floatdesk.client.pane.PopupSheetScene
 import dev.floatdesk.client.pane.WindowMagnifierPanel
 import dev.floatdesk.client.pane.WorkspaceCompanionPanes
 import dev.floatdesk.client.pane.WorkspaceFixedMagnifiers
+import dev.floatdesk.client.pane.WorkspaceMagnifierMenus
 import dev.floatdesk.client.pane.WorkspaceReferencePane
 import dev.floatdesk.client.pane.WorkspaceShellPanels
 import dev.floatdesk.client.pane.saveFixedMagnifier
+import dev.floatdesk.client.surface.RenderPolicy
 import dev.floatdesk.client.toolbar.WorkspaceWindowToolbar
 import dev.floatdesk.client.workspace.MonitorPlacement
 import dev.floatdesk.client.workspace.Pose
@@ -79,6 +82,7 @@ internal fun WorkspacePanes(
             shellPanels(state, scene, systemInfo)
         else emptyList()
     val panesVisible = state.sceneActive && !state.displayControlsOpen
+    if (scene != null) magnifierMenus(state, scene, renderedFixed, panesVisible)
     if (root != null && panesVisible) DragPreview(state, session, root)
     if (root != null && viewer != null && panesVisible) {
         WorkspaceCompanionPanes(
@@ -96,6 +100,7 @@ internal fun WorkspacePanes(
             state.handTracking,
             state.panes.magnifierHands,
             state.workspace.sphericalWarp,
+            popupSheets = state.workspace.sphericalWarp && RenderPolicy.CustomMeshes,
         )
     }
     PublishWorkspaceCursorTopology(
@@ -217,6 +222,38 @@ private fun fixedMagnifiers(
     )
 }
 
+/** The menus of the magnified windows. Always composed, because it keeps their surfaces. */
+@Composable
+@NonRestartableComposable
+private fun magnifierMenus(
+    state: WorkspaceRuntimeState,
+    scene: PaneScene,
+    rendered: List<Pair<String, MagnifiedWindow>>,
+    visible: Boolean,
+) {
+    WorkspaceMagnifierMenus(
+        popupSheetScene(state, scene),
+        state.workspace.fixedMagnifiers.map { it.id },
+        rendered,
+        state.panes.submittedPaneRevision,
+        visible,
+        scene.viewer,
+        state.viewHalfAngles.get(),
+    )
+}
+
+private fun popupSheetScene(state: WorkspaceRuntimeState, scene: PaneScene) =
+    PopupSheetScene(
+        scene.session,
+        scene.root,
+        state.connection,
+        state.magnifierViewer,
+        state.handTracking,
+        state.panes.submittedSurfaces,
+        state.panes.magnifierHands,
+        curved = state.workspace.sphericalWarp && RenderPolicy.CustomMeshes,
+    )
+
 /** Taskbars and the other panels of the host's shell, each from its own capture. */
 @Composable
 private fun shellPanels(
@@ -243,6 +280,7 @@ private fun shellPanels(
         panes.magnifierHands,
         panes.systemRuntime,
         panes.systemPlacements,
+        popupSheetScene(state, scene),
         editing = { id -> PaneKeys.system(id) in panes.editing },
         onMoving = { id, moving ->
             state.updatePaneEditing(PaneKeys.system(id), moving, "panel gesture")

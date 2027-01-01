@@ -3,6 +3,7 @@
 use super::bounds::window_frame_bounds;
 use super::catalogue::observed_catalogue;
 use super::grouping::{vroid_class, vroid_dropdown_parent};
+use super::shell::observed_system_catalogue;
 use super::FocusWindow;
 use crate::error::Result;
 use crate::platform::x11::X11Link;
@@ -214,7 +215,8 @@ struct Search<'a> {
     client: u32,
     client_pid: Option<u32>,
     client_is_vroid: bool,
-    client_is_dock: bool,
+    /// A panel or popup of the desktop shell. Only menus are shown together with it.
+    client_is_shell: bool,
     active: Option<u32>,
     /// Sampled up to half a second ago, so its windows may be gone. It knows the owners that
     /// `grouping` found.
@@ -231,7 +233,10 @@ impl<'a> Search<'a> {
             client,
             client_pid: None,
             client_is_vroid: false,
-            client_is_dock: kinds.contains(&atoms.dock),
+            client_is_shell: kinds.contains(&atoms.dock)
+                || observed_system_catalogue()
+                    .iter()
+                    .any(|row| row.id == client),
             active: link.first_value(link.root, active, AtomEnum::WINDOW)?,
             catalogue: observed_catalogue().1,
             atoms,
@@ -296,7 +301,7 @@ impl<'a> Search<'a> {
         let named_parent = self.parent_of(id)?;
         let owned = self.belongs_to_client(id, named_parent)?;
         let menu = kinds.iter().any(|kind| atoms.menus.contains(kind));
-        if self.client_is_dock && !menu {
+        if self.client_is_shell && !menu {
             return Ok(None);
         }
         let companion_kind =

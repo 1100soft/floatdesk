@@ -161,7 +161,7 @@ impl<'a> WindowStream<'a> {
         let owner = self.owner_bounds(id, &target.window)?;
         let remapped = target.shell_preview && self.poll_preview(id)?;
         let root_capture = request["rootCapture"].as_bool().unwrap_or(false);
-        self.refresh_popups(id, owner, root_capture || target.shell_preview);
+        self.refresh_popups(id, owner, root_capture);
         let attached: Vec<_> = self
             .popups
             .iter()

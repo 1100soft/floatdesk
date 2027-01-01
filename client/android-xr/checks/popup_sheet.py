@@ -5,6 +5,7 @@ from kotlin_harness import production, run_check
 
 sources = production(
     "MonitorMesh.kt",
+    "MeshBlocks.kt",
     "SphericalCrop.kt",
     "InteractionPatches.kt",
     "VectorMath.kt",

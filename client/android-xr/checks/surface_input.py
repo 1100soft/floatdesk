@@ -7,6 +7,7 @@ from kotlin_harness import production, run_check
 code = (
     production(
         "MonitorMesh.kt",
+        "MeshBlocks.kt",
         "MonitorRayHit.kt",
         "VectorMath.kt",
         "ViewProjection.kt",

@@ -159,17 +159,39 @@ private inline fun cut(
     return inside
 }
 
+private enum class ScreenSide {
+    Inside,
+    Outside,
+    Across,
+}
+
+/** Where the triangle with the corners [a], [b] and [c] lies on the image, seen from [bounds]. */
+private fun screenSide(uv: FloatArray, a: Int, b: Int, c: Int, bounds: FloatArray): ScreenSide {
+    var inside = true
+    for (axis in 0..1) {
+        val first = uv[a * 2 + axis]
+        val second = uv[b * 2 + axis]
+        val third = uv[c * 2 + axis]
+        val low = bounds[axis]
+        val high = bounds[axis + 2]
+        if (first < low && second < low && third < low) return ScreenSide.Outside
+        if (first > high && second > high && third > high) return ScreenSide.Outside
+        inside =
+            inside &&
+                first >= low &&
+                second >= low &&
+                third >= low &&
+                first <= high &&
+                second <= high &&
+                third <= high
+    }
+    return if (inside) ScreenSide.Inside else ScreenSide.Across
+}
+
 /**
  * The part of [triangle] on the screen [bounds]: left, top, right and bottom as image coordinates.
  */
 private fun clipToScreen(triangle: List<Vertex>, bounds: FloatArray): List<Vertex> {
-    if (
-        triangle.maxOf { it.u } < bounds[0] ||
-            triangle.minOf { it.u } > bounds[2] ||
-            triangle.maxOf { it.v } < bounds[1] ||
-            triangle.minOf { it.v } > bounds[3]
-    )
-        return emptyList()
     var polygon = triangle
     for (edge in 0..3) {
         if (polygon.isEmpty()) break
@@ -188,6 +210,53 @@ private fun clipToScreen(triangle: List<Vertex>, bounds: FloatArray): List<Verte
 
 private fun distance(v: Vertex, plane: List<Float>) =
     plane[0] * v.x + plane[1] * v.y + plane[2] * v.z + plane[3]
+
+/** The planes of a cutout in one array, four numbers each, for testing many triangles. */
+private fun VideoCutout.flattened() = FloatArray(planes.size * 4) { planes[it / 4][it % 4] }
+
+/**
+ * Whether the triangle with the corners [a], [b] and [c] in [xyz] lies outside one of [planes], so
+ * that the cutout leaves it whole.
+ */
+private fun clearOf(planes: FloatArray, xyz: FloatArray, a: Int, b: Int, c: Int): Boolean {
+    var k = 0
+    while (k < planes.size) {
+        if (behind(planes, k, xyz, a) && behind(planes, k, xyz, b) && behind(planes, k, xyz, c))
+            return true
+        k += 4
+    }
+    return false
+}
+
+private fun behind(planes: FloatArray, k: Int, xyz: FloatArray, i: Int) =
+    planes[k] * xyz[i * 3] +
+        planes[k + 1] * xyz[i * 3 + 1] +
+        planes[k + 2] * xyz[i * 3 + 2] +
+        planes[k + 3] < 0f
+
+/** Collects the corners of the visible triangles without an object for each number. */
+private class CornerBuffer(corners: Int) {
+    private var positions = FloatArray(corners * 3)
+    private var tex = FloatArray(corners * 2)
+    private var size = 0
+
+    fun add(x: Float, y: Float, z: Float, u: Float, v: Float) {
+        if (size * 2 == tex.size) {
+            val larger = maxOf(size * 2, 96)
+            positions = positions.copyOf(larger * 3)
+            tex = tex.copyOf(larger * 2)
+        }
+        positions[size * 3] = x
+        positions[size * 3 + 1] = y
+        positions[size * 3 + 2] = z
+        tex[size * 2] = u
+        tex[size * 2 + 1] = 1f - v
+        size++
+    }
+
+    fun geometry() =
+        VideoGeometry(positions.copyOf(size * 3), tex.copyOf(size * 2), IntArray(size) { it })
+}
 
 /** The convex pieces of [piece] outside [cutout]; [piece] itself when they do not overlap. */
 private fun outsideCutout(piece: List<Vertex>, cutout: VideoCutout): List<List<Vertex>> {
@@ -246,8 +315,8 @@ internal fun clippedVideoGeometry(
         )
     fun vertex(i: Int) =
         Vertex(xyz[i * 3], xyz[i * 3 + 1], xyz[i * 3 + 2], uv[i * 2], uv[i * 2 + 1])
-    val positions = ArrayList<Float>()
-    val tex = ArrayList<Float>()
+    val corners = CornerBuffer(indices.size + indices.size / 4)
+    val cutoutPlanes = cutouts.map { it.flattened() }
     for (r in 0 until rects.size / 4) {
         val k = r * 4
         val cx = (rects[k] + rects[k + 2]) * .5f
@@ -261,24 +330,27 @@ internal fun clippedVideoGeometry(
                 cy + (rects[k + 3] - cy) * scale,
             )
         for (t in indices.indices step 3) {
-            val triangle =
-                listOf(vertex(indices[t]), vertex(indices[t + 1]), vertex(indices[t + 2]))
+            val a = indices[t]
+            val b = indices[t + 1]
+            val c = indices[t + 2]
+            val side = screenSide(uv, a, b, c, bounds)
+            if (side == ScreenSide.Outside) continue
+            // Most triangles lie on one screen with nothing in front of them, and stay whole.
+            if (side == ScreenSide.Inside && cutoutPlanes.all { clearOf(it, xyz, a, b, c) }) {
+                for (i in t..t + 2) {
+                    val k3 = indices[i] * 3
+                    val k2 = indices[i] * 2
+                    corners.add(xyz[k3], xyz[k3 + 1], xyz[k3 + 2], uv[k2], uv[k2 + 1])
+                }
+                continue
+            }
+            val triangle = listOf(vertex(a), vertex(b), vertex(c))
             var pieces = listOf(clipToScreen(triangle, bounds)).filter { it.size >= 3 }
             for (cutout in cutouts) pieces = pieces.flatMap { outsideCutout(it, cutout) }
             // Each piece is convex, so a fan from its first corner fills it.
             for (piece in pieces) for (i in 1 until piece.size - 1) for (v in
-                listOf(piece[0], piece[i], piece[i + 1])) {
-                positions.add(v.x)
-                positions.add(v.y)
-                positions.add(v.z)
-                tex.add(v.u)
-                tex.add(1f - v.v)
-            }
+                listOf(piece[0], piece[i], piece[i + 1])) corners.add(v.x, v.y, v.z, v.u, v.v)
         }
     }
-    return VideoGeometry(
-        positions.toFloatArray(),
-        tex.toFloatArray(),
-        IntArray(positions.size / 3) { it },
-    )
+    return corners.geometry()
 }

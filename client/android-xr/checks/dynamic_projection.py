@@ -7,6 +7,7 @@ from kotlin_harness import production, run_check
 code = (
     production(
         "MonitorMesh.kt",
+        "MeshBlocks.kt",
         "InteractionPatches.kt",
         "MonitorRayHit.kt",
         "VectorMath.kt",
@@ -61,6 +62,24 @@ fun main() {
     near(eventMatrixHit(patchHit,identity,mesh.width,mesh.height,mesh,rayDirection=direction,rayOrigin=origin)!!,meshRayHit(mesh,origin,direction)!!)
    }
   }
+ }
+ // A ray meets every part of every mesh, also where the grid does not divide into whole blocks.
+ val grid=MonitorMesh(1.6f,1f,floatArrayOf(.1f,.2f,1.1f),columns=22,rows=14)
+ for(mesh in listOf(grid,grid.forSphericalAperture(.9f,.5f),grid.uniformlyScaled(1.6f),MonitorMesh(1.6f,1f,floatArrayOf(0f,0f,1f),planar=true),
+   MonitorMesh(24f,14f,floatArrayOf(0f,0f,.6f),focus=floatArrayOf(2f,-1f),minimumGeometryRadius=1.5f))) {
+  val covered=IntArray(mesh.columns*mesh.rows)
+  for(b in 0 until mesh.blocks.count) for(row in mesh.blocks.firstRow(b)..mesh.blocks.lastRow(b)) for(col in mesh.blocks.firstColumn(b)..mesh.blocks.lastColumn(b)) covered[row*mesh.columns+col]++
+  check(covered.all{it==1})
+  for(row in 0 until mesh.rows) for(col in 0 until mesh.columns) for(corner in 0..1) {
+   val first=(row*mesh.columns+col)*6+corner*3
+   val middle=FloatArray(3){axis->(0..2).sumOf{mesh.positions[mesh.indices[first+it]*3+axis].toDouble()}.toFloat()/3f}
+   for(length in listOf(.3f,1f,7f)) {
+    val hit=meshRayHit(mesh,mesh.eye,FloatArray(3){(middle[it]-mesh.eye[it])*length})
+    check(hit!=null && length(minus(hit,mesh.eye))<=length(minus(middle,mesh.eye))*1.0001f){"$row $col ${hit?.toList()}"}
+   }
+  }
+  check(meshRayHit(mesh,mesh.eye,floatArrayOf(0f,0f,1f))==null || mesh.width>20f)
+  check(meshRayHit(grid,grid.eye,FloatArray(3){grid.eye[it]-grid.positions[it]})==null) // Behind the ray.
  }
  val focusReference=MonitorMesh(1.8f,1.1f,floatArrayOf(0f,0f,1.2f),focus=floatArrayOf(0f,0f))
  for(x in listOf(-.9f,0f,.9f)) {

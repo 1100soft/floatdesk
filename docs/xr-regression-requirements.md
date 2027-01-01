@@ -287,9 +287,10 @@ Distances are between tracked joints, not skin. Do not change these values as a 
 
 ## Magnifiers
 
-- Magnifiers without a pin show the window that has the focus of the host. Whenever the focus moves to another window,
-  they follow, whatever moved it: a click, the keyboard or the host itself. There is no switch for this. A pin keeps a
-  window.
+- **Magnify focused window** is on by default. Magnifiers without a pin then show the window that has the focus of the host.
+  Whenever the focus moves to another window, they follow, whatever moved it: a click, the keyboard or the host itself. A
+  pin keeps a window.
+  - Switched off, they keep their window until gaze or aim chooses another. Switched on, they show the focused one at once.
   - Panels and the desktop are not followed, and a dialog stands for its owner. A window that a magnifier is pinned to is
     not shown in a second one.
   - Following never raises a window and never asks for the focus.

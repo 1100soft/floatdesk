@@ -59,6 +59,17 @@ internal fun FocusMagnificationSettings(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         androidx.compose.material3.Switch(
+            checked = quality.magnifyFocused,
+            enabled = info?.windowMagnify == true || quality.magnifyFocused,
+            onCheckedChange = { onQuality(quality.copy(magnifyFocused = it)) },
+        )
+        Text("Magnify focused window", color = Color.White)
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        androidx.compose.material3.Switch(
             checked = quality.magnifyWindow,
             enabled = info?.windowMagnify == true || quality.magnifyWindow,
             onCheckedChange = { onQuality(quality.copy(magnifyWindow = it)) },

@@ -126,6 +126,7 @@ internal class WorkspacePalmActions(
             PalmAction.WARP -> toggleWarp()
             PalmAction.DIAGNOSTICS -> saveEdit { it.copy(viewDetailDebug = !it.viewDetailDebug) }
             PalmAction.AIM_MAGNIFY -> saveEdit { it.copy(aimToMagnify = !it.aimToMagnify) }
+            PalmAction.MAGNIFY_FOCUSED -> saveEdit { it.copy(magnifyFocused = !it.magnifyFocused) }
             PalmAction.GAZE_FOCUS -> saveEdit { it.copy(gazeToFocus = !it.gazeToFocus) }
             PalmAction.MAGNIFIER -> saveEdit { nextMagnifier(it) }
             PalmAction.MOUSE_SPACES -> saveEdit { it.copy(cursorRemap = !it.cursorRemap) }

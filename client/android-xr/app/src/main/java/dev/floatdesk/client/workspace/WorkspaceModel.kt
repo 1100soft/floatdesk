@@ -114,6 +114,8 @@ internal data class WorkspaceFile(
     val cursorRemap: Boolean = true,
     val gazeToFocus: Boolean = false,
     val aimToMagnify: Boolean = false,
+    /** Magnifiers without a pin follow the focus of the host. */
+    val magnifyFocused: Boolean = true,
     val magnifyWindow: Boolean = false,
     val magnifySystemPanels: Boolean = false,
     val fixedMagnifiers: List<FixedMagnifierPlacement> = emptyList(),

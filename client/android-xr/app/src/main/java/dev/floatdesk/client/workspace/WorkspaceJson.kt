@@ -46,6 +46,7 @@ private fun encode(workspace: WorkspaceFile): JSONObject {
         .put("focus_mode", workspace.focusMode)
         .put("gaze_to_focus", workspace.gazeToFocus)
         .put("aim_to_magnify", workspace.aimToMagnify)
+        .put("magnify_focused", workspace.magnifyFocused)
         .put("magnify_window", workspace.magnifyWindow)
         .put("typing_quiet_ms", workspace.typingQuietMs)
         .put("magnify_system_panels", workspace.magnifySystemPanels)
@@ -186,6 +187,7 @@ internal fun decodeWorkspace(json: JSONObject): WorkspaceFile {
             gazeToFocus =
                 json.optBoolean("gaze_to_focus", json.optBoolean("magnify_window", false)),
             aimToMagnify = json.optBoolean("aim_to_magnify", false),
+            magnifyFocused = json.optBoolean("magnify_focused", true),
             magnifyWindow = json.optBoolean("magnify_window", false),
             magnifySystemPanels = json.optBoolean("magnify_system_panels", false),
             fixedMagnifiers = decodePlacements(json.optJSONArray("fixed_magnifiers")),

@@ -282,6 +282,9 @@ fun main() {
             check(json.getString("unknown_future_key")=="keep")
             check(!json.has("viewer_units_per_meter")&&!json.has("farthest_distance_m"))
             check(open().load().toLayoutRecords().samePlacement(loaded.toLayoutRecords()))
+            check(loaded.magnifyFocused) // A file from before the switch keeps following.
+            val store=open();store.save(store.load().copy(magnifyFocused=false))
+            check(!open().load().magnifyFocused)
         }
         // A saved focus crop is replaced by the authored desktop from history.
         Desk(root,"focused").run {

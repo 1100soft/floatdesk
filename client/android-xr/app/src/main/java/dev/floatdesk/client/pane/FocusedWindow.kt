@@ -26,7 +26,7 @@ internal class FocusedWindow {
         return owner.takeUnless { now.second }
     }
 
-    /** Choose the focused window again, because the magnified one is gone. */
+    /** Choose the focused window again: the magnified one is gone, or following is switched off. */
     fun forget() {
         handled = null
     }

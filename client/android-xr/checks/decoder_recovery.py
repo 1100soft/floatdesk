@@ -38,6 +38,7 @@ internal class ScreenPresentation
 internal class DetailDiagnostics
 internal object RenderPolicy { val WindowFps = 30; val WindowDimension = 2048; val WindowPixels = 4_000_000L; val CanvasDimension = 2048; val CanvasPixels = 4_000_000L }
 internal class VideoCompositor(width: Int, height: Int) {
+    val outputPixels = 0 to 0
     val input = Surface()
     val lastPresentedAt = 0L
     val outputLimit = 4096

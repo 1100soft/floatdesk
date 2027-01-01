@@ -124,6 +124,13 @@ internal class MonitorDecoder(
         compositor?.output(surface.get(), true)
     }
 
+    fun releaseOutput() {
+        compositor?.output(null)
+    }
+
+    /** The size that the desktop was last drawn at, or null before its first frame. */
+    fun outputPixels() = compositor?.outputPixels?.takeIf { it.first > 2 && it.second > 2 }
+
     fun recoverOutput() {
         refreshOutput()
         recover("output recovery")

@@ -363,6 +363,8 @@ Dialogs, menus and other windows that belong to a window appear next to it in ev
   of 2560 by 1600. No window is scaled to fit the encoder, and the sharpening setting applies to the patch as to the
   rest of the desktop. They never cover unrelated windows, and a failed capture never erases desktop pixels. A patch
   whose stream ended, for example because the host restarted, comes back by itself while the same window is looked at.
+- While a patch is shown, the desktop is drawn at its full size, and it stays so while the gaze goes from one window to
+  the next.
 - Encoder effort, bitrate and sharpening are adjustable.
 - Connection problems, screen-update progress and cooling pauses are shown in a readable panel centered in the current
   head view. The cooling warning comes first. If only the control channel fails, the message says so.

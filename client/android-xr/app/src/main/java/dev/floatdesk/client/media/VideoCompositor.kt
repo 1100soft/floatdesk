@@ -147,7 +147,11 @@ internal class VideoCompositor(private val width: Int, private val height: Int) 
     var lastPresentedAt = 0L
         private set
 
-    @Volatile private var outputPixels = 0 to 0
+    /** The size that the desktop was last drawn at, or zero since its output was bound. */
+    @Volatile
+    var outputPixels = 0 to 0
+        private set
+
     private var primaryPixels = 0 to 0
     private var primaryChanges = 0
     private var loggedPixels = 0 to 0
@@ -295,6 +299,7 @@ internal class VideoCompositor(private val width: Int, private val height: Int) 
                     window = EGL14.EGL_NO_SURFACE
                     target = surface
                     presentedDesktop = null
+                    outputPixels = 0 to 0
                     if (surface != null && surface.isValid) {
                         window = egl.createOutput(surface)
                         check(window != EGL14.EGL_NO_SURFACE) { "could not bind video output" }
@@ -448,7 +453,7 @@ internal class VideoCompositor(private val width: Int, private val height: Int) 
             }
             return false
         }
-        outputPixels = size
+        if (mirror == null) outputPixels = size
         if (!hasFrame) return false
         val mapping = presentation
         videoPass.draw(

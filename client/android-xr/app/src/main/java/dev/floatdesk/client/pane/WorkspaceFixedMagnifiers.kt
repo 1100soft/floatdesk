@@ -4,7 +4,6 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.xr.runtime.Session
 import androidx.xr.scenecore.Entity
@@ -21,17 +20,13 @@ import dev.floatdesk.client.workspace.Pose
 import dev.floatdesk.client.workspace.WorkspaceFile
 import dev.floatdesk.client.workspace.workspaceSeat
 import java.util.concurrent.atomic.AtomicReference
-import kotlinx.coroutines.delay
-
-/** How often an empty place looks whether its surface may be created, in ms. */
-private const val PreparePollMs = 250L
 
 /**
  * The magnifiers placed in the scene, each in one of the [slots]. A magnifier shows its pinned
  * window, else the window its open toolbar acts on, else the selected one. Returns the requested
  * panes by record ID.
  *
- * Empty places are composed too. They create their surfaces ahead and keep them.
+ * Empty places are composed too, so that they keep the surfaces of a removed magnifier.
  */
 @Composable
 internal fun WorkspaceFixedMagnifiers(
@@ -84,7 +79,8 @@ internal fun WorkspaceFixedMagnifiers(
             )
         }
         if (enabled && id != null && pane != null) rendered.add(id to pane)
-        PrepareSlot(slot, curved) { sceneReady() && connection.workspaceInfo.value != null }
+        // The surfaces go with this composition.
+        DisposableEffect(slot) { onDispose { slot.release() } }
         WindowMagnifierPanel(
             session,
             root,
@@ -125,17 +121,6 @@ internal fun WorkspaceFixedMagnifiers(
         )
     }
     return rendered
-}
-
-/** Let an empty place create its surface once [ready], and forget that when the scene goes. */
-@Composable
-private fun PrepareSlot(slot: MagnifierSlot, curved: Boolean, ready: () -> Boolean) {
-    LaunchedEffect(slot, curved) {
-        if (!curved) return@LaunchedEffect
-        while (!ready()) delay(PreparePollMs)
-        slot.prepare = true
-    }
-    DisposableEffect(slot) { onDispose { slot.release() } }
 }
 
 /** The window that the magnifier [id] shows, or null before the host has named any. */

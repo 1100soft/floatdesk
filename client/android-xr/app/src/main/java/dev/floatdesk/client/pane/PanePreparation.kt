@@ -8,19 +8,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 /**
- * Create the surface and the touch layer of a popup sheet without a menu, or of a place for a
- * magnifier that is empty.
+ * Create the surface and the touch layer of a popup sheet without a menu.
  *
- * The renderer has rejected new touch layers only while the workspace was in use, and never in the
- * first seconds (`docs/xr-crash-routes.md`). What opens later finds everything there.
+ * A menu that opens later then finds everything there (`docs/xr-crash-routes.md`).
  */
 internal suspend fun preparePaneSurface(request: PaneRequest, live: PaneLive) {
     val resources = request.resources
     val connection = request.connection
-    if (resources.entity != null) {
-        request.slot?.prepared = true
-        return
-    }
+    if (resources.entity != null) return
     while (connection.thermalPaused.value) delay(100)
     var viewer = request.viewer.get()
     while (viewer == null) {
@@ -31,8 +26,10 @@ internal suspend fun preparePaneSurface(request: PaneRequest, live: PaneLive) {
     val lease = PanePresentationLease(resources, connection)
     try {
         lease.acquire(ahead = true)
-        val distance = if (request.slot != null) MagnifierDistanceM else ViewLayers.ShellDistanceM
-        val requested = fit.requestPlacement(canvasPlaceholder(viewer, request.units(), distance))
+        val requested =
+            fit.requestPlacement(
+                canvasPlaceholder(viewer, request.units(), ViewLayers.ShellDistanceM)
+            )
         val canvas =
             paneCanvas(
                 request,
@@ -46,7 +43,6 @@ internal suspend fun preparePaneSurface(request: PaneRequest, live: PaneLive) {
         val frame = initialPaneFrame(request, fit, requested, canvas)
         placePaneSurface(request, live, canvas, frame, entity, reused = false)
         attachPaneInput(request, canvas, frame, entity)
-        request.slot?.prepared = true
         Log.i("Floatdesk", "surface prepared key=${request.topologyKey}")
     } catch (e: CancellationException) {
         throw e

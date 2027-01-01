@@ -76,8 +76,8 @@ private fun checkPlaces() {
     val many = slots.assign(listOf("b", "c", "d", "e", "f", "g"))
     check(many.mapNotNull { it.record }.toSet() == setOf("b", "c", "d", "e", "f", "g") && many[0] === first)
     check(slots.assign(listOf("g")).single { it.record != null }.key == "g")
-    first.prepare = true; first.prepared = true; first.sheet.prepare = true; first.release()
-    check(!first.prepare && !first.prepared && !first.sheet.prepare)
+    first.sheet.prepare = true; first.release()
+    check(!first.sheet.prepare)
 }
 
 private fun checkCap() {

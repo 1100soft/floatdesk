@@ -81,21 +81,27 @@ The journals of 54 processes, 40 hours in all, were compared on 1 January 2027:
 The difference between the last two rows has a probability below 1 in 1000 if the touch layer did not matter. The touch
 layer is a glTF model with a collider, so its materials are the main suspect. That is a correlation, not a proof. Popups
 of the panels (221) and menus (24) were by far the most frequent surfaces created in use. So they now
-[share surfaces that are created in advance](architecture.md#menus-share-one-surface), and
-[magnifiers have theirs in advance](architecture.md#magnifiers-have-places-with-surfaces-of-their-own).
+[share surfaces that are created in advance](architecture.md#menus-share-one-surface).
 
 The desktop's video is also resized now and then. Before 1 January 2027 a pane could begin to create its surface in the
-middle of that. Of 12 such cases in the journals 5 were followed by a rejection, 2 of them in the cluster below. At any
+middle of that. Of 12 such cases in the journals 5 were followed by a rejection, 2 of them in the build below. At any
 other time it was 8 of about 3,700. Others passed without trouble, so this is a risk and not the cause. The resize now
 holds the ticket itself.
 
-Rejections come in clusters, and a cluster is not tied to a build. On 1 January 2027, from 18:17 headset time, about half
-of all starts were rejected within 15 seconds, each time shortly after a new touch layer. None of the starts of the two
-days before was. It began with a build that did less work in each frame, which was blamed first. Started in turn under the
-same conditions, every version failed: 2 of 6 and 3 of 6 starts with one half of the changes each, and 2 of 3 without
-any of them. A similar cluster was on 30 December. So look at the state of the headset before blaming a change, and
-always start the old version in the same way as a control. The system had been up for 4.3 days, and its interface process,
-which hosts the renderer, held 1.4 GB of graphics memory. Whether a restart of the headset ends a cluster is not known.
+Creating many surfaces at the start is a risk of its own. On 1 January 2027 a build also prepared the surfaces of the
+empty places for magnifiers, four more with a touch layer. Started again and again on the same headset:
+
+| Version | Starts rejected within 15 seconds |
+| --- | --- |
+| With the spare surfaces, before and after a restart of the headset | 2 of 3, then 8 of 8 |
+| The same with one or the other half of four speed-ups in the frame loops | 2 of 6 and 3 of 6 |
+| The commit before (`603d8db`) | 1 of 8 |
+| The first version without the spare surfaces | 1 of 8 |
+
+Each rejection came within a quarter of a second of a new touch layer. Restarting the headset did not help. The speed-ups
+were blamed first and wrongly, because nobody had started the old version in the same way. Why the renderer does not know
+a new material is still open, and about one start in eight is rejected without the spare surfaces too. The speed-ups have
+to be tested again without them.
 
 ## Rules
 
@@ -110,9 +116,9 @@ which hosts the renderer, held 1.4 GB of graphics memory. Whether a restart of t
    other order.
 6. Send every mesh through `DeskConnection.tryNativeMeshUpdate`, which paces and limits the uploads.
    `nativeVideoMesh` validates the arrays and uploads independent triangles, because the indexed path faulted.
-7. Create what will be needed soon after the start, not when it is needed. Reuse surfaces across hide, show, pose and
-   source changes, and from one magnifier to the next. Only a size beyond the canvas or a projection change allocates
-   a new one.
+7. Create popup sheets soon after the start, not when they are needed, but nothing that may never be needed. Reuse
+   surfaces across hide, show, pose and source changes, and from one magnifier to the next. Only a size beyond the canvas
+   or a projection change allocates a new one.
 8. Keep `RendererQueue` running while the app is resumed. SceneCore's renderer in this process never empties its command
    queue by itself, and every native change adds to it. After an update of SceneCore, look for `op=queue-flush` lines
    and for the warning that the queue cannot be flushed.

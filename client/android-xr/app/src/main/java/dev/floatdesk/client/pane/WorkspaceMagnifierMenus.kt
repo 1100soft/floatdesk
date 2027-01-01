@@ -55,7 +55,7 @@ internal fun WorkspaceMagnifierMenus(
             state,
             sheet,
             popups.firstOrNull()?.id,
-            ownerShown = { slot.prepared || scene.submittedSurfaces.pane(slot.key) != null },
+            ownerShown = { scene.submittedSurfaces.pane(slot.key) != null },
             seat = seat,
             ownerId = ownerId,
             attachedAt = owner?.let { (it.attached ?: it.geometry).pose.position },

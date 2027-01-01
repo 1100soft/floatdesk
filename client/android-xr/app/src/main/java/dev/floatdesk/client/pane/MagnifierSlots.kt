@@ -1,16 +1,12 @@
-// The places for magnifiers. Each has its surfaces, whether or not a magnifier uses it.
+// The places for magnifiers. Each keeps its surfaces when its magnifier is removed.
 package dev.floatdesk.client.pane
-
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 
 /**
  * One place for a magnifier, with a surface for its window and one for its menus. Main thread only.
  *
- * The renderer has rejected new touch layers only while the workspace was in use
- * (`docs/xr-crash-routes.md`). So the surfaces are created soon after the start, and stay when the
- * magnifier is removed.
+ * The surfaces are created for the first magnifier in this place, and stay when it is removed.
+ * Creating them for empty places at the start made the renderer reject nearly every start
+ * (`docs/xr-crash-routes.md`).
  */
 internal class MagnifierSlot(index: Int) {
     private val emptyKey = PaneKeys.slot(index)
@@ -23,12 +19,6 @@ internal class MagnifierSlot(index: Int) {
     val key
         get() = record ?: emptyKey
 
-    /** Set once the surface may be created without a magnifier. */
-    var prepare by mutableStateOf(false)
-
-    /** Whether that has been done. The surface for menus then follows. */
-    var prepared = false
-
     val sheet = PopupSheetState(emptyKey)
 
     fun use(next: String?) {
@@ -39,8 +29,6 @@ internal class MagnifierSlot(index: Int) {
 
     /** The composition that owned the surfaces is gone, and they with it. */
     fun release() {
-        prepare = false
-        prepared = false
         sheet.prepare = false
     }
 }

@@ -297,8 +297,8 @@ Distances are between tracked joints, not skin. Do not change these values as a 
 - A new magnifier is a copy of the one whose button was pressed: same size, same turn towards the seat, directly below it,
   and further down if another magnifier is there already. It is not pinned. The button in the settings copies the newest
   magnifier. The very first one goes below the desktop, level as seen from the seat. How the head is held never matters.
-- On the curved desktop, adding or removing a magnifier creates no surface, and leaves the others as they are. Preparing
-  surfaces after the start never delays what is visible.
+- On the curved desktop, removing a magnifier and adding another creates no surface, and neither ever changes the others.
+  Surfaces for magnifiers that do not exist yet are not created ahead.
 - The visible image, the collider, the hit mapping and the two-hand contacts come from the same retained frame. The
   outside of a fitted image is transparent and not interactive.
 - A committed size change always changes the apparent size.

@@ -220,7 +220,7 @@ desktop, menus do not get a pane each. They share a [popup sheet](#menus-share-o
 | `PaneSurface.kt` | Creating the surface, its first placement and its collider |
 | `PaneInputListener.kt` | Native pointer events: hover, grab contacts, the one-hand move |
 | `PanePresentation.kt` | The producer, its first frame, publishing submitted geometry, and the frame loop |
-| `PanePreparation.kt` | Creating a surface before there is anything to show on it |
+| `PanePreparation.kt` | Creating a popup sheet before there is a menu to show on it |
 | `WorkspaceFixedMagnifiers.kt`, `MagnifierSlots.kt` | The magnifiers, and the places that keep their surfaces |
 | `PopupSheetPane.kt`, `PopupSheetContent.kt` | The composition of a popup sheet, publishing its menus, its touch layer |
 | `WorkspaceMagnifierMenus.kt`, `PanelPopupSheet.kt` | Which menus are on the sheet of a magnifier, and on the one of the panels |
@@ -231,7 +231,7 @@ The calculations have no Android types. `MagnifiedWindow.kt` describes a pane wi
 rays, pane and image, `SavedPanePlacement.kt` converts saved panes, `CompanionPaneGeometry.kt` places children, and
 `MagnifierDrag.kt` moves panes. `ShellPanelPlacement.kt` finds the panel or popup that a popup opened from, places it
 there, and holds it back until it has settled. The host names that parent (`transient_for` in `shell.rs`).
-`StandardCanvas.kt` has the size of the canvases that are created ahead and decides whether a magnifier fits on one.
+`StandardCanvas.kt` has the size of the canvases that several panes use and decides whether a magnifier fits on one.
 `PopupSheet.kt` lays out a sheet and its menus, and `PopupSheetState.kt` keeps its area and passes contacts on to the menu
 under them. `PaneKeys.kt` is the only place that builds or reads a pane key.
 
@@ -524,16 +524,18 @@ resolution, and with two panels, a popup and the window patch that makes eight s
 (`MAX_CONNECTIONS` in `session/window.rs`), so that dialogs with a stream of their own still open.
 
 On the curved desktop `MagnifierSlots` keeps a place for each of them, with a surface for the window and one for its menus.
-Empty places create theirs soon after the start, one at a time and only when nothing that is visible waits for the
-ticket. A removed magnifier leaves its surfaces to the next one, and nobody changes places. A saved layout with more
-magnifiers gets more places. It is shown completely, and only adding is refused.
+They are created for the first magnifier in a place. A removed magnifier leaves them to the next one, and nobody changes
+places. A saved layout with more magnifiers gets more places. It is shown completely, and only adding is refused.
+
+Empty places create nothing ahead. They did for a few hours on 1 January 2027, and the renderer rejected
+[nearly every start](xr-crash-routes.md#when-the-renderer-rejects).
 
 - Every place has the standard canvas: 2560 pixels for 69° of view, like a popup sheet. A magnifier of any usual size is
   an opening in it, so resizing one creates no surface. Only one that is larger than the canvas gets another.
-- The canvas was made before the distance of its magnifier was known, so it is scaled to it (`PaneCanvas.keptScale`). The
+- The canvas may have been made for a magnifier at another distance, so it is scaled (`PaneCanvas.keptScale`). The
   scale is decided when a magnifier arrives or gets another size, and then stays. If it followed the head, every change
   of the window would bend the picture a little differently.
-- The flat desktop prepares nothing. Its magnifiers fill a canvas of their own size.
+- On the flat desktop a magnifier fills a canvas of its own size.
 
 A new magnifier is a copy of the one whose button was pressed (`layout/NewMagnifier.kt`). The copy is turned down around
 the saved seat, in the axes of the original, until it is free of the others. It never uses the head pose: a head that leans

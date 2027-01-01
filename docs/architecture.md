@@ -383,7 +383,9 @@ the capture sizing rules for the requested limits and padding. A valid pair supp
 new connection and signals that the client can follow encoder growth. Missing or invalid dimensions preserve the older
 sizing behavior.
 `activeWindow` in the `Workspace` packet is the X11 ID of the focused window, also if no list has it. Without the field
-the client follows no focus. The host sends the packet at once when it changes. Rows in the `Workspace` packet's `systemWindows` list can carry `transient_for` with the X11 ID of a listed parent.
+the client follows no focus. The host sends the packet at once when it changes.
+
+Rows in the `Workspace` packet's `systemWindows` list can carry `transient_for` with the X11 ID of a listed parent.
 When the parent is absent, popup placement falls back to the panel under the cursor or the nearest panel.
 
 ## Coordinate spaces

@@ -397,3 +397,9 @@ The ID was one of the newest of the process, which fits either of the two new su
 PID 19634 aborted 1.13 seconds after the renderer's rejection, which the journal has at 315437287 ms (03:11:00.802 headset time). The wearer had opened the third level of the Mountlet icon's menu. Its popup `shell:6294628` had just received a surface of its own. The unknown material instance was 2376, and the last healthy answer was 1014 ms old. Report: `.agent-artifacts/crash-reports/xr-crash-20270101-001103-pid19634.txt`.
 
 This and the previous incident led to a comparison of all journals that were kept, see [when the renderer rejects](../xr-crash-routes.md#when-the-renderer-rejects). Afterwards all levels of a menu got one shared surface that is created soon after the start.
+
+## A cluster of rejected starts, 1 January 2027
+
+From 18:17 headset time the renderer rejected about half of all starts of the client, between 2.5 and 15 seconds after the start. The first six were PID 5859, 6391, 6848, 7174, 7658 and 8015, with unknown material instances between 70 and 133. In each of these a pane had created its touch layer 84 to 213 ms before. In PID 5859 and 6391 the desktop's video was also resized during that time.
+
+The build of 18:17 had four speed-ups in the frame loops and was blamed first. Repeated starts of several versions, and a restart of the headset, showed later that evening that the spare surfaces for magnifiers were the main cause. They had been added with the build of 17:35, which had been started only once before. The numbers are in [when the renderer rejects](../xr-crash-routes.md#when-the-renderer-rejects).

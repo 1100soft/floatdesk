@@ -157,7 +157,7 @@ All under `dev.floatdesk.client`.
 | (root) | Activity, session and wake, and the [runtime](#runtime) that wires everything together | `WorkspaceRuntime.kt` |
 | `workspace` | The saved model: layout records, seat, reset, depth layers, JSON | `WorkspaceModel.kt`, `WorkspacePlacement.kt` |
 | `geometry` | Pure math: vectors and poses, curved meshes, clipping, hit tests | `MonitorMesh.kt`, `MonitorRayHit.kt`, `VideoGeometry.kt`, `VectorMath.kt` |
-| `surface` | Lifetime of native surfaces, colliders and models; the registry of presented surfaces | `NativeVideoSurface.kt`, `SubmittedSurfaces.kt` |
+| `surface` | Lifetime of native surfaces, colliders and models; the registry of presented surfaces | `NativeVideoSurface.kt`, `TouchLayerPool.kt`, `SubmittedSurfaces.kt` |
 | `desktop` | The main desktop: flat and curved surface, resize handles, focus framing, pan and zoom, overlay ink ([desktop](#desktop)) | `DesktopScene.kt`, `MonitorWarp.kt` |
 | `pane` | Magnifiers, the desktop reference, companion windows, panels and popups ([panes](#panes)) | `WindowMagnifierPanel.kt` |
 | `media` | RTP reassembly, decoding, the compositor, sound | `VideoCompositor.kt`, `AudioPlayer.kt` |
@@ -541,6 +541,14 @@ A new magnifier is a copy of the one whose button was pressed (`layout/NewMagnif
 the saved seat, in the axes of the original, until it is free of the others. It never uses the head pose: a head that leans
 would tilt it.
 
+### Every touch layer has a model of its own
+
+A curved pane receives input through an invisible glTF model with a collider. `surface/CurvedMonitorInput.kt` shapes it, and
+`surface/TouchLayerPool.kt` creates it. Each model is used for one instance only, because
+[later instances of a model](xr-crash-routes.md#copies-of-a-loaded-model) are the ones the renderer has rejected. Models are
+also never closed, since the renderer may still use their material. So the layer of a closed pane waits in the pool for the
+next pane with the same grid. Loading another model takes about 0.1 seconds, and only happens when no layer is free.
+
 ### The renderer's command queue is emptied by the app
 
 SceneCore runs a copy of the Filament renderer in this process, but another process draws. Nothing here empties the
@@ -668,6 +676,7 @@ the client alone decides which way it uses. Do not add a check for USB to a send
 | Change how a double click holds its point | `input/ClickPause.kt`; its time is in `input/MouseGestures.kt` |
 | Change when the renderer's command queue is emptied | `surface/RendererQueue.kt` |
 | Change what counts as a stopped renderer | `surface/RendererCheck.kt` |
+| Change how touch layers are created or reused | `surface/TouchLayerPool.kt` |
 | Change what a hand or gaze targets | `input/WorkspacePointerRouting.kt` |
 | Change the curve or its input | `geometry/MonitorMesh.kt` for the shape, `MonitorRayHit.kt` for contacts, `InteractionPatches.kt` for the collider, `SphericalCrop.kt` for a part of it. Run the geometry, gesture and warp checks. |
 | Change where a new magnifier appears | `layout/NewMagnifier.kt` |

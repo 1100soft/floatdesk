@@ -16,7 +16,7 @@ that passes, or a pane that reports ready, is no evidence that a crash is fixed.
 | SplitEngine `Renderable doesn't exist for entity` | 40 to 600 ms after a wake from full standby, before the app creates anything. | Open. The stale entity is unknown. It aborts in the same call as the one above, for the same reason. |
 | SIGSEGV in `nSetStereoSurfaceEntityCanvasShapeCustomMesh` | Curved desktop, after 8,000 to 14,000 shapes, usually 30 to 40 minutes. | Same cause: the queue ran past its 6 MB. Fixed the same way. |
 | Gray scene, process alive | The app was started while the headset slept, usually by installing a build. Android XR then withholds `SPATIAL_UI` and `SPATIAL_3D_CONTENT` also after waking. | Cause known: true for every gray scene in the wake histories, and for no other start. `MainActivity` now ends its task when it is created asleep. This is not a surface problem. |
-| Duplicate material, texture still borrowed | Older mode switches and cancelled model loads. | Fixed by sharing the collider model per session. |
+| Duplicate material, texture still borrowed | Older mode switches and cancelled model loads. | Fixed by never closing the model of a collider. `TouchLayerPool` keeps them all. |
 | SIGSEGV in `nDisposeAllResources` | Final teardown of the activity. | Avoided: Back moves the task to the background. |
 | ANR in `setExternalTextureSurfaceSize` | Startup with the screen off. | Fixed by sizing the surface in the resumed frame loop. |
 | `Cannot get scale in ActivitySpace with a null parent` | Wake, before the scene is parented again. | Fixed by skipping the frame. |
@@ -46,8 +46,8 @@ default is off. `adb shell dumpsys spf_renderbridge` shows how many buffers and 
 
 The material ID does not tell which surface is concerned. The app's side counts all its objects with it. In eight
 processes it was twice the number of shapes plus 86 to 146, which only shows that the object was new. A material is created
-by a request of its own, not in the stream of the other changes. SceneCore waits for the reply before it uses the material,
-so how an unknown one gets into the stream is still open.
+by a request of its own, not in the stream of the other changes. SceneCore waits for the reply when it loads a model, but
+not when it [copies one](#copies-of-a-loaded-model).
 
 The app asks for the stored error itself before each new shape (`RendererCheck`). It offers a registration whose stated
 size does not match its memory. The service refuses that and only its statistics change: in `dumpsys spf_renderbridge`
@@ -99,9 +99,31 @@ empty places for magnifiers, four more with a touch layer. Started again and aga
 | The first version without the spare surfaces | 1 of 8 |
 
 Each rejection came within a quarter of a second of a new touch layer. Restarting the headset did not help. The speed-ups
-were blamed first and wrongly, because nobody had started the old version in the same way. Why the renderer does not know
-a new material is still open, and about one start in eight is rejected without the spare surfaces too. The speed-ups have
-to be tested again without them.
+were blamed first and wrongly, because nobody had started the old version in the same way. About one start in eight is
+rejected without the spare surfaces too. The speed-ups have to be tested again without them.
+
+### Copies of a loaded model
+
+Until 1 January 2027 all touch layers with the same grid were instances of one loaded model. In the journals of 60 starts
+of that day:
+
+| Touch layer | Number | Followed by a rejection |
+| --- | --- | --- |
+| First instance of a model | 116 | 0 |
+| Later instance of the same model | 427 | 29 |
+
+If both were equally likely to be rejected, the first row would have a probability of about 0.0003. The library fits this.
+`SplitEngineGenericMaterial::Create`, used for loading, returns a future that is fulfilled after the renderer's reply.
+`Duplicate`, used for another instance, returns at once. In the renderer, the message comes from looking up the material of
+a renderable. So the renderer probably meets the triangles of a copy before its material. How they get out of order has not
+been observed. First instances are also made earlier in a start than most others, which the numbers alone cannot separate.
+
+The grab guides show the same without any touch layer. The up to 28 parts of an outline are instances of four loaded
+models. On 23 December 2026, 12 processes built an outline, and 8 of them aborted on an unknown material 0.01 to 0.46
+seconds after such a part. The last touch layer was 5 to 163 seconds old by then.
+
+Each touch layer now has [a model of its own](architecture.md#every-touch-layer-has-a-model-of-its-own). This is not yet
+confirmed by repeated starts on the headset. The grab guides still make copies.
 
 ## Rules
 
@@ -124,6 +146,8 @@ to be tested again without them.
    and for the warning that the queue cannot be flushed.
 9. Write a `NativeJournal` line before every native call. After an abort only the lines that already reached logcat
    exist.
+10. Make only one instance of a touch model, and never close the model. Keep a reference to every native object that is
+    still in use: SceneCore destroys it when its Java object is garbage collected.
 
 ## When it crashes
 

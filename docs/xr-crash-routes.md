@@ -119,13 +119,14 @@ If both were equally likely to be rejected, the first row would have a probabili
 a renderable. So the renderer probably meets the triangles of a copy before its material. How they get out of order has not
 been observed. First instances are also made earlier in a start than most others, which the numbers alone cannot separate.
 
-The grab guides show the same without any touch layer. The up to 28 parts of an outline are instances of four loaded
+The grab guides show the same without any touch layer. The up to 28 parts of an outline were instances of four loaded
 models. On 23 December 2026, 12 processes built an outline, and 8 of them aborted on an unknown material 0.01 to 0.46
 seconds after such a part. The last touch layer was 5 to 163 seconds old by then.
 
-Each touch layer now has [a model of its own](architecture.md#every-touch-layer-has-a-model-of-its-own). With
+Each touch layer now has [a model of its own](architecture.md#every-native-instance-has-a-model-of-its-own). With
 that, 24 starts in a row with 216 touch layers passed. At the earlier rate of one in eight this has a probability of 0.04.
-That build also held the surface ticket during resizes of the desktop's video. The grab guides still make copies.
+That build also held the surface ticket during resizes of the desktop's video. An outline of
+the grab guides is now a single instance too, which has not been tried on the headset.
 
 ## Rules
 
@@ -148,7 +149,7 @@ That build also held the surface ticket during resizes of the desktop's video. T
    and for the warning that the queue cannot be flushed.
 9. Write a `NativeJournal` line before every native call. After an abort only the lines that already reached logcat
    exist.
-10. Make only one instance of a touch model, and never close the model. Keep a reference to every native object that is
+10. Make only one instance of a loaded glTF model. Never close the model of a touch layer. Keep a reference to every native object that is
     still in use: SceneCore destroys it when its Java object is garbage collected.
 
 ## When it crashes

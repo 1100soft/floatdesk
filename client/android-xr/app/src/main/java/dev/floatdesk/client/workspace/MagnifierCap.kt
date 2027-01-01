@@ -6,7 +6,7 @@ package dev.floatdesk.client.workspace
  * decodes. Four of them, with two panels, a popup and the sharper window on the desktop, are eight
  * streams. The host allows a few more (`MAX_CONNECTIONS`), for dialogs.
  *
- * It is also the number of surfaces that are created ahead.
+ * It is also the number of places that keep their surfaces, see `pane/MagnifierSlots.kt`.
  */
 internal const val MaxMagnifiers = 4
 

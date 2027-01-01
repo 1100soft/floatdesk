@@ -57,7 +57,7 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 | | `native_journal`, `native_updates` | Journal lines before native calls; suppression of repeated updates |
 | | `renderer_queue` | Emptying the renderer's command queue: pace, waiting for surface transactions, journal line, failures |
 | | `renderer_check` | Asking the renderer before shapes and for a while after creations: healthy, stopped and unfamiliar answers, a late renderer, the journal line, measured time |
-| | `guide_renderer` | Grab guides, layout marker and axes: gated allocation, visibility, journal lines, teardown |
+| | `guide_renderer` | Grab outlines as one instance per model, layout marker and axes: gated allocation, visibility, journal lines, teardown |
 | | `gltf_lifecycle` | One instance for each touch model, and reuse of touch layers by later panes, after failures and after a cancelled load |
 | Workspace | `workspace_store` | JSON recovery, legacy migration, archive contents, history and slot isolation, failed writes and retries |
 | | `workspace_regressions` | Desktop framing, depth policy, origin transforms, saved layouts, cutouts and tracking recovery |

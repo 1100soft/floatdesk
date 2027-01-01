@@ -81,8 +81,8 @@ pub(super) fn coded_size(request: &Value, (width, height): (u32, u32)) -> (u16, 
     (fit(width), fit(height))
 }
 
-/// The part of a frame of `coded` pixels that shows the source. A source larger than the frame, for
-/// example after a menu opened beside the window, is scaled to fill it.
+/// The part of a frame of `coded` pixels that shows the source. A source larger than the frame is
+/// scaled to fill it: beyond the limits, or until the frame has grown for a menu (`room.rs`).
 pub(super) fn content_size(
     request: &Value,
     (width, height): (u32, u32),

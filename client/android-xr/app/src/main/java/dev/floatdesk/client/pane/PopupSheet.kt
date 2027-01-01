@@ -26,8 +26,12 @@ private const val CanvasSpan = 1.2f
 /** The share of the canvas that the sheet uses. The rest takes up rounding. */
 internal const val PopupSheetShare = .98f
 
-/** Pixels along each side of the canvas: 17 MB for each buffer, and only while menus are shown. */
-internal const val PopupSheetPixels = 2048
+/**
+ * Pixels along each side of the canvas: 26 MB for each buffer, and only while menus are shown. On
+ * the headset a sheet has stood for up to 2425 pixels of the desktop, and text that is scaled down
+ * is hard to read.
+ */
+internal const val PopupSheetPixels = 2560
 
 /** The area of the desktop that a sheet stands for, and the square pane that shows it. */
 internal data class PopupSheet(val pane: MagnifiedWindow, val area: PopupSheetArea)

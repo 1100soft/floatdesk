@@ -245,6 +245,29 @@ private fun checkRebuild() {
     check(scene.errors.isEmpty())
 }
 
+/** Submenus lie in the frames of the first menu, so those start with room, and grow if that is not enough. */
+private fun checkMenus() {
+    val scene = Scene(); val surface = Surface()
+    val area = PopupSheetArea(0, 0, 2400, 2400, withOwner = true)
+    val lease = scene.pool.attach(42, surface, {}, { scene.errors += it }, sheet = area)
+    val video = scene.videos.single()
+    check(video.width to video.height == (1600 to 1200)) { "${video.width}x${video.height}" }
+    val stream = scene.streams.single()
+    stream.send(1600, 1200); pump()
+    check(!stream.stopped) { "a menu with room replaced its compositor" }
+    stream.send(2000, 1200)
+    pumpUntil("the larger frame") { scene.streams.size == 2 }
+    check(scene.videos.last().let { it.width to it.height } == (2000 to 1200) && scene.attached(scene.videos.last()) == setOf(surface))
+    lease.close(); scene.ended()
+    // The menus of an application's window lie in the frames of that window, which has its own size.
+    VideoCompositor.first.set(true)
+    val window = scene.pool.attach(42, surface, {}, {}, sheet = area.copy(withOwner = false))
+    check(scene.videos.last().let { it.width to it.height } == (1280 to 800))
+    window.close(); scene.ended()
+    check(WindowCaptureFormat.menuSize(300, 1500) == (1600 to 1504))
+    check(WindowCaptureFormat.menuSize(5000, 400).let { WindowCaptureFormat.valid(it.first, it.second) })
+}
+
 /** The last pane goes at every stage of a rebuild. */
 private fun checkRetired() {
     run { // Requested, but main has not started it.
@@ -294,8 +317,8 @@ private fun checkFailure() {
 
 fun main() {
     mainThread = Thread.currentThread()
-    checkRebuild(); checkRetired(); checkFailure()
-    println("PASS capture rebuild: order, main never waits, panes during a rebuild, retirement in every stage, failure")
+    checkRebuild(); checkMenus(); checkRetired(); checkFailure()
+    println("PASS capture rebuild: order, main never waits, panes during a rebuild, room for submenus, retirement in every stage, failure")
 }
 """
 

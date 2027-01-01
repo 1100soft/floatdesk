@@ -61,7 +61,7 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 | | `workspace_regressions` | Desktop framing, depth policy, origin transforms, saved layouts, cutouts and tracking recovery |
 | | `screen_arrangement`, `monitor_management` | Snapping in the arrangement editor; display messages and layout reconciliation |
 | Network and video | `rtp`, `annex_b` | Packet reordering and reassembly; keyframe detection |
-| | `decoder_recovery` | Release and delayed replacement of failed codecs, over loopback; the end of a failed window stream |
+| | `decoder_recovery` | Release and delayed replacement of failed codecs, over loopback; the end of a failed window stream; the frame size that it names |
 | | `compositor_startup` | Release of the compositor's thread and EGL objects after a failed, late or interrupted start |
 | | `pointer_protocol`, `pointer_dispatch` | Pointer and hello packets against the Rust fixture; outgoing queue and unmappable drag-release fallback over real UDP |
 | | `host_discovery`, `connection_health` | Hosts with two network interfaces, preference for a steady USB cable; problem messages and the thermal gate |
@@ -69,7 +69,7 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 | | `audio_stream` | Order, reserve and recovery of desktop sound, with a simulated speaker, uneven arrival, loss, stalls and clock drift |
 | | `patch_restart` | A desktop patch whose stream ended starts again while the same window is selected: delays, replaced renderer, end |
 | | `video_output` | The size of the desktop video: kept between two windows, requested again until it is drawn at that size |
-| | `capture_rebuild` | Replacing the compositor of a window capture: order, no waiting on main, panes leaving during it, failure |
+| | `capture_rebuild` | Replacing the compositor of a window capture: order, no waiting on main, panes leaving during it, room for submenus, failure |
 | | `window_frames` | Which part of a captured frame a pane shows, what older hosts leave out, the menus on a popup sheet, covered areas on the desktop, first picture |
 | | `control_ownership` | No step of an ended control loop after a disconnect or quick restart; video ports opened all or none |
 | | `host_requests` | Focus, window and typing requests, telemetry text, cursor images, repeats of the cursor map, pacing of native submissions |

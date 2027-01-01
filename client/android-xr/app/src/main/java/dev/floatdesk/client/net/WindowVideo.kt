@@ -64,6 +64,9 @@ constructor(
     @Volatile private var running = true
     @Volatile private var socket: Socket? = null
 
+    /** The host keeps to this size if it can, because another one replaces [destination]. */
+    private val frameSize = video.width to video.height
+
     // Used only on the stream's thread.
     private var codec: MediaCodec? = null
     private var codecSize = 0 to 0
@@ -122,6 +125,8 @@ constructor(
                 .put("maxDimension", RenderPolicy.WindowDimension)
                 .put("maxPixels", RenderPolicy.WindowPixels)
                 .put("padded", true)
+                .put("frameWidth", frameSize.first)
+                .put("frameHeight", frameSize.second)
                 .put("rootCapture", rootCapture)
                 .put("skipIdentical", true)
                 .put("paused", !active)

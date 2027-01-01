@@ -353,6 +353,8 @@ Dialogs, menus and other windows that belong to a window appear next to it in ev
   level creates no surface and does not move the levels that are open, unless it would lie beyond the surface. The first
   menu has the size, place and depth that it would have alone. If the levels together need more room than there is, all
   are smaller and none is cut off.
+- The text of a menu stays as sharp when submenus open beside it. A menu beyond the edge of its window may look soft for
+  a moment, until the stream has grown.
 - What lies between the menus can be seen and aimed at as if the surface were not there.
 
 ## Streaming and recovery

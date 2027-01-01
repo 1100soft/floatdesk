@@ -12,8 +12,9 @@ internal object WindowCaptureFormat {
 
     /**
      * Size of the frames that the host sends for a window: whole blocks around it, or the window
-     * scaled down to the limits. The host has the same rule in `session/window/atlas.rs`. If they
-     * differ, the compositor is replaced after the first frame.
+     * scaled down to the limits. The host has the same rule in `session/window/atlas.rs`. It uses
+     * the size that the first request names, unless the window does not fit, and the compositor is
+     * replaced when a frame has another size.
      */
     fun size(width: Int, height: Int): Pair<Int, Int> {
         require(width > 0 && height > 0)
@@ -25,6 +26,16 @@ internal object WindowCaptureFormat {
             return whole.first.toInt() to whole.second.toInt()
         return fitted(width, height, RenderPolicy.WindowDimension, RenderPolicy.WindowPixels, Block)
     }
+
+    /**
+     * Size of the frames for a menu whose submenus will lie in them too. The host sends a larger
+     * frame when one gets too small, but that takes a moment, in which the menus are blurred.
+     */
+    fun menuSize(width: Int, height: Int): Pair<Int, Int> =
+        size(maxOf(width, MenuWidth), maxOf(height, MenuHeight))
+
+    private const val MenuWidth = 1600
+    private const val MenuHeight = 1200
 
     private fun wholeBlocks(side: Int): Long =
         (maxOf(side, MinDimension).toLong() + Block - 1) / Block * Block

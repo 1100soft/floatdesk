@@ -83,6 +83,14 @@ size that is a pixel smaller: that averages neighboring rows of text over the wh
 whole blocks is cropped by the decoder, and Android then stretches it by two pixels, with the same effect. The patch is
 read with a cubic filter, because the correction for a curved desktop moves its pixels by fractions.
 
+Menus lie in the frame of the window or menu that they belong to, and can need more room than it has. Then the host
+scales everything into the frame at first, so that a menu appears at once. After 250 ms it enlarges the frame, with a
+quarter to spare (`session/window/room.rs`). That restarts the encoder and replaces the client's decoder and compositor,
+which takes about half a second with the last picture on the pane. So the frame of a shell popup on a popup sheet starts
+with room for submenus (`WindowCaptureFormat.menuSize`), and a frame does not shrink when menus close. Each request names
+the frame size that the client has prepared. The host opens a new connection's encoder with that size, because any other
+size would replace the compositor again.
+
 `MonitorDecoder.kt` receives and queues the desktop stream, and `DesktopCodec.kt` owns its codec. A codec that throws or cannot accept input for 500 ms is
 released and replaced after a delay of 0.5 to 5 s, starting at a new keyframe. A window stream ends on the first error
 instead, and the panes that show it decide when to try again. For the desktop patch `PatchRestart.kt` does so, with the
@@ -322,7 +330,7 @@ entry points use these same rendering types.
 | `session/messages.rs` | JSON messages, and the replies kept for retried requests |
 | `session/display.rs`, `topology.rs` | Display changes by the client and by others, and the stream restart after them |
 | `session/streaming.rs`, `transport.rs` | Desktop stream: capture, encode, packetize, pace; outgoing control packets and the beacon |
-| `session/window.rs`, `window/stream.rs`, `window/atlas.rs` | Window streams over TCP: connections and framing; capture with children composed into the owner's frame; the size of a frame and its padding |
+| `session/window.rs`, `window/stream.rs`, `window/atlas.rs`, `window/room.rs` | Window streams over TCP: connections and framing; capture with children composed into the owner's frame; the size of a frame and its padding; when a frame grows for menus |
 | `session/cursor.rs`, `cursor_map.rs` | Cursor image, and the logical map that decides where the real cursor goes |
 | `session/audio.rs` | Sound for a client that asked for it: capture, packets, retry |
 | `session/usb.rs` | The relay that stands in for a headset on a cable, and when its ports are published |
@@ -478,7 +486,8 @@ only hidden between menus.
 - The capture of a window contains its menus, also for a popup of the shell. Every frame is drawn in parts (`VideoTile`),
   each menu where the desktop has it. All levels therefore change in step, and a deeper level creates and moves nothing.
 - `net/PopupSheetArea.kt` is the rectangle of the desktop that the sheet stands for. It is laid out around the first menu
-  and kept while that menu is open, unless another one lies beyond its edge.
+  and kept while that menu is open, unless another one lies beyond its edge. The surface has 2560 pixels on each side,
+  so that areas of up to 2508 pixels are not scaled down.
 - Each menu is published as a pane of its own with its usual key, and with the part of the sheet's mesh that it covers
   (`geometry/SphericalCrop.kt`). The mouse map, aiming, and the openings in the desktop do not know about sheets.
 - The touch layer covers the menus and nothing between them, so that the panes below can still be aimed at.

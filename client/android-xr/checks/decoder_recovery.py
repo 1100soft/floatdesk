@@ -37,7 +37,7 @@ internal class VideoAim
 internal class ScreenPresentation
 internal class DetailDiagnostics
 internal object RenderPolicy { val WindowFps = 30; val WindowDimension = 2048; val WindowPixels = 4_000_000L; val CanvasDimension = 2048; val CanvasPixels = 4_000_000L }
-internal class VideoCompositor(width: Int, height: Int) {
+internal class VideoCompositor(val width: Int, val height: Int) {
     val outputPixels = 0 to 0
     val input = Surface()
     val lastPresentedAt = 0L
@@ -260,12 +260,14 @@ private fun checkWindowStream() {
         val messages = CopyOnWriteArrayList<String>()
         ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { server ->
             val address = InetSocketAddress(server.inetAddress, server.localPort)
-            val video = WindowVideo(address, 1, 7, 30, VideoCompositor(0, 0), { messages += it })
+            val video = WindowVideo(address, 1, 7, 30, VideoCompositor(640, 480), { messages += it })
             server.accept().use { host ->
                 val input = DataInputStream(host.getInputStream())
                 val output = DataOutputStream(host.getOutputStream())
                 val request = ByteArray(input.readInt()).also(input::readFully)
-                check(JSONObject(String(request)).getLong("windowId") == 7L)
+                val asked = JSONObject(String(request))
+                check(asked.getLong("windowId") == 7L)
+                check(asked.getInt("frameWidth") == 640 && asked.getInt("frameHeight") == 480) { "the host cannot keep the size" }
                 val header = JSONObject().put("windowId", 7).put("width", 640).put("height", 480)
                     .put("bytes", keyframe.size).toString().toByteArray()
                 output.writeInt(header.size)

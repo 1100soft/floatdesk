@@ -155,7 +155,7 @@ constructor(
         expectedRegionSize: Pair<Int, Int>? = null,
         sheet: PopupSheetArea? = null,
     ): Lease {
-        val source = sources.getOrPut(id) { open(id) }
+        val source = sources.getOrPut(id) { open(id, menus = sheet?.withOwner == true) }
         val key = Any()
         source.encodedSize.let { output?.size?.invoke(it.first, it.second) }
         val member =
@@ -223,13 +223,14 @@ constructor(
         )
     }
 
-    private fun open(id: Long) =
+    private fun open(id: Long, menus: Boolean) =
         WindowCaptureSource(
             id,
             source(id),
             main,
             capture,
             { active },
+            menus,
             { connection.workspaceInfo.value?.bounds() },
             laidOut = { layout ->
                 capturedBounds[id] = layout.owner

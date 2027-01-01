@@ -204,7 +204,6 @@ fn capture_loop(
 ) -> Result<()> {
     let rect = plan.rect;
     let stream = shared.stream(rect.index);
-    let interval = Duration::from_secs_f64(1.0 / f64::from(plan.fps));
     let mut seen_client = 0;
     let mut seen_cursor = 0;
     let mut last_capture: Option<Instant> = None;
@@ -220,10 +219,15 @@ fn capture_loop(
             thread::sleep(Duration::from_millis(20));
             continue;
         };
-        if lock(&shared.rendering).paused_for(target.control) {
+        let interval = {
+            let rendering = lock(&shared.rendering);
+            (!rendering.paused_for(target.control))
+                .then(|| rendering.interval_for(target.control, plan.fps))
+        };
+        let Some(interval) = interval else {
             thread::sleep(Duration::from_millis(100));
             continue;
-        }
+        };
         let screens = read(&shared.screens).clone();
         if mask
             .as_ref()

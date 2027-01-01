@@ -305,7 +305,7 @@ Distances are between tracked joints, not skin. Do not change these values as a 
 - A magnifier on the curved desktop has about 37 pixels for each degree, whatever its size, so one that covers 35° or more
   has at least 1280 along its longer side. On the flat desktop it has the pixels of its window.
 - A window snapped to the four-tile grid is as sharp as in the nine-tile grid. Never lower magnifier quality to reduce
-  heat. A 30 FPS cap is acceptable.
+  heat. A 30 FPS cap is acceptable, and 15 FPS while the headset is close to a cooling pause.
 - A flat magnifier does not keep tilting with sideways head movement. The pin frame is outside the image. Pinning and
   moving are separate.
 - The latest key or key combination appears as small cyan text on the window it affects, then disappears. No history is

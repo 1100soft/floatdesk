@@ -23,6 +23,7 @@ import dev.floatdesk.client.media.VideoCompositor
 import dev.floatdesk.client.surface.NativeJournal
 import dev.floatdesk.client.surface.NativeSubmissionGate
 import dev.floatdesk.client.surface.NativeTag
+import dev.floatdesk.client.surface.RenderPolicy
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetSocketAddress
@@ -73,22 +74,21 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
     val limitOptionalRendering
         get() = optionalRenderingLimited.value
 
-    @Volatile private var heatPaused = false
+    @Volatile private var heat = HeatStep.Full
 
-    fun isVideoActive() = renderingActive && !heatPaused
+    fun isVideoActive() = renderingActive && heat != HeatStep.Paused
 
-    private fun updateThermal(level: Int, now: Long) {
+    private fun updateThermal(level: Int, celsius: Float?, now: Long) {
         optionalRenderingLimited.value = level >= android.os.PowerManager.THERMAL_STATUS_SEVERE
-        val paused = cooling.update(level, now)
-        if (paused == heatPaused) return
-        heatPaused = paused
-        thermalPaused.value = paused
-        Log.i(
-            "Floatdesk",
-            if (paused) "Video paused at thermal level $level" else "Video resumed after cooling",
-        )
+        val before = heat
+        val step = cooling.update(level, celsius, now)
+        if (step == before) return
+        heat = step
+        thermalPaused.value = step == HeatStep.Paused
+        Log.i("Floatdesk", "Video $step after $before at thermal level $level, sensor $celsius")
+        if (step != HeatStep.Paused && before != HeatStep.Paused) return sendRenderingState()
         applyVideoActivity()
-        if (!paused && renderingActive) askKeyframe()
+        if (step != HeatStep.Paused && renderingActive) askKeyframe()
     }
 
     fun configureVideo(quality: Int, mbps: Float, sharpen: Float, targetFps: Int = 30) {
@@ -245,7 +245,10 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
         localResources =
             LocalResources(
                 thermalStatus = { power?.currentThermalStatus ?: -1 },
-                onThermal = { level, now -> main.post { if (running) updateThermal(level, now) } },
+                celsius = HeatSensor()::celsius,
+                onThermal = { level, celsius, now ->
+                    main.post { if (running) updateThermal(level, celsius, now) }
+                },
                 diagnosticsVisible = {
                     detailDiagnostics.get().let { it.showResources && it.showOverlay }
                 },
@@ -280,7 +283,7 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
                 sample,
                 native,
                 renderingActive,
-                heatPaused,
+                heat,
                 frames,
                 host,
             )
@@ -353,7 +356,10 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
     }
 
     private fun sendRenderingState() =
-        send(HostCommands.renderState(isVideoActive() && desktopVisible))
+        send(HostCommands.renderState(isVideoActive() && desktopVisible, easedFps()))
+
+    /** The most pictures per second while the headset is too warm for the full rate. */
+    private fun easedFps() = RenderPolicy.EasedFps.takeIf { heat == HeatStep.Eased }
 
     @Synchronized
     fun setRenderingActive(active: Boolean) {
@@ -472,7 +478,7 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
             java.net.InetSocketAddress(remote.address, remote.port + 2),
             detailSession,
             id,
-            detailTargetFps,
+            { minOf(detailTargetFps, easedFps() ?: RenderPolicy.WindowFps) },
             video,
             failed,
             video.input,

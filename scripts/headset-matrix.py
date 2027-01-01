@@ -251,6 +251,8 @@ def soak_table(samples):
         ("Thermal", "thermal"),
         ("Rendering", "rendering"),
         ("Thermal pause", "thermalPaused"),
+        ("Sensor °C", "sensorC"),
+        ("Heat step", "heat"),
     ]
 
     def cell(value):

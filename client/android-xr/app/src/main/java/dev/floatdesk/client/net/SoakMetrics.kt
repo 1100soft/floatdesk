@@ -1,11 +1,15 @@
 package dev.floatdesk.client.net
 
-/** One measurement of the headset at [at] milliseconds. [thermal] is Android's thermal status. */
+/**
+ * One measurement of the headset at [at] milliseconds. [thermal] is Android's thermal status and
+ * [celsius] the temperature of the [HeatSensor].
+ */
 internal data class LocalSoakSample(
     val at: Long,
     val cpuPct: Double,
     val pssMiB: Double?,
     val thermal: Int,
+    val celsius: Float?,
 )
 
 /** One measurement of the host, received at [at] milliseconds. */

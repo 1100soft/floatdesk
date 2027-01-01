@@ -260,7 +260,7 @@ private fun checkWindowStream() {
         val messages = CopyOnWriteArrayList<String>()
         ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { server ->
             val address = InetSocketAddress(server.inetAddress, server.localPort)
-            val video = WindowVideo(address, 1, 7, 30, VideoCompositor(640, 480), { messages += it })
+            val video = WindowVideo(address, 1, 7, { 30 }, VideoCompositor(640, 480), { messages += it })
             server.accept().use { host ->
                 val input = DataInputStream(host.getInputStream())
                 val output = DataOutputStream(host.getOutputStream())

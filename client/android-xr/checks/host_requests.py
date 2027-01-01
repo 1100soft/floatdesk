@@ -145,9 +145,10 @@ private fun checkTelemetry() {
     val none = HostResourceStats(json("{cpuPct:null,captureMs:1}"))
     check(none.text() == "Host CPU(core) 0% RSS 0MiB free 0MiB GPU(proc) n/a\\nHost video 0.0fps 0.0Mbps · view timing n/a") { none.text() }
     check(none.soakSample(5) == HostSoakSample(5, null, null, null))
-    val row = soakSampleJson(3, LocalSoakSample(10, 1.5, null, 2), NativeVideoCounts(1, 2, 3), true, false, null, full.soakSample(9))
+    val row = soakSampleJson(3, LocalSoakSample(10, 1.5, null, 2, null), NativeVideoCounts(1, 2, 3), true, HeatStep.Eased, null, full.soakSample(9))
     check(row.keys().asSequence().toList() == listOf("pid", "elapsedMs", "live", "retired", "released", "xrCpuPct", "xrPssMiB",
-        "thermal", "rendering", "thermalPaused", "imageFps", "redrawFps", "hostCpuPct", "hostRssMiB", "hostFps"))
+        "thermal", "rendering", "thermalPaused", "sensorC", "heat", "imageFps", "redrawFps", "hostCpuPct", "hostRssMiB", "hostFps"))
+    check(!row.getBoolean("thermalPaused") && row.isNull("sensorC") && row.getString("heat") == "Eased")
     check(row.isNull("xrPssMiB") && row.isNull("imageFps") && row.getDouble("hostFps") == 29.9)
     val location = HostCommands.cursorLocation(json("{key:magnifier,u:0.5,v:0.25,x:500,y:1500,sourceY:250}"))!!
     check(location == CursorLocation("magnifier", .5f, .25f, 500f, 1500f, 500f, 250f)) { "$location" }
@@ -242,6 +243,7 @@ code = (
         "WindowActionRequests.kt",
         "TypingActivity.kt",
         "HostTelemetry.kt",
+        "ThermalVideoGate.kt",
         "SoakMetrics.kt",
         "HostCommands.kt",
         "HostCursorImages.kt",

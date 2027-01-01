@@ -207,6 +207,7 @@ impl Session<'_> {
             *lock(&self.shared.rendering) = Rendering {
                 peer: Some(from),
                 active,
+                max_fps: value["maxFps"].as_u64().map(|fps| fps.clamp(5, 120) as u32),
             };
         }
     }

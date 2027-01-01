@@ -48,7 +48,7 @@ public final class WindowPatchSmoke {
   var canvas=video.getInput().lockCanvas(null);canvas.drawColor(Color.rgb(128,128,128));video.getInput().unlockCanvasAndPost(canvas);
   var destination=video.windowDestination(()->Unit.INSTANCE);
   var window=new DesktopWindow(42,X,Y,200,101,false,null,false,false);
-  var worker=new WindowVideo(new InetSocketAddress("127.0.0.1",server.getLocalPort()),123,42,30,video,message->{error.set(new AssertionError(message));return Unit.INSTANCE;},destination.getSurface(),(pts,meta)->{
+  var worker=new WindowVideo(new InetSocketAddress("127.0.0.1",server.getLocalPort()),123,42,()->30,video,message->{error.set(new AssertionError(message));return Unit.INSTANCE;},destination.getSurface(),(pts,meta)->{
    destination.getSize().invoke(meta.optInt("width"),meta.optInt("height"));
    destination.getFrame().invoke(pts,WindowCaptureLayout.Companion.parse(42,window,meta).onDesktop(new int[]{0,0,W,H}));return Unit.INSTANCE;},false);
   try{

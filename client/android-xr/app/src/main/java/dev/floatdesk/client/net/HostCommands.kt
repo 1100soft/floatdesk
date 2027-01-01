@@ -6,9 +6,18 @@ import org.json.JSONObject
 
 /** Packets that ask the host to change something, and the cursor reply. All carry JSON. */
 internal object HostCommands {
-    /** Whether the host should capture and send the desktop. */
-    fun renderState(active: Boolean) =
-        Protocol.workspace(JSONObject().put("type", "renderState").put("active", active).toString())
+    /**
+     * Whether the host should capture and send the desktop, and at most how many pictures per
+     * second. Without [maxFps] the host uses its own rate.
+     */
+    fun renderState(active: Boolean, maxFps: Int? = null) =
+        Protocol.workspace(
+            JSONObject()
+                .put("type", "renderState")
+                .put("active", active)
+                .putOpt("maxFps", maxFps)
+                .toString()
+        )
 
     fun encoderSettings(quality: Int, bitrateMbps: Float) =
         Protocol.workspace(

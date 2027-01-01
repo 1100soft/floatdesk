@@ -115,10 +115,17 @@ impl RepairBudget {
 pub(super) struct Rendering {
     pub peer: Option<SocketAddr>,
     pub active: bool,
+    /// The most pictures per second the headset wants, for example while it is very warm.
+    pub max_fps: Option<u32>,
 }
 impl Rendering {
     pub fn paused_for(&self, peer: SocketAddr) -> bool {
         self.peer == Some(peer) && !self.active
+    }
+    /// The time between two pictures for `peer`, for a stream that was started with `fps`.
+    pub fn interval_for(&self, peer: SocketAddr, fps: u32) -> Duration {
+        let limit = self.max_fps.filter(|_| self.peer == Some(peer));
+        Duration::from_secs_f64(1.0 / f64::from(limit.map_or(fps, |limit| limit.min(fps)).max(1)))
     }
 }
 
@@ -266,6 +273,7 @@ impl Shared {
             rendering: Mutex::new(Rendering {
                 peer: None,
                 active: true,
+                max_fps: None,
             }),
             streams: std::array::from_fn(|_| StreamState {
                 active: AtomicBool::new(true),
@@ -372,6 +380,24 @@ mod tests {
         assert!(shared.is_client(peer));
         assert!(!shared.is_client(other));
         assert!(shared.is_client_ip(other.ip()));
+    }
+
+    #[test]
+    fn only_the_headset_that_asked_gets_fewer_pictures() {
+        let peer: SocketAddr = "127.0.0.1:4000".parse().unwrap();
+        let other: SocketAddr = "127.0.0.1:4001".parse().unwrap();
+        let mut rendering = Rendering {
+            peer: Some(peer),
+            active: true,
+            max_fps: None,
+        };
+        let interval = |fps: f64| Duration::from_secs_f64(1.0 / fps);
+        assert_eq!(rendering.interval_for(peer, 30), interval(30.0));
+        rendering.max_fps = Some(15);
+        assert_eq!(rendering.interval_for(peer, 30), interval(15.0));
+        assert_eq!(rendering.interval_for(other, 30), interval(30.0));
+        // A limit never makes a stream faster than it was started.
+        assert_eq!(rendering.interval_for(peer, 10), interval(10.0));
     }
 
     #[test]

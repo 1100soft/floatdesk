@@ -39,7 +39,7 @@ public final class WindowFanoutSmoke {
   var plain=ImageReader.newInstance(64,48,PixelFormat.RGBA_8888,4);var pinned=ImageReader.newInstance(64,48,PixelFormat.RGBA_8888,4);var desktop=ImageReader.newInstance(64,48,PixelFormat.RGBA_8888,4);
   var root=new VideoCompositor(64,48);root.output(desktop.getSurface());
   var canvas=root.getInput().lockCanvas(null);canvas.drawColor(Color.GREEN);var paint=new Paint();paint.setColor(Color.BLUE);canvas.drawRect(25,18,38,29,paint);root.getInput().unlockCanvasAndPost(canvas);
-  var pool=new WindowCapturePool(connection,(id,video,failed,frame)->{count.incrementAndGet();return new WindowVideo(new InetSocketAddress("127.0.0.1",server.getLocalPort()),123,id,30,video,failed,video.getInput(),frame,false);});
+  var pool=new WindowCapturePool(connection,(id,video,failed,frame)->{count.incrementAndGet();return new WindowVideo(new InetSocketAddress("127.0.0.1",server.getLocalPort()),123,id,()->30,video,failed,video.getInput(),frame,false);});
   var a=pool.attach(42,plain.getSurface(),()->Unit.INSTANCE,message->{error.set(new AssertionError(message));return Unit.INSTANCE;},null);
   var b=pool.attach(42,pinned.getSurface(),()->Unit.INSTANCE,message->{error.set(new AssertionError(message));return Unit.INSTANCE;},null);b.update(.1f,.1f,true,4f/3f,null);
   var output=root.windowDestination(()->Unit.INSTANCE);

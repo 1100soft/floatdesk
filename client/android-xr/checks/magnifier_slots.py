@@ -5,7 +5,6 @@ from kotlin_harness import production, run_check
 
 sources = production(
     "MonitorMesh.kt",
-    "MeshBlocks.kt",
     "VectorMath.kt",
     "PoseMath.kt",
     "ViewProjection.kt",
@@ -125,23 +124,6 @@ private fun checkCanvas() {
     check(magnifierCanvasScale(canvas(3.3f, 2.7801f), pane.pose, Pose()) == 1f)
 }
 
-/** A pane that stays as it is keeps its meshes, however it is moved. Any other change makes new ones. */
-private fun checkReuse() {
-    val made = canvas(2.4f, 2f)
-    val pane = magnifier(Pose(), .6f, 2.78f)
-    val first = retainedPaneFrame(pane, made, 1.4f)
-    val moved = retainedPaneFrame(pane.copy(pose = Pose(floatArrayOf(1f, 2f, 3f))), made, 1.4f, first)
-    check(moved.pane.mesh === first.pane.mesh && moved.canvasAperture.mesh === first.canvasAperture.mesh)
-    check(moved.presentedSphere === first.presentedSphere && moved.pane.pose.position[1] == 2f)
-    check(retainedPaneFrame(pane, canvas(2.4f, 2f), 1.4f, first).pane.mesh !== first.pane.mesh)
-    for ((next, scale) in listOf(pane to 1.5f, pane.copy(width = pane.width * .9f) to 1.4f, pane.copy(height = pane.height * 1.1f) to 1.4f)) {
-        val reused = retainedPaneFrame(next, made, scale, first)
-        val fresh = retainedPaneFrame(next, made, scale)
-        check(reused.pane.mesh!!.positions.contentEquals(fresh.pane.mesh!!.positions) && reused.pane.width == fresh.pane.width)
-        check(reused.presentedSphere.width == fresh.presentedSphere.width && reused.presentationScale == fresh.presentationScale)
-    }
-}
-
 /** Only a magnifier that outgrows the canvas needs another, and that one holds every size. */
 private fun checkGrowth() {
     val standard = canvas(StandardCanvasSpan * 2f, 2f)
@@ -166,7 +148,7 @@ private fun checkPixels() {
 }
 
 fun main() {
-    checkPlaces(); checkCap(); checkCanvas(); checkReuse(); checkGrowth(); checkPixels()
+    checkPlaces(); checkCap(); checkCanvas(); checkGrowth(); checkPixels()
     println("PASS magnifier places: cap, stable surfaces, prepared canvas, growth, pixels")
 }
 """

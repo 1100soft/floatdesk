@@ -15,7 +15,6 @@ lateral_hand_delta = (
 code = (
     production(
         "MonitorMesh.kt",
-        "MeshBlocks.kt",
         "VectorMath.kt",
         "ViewProjection.kt",
         "ViewerGeometry.kt",

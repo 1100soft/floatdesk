@@ -6,7 +6,6 @@ from kotlin_harness import production, run_check
 sources = production(
     "HandTrackingQuality.kt",
     "MonitorMesh.kt",
-    "MeshBlocks.kt",
     "VectorMath.kt",
     "ViewProjection.kt",
     "PointerControl.kt",

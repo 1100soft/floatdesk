@@ -27,7 +27,6 @@ internal class ScreenPresentation
 """
 sources = production(
     "MonitorMesh.kt",
-    "MeshBlocks.kt",
     "MonitorRayHit.kt",
     "ViewProjection.kt",
     "ViewerGeometry.kt",

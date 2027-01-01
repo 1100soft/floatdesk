@@ -27,13 +27,14 @@ internal fun nativeVideoMesh(geometry: VideoGeometry): SurfaceEntity.Shape {
             }
     // Submit independent triangles. Avoid the SDK's indexed native upload/lifetime
     // path as a mitigation for the observed native mesh-upload faults.
-    val positions = FloatArray(geometry.indices.size * 3)
-    val texCoords = FloatArray(geometry.indices.size * 2)
-    for (corner in geometry.indices.indices) {
-        val vertex = geometry.indices[corner]
-        geometry.positions.copyInto(positions, corner * 3, vertex * 3, vertex * 3 + 3)
-        geometry.texCoords.copyInto(texCoords, corner * 2, vertex * 2, vertex * 2 + 2)
-    }
+    val positions =
+        FloatArray(geometry.indices.size * 3) { i ->
+            geometry.positions[geometry.indices[i / 3] * 3 + i % 3]
+        }
+    val texCoords =
+        FloatArray(geometry.indices.size * 2) { i ->
+            geometry.texCoords[geometry.indices[i / 2] * 2 + i % 2]
+        }
     return SurfaceEntity.Shape.CustomMesh(
         SurfaceEntity.Shape.TriangleMesh(floats(positions), floats(texCoords), null)
     )

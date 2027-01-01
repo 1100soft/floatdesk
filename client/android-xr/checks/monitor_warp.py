@@ -131,7 +131,6 @@ internal class CurvedMonitorInput(var mesh: MonitorMesh,val entity: Entity) {
 sources = production(
     "NativeJournal.kt",
     "MonitorMesh.kt",
-    "MeshBlocks.kt",
     "MonitorRayHit.kt",
     "VectorMath.kt",
     "ViewProjection.kt",

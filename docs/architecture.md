@@ -165,7 +165,7 @@ All under `dev.floatdesk.client`.
 | `tracking` | Head, eye and hand handles, tracking quality, recovery | `WorkspaceTrackingPlacement.kt` |
 | `input` | Pinch recognition, gaze, Hand Mouse, pan and zoom gestures, window dragging, aiming beams | `WorkspaceGestureDispatch.kt` |
 | `manipulation` | Moving and resizing objects and the origin, guides | `TwoHandState.kt` |
-| `layout` | Layout commands: align, snap, face, auto adjust, reset support, history | `WorkspaceLayoutCommands.kt`, `LayoutAdjustment.kt`, `SupportSeats.kt` |
+| `layout` | Layout commands: align, snap, face, auto adjust, reset support, history | `WorkspaceLayoutCommands.kt`, `LayoutAdjustment.kt`, `SupportSeats.kt`, `NewMagnifier.kt` |
 | `cursor` | The 2D map the mouse moves in, and publishing it to the host | `WorkspaceCursorMap.kt`, `CursorProjection.kt`, `WorkspaceCursorPublication.kt` |
 | `toolbar` | The menu above a window and the snap grid | `WorkspaceToolbarInteraction.kt` |
 | `palm` | The palm menu and its editor | `WorkspacePalmInteraction.kt` |
@@ -483,8 +483,10 @@ routes](xr-crash-routes.md#rules).
 While a sharper window is shown, the desktop's video texture has the full size of the host's desktop. Android XR loses
 requests for another size when frames are being drawn into the surface: on 1 January 2027 only 11 of 18 took effect, and
 binding the output again did not help. With the output released for 50 ms before the request, 33 of 33 did. Why is not
-known. `DesktopFrameLoop.kt` therefore releases the output, waits, requests the size and binds the output again.
-`VideoOutputRequest.kt` then compares the size that is drawn, because the call reports no error.
+known. `DesktopFrameLoop.kt` therefore releases the output, waits, requests the size and binds the output again. It holds
+the surface ticket from the release to the end (`DesktopSurfaceTicket.beginResize`), so that no other surface is
+created in the middle of it. `VideoOutputRequest.kt` then compares the size that is drawn, because the call reports no
+error.
 
 ### Menus share one surface
 
@@ -532,6 +534,10 @@ magnifiers gets more places. It is shown completely, and only adding is refused.
   scale is decided when a magnifier arrives or gets another size, and then stays. If it followed the head, every change
   of the window would bend the picture a little differently.
 - The flat desktop prepares nothing. Its magnifiers fill a canvas of their own size.
+
+A new magnifier is a copy of the one whose button was pressed (`layout/NewMagnifier.kt`). The copy is turned down around
+the saved seat, in the axes of the original, until it is free of the others. It never uses the head pose: a head that leans
+would tilt it.
 
 ### The renderer's command queue is emptied by the app
 
@@ -662,6 +668,7 @@ the client alone decides which way it uses. Do not add a check for USB to a send
 | Change what counts as a stopped renderer | `surface/RendererCheck.kt` |
 | Change what a hand or gaze targets | `input/WorkspacePointerRouting.kt` |
 | Change the curve or its input | `geometry/MonitorMesh.kt` for the shape, `MonitorRayHit.kt` for contacts, `InteractionPatches.kt` for the collider, `SphericalCrop.kt` for a part of it. Run the geometry, gesture and warp checks. |
+| Change where a new magnifier appears | `layout/NewMagnifier.kt` |
 | Change how many magnifiers there can be | `workspace/MagnifierCap.kt`, and the streams that the host allows in `session/window.rs` |
 | Change how menus are laid out | `pane/PopupSheet.kt` on the curved desktop, `CompanionPaneGeometry.kt` and `ShellPanelPlacement.kt` for the first menu and for separate panes |
 | Change what is drawn into the video | `desktop/WorkspaceVideoOverlays.kt` for the content, `media/VideoPass.kt`, `InkPass.kt` and `KeyLabelPass.kt` for the drawing |

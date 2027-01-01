@@ -123,7 +123,6 @@ sources = guides + production(
     "PoseMath.kt",
     "VideoGeometry.kt",
     "MonitorMesh.kt",
-    "MeshBlocks.kt",
     "ViewProjection.kt",
     "BoundedHistory.kt",
     "NativeSurfaceResources.kt",

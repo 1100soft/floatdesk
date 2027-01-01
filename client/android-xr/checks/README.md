@@ -44,12 +44,13 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 | | `surface_input`, `resize_beam` | Contacts on large curved colliders; aiming beams after a resize |
 | Geometry | `dynamic_projection` | The curved mesh, its inverse, and recovery from tracking gaps |
 | | `workspace_chart` | Viewing directions to desktop pixels: exact on the desktop, continuous around it, independent of how the arrangement is turned; screen spacing and pane rectangles; menus that continue their window |
+| | `new_magnifier` | A new magnifier is below its original with the same size and turn, free of the others, from any seat and origin; the first one is level below the desktop |
 | | `curved_resize` | The resize frame around a curved screen |
 | | `popup_sheet` | The surface that all levels of a menu share: place of each menu, touching edges, when its area is kept, all pixels on a canvas that was made for another distance, the parts of the picture and their sharpening, the touch layer and contacts |
 | | `diagnostics_geometry` | Placement of the diagnostics overlay and screen spacing |
 | | `frozen_frame` | The frozen image written as GLB |
 | Native lifetime | `monitor_warp` | Flat and curved desktop surfaces, ownership and mode switches, zoom preview until the new mesh is accepted, uploads only after a pan or a very long slide, conversion of native rays |
-| | `desktop_surface_ticket` | The turn of a desktop to create a canvas: held until its first frame, returned after every outcome |
+| | `desktop_surface_ticket` | The turn of a desktop to create a canvas or to resize its video: held until the first frame or the end of the resize, returned after every outcome |
 | | `magnifier_slots` | How many magnifiers there can be, which surfaces each gets and keeps, and that one prepared canvas shows any usual size at any distance as a canvas of its own would |
 | | `magnifier_transition` | Reuse of pane canvases, child slots and colliders |
 | | `native_surface_lifecycle` | The enforced order of allocation, attachment and retirement |

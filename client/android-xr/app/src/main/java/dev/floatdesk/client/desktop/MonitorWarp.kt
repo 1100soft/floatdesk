@@ -80,14 +80,8 @@ internal class MonitorWarp(
     private fun tag(curved: Boolean = mesh != null) =
         NativeTag(journalKey, generation = curvedGeneration, curved = curved)
 
-    /**
-     * Compose owns the flat surface and may show it again at any time, so this is asked for in
-     * every frame. The native call is made only when something changes.
-     */
-    private fun Entity.show(target: String, value: Boolean) {
-        if (isEnabled(includeParents = false) == value) return
+    private fun Entity.show(target: String, value: Boolean) =
         NativeJournal.enabled(tag(target == "curved"), target, value) { setEnabled(value) }
-    }
 
     /** The size in pixels that was asked for the video texture, or null for the desktop's own. */
     var qualitySize: Pair<Int, Int>? = null

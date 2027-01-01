@@ -9,7 +9,6 @@ import tempfile
 code = (
     production(
         "MonitorMesh.kt",
-        "MeshBlocks.kt",
         "ViewProjection.kt",
         "ViewerGeometry.kt",
         "VideoGeometry.kt",

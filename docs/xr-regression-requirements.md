@@ -294,6 +294,9 @@ Distances are between tracked joints, not skin. Do not change these values as a 
   magnifier that is made wider than 69° may need new native geometry, on the flat one any authored resize.
 - There can be four magnifiers. Then the buttons for adding one are disabled and say why. A saved layout with more is
   still shown completely.
+- A new magnifier is a copy of the one whose button was pressed: same size, same turn towards the seat, directly below it,
+  and further down if another magnifier is there already. It is not pinned. The button in the settings copies the newest
+  magnifier. The very first one goes below the desktop, level as seen from the seat. How the head is held never matters.
 - On the curved desktop, adding or removing a magnifier creates no surface, and leaves the others as they are. Preparing
   surfaces after the start never delays what is visible.
 - The visible image, the collider, the hit mapping and the two-hand contacts come from the same retained frame. The

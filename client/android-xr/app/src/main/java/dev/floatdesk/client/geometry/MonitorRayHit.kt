@@ -11,55 +11,36 @@ import kotlin.math.abs
  */
 internal fun meshRayHit(mesh: MonitorMesh, origin: FloatArray, direction: FloatArray): FloatArray? {
     var nearest = Float.POSITIVE_INFINITY
-    val blocks = mesh.blocks
-    for (block in 0 until blocks.count) {
-        if (!blocks.mayHit(block, origin, direction)) continue
-        for (row in blocks.firstRow(block)..blocks.lastRow(block)) {
-            for (column in blocks.firstColumn(block)..blocks.lastColumn(block)) {
-                // Two triangles for each cell, as the mesh orders them.
-                val cell = (row * mesh.columns + column) * 6
-                nearest = minOf(nearest, triangleHit(mesh, cell, origin, direction))
-                nearest = minOf(nearest, triangleHit(mesh, cell + 3, origin, direction))
-            }
-        }
+    val p = mesh.positions
+    for (i in mesh.indices.indices step 3) {
+        val a = mesh.indices[i] * 3
+        val b = mesh.indices[i + 1] * 3
+        val c = mesh.indices[i + 2] * 3
+        val ex = p[b] - p[a]
+        val ey = p[b + 1] - p[a + 1]
+        val ez = p[b + 2] - p[a + 2]
+        val fx = p[c] - p[a]
+        val fy = p[c + 1] - p[a + 1]
+        val fz = p[c + 2] - p[a + 2]
+        val hx = direction[1] * fz - direction[2] * fy
+        val hy = direction[2] * fx - direction[0] * fz
+        val hz = direction[0] * fy - direction[1] * fx
+        val det = ex * hx + ey * hy + ez * hz
+        if (abs(det) < 1e-10f) continue
+        val tx = origin[0] - p[a]
+        val ty = origin[1] - p[a + 1]
+        val tz = origin[2] - p[a + 2]
+        val u = (tx * hx + ty * hy + tz * hz) / det
+        if (u < -.00001f || u > 1.00001f) continue
+        val qx = ty * ez - tz * ey
+        val qy = tz * ex - tx * ez
+        val qz = tx * ey - ty * ex
+        val v = (direction[0] * qx + direction[1] * qy + direction[2] * qz) / det
+        if (v < -.00001f || u + v > 1.00001f) continue
+        val t = (fx * qx + fy * qy + fz * qz) / det
+        if (t > 0f && t < nearest) nearest = t
     }
     return if (nearest.isFinite()) FloatArray(3) { origin[it] + direction[it] * nearest } else null
-}
-
-/** How far along [direction] the ray meets the triangle at index [i], or infinity. */
-private fun triangleHit(
-    mesh: MonitorMesh,
-    i: Int,
-    origin: FloatArray,
-    direction: FloatArray,
-): Float {
-    val p = mesh.positions
-    val a = mesh.indices[i] * 3
-    val b = mesh.indices[i + 1] * 3
-    val c = mesh.indices[i + 2] * 3
-    val ex = p[b] - p[a]
-    val ey = p[b + 1] - p[a + 1]
-    val ez = p[b + 2] - p[a + 2]
-    val fx = p[c] - p[a]
-    val fy = p[c + 1] - p[a + 1]
-    val fz = p[c + 2] - p[a + 2]
-    val hx = direction[1] * fz - direction[2] * fy
-    val hy = direction[2] * fx - direction[0] * fz
-    val hz = direction[0] * fy - direction[1] * fx
-    val det = ex * hx + ey * hy + ez * hz
-    if (abs(det) < 1e-10f) return Float.POSITIVE_INFINITY
-    val tx = origin[0] - p[a]
-    val ty = origin[1] - p[a + 1]
-    val tz = origin[2] - p[a + 2]
-    val u = (tx * hx + ty * hy + tz * hz) / det
-    if (u < -.00001f || u > 1.00001f) return Float.POSITIVE_INFINITY
-    val qx = ty * ez - tz * ey
-    val qy = tz * ex - tx * ez
-    val qz = tx * ey - ty * ex
-    val v = (direction[0] * qx + direction[1] * qy + direction[2] * qz) / det
-    if (v < -.00001f || u + v > 1.00001f) return Float.POSITIVE_INFINITY
-    val t = (fx * qx + fy * qy + fz * qz) / det
-    return if (t > 0f) t else Float.POSITIVE_INFINITY
 }
 
 /** Slack in scene units around the image, so a hit exactly on its edge counts. */

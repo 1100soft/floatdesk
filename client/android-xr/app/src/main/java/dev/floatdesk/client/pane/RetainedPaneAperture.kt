@@ -66,15 +66,11 @@ internal fun retainedPaneCanvasFrame(
  * Keep the aperture, hit patches, and submitted pane on one retained-sphere frame. Grow the canvas
  * transform only after its spare area is exhausted; the aperture itself always remains inside the
  * pixels and triangles the native surface owns.
- *
- * The meshes of [previous] are used again if they would be the same. That is the case in most
- * frames, and building them for every pane was a seventh of the app's work on the main thread.
  */
 internal fun retainedPaneFrame(
     pane: MagnifiedWindow,
     canvas: MagnifiedWindow,
     depthScale: Float,
-    previous: RetainedPaneFrame? = null,
 ): RetainedPaneFrame {
     val depth = depthScale.takeIf { it.isFinite() && it > 0f } ?: 1f
     val sphere = requireNotNull(canvas.mesh)
@@ -85,19 +81,13 @@ internal fun retainedPaneFrame(
     val scale = depth * sizeScale
     val width = (pane.width / scale).coerceAtMost(availableWidth).coerceAtLeast(.001f)
     val height = (pane.height / scale).coerceAtMost(availableHeight).coerceAtLeast(.001f)
-    val same = previous?.takeIf {
-        it.canvasSphere === sphere &&
-            it.presentationScale == scale &&
-            it.canvasAperture.width == width &&
-            it.canvasAperture.height == height
-    }
-    val apertureMesh = same?.canvasAperture?.mesh ?: sphere.forSphericalAperture(width, height)
+    val apertureMesh = sphere.forSphericalAperture(width, height)
     val local = pane.copy(width = width, height = height, mesh = apertureMesh)
     val presented =
         local.copy(
             width = width * scale,
             height = height * scale,
-            mesh = same?.pane?.mesh ?: apertureMesh.uniformlyScaled(scale),
+            mesh = apertureMesh.uniformlyScaled(scale),
         )
     return RetainedPaneFrame(
         presented,
@@ -105,7 +95,7 @@ internal fun retainedPaneFrame(
         scale,
         sizeScale,
         sphere,
-        same?.presentedSphere ?: sphere.uniformlyScaled(scale),
+        sphere.uniformlyScaled(scale),
     )
 }
 

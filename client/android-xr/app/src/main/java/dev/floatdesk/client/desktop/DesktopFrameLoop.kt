@@ -185,7 +185,8 @@ internal class DesktopFrameLoop(
      * Give the video as many pixels as the detail of its windows needs.
      *
      * The size is requested while nothing is drawn into the surface, because Android XR loses many
-     * requests otherwise. The last picture stays on display meanwhile.
+     * requests otherwise. The last picture stays on display meanwhile. No other surface may be
+     * created from the release to the request, so the desktop holds its [ticket] for that long.
      */
     private suspend fun updateResolution(placement: MonitorPlacement, now: Long) {
         if (!connection.videoSurfaceTransactions.isIdle(now)) return
@@ -196,14 +197,16 @@ internal class DesktopFrameLoop(
             else null
         val size = output.size(wanted, now)
         if (warp.qualitySize == size && !output.repeat(connection.outputPixels(index), now)) return
-        connection.releaseOutput(index)
+        if (!ticket.beginResize()) return
         try {
+            connection.releaseOutput(index)
             delay(OUTPUT_RELEASE_MS)
         } finally {
             // Also when the loop ends here, or the desktop would stay without a producer.
             warp.requestPixels(size, placement)
             output.requested(warp.pixelSize, SystemClock.uptimeMillis())
             connection.refreshOutput(index)
+            ticket.settle("resized")
         }
     }
 

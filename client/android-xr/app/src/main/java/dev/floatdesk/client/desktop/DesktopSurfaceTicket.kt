@@ -8,7 +8,7 @@ import dev.floatdesk.client.surface.NativeTag
 import dev.floatdesk.client.surface.VideoSurfaceTransactions
 
 /**
- * The turn of one desktop to create its curved canvas.
+ * The turn of one desktop to create its curved canvas, or to resize the video on it.
  *
  * Only one video surface of the whole app may be created or replaced at a time, and the next one
  * has to wait until a frame of this one is visible. The desktop therefore holds a ticket from the
@@ -47,6 +47,23 @@ internal class DesktopSurfaceTicket(
             "ticket=$held reason=$reason settle_ms=${VideoSurfaceTransactions.SettleMs}",
         )
         connection.videoSurfaceTransactions.release(held, SystemClock.uptimeMillis())
+    }
+
+    /**
+     * Take the turn for another video size, or return false when it has to wait. The caller ends it
+     * with [settle].
+     *
+     * The turn has to cover the whole resize, which takes several frames. The renderer may stop if
+     * another pane creates a surface in between.
+     */
+    fun beginResize(): Boolean {
+        if (ticket != null) return false
+        val now = SystemClock.uptimeMillis()
+        val acquired = connection.videoSurfaceTransactions.acquire(now) ?: return false
+        ticket = acquired
+        deadline = now + VideoSurfaceTransactions.PresentationTimeoutMs
+        NativeJournal.record(tag, "started", "ticket=$acquired operation=resize")
+        return true
     }
 
     /** The decoder now draws on [display]. */

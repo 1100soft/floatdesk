@@ -89,7 +89,8 @@ of the panels (221) and menus (24) were by far the most frequent surfaces create
    the geometry.
 2. Never dispose a retired surface. SceneCore may still hold its material.
 3. Allocate one surface at a time. `VideoSurfaceTransactions` gives out one ticket for all panes and the curved desktop.
-   It is released after the first presentation or a timeout, followed by a settle interval. Batch actions queue.
+   It is released after the first presentation or a timeout, followed by a settle interval. Batch actions queue. A resize
+   of the desktop's video takes it too, for the whole time that it lasts.
 4. Guides, axes, origin markers and corner handles take the same ticket through `NativeSurfaceSubmission`.
 5. Create, set the texture size, wait, then attach the collider and the producer. `NativeSurfaceLifecycle` refuses any
    other order.

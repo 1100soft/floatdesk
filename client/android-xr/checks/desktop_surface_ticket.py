@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Check that a desktop holds its turn for a new canvas until a frame is visible, and always returns it."""
+"""Check that a desktop holds its turn for a new canvas or video size to the end, and always returns it."""
 
-from kotlin_harness import production, run_check
+from kotlin_harness import production, run_check, source_text
 
 platform = """
 internal class Surface
@@ -70,6 +70,19 @@ fun main() {
     first.settle("failed")
     check(lines.last().contains("reason=failed") && idleAfterSettling())
 
+    // A resize takes several frames. Nobody may create a surface before it ends and has settled.
+    check(first.beginResize() && lines.last().startsWith("started") && lines.last().contains("operation=resize"))
+    check(!first.beginResize() && !second.beginResize() && !second.submit(true,10L){shapes++} && transactions.acquire(SystemClock.now)==null)
+    first.settle("resized")
+    check(transactions.acquire(SystemClock.now)==null && idleAfterSettling())
+    // Nor may it begin while another surface is being created.
+    val pane=transactions.acquire(SystemClock.now)!!
+    check(!first.beginResize())
+    transactions.release(pane,SystemClock.now)
+    check(!first.beginResize() && idleAfterSettling() && first.beginResize())
+    first.settle("resized")
+    check(idleAfterSettling())
+
     // Without a turn there is nothing to return.
     val count=lines.size
     first.settle("cancelled");first.check()
@@ -77,5 +90,19 @@ fun main() {
     println("PASS desktop canvas turns: ${lines.size} journal lines")
 }
 """
+
+# The whole resize lies between taking the turn and returning it.
+resize = source_text("DesktopFrameLoop.kt").split("suspend fun updateResolution")[1]
+steps = [
+    resize.index(step)
+    for step in (
+        "ticket.beginResize()",
+        "connection.releaseOutput(",
+        "warp.requestPixels(",
+        "connection.refreshOutput(",
+        'ticket.settle("resized")',
+    )
+]
+assert steps == sorted(steps)
 
 run_check("DesktopSurfaceTicketCheck", platform + sources + checks)

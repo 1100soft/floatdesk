@@ -480,8 +480,10 @@ routes](xr-crash-routes.md#rules).
 While a sharper window is shown, the desktop's video texture has the full size of the host's desktop. Android XR loses
 requests for another size when frames are being drawn into the surface: on 1 January 2027 only 11 of 18 took effect, and
 binding the output again did not help. With the output released for 50 ms before the request, 33 of 33 did. Why is not
-known. `DesktopFrameLoop.kt` therefore releases the output, waits, requests the size and binds the output again.
-`VideoOutputRequest.kt` then compares the size that is drawn, because the call reports no error.
+known. `DesktopFrameLoop.kt` therefore releases the output, waits, requests the size and binds the output again. It holds
+the surface ticket from the release to the end (`DesktopSurfaceTicket.beginResize`), so that no other surface is
+created in the middle of it. `VideoOutputRequest.kt` then compares the size that is drawn, because the call reports no
+error.
 
 ### Menus share one surface
 

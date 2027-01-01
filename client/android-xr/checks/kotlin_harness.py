@@ -9,7 +9,7 @@ A typical check is:
 
     from kotlin_harness import production, run_check
 
-    run_check("GrabGuideCheck", production("MonitorMesh.kt", "GrabGuide.kt") + '''
+    run_check("GrabGuideCheck", production("MonitorMesh.kt", "MeshBlocks.kt", "GrabGuide.kt") + '''
     fun main() { check(...) }
     ''')
 

@@ -22,8 +22,6 @@ or repeated stress runs.
 ## Waiting for a headset check
 
 - Two-hand resizing of a magnifier: matching preview, collider and released size, and no edge freezes.
-- The outline of a two-hand grab as one model, on the desktop and on supporting objects: its place, colors and points, and
-  that it appears at once.
 - Entering Layout after its guides were serialized.
 - An enlarged desktop size surviving Done and re-entering Layout, and Focus followed by Reset returning to it.
 - The first Reset support press sizing a vertical panel correctly.

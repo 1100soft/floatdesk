@@ -49,6 +49,7 @@ code = (
     + production(
         "PaneKeys.kt",
         "MonitorMesh.kt",
+        "MeshBlocks.kt",
         "InteractionPatches.kt",
         "MonitorRayHit.kt",
         "ViewProjection.kt",

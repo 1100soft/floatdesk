@@ -126,7 +126,7 @@ seconds after such a part. The last touch layer was 5 to 163 seconds old by then
 Each touch layer now has [a model of its own](architecture.md#every-native-instance-has-a-model-of-its-own). With
 that, 24 starts in a row with 216 touch layers passed. At the earlier rate of one in eight this has a probability of 0.04.
 That build also held the surface ticket during resizes of the desktop's video. An outline of
-the grab guides is now a single instance too, which has not been tried on the headset.
+the grab guides is now a single instance too. Three starts on the headset each built one without a rejection.
 
 ## Rules
 

@@ -109,7 +109,7 @@ internal class PaneFrame(
         val layerScale = layerScale(presented, projectionEye)
         val retainedFrame =
             if (canvas.sphericalFit && canvas.base != null && !resources.resizing)
-                retainedPaneFrame(presented, canvas.base, layerScale)
+                retainedPaneFrame(presented, canvas.base, layerScale, resources.retainedFrame)
             else null
         val desiredEntityScale = retainedFrame?.presentationScale ?: layerScale
         val appliedScale =

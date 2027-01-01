@@ -156,7 +156,7 @@ All under `dev.floatdesk.client`.
 | --- | --- | --- |
 | (root) | Activity, session and wake, and the [runtime](#runtime) that wires everything together | `WorkspaceRuntime.kt` |
 | `workspace` | The saved model: layout records, seat, reset, depth layers, JSON | `WorkspaceModel.kt`, `WorkspacePlacement.kt` |
-| `geometry` | Pure math: vectors and poses, curved meshes, clipping, hit tests | `MonitorMesh.kt`, `MonitorRayHit.kt`, `VideoGeometry.kt`, `VectorMath.kt` |
+| `geometry` | Pure math: vectors and poses, curved meshes, clipping, hit tests | `MonitorMesh.kt`, `MonitorRayHit.kt`, `MeshBlocks.kt`, `VideoGeometry.kt`, `VectorMath.kt` |
 | `surface` | Lifetime of native surfaces, colliders and models; the registry of presented surfaces | `NativeVideoSurface.kt`, `TouchLayerPool.kt`, `SubmittedSurfaces.kt` |
 | `desktop` | The main desktop: flat and curved surface, resize handles, focus framing, pan and zoom, overlay ink ([desktop](#desktop)) | `DesktopScene.kt`, `MonitorWarp.kt` |
 | `pane` | Magnifiers, the desktop reference, companion windows, panels and popups ([panes](#panes)) | `WindowMagnifierPanel.kt` |
@@ -540,6 +540,20 @@ Empty places create nothing ahead. They did for a few hours on 1 January 2027, a
 A new magnifier is a copy of the one whose button was pressed (`layout/NewMagnifier.kt`). The copy is turned down around
 the saved seat, in the axes of the original, until it is free of the others. It never uses the head pose: a head that leans
 would tilt it.
+
+### What runs in every frame is not built again
+
+The frame loop runs up to a hundred times a second, on the thread that also submits everything, and its work is a large
+part of the heat. So it compares before it builds:
+
+- A pane that only moves keeps the meshes of its last frame (`retainedPaneFrame`).
+- A ray is tested against blocks of a mesh first, and against the triangles of a block only if it passes through it
+  (`MeshBlocks.kt`). The result is the same as with all triangles.
+- Triangles of the desktop that lie on one screen with nothing in front of them are copied without clipping
+  (`clippedVideoGeometry`).
+- A native call is made only when its value changes (`NativeNodeState`, `MonitorWarp.show`).
+
+The picture is never made coarser for this.
 
 ### Every native instance has a model of its own
 

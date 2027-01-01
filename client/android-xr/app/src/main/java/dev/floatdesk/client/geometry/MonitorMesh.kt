@@ -172,6 +172,9 @@ internal class MonitorMesh(
      */
     val innerRadius: Float by lazy { chordInnerRadius() }
 
+    /** For aiming, see [meshRayHit]. */
+    val blocks: MeshBlocks by lazy { MeshBlocks(positions, columns, rows) }
+
     /**
      * Monitor-local bounding box of the native canvas, as its lowest and highest corner. A retained
      * aperture masks the canvas in the compositor. Its native bounding box still spans every

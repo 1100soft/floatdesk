@@ -101,7 +101,8 @@ empty places for magnifiers, four more with a touch layer. Started again and aga
 
 Each rejection came within a quarter of a second of a new touch layer. Restarting the headset did not help. The speed-ups
 were blamed first and wrongly, because nobody had started the old version in the same way. About one start in eight is
-rejected without the spare surfaces too. The speed-ups have to be tested again without them.
+rejected without the spare surfaces too. With one model for each instance, the
+speed-ups passed nine of nine starts.
 
 ### Copies of a loaded model
 

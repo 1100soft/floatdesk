@@ -48,6 +48,9 @@ private const val HELD_SHAPE_INTERVAL_MS = 100L
 private const val SHAPE_INTERVAL_MS = 80L
 private const val LIMITED_SHAPE_INTERVAL_MS = 180L
 
+/** Time for the last frames to leave the surface before its size is changed. */
+private const val OUTPUT_RELEASE_MS = 50L
+
 /**
  * Keeps the native surface of one desktop in step with the workspace, the viewer and the hands.
  *
@@ -74,8 +77,7 @@ internal class DesktopFrameLoop(
 
     private var shapeAt = 0L
 
-    /** The video has a new size, which the decoder does not use yet. */
-    private var outputChanged = false
+    private val output = VideoOutputRequest { Log.i("Floatdesk", it) }
 
     /** The surface whose first frame is in the journal. */
     private var journaledOutput: Surface? = null
@@ -128,7 +130,7 @@ internal class DesktopFrameLoop(
         // pinching can cancel its input acquisition.
         connection.presentation().let { warp.presentation(it.rects, it.spacing) }
         val now = SystemClock.uptimeMillis()
-        updateResolution(now)
+        updateResolution(placement, now)
         updateShape(root, file, placement, now)
         state.frozen?.update(placement, warp.mesh)
         // The placement may have changed again. Only a shape of the latest size ends the wait.
@@ -143,10 +145,6 @@ internal class DesktopFrameLoop(
         connection.projection(index, null)
         bindOutput()
         publishPresented()
-        if (outputChanged) {
-            connection.refreshOutput(index)
-            outputChanged = false
-        }
         warp.syncCurvedInput(session)
     }
 
@@ -183,15 +181,30 @@ internal class DesktopFrameLoop(
         scope.onManipulate(false)
     }
 
-    /** Give the video as many pixels as the detail of its windows needs. */
-    private fun updateResolution(now: Long) {
+    /**
+     * Give the video as many pixels as the detail of its windows needs.
+     *
+     * The size is requested while nothing is drawn into the surface, because Android XR loses many
+     * requests otherwise. The last picture stays on display meanwhile.
+     */
+    private suspend fun updateResolution(placement: MonitorPlacement, now: Long) {
         if (!connection.videoSurfaceTransactions.isIdle(now)) return
         val sourceSize = connection.workspaceInfo.value?.bounds()
-        val size =
+        val wanted =
             if (connection.hasWindowDetail() && sourceSize != null)
                 qualityOutputSize(sourceSize[2], sourceSize[3], connection.qualityOutputLimit())
             else null
-        if (warp.qualityResolution(size)) outputChanged = true
+        val size = output.size(wanted, now)
+        if (warp.qualitySize == size && !output.repeat(connection.outputPixels(index), now)) return
+        connection.releaseOutput(index)
+        try {
+            delay(OUTPUT_RELEASE_MS)
+        } finally {
+            // Also when the loop ends here, or the desktop would stay without a producer.
+            warp.requestPixels(size, placement)
+            output.requested(warp.pixelSize, SystemClock.uptimeMillis())
+            connection.refreshOutput(index)
+        }
     }
 
     private fun updateShape(
@@ -206,7 +219,7 @@ internal class DesktopFrameLoop(
         val holes =
             if (index == 0 && file.sphericalWarp) cutouts.update(presented, eye, covering, now)
             else cutouts.clear()
-        if (!outputChanged && hands.engaged && now - shapeAt < HELD_SHAPE_INTERVAL_MS) return
+        if (hands.engaged && now - shapeAt < HELD_SHAPE_INTERVAL_MS) return
         // While something is being taken hold of, the shape stays as it is. A locked pair of hands
         // carries it along again.
         val held =

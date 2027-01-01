@@ -83,18 +83,24 @@ internal class MonitorWarp(
     private fun Entity.show(target: String, value: Boolean) =
         NativeJournal.enabled(tag(target == "curved"), target, value) { setEnabled(value) }
 
-    private var qualitySize: Pair<Int, Int>? = null
+    /** The size in pixels that was asked for the video texture, or null for the desktop's own. */
+    var qualitySize: Pair<Int, Int>? = null
+        private set
+
     private var pixelTarget: SurfaceEntity? = null
-    private var pixelSize: Pair<Int, Int>? = null
+
+    /** The size in pixels that was last requested for the video texture. */
+    var pixelSize: Pair<Int, Int>? = null
+        private set
 
     /**
-     * Set the video texture's size in pixels, or null for the desktop's own. It takes effect at the
-     * next [update]. Returns whether it changed.
+     * Ask for a video texture of [size] pixels, or of the desktop's own size if null. Asks again if
+     * the size is the same as before. Nothing may be drawn into the surface meanwhile.
      */
-    fun qualityResolution(size: Pair<Int, Int>?): Boolean {
-        if (qualitySize == size) return false
+    fun requestPixels(size: Pair<Int, Int>?, placement: MonitorPlacement) {
         qualitySize = size
-        return true
+        pixelSize = null
+        live?.let { applyPixels(it, placement) }
     }
 
     private fun applyPixels(target: SurfaceEntity, placement: MonitorPlacement) {

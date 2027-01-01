@@ -236,6 +236,7 @@ Compose owns the flat surface of a desktop, and everything else follows it once 
 | `DesktopInputPolicy.kt` | Native events in layout mode: handing them to the two-hand grab, starting a one-hand drag |
 | `DesktopScope.kt` | What all desktops share, and the state that the loop, the input and the surface callbacks share |
 | `DesktopSurfaceTicket.kt` | The turn to create the curved canvas, from the first shape to the first frame |
+| `VideoOutputRequest.kt` | The pixel size of the video: how long a desktop stays at full size, and repeating a request that was lost |
 | `DesktopCutouts.kt` | The holes in a curved desktop under the panes in front |
 | `MonitorWarp.kt` | The flat and the curved native surface; `CurveFocus.kt`, `DesktopVideoShape.kt` and `MonitorInputListener.kt` belong to it |
 | `ViewFraming.kt` | The math of pan and zoom: which image point is in the middle of the view, size limits, the preview |
@@ -453,6 +454,14 @@ pane is `fixed`. Use that function in each new fit or scale path.
 Creating or replacing surfaces is the main crash route. A curved pane keeps one canvas and moves a transparent opening
 inside it. Allocations wait for a shared ticket, meshes go through one gate, and retired surfaces are never disposed. The
 full rules are in [crash routes](xr-crash-routes.md#rules).
+
+### The desktop is resized without a producer
+
+While a sharper window is shown, the desktop's video texture has the full size of the host's desktop. Android XR loses
+requests for another size when frames are being drawn into the surface: on 1 January 2027 only 11 of 18 took effect, and
+binding the output again did not help. With the output released for 50 ms before the request, 33 of 33 did. Why is not
+known. `DesktopFrameLoop.kt` therefore releases the output, waits, requests the size and binds the output again.
+`VideoOutputRequest.kt` then compares the size that is drawn, because the call reports no error.
 
 ### The renderer's command queue is emptied by the app
 

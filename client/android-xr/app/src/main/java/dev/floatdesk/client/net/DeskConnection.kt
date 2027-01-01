@@ -121,6 +121,13 @@ internal class DeskConnection(private val dumpFile: java.io.File? = null) {
         decoders[index]?.refreshOutput()
     }
 
+    /** Stop drawing the desktop until [refreshOutput]. Its surface keeps the last picture. */
+    fun releaseOutput(index: Int) {
+        decoders[index]?.releaseOutput()
+    }
+
+    fun outputPixels(index: Int) = decoders[index]?.outputPixels()
+
     fun diagnosticSnapshot() =
         decoders[0]?.diagnosticSnapshot()
             ?: DiagnosticSnapshot(detailDiagnostics.get(), "Waiting for video")

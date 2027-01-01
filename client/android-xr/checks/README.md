@@ -67,6 +67,7 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 | | `usb_relay` | The headset side of the USB relay over real sockets: frames, reply address, replaced control socket, loss, retry |
 | | `audio_stream` | Order, reserve and recovery of desktop sound, with a simulated speaker, uneven arrival, loss, stalls and clock drift |
 | | `patch_restart` | A desktop patch whose stream ended starts again while the same window is selected: delays, replaced renderer, end |
+| | `video_output` | The size of the desktop video: kept between two windows, requested again until it is drawn at that size |
 | | `capture_rebuild` | Replacing the compositor of a window capture: order, no waiting on main, panes leaving during it, failure |
 | | `window_frames` | Which part of a captured frame a pane shows, what older hosts leave out, covered areas on the desktop, first picture |
 | | `control_ownership` | No step of an ended control loop after a disconnect or quick restart; video ports opened all or none |

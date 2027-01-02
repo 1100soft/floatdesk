@@ -40,6 +40,7 @@ sources = production(
     "PalmMenuLayout.kt",
     "PalmCustomLayout.kt",
     "PalmContact.kt",
+    "FistGesture.kt",
     "PalmOpening.kt",
     "GrabTracking.kt",
     "HandRays.kt",

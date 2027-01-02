@@ -96,6 +96,7 @@ private fun encodeViewGestures(settings: ViewGestureSettings) =
         .put("zoom_with_index", settings.zoomWithIndex)
         .put("gaze_check_palm", settings.gazeCheckPalm)
         .put("gaze_check_aim", settings.gazeCheckAim)
+        .put("gaze_check_fist", settings.gazeCheckFist)
         .put("ring_pinch", settings.ringPinch)
 
 private fun decodeViewGestures(json: JSONObject): ViewGestureSettings {
@@ -110,6 +111,7 @@ private fun decodeViewGestures(json: JSONObject): ViewGestureSettings {
             zoomWithIndex = json.optBoolean("zoom_with_index", default.zoomWithIndex),
             gazeCheckPalm = json.optBoolean("gaze_check_palm", default.gazeCheckPalm),
             gazeCheckAim = json.optBoolean("gaze_check_aim", default.gazeCheckAim),
+            gazeCheckFist = json.optBoolean("gaze_check_fist", default.gazeCheckFist),
             ringPinch = json.optBoolean("ring_pinch", default.ringPinch),
         )
         .bounded()

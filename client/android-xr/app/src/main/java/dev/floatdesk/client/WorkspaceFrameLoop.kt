@@ -10,6 +10,7 @@ import android.view.View
 import androidx.compose.runtime.MutableState
 import androidx.xr.arcore.Hand
 import androidx.xr.runtime.Session
+import dev.floatdesk.client.input.FistShape
 import dev.floatdesk.client.input.HandMouseAim
 import dev.floatdesk.client.input.PinchFrameBuffer
 import dev.floatdesk.client.input.PointerTarget
@@ -171,7 +172,12 @@ private class WorkspaceFrameLoop(
         val frame = tracking.sampleHead(tick) ?: return
         val hands = tracking.sampleHands(frame, tick) ?: return
         if (tick % 100 == 0) reportHands(frame, hands)
-        follow.updateFist(hands)
+        pointers.updateHandGazeCheck(
+            frame,
+            hands.palmCandidates.mapValues { it.value.pose.position },
+            hands.fingerTips.filterKeys { hands.shapes[it] == FistShape.FIRM },
+        )
+        follow.updateFist(hands, pointers::gazeAllowsFist)
         updatePalmVisibility(frame, hands)
         val hoverHands = updateManipulations(frame, hands)
         updatePalmGaze(frame, hands)
@@ -253,15 +259,11 @@ private class WorkspaceFrameLoop(
             state.gestureNote = ""
         Log.i(
             "Floatdesk",
-            "hands=${tracking.hands.size} raw=${hands.rawTracking} read=${hands.tracking} fist=${hands.anyFist} palm=${hands.palmShown} head=${frame.head?.translation}",
+            "hands=${tracking.hands.size} raw=${hands.rawTracking} read=${hands.shapes.size} fist=${FistShape.FIRM in hands.shapes.values} palm=${hands.palmShown} head=${frame.head?.translation}",
         )
     }
 
     private fun updatePalmVisibility(frame: TrackedFrame, hands: WorkspaceHandFrame) {
-        pointers.updatePalmGazeCheck(
-            frame,
-            hands.palmCandidates.mapValues { it.value.pose.position },
-        )
         palmInteraction.updateVisibility(
             tracking.hands,
             hands.palmCandidates,

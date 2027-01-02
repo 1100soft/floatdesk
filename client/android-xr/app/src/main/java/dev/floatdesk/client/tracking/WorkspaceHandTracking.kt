@@ -10,6 +10,7 @@ import androidx.xr.scenecore.Entity
 import dev.floatdesk.client.geometry.distance
 import dev.floatdesk.client.geometry.rotateVector
 import dev.floatdesk.client.input.FingerPinch
+import dev.floatdesk.client.input.FistShape
 import dev.floatdesk.client.input.HandAimPose
 import dev.floatdesk.client.input.PinchThresholds
 import dev.floatdesk.client.manipulation.GrabTracking
@@ -22,7 +23,7 @@ import dev.floatdesk.client.surface.toWorkspacePose
 
 /**
  * The usable hands of one frame, by side. [fingerTips] and the menus are in the space of the
- * workspace root, the rest in tracking space. [rawTracking] counts the tracked hands and [tracking]
+ * workspace root, the rest in tracking space. [rawTracking] counts the tracked hands. [shapes] has
  * those whose shape could be read.
  */
 internal data class WorkspaceHandFrame(
@@ -31,10 +32,8 @@ internal data class WorkspaceHandFrame(
     val aimPoses: Map<String, HandAimPose>,
     val fingerTips: Map<String, FloatArray>,
     val mouseSamples: Map<String, FingerPinch>,
-    val anyFist: Boolean,
-    val anyOpen: Boolean,
+    val shapes: Map<String, FistShape>,
     val palmShown: Boolean,
-    val tracking: Int,
     val rawTracking: Int,
 )
 
@@ -54,8 +53,7 @@ internal class WorkspaceHandTracking(private val current: Session) {
         handTracking: GrabTracking,
         onQuality: (Boolean, HandTrackingDecision) -> Unit,
     ): WorkspaceHandFrame {
-        var anyFist = false
-        var anyOpen = false
+        val shapes = mutableMapOf<String, FistShape>()
         var palmShown = false
         val palmCandidates = mutableMapOf<String, PalmPanelState>()
         val aimPoses = mutableMapOf<String, HandAimPose>()
@@ -109,7 +107,6 @@ internal class WorkspaceHandTracking(private val current: Session) {
             lastHandRejection = quality.rejected
             lastHandOverlap = quality.overlapping
         }
-        var tracking = 0
         var rawTracking = 0
         for ((side, state, joints) in handStates) {
             if (state.trackingState == TrackingState.TRACKING) rawTracking++
@@ -164,11 +161,7 @@ internal class WorkspaceHandTracking(private val current: Session) {
                         )
                 }
             }
-            val read = readHand(state, joints)
-            if (read == null) continue
-            tracking += 1
-            if (read.fist) anyFist = true
-            if (read.open) anyOpen = true
+            shapes[side] = readHand(state, joints) ?: continue
             if (palmCandidates.isNotEmpty()) palmShown = true
         }
         return WorkspaceHandFrame(
@@ -177,10 +170,8 @@ internal class WorkspaceHandTracking(private val current: Session) {
             aimPoses,
             fingerTips,
             mouseSamples,
-            anyFist,
-            anyOpen,
+            shapes,
             palmShown,
-            tracking,
             rawTracking,
         )
     }

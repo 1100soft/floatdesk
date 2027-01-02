@@ -30,6 +30,7 @@ import dev.floatdesk.client.tracking.frameConversion
 import dev.floatdesk.client.tracking.recoverGestureFrame
 import dev.floatdesk.client.tracking.trackingResult
 import dev.floatdesk.client.workspace.Pose as WorkspacePose
+import dev.floatdesk.client.workspace.RoomClock
 import dev.floatdesk.client.workspace.ViewLayers
 import java.util.concurrent.atomic.AtomicReference
 
@@ -85,7 +86,11 @@ internal class WorkspaceFrameTracking(
             "Floatdesk",
             "head source view=${headTracking.hasViewpoint} device=${headTracking.hasDevice}",
         )
-        placement = WorkspaceTrackingPlacement(state.store)
+        placement =
+            WorkspaceTrackingPlacement(state.store) {
+                val elapsed = SystemClock.elapsedRealtime()
+                RoomClock(elapsed, System.currentTimeMillis() - elapsed)
+            }
         handFrames = WorkspaceHandTracking(session)
         eyeTracking = WorkspaceEyeTracking(session, context)
     }
@@ -145,7 +150,8 @@ internal class WorkspaceFrameTracking(
         handTracking.pinched.clear()
         val candidateReference = candidateHead?.toWorkspacePose()
         state.displayHead.set(candidateReference)
-        val reliable = updatePlacement(candidateReference, trackingAvailable, unitsPerMeter)
+        val reliable =
+            updatePlacement(candidateReference, perceived, trackingAvailable, unitsPerMeter)
         val head = candidateHead?.takeIf { reliable }
         // Head quality controls follow, not availability of independently tracked hands.
         if (!reliable) follow.release()
@@ -212,12 +218,14 @@ internal class WorkspaceFrameTracking(
 
     private fun updatePlacement(
         candidate: WorkspacePose?,
+        perceived: Pose?,
         trackingAvailable: Boolean,
         unitsPerMeter: Float,
     ): Boolean =
         placement.update(
             handTracking.nowMs,
             candidate,
+            perceived?.toWorkspacePose(),
             trackingAvailable,
             unitsPerMeter,
             state.viewHalfAngles::get,
@@ -228,15 +236,14 @@ internal class WorkspaceFrameTracking(
                 follow.release()
                 state.cancelGrabs()
             },
-            onSeated = {
+            onSeated = { inFront ->
+                if (inFront) follow.settle()
                 state.pendingOriginSeat = null
                 state.input.originInteraction.clear()
                 state.input.originInteraction.pendingDownAt = null
                 state.cancelGrabs()
                 state.input.pointerControl.clear()
                 state.input.manipulating = false
-                state.follow.holdingFist = false
-                state.follow.suppressFist = true
                 follow.release()
                 state.windowSelection.dismiss(handTracking.nowMs)
                 state.windowSelection.inPlaceWindow = null

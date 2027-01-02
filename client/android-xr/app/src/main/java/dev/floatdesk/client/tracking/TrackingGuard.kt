@@ -6,6 +6,14 @@ internal class TrackingGuard {
     private var rotation: FloatArray? = null
     private var last = 0L
     private var stableSince: Long? = null
+    private var lost = false
+
+    /**
+     * Whether tracking was only unreliable because this app had a pause between two frames. The
+     * head then has not jumped. Valid in the frame in which [update] returns true again.
+     */
+    var onlyPaused = false
+        private set
 
     fun update(
         now: Long,
@@ -23,6 +31,7 @@ internal class TrackingGuard {
             rotation = null
             stableSince = null
             last = now
+            lost = true
             return false
         }
         val before = previous
@@ -47,24 +56,36 @@ internal class TrackingGuard {
                     .toFloat()
                     .coerceIn(0f, 1f)
         val angle = 2f * kotlin.math.acos(cosine)
-        val discontinuity =
-            before == null ||
-                elapsed > 100 ||
-                distance > .03f + 4f * elapsed / 1000f ||
-                angle > .15f + 6f * elapsed / 1000f
+        val jumped = distance > .03f + 4f * elapsed / 1000f || angle > .15f + 6f * elapsed / 1000f
+        if (jumped) lost = true
+        val discontinuity = before == null || elapsed > 100 || jumped
         previous = position.copyOf()
         rotation = orientation.copyOf()
         last = now
         if (discontinuity || stableSince == null) stableSince = now
-        return !discontinuity && now - stableSince!! >= 300
+        val reliable = !discontinuity && now - stableSince!! >= 300
+        if (reliable) {
+            onlyPaused = !lost
+            lost = false
+        }
+        return reliable
     }
 }
 
-/** Remember the pre-loss viewer; rebase only after a stable, substantially different recovery. */
+/**
+ * Remember the pre-loss viewer; rebase only after a stable, substantially different recovery.
+ *
+ * After a pause of this app alone, a turn is no such difference: the wearer has looked elsewhere
+ * meanwhile, and the layout must not turn along.
+ */
 internal class TrackingRecovery {
     private var position: FloatArray? = null
     private var rotation: FloatArray? = null
     private var lostAt: Long? = null
+
+    /** The last reliable viewer, or null. */
+    val last
+        get() = position?.let { p -> rotation?.let { p to it } }
 
     fun update(
         now: Long,
@@ -72,6 +93,7 @@ internal class TrackingRecovery {
         p: FloatArray?,
         q: FloatArray?,
         unitsPerMeter: Float,
+        onlyPaused: Boolean = false,
     ): Pair<FloatArray, FloatArray>? {
         if (!reliable || p == null || q == null) {
             if (position != null && lostAt == null) lostAt = now
@@ -102,7 +124,7 @@ internal class TrackingRecovery {
             kotlin.math
                 .abs((0..3).sumOf { (q[it] * orientation[it]).toDouble() })
                 .coerceIn(0.0, 1.0)
-        return if (distance > .25 || 2 * kotlin.math.acos(cosine) > .5) before to orientation
-        else null
+        val turned = !onlyPaused && 2 * kotlin.math.acos(cosine) > .5
+        return if (distance > .25 || turned) before to orientation else null
     }
 }

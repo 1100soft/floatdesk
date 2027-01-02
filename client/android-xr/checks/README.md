@@ -37,12 +37,12 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 | --- | --- | --- |
 | Input | `gestures` | Two-point manipulation, grab guides, palm alignment and touches, which palm opens the menu, spherical projection of contacts |
 | | `mouse_gestures` | Click, double and triple click with a slow second pinch, right click, scroll and drag recognition, buffered pinch frames, gaze filtering, refusal by the gaze check, cancellation |
-| | `view_gestures` | Pan, zoom and restore pinches; an index pinch that does both, and its preview; the ring pinch, and fists and other pinches that look like one; the gaze check; pans upright like Focus, the curve that stands in during a pan, zoom around the held point, size limits |
+| | `view_gestures` | Pan, zoom and restore pinches; an index pinch that does both, and its preview; the ring pinch, and fists and other pinches that look like one; the gaze check; the fist that starts Follow, from the first frame of a hand and through misread ones; pans upright like Focus, the curve that stands in during a pan, zoom around the held point, size limits |
 | | `focus_interaction` | Focus and window selection, magnifiers following the focus of the host, window snapping and grab/ray routing, Hand Mouse drags by the native ray and past the edges, the rest after a click, the free cursor only near the gaze, aim and gaze routing, popup settling, the chain that goes on the popup sheet, toolbar targets, pane inclusion, focus framing, overlay ink, live palm editor input gating, exclusion between Hand Mouse and the view gestures, also for a ring pinch, failed frame conversion and held-input release |
 | | `panel_input` | Palm panel gaze activation and the eye tracking lifecycle |
 | | `hand_quality`, `hand_snapshot` | Rejection of pose jumps and duplicate hands; which joints are read |
 | | `surface_input`, `resize_beam` | Contacts on large curved colliders; aiming beams after a resize |
-| Geometry | `dynamic_projection` | The curved mesh, its inverse, and recovery from tracking gaps |
+| Geometry | `dynamic_projection` | The curved mesh, its inverse, recovery from tracking gaps but not from pauses of the app, and the head that settles after a wake |
 | | `workspace_chart` | Viewing directions to desktop pixels: exact on the desktop, continuous around it, independent of how the arrangement is turned; screen spacing and pane rectangles; menus that continue their window |
 | | `new_magnifier` | A new magnifier is below its original with the same size and turn, free of the others, from any seat and origin; the first one is level below the desktop |
 | | `curved_resize` | The resize frame around a curved screen |
@@ -60,8 +60,8 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 | | `renderer_check` | Asking the renderer before shapes and for a while after creations: healthy, stopped and unfamiliar answers, a late renderer, the journal line, measured time |
 | | `guide_renderer` | Grab outlines as one instance per model, layout marker and axes: gated allocation, visibility, journal lines, teardown |
 | | `gltf_lifecycle` | One instance for each touch model, and reuse of touch layers by later panes, after failures and after a cancelled load |
-| Workspace | `workspace_store` | JSON recovery, legacy migration, archive contents, history and slot isolation, failed writes and retries |
-| | `workspace_regressions` | Desktop framing, depth policy, origin transforms, saved layouts, cutouts and tracking recovery |
+| Workspace | `workspace_store` | JSON recovery, legacy migration, archive contents, history and slot isolation, the place in the room, failed writes and retries |
+| | `workspace_regressions` | Desktop framing, depth policy, origin transforms, saved layouts, cutouts, tracking recovery, and the place after a restart or a wake |
 | | `screen_arrangement`, `monitor_management` | Snapping in the arrangement editor; display messages and layout reconciliation |
 | Network and video | `rtp`, `annex_b` | Packet reordering and reassembly; keyframe detection |
 | | `decoder_recovery` | Release and delayed replacement of failed codecs, over loopback; the end of a failed window stream; the frame size that it names |

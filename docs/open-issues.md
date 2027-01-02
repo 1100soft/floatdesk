@@ -25,7 +25,12 @@ or repeated stress runs.
 - Entering Layout after its guides were serialized.
 - An enlarged desktop size surviving Done and re-entering Layout, and Focus followed by Reset returning to it.
 - The first Reset support press sizing a vertical panel correctly.
-- Hands off ending a fist-driven Follow, and rearming afterwards.
+- The fist: that it starts Follow right after a start, a wake and a reset, holds while the head turns, and is not refused
+  when it should count. The `follow fist` lines give the reason, and the `gaze check` lines with a `FIST_` contact the angle.
+  Hands off ending it, and rearming afterwards.
+- The layout after a start and a wake: that it stays in its place in the room after a short break, ends up straight ahead
+  otherwise, and how going along until the head rests feels. The `seat_origin` line names the rule in `place=` (`ROOM`,
+  `FRONT` or `VIEW`) and gives the origin in the room before and after. `seat_settled` gives the place at the end.
 - One hour of soak samples with active rendering.
 - The step with fewer pictures shortly before a cooling pause: that it comes before the pause, and how often.
 - The virtual mouse of the host: the touchpad gestures beside it. Clicks, right clicks, drags and the physical mouse

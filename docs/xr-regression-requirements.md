@@ -67,9 +67,14 @@ The wearer may sit, recline, lie on their back or side, and may change position 
 - Depth is a fraction of the viewing-distance range, spaced in diopters. Lateral position and size are divided by the
   object's layer distance from the eye. Changing the nearest or farthest distance redistributes objects over the new
   range and keeps their direction and apparent size. The palm menu stays at 0.40 m.
-- On cold start and on every wake, the saved seat puts the layout in front of the wearer. After a sudden tracking
-  discontinuity during use, the layout keeps its position relative to the last reliable head pose. Both use the head's
-  full orientation, roll included.
+- On cold start and on every wake, the layout is where it was in the room, if the wearer was away for at most five minutes,
+  is still in the seat (within 0.4 m) and has the layout in front (within 45°). Closing and opening the app with the head
+  still moves nothing, also after Follow had placed the layout.
+- Otherwise a start or a wake puts the layout straight ahead and level, exactly where **Reset desktop** would. It then goes
+  along with the head until the head has rested for half a second, for 2.5 seconds at most, or until a hand pinches.
+- After a sudden tracking discontinuity during use, and whenever the system moves its origin, the layout keeps its position
+  relative to the last reliable head pose. All of these use the head's full orientation, roll included.
+- A turn of the head during a pause of the app itself never turns the layout.
 - **Reset desktop** moves the seat to the wearer and rotates the whole arrangement about that point until the origin is
   straight ahead and level. Authored sizes, radial distances and the arrangement are preserved, and temporary focus is cleared.
 - **Reset support objects** places every supporting object around the unmoved desktop, hidden ones included. It uses the
@@ -207,13 +212,19 @@ Distances are between tracked joints, not skin. Do not change these values as a 
 - The palm menu opens only while the wearer looks near the open palm, with the same angle and leniency and a switch of its
   own. A refused palm opens the menu as soon as the wearer looks at it. The check never closes the menu, and a palm that
   was hidden for less than a second brings it back without a check, because the wearer then looks at the menu.
+- A fist starts Follow only while the wearer looks near that fist, with the same angle and leniency and a switch of its own.
+  A refused fist starts it as soon as the wearer looks at it. The check never ends Follow.
 
 ### Hands off and Follow
 
 - **Hands off** suspends Hand Mouse, pan and zoom, Tap to focus and Drag to move, and keeps their settings.
-- Follow can be latched or held with a deliberate fist. A relaxed hand never triggers it.
-- Hands off ends a fist-driven Follow at once. After hands are enabled again, a fresh open-hand sample rearms it. Latched
-  Follow is unaffected.
+- Follow can be latched or held with a deliberate fist. A relaxed hand never triggers it. A fist counts once it has been
+  closed for 0.2 seconds, also as the first thing that is seen of a hand after a start or a wake. None starts while the
+  other hand pinches.
+- A held fist goes on through single misread frames, and for 0.4 seconds while its hand cannot be seen. Opening the hand
+  ends it.
+- Hands off ends a fist-driven Follow at once. So does a reset or a layout edit. A fist that was closed at that moment has to
+  open first, and a relaxed hand is open enough. Recovered tracking does not end it. Latched Follow is unaffected.
 
 ### Limits
 

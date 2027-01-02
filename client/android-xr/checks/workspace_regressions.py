@@ -23,6 +23,7 @@ code = (
         "VectorMath.kt",
         "TrackingGuard.kt",
         "WorkspaceTrackingPlacement.kt",
+        "RoomPlacement.kt",
         "WorkspaceEdits.kt",
     )
     + """
@@ -35,6 +36,65 @@ internal class WorkspaceStore {
  fun save(workspace:WorkspaceFile){saved=workspace}
  fun recordLayout(workspace:WorkspaceFile,reason:String){reasons.add(reason)}
  fun hasLayoutHistory()=reasons.isNotEmpty()
+ var room:RoomPlacement?=null
+ var roomSaves=0
+ fun loadRoomPlacement()=room
+ fun saveRoomPlacement(place:RoomPlacement){room=place;roomSaves++}
+}
+/** One run of the app after another in the same room, with a new desk space in each. */
+private fun checkRoom(layout:WorkspaceFile) {
+ val units=2f
+ fun turn(x:Float,y:Float)=Pose(floatArrayOf(0f,0f,0f),floatArrayOf(x,y,0f,kotlin.math.sqrt(1-x*x-y*y)))
+ // The seat that showed the fault: it looks 7.7 degrees above the origin.
+ val tilted=layout.copy(layoutSeat=LayoutSeat(listOf(0f,0f,1f),listOf(.06720233f,0f,0f,.99773937f)),
+    referenceUnitsPerMeter=units)
+ class Run(val store:WorkspaceStore,val desk:Pose,val elapsed:Long,bootedAt:Long=0L,trigger:String="launch") {
+    var at=0L
+    var workspace=tilted
+    var pending:String?=trigger
+    var inFront:Boolean?=null
+    val placement=WorkspaceTrackingPlacement(store){RoomClock(elapsed+at,bootedAt)}
+    /** The head stays where it is in the [room] for a while. */
+    fun look(room:Pose):Run {
+        val head=originTransform(Pose(),desk,units)(room)
+        repeat(80){at+=20;placement.update(at,head,room,true,units,{floatArrayOf(.65f,.5f)},{workspace},{pending},
+            {workspace=it},{error("repair")},{inFront=it;pending=null})}
+        return this
+    }
+    fun origin(room:Pose)=RoomView(originTransform(Pose(),desk,units)(room),room,units).toRoom(workspace.layoutOrigin!!)
+ }
+ val store=WorkspaceStore()
+ val head=Pose(floatArrayOf(.04f,-.06f,.13f),turn(.26f,.08f).rotation)
+ val first=Run(store,turn(0f,.3f),1000).look(head)
+ check(first.inFront==true)
+ // In front means the same as a reset, not below it.
+ val desk=originTransform(Pose(),first.desk,units)(head)
+ val reset=first.workspace.resetDesktopAroundSeat(desk,units)
+ check(first.workspace.layoutOrigin!!.nearlyAt(reset.layoutOrigin!!))
+ // Follow has moved it upward. The app closes, and opens while the head is still.
+ first.workspace=first.workspace.moveLayoutOrigin(originTransform(desk,originTransform(Pose(),desk)(turn(.1f,0f)))(first.workspace.layoutOrigin!!))
+ val placed=first.look(head).origin(head)
+ check(!placed.nearlyAt(RoomView(desk,head,units).toRoom(reset.layoutOrigin!!)))
+ val saves=store.roomSaves
+ first.look(head).look(head);check(store.roomSaves==saves) // Nothing has changed.
+ val kept=store.room!!
+ val again=Run(store,turn(.1f,-.4f),20_000).look(head)
+ check(again.inFront==false && again.origin(head).nearlyAt(placed))
+ // The head has turned a little meanwhile. The layout stays in the room.
+ store.room=kept
+ val aside=Pose(head.position,turn(.2f,.2f).rotation)
+ check(Run(store,turn(.1f,-.4f),20_000).look(aside).run{inFront==false && origin(aside).nearlyAt(placed)})
+ store.room=kept
+ check(Run(store,turn(.1f,-.4f),20_000,trigger="wake").look(head).inFront==false)
+ // A long break, another start of the device, another seat, or the layout out of view: in front.
+ fun afresh(elapsed:Long=20_000,bootedAt:Long=0,room:Pose=head):Boolean {
+    store.room=kept
+    return Run(store,turn(.1f,-.4f),elapsed,bootedAt).look(room).inFront==true
+ }
+ check(!afresh() && afresh(elapsed=400_000) && afresh(elapsed=500) && afresh(bootedAt=3_600_000))
+ check(afresh(room=Pose(floatArrayOf(.7f,-.06f,.13f),head.rotation)) && afresh(room=Pose(head.position,turn(0f,.7071f).rotation)))
+ store.room=null
+ check(Run(store,turn(.1f,-.4f),20_000).look(head).inFront==true)
 }
 fun main() {
  val seat=LayoutSeat()
@@ -64,12 +124,13 @@ fun main() {
     fixedMagnifiers=listOf(legacySupport))
  // Verify the runtime coordinator waits for stable tracking and seats on explicit launch/wake.
  val trackingStore=WorkspaceStore()
- val trackingPlacement=WorkspaceTrackingPlacement(trackingStore)
+ checkRoom(migrationInput)
+ val trackingPlacement=WorkspaceTrackingPlacement(trackingStore){RoomClock(0,0)}
  var trackedWorkspace=migrationInput
  var pendingSeat:String?="launch"
  var seatCount=0
  val rolledHead=Pose(floatArrayOf(.2f,.4f,1f),floatArrayOf(0f,0f,.70710677f,.70710677f))
- fun track(at:Long,head:Pose?)=trackingPlacement.update(at,head,head!=null,2f,{floatArrayOf(.65f,.5f)},
+ fun track(at:Long,head:Pose?)=trackingPlacement.update(at,head,null,head!=null,2f,{floatArrayOf(.65f,.5f)},
     {trackedWorkspace},{pendingSeat},{trackedWorkspace=it},{error("Valid desktop must not be repaired")},
     {seatCount++;pendingSeat=null})
  for(at in 100L..300L step 100)check(!track(at,rolledHead))
@@ -84,6 +145,24 @@ fun main() {
  trackingPlacement.reacquire();pendingSeat="wake"
  for(at in 1100L..1400L step 100)track(at,rolledHead)
  check(seatCount==3 && pendingSeat==null && trackingStore.reasons==listOf("restore layout"))
+ // When the system moves its origin by a little, the layout stays where it was in the view.
+ val seenBefore=viewerInMonitor(trackedWorkspace.layoutOrigin!!.position,rolledHead.position,rolledHead.rotation)
+ val movedHead=Pose(floatArrayOf(.3f,.5f,1.1f),floatArrayOf(-.18301f,.18301f,.68301f,.68301f))
+ check(track(1420,rolledHead));pendingSeat="xr_origin_change"
+ check(track(1440,rolledHead) && seatCount==4 && pendingSeat==null)
+ val unmoved=viewerInMonitor(trackedWorkspace.layoutOrigin!!.position,rolledHead.position,rolledHead.rotation)
+ check((0..2).all{near(unmoved[it],seenBefore[it])})
+ // The same while the wearer looks aside. A new seat would put the layout in front of them.
+ val aside=Pose(rolledHead.position,floatArrayOf(-.12279f,.12279f,.69636f,.69636f))
+ for(at in 1500L..1900L step 100)track(at,aside)
+ val sideView=viewerInMonitor(trackedWorkspace.layoutOrigin!!.position,aside.position,aside.rotation)
+ pendingSeat="xr_origin_change"
+ for(at in 2000L..2400L step 100)track(at,movedHead)
+ val kept=viewerInMonitor(trackedWorkspace.layoutOrigin!!.position,movedHead.position,movedHead.rotation)
+ check(pendingSeat==null && (0..2).all{kotlin.math.abs(kept[it]-sideView[it])<.001f}){"${kept.toList()} ${sideView.toList()}"}
+ check(!near(sideView[0],seenBefore[0]))
+ trackingPlacement.reacquire();pendingSeat="wake"
+ for(at in 3000L..3400L step 100)track(at,rolledHead)
  check(trackedWorkspace.workspaceSeat(2f)!!.rotation.indices.all{near(trackedWorkspace.workspaceSeat(2f)!!.rotation[it],rolledHead.rotation[it])})
  val migrated=migrationInput.toLayoutRecords()
  val migratedScreen=migrated.desktops.getValue("Desk").single().resolve(migrated.seat,.9f,1.2f)

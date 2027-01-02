@@ -406,7 +406,7 @@ internal class FollowRuntimeState {
     var latched by mutableStateOf(false)
     var holdingFist by mutableStateOf(false)
 
-    /** A fist cannot start Follow again until the hand has been seen open. */
+    /** A fist that is closed now cannot start Follow until it has opened. New fists can. */
     var suppressFist by mutableStateOf(false)
 
     /** Incremented to drop the frame loop's follow lock and capture a new one. */

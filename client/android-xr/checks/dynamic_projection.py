@@ -14,6 +14,7 @@ code = (
         "ViewProjection.kt",
         "ViewerGeometry.kt",
         "TrackingGuard.kt",
+        "HeadSettling.kt",
     )
     + """
 fun main() {
@@ -128,7 +129,37 @@ fun main() {
  check(recovery.update(920,true,floatArrayOf(2f,0f,0f),q,1f)==null)
  recovery.update(940,false,null,null,1f)
  check(recovery.update(1300,true,floatArrayOf(2f,0f,0f),floatArrayOf(0f,.70710677f,0f,.70710677f),1f)!=null)
- println("PASS changing sphere vertices, straight viewed axes with curved peripheral edges, constant eye radius, reusable interaction patches and exact hand-ray resolution, tracking gap/jump recovery")
+ // A pause between two frames of the app is no tracking loss: a turn meanwhile is the wearer's own.
+ val turnedHead=floatArrayOf(0f,.34202f,0f,.93969f)
+ fun afterGap(gap:(TrackingGuard)->Unit,at:Long,position:FloatArray):Boolean {
+  val guard=TrackingGuard();val recovering=TrackingRecovery();var rebased=false
+  fun frame(now:Long,pose:FloatArray,rotation:FloatArray) {
+   val reliable=guard.update(now,pose,rotation,1f)
+   if(!reliable)recovering.update(now,false,null,null,1f)
+   else if(recovering.update(now,true,pose,rotation,1f,guard.onlyPaused)!=null)rebased=true
+  }
+  for(now in 0L..400L step 20)frame(now,p,q)
+  gap(guard);recovering.update(420,false,null,null,1f)
+  for(now in at..at+400 step 20)frame(now,position,turnedHead)
+  return rebased
+ }
+ check(!afterGap({},900,p)) // 40 degrees in a pause of half a second.
+ check(afterGap({},900,floatArrayOf(.5f,0f,0f))) // Nobody moves that far meanwhile.
+ check(afterGap({it.update(420,null,null,1f)},900,p)) // The system lost the head.
+ check(afterGap({},420,p)) // The same turn within one frame is a jump.
+ // After a start or wake the layout goes along until the head rests.
+ val settling=HeadSettling()
+ check(!settling.active && settling.update(0,p,q,1f)==null)
+ settling.begin(0)
+ fun nod(angle:Double)=floatArrayOf(kotlin.math.sin(angle/2).toFloat(),0f,0f,kotlin.math.cos(angle/2).toFloat())
+ for(now in 0L..1000L step 20)check(settling.update(now,p,nod(now*.0006),1f)==null) // Still looking up.
+ var settledAt=0L
+ for(now in 1020L..2000L step 20)if(settledAt==0L && settling.update(now,p,nod(.6+.01*(now%40)/20),1f)=="rest")settledAt=now
+ check(settledAt in 1400L..1560L && !settling.active){"settled at $settledAt"}
+ settling.begin(5000)
+ for(now in 5000L..7480L step 20)check(settling.update(now,p,nod(now*.001),1f)==null)
+ check(settling.update(7500,null,null,1f)=="limit" && !settling.active)
+ println("PASS changing sphere vertices, straight viewed axes with curved peripheral edges, constant eye radius, reusable interaction patches and exact hand-ray resolution, tracking gap/jump recovery, own pauses, and a head that settles after a wake")
 }
 """
 )

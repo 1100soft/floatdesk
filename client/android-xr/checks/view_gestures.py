@@ -25,6 +25,7 @@ code = (
         "MouseGestures.kt",
         "ViewGestureSettings.kt",
         "ViewGestures.kt",
+        "FistGesture.kt",
         "GazeCheck.kt",
         "WorkspaceModel.kt",
         "DeskLayout.kt",
@@ -240,9 +241,9 @@ private fun checkGaze() {
     val odd = ViewGestureSettings(true, Float.NaN, 99f, false, 0f, false).bounded()
     check(odd == ViewGestureSettings(panSpeed = 3f, zoomSpeed = .25f))
     // Each settings page resets only what it shows.
-    val changed = ViewGestureSettings(false, 40f, 2f, true, .5f, true, true, false, false, false)
+    val changed = ViewGestureSettings(false, 40f, 2f, true, .5f, true, true, false, false, false, gazeCheckFist = false)
     check(changed.withDefaultMovement().withDefaultGazeCheck() == ViewGestureSettings())
-    check(changed.withDefaultMovement() == ViewGestureSettings(false, 40f, gazeCheckPalm = false, gazeCheckAim = false))
+    check(changed.withDefaultMovement() == ViewGestureSettings(false, 40f, gazeCheckPalm = false, gazeCheckAim = false, gazeCheckFist = false))
     check(changed.withDefaultGazeCheck() == ViewGestureSettings(true, 25f, 2f, true, .5f, true, true, ringPinch = false))
 }
 
@@ -494,7 +495,58 @@ private fun checkFit(level: FloatArray) {
     }
 }
 
+/** A fist starts Follow after 200 ms, whatever came before, and survives doubtful frames. */
+private fun checkFist() {
+    val firm = mapOf("RIGHT" to FistShape.FIRM)
+    val loose = mapOf("RIGHT" to FistShape.LOOSE)
+    val open = mapOf("RIGHT" to FistShape.OPEN)
+    fun FistGesture.run(times: LongProgression, shapes: Map<String, FistShape>, allowed: Boolean = true): Boolean {
+        var held = false
+        for (at in times) held = update(at, shapes) { allowed }
+        return held
+    }
+    FistGesture().run {
+        // The first thing that is seen of the hand is a fist, as after a wake.
+        check(!run(0L..190L step 10, firm) && run(200L..200L, firm) && side == "RIGHT")
+        check(run(210L..400L step 10, loose)) // Fingers that give way a little.
+        check(run(410L..800L step 10, emptyMap())) // The hand moves too fast to be read.
+        check(run(810L..1000L step 10, firm) && run(1010L..1050L step 10, open)) // Misread frames.
+        check(run(1060L..1100L step 10, firm))
+        check(!run(1110L..1160L step 10, open) && side == null)
+        check(!run(1170L..1400L step 10, loose)) // A relaxed hand starts nothing.
+    }
+    FistGesture().run {
+        check(run(0L..300L step 10, firm))
+        check(!run(310L..720L step 10, emptyMap())) // The hand is gone.
+        check(!run(730L..920L step 10, firm) && run(930L..930L, firm)) // It counts anew.
+    }
+    FistGesture().run {
+        run(0L..300L step 10, firm)
+        spend()
+        check(!run(310L..900L step 10, firm) && spent) // The same fist after a reset.
+        check(!run(910L..960L step 10, open) && !spent)
+        check(run(970L..1170L step 10, firm)) // Half a second later without a wide open hand.
+    }
+    FistGesture().run {
+        check(!run(0L..500L step 10, firm, allowed = false) && refused == "RIGHT")
+        check(run(510L..510L, firm) && refused == null) // A glance at it is enough.
+        check(run(520L..900L step 10, firm, allowed = false)) // The check never ends it.
+    }
+    FistGesture().run {
+        run(0L..100L step 10, firm)
+        spend()
+        val both = firm + ("LEFT" to FistShape.FIRM)
+        check(!run(110L..300L step 10, both) && run(310L..310L, both) && side == "LEFT")
+    }
+    val wrist = floatArrayOf(0f, 0f, 0f)
+    val palm = floatArrayOf(0f, .05f, 0f)
+    fun shape(y: Float, z: Float) = fistShape(wrist, palm, List(4) { floatArrayOf(0f, y, z) }, .09f)
+    check(shape(.06f, .03f) == FistShape.FIRM && shape(.07f, .065f) == FistShape.LOOSE)
+    check(shape(.1f, .06f) == FistShape.OPEN)
+}
+
 fun main() {
+    checkFist()
     checkRecognizer()
     checkIndexZoom(); checkRing()
     checkGaze()

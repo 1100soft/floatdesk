@@ -18,6 +18,7 @@ internal fun palmActionEnabled(
         PalmAction.WARP -> RenderPolicy.SphericalDesktop
         PalmAction.GAZE_FOCUS -> info?.windowMagnify == true || workspace.gazeToFocus
         PalmAction.AIM_MAGNIFY -> info?.windowMagnify == true || workspace.aimToMagnify
+        PalmAction.MAGNIFY_FOCUSED -> info?.windowMagnify == true || workspace.magnifyFocused
         PalmAction.MAGNIFIER -> info?.windowMagnify == true || workspace.magnifyWindow
         PalmAction.MOUSE_SPACES -> RenderPolicy.CursorTopology
         else -> true
@@ -47,6 +48,7 @@ internal fun palmState(action: PalmAction, workspace: WorkspaceFile, latched: Bo
         PalmAction.DIAGNOSTICS -> toggle(workspace.viewDetailDebug)
         PalmAction.GAZE_FOCUS -> toggle(workspace.gazeToFocus)
         PalmAction.AIM_MAGNIFY -> toggle(workspace.aimToMagnify)
+        PalmAction.MAGNIFY_FOCUSED -> toggle(workspace.magnifyFocused)
         PalmAction.MOUSE_SPACES -> toggle(workspace.cursorRemap)
         PalmAction.WARP -> PalmState(2, if (workspace.sphericalWarp) 1 else 0)
         PalmAction.MAGNIFIER -> toggle(workspace.magnifyWindow)
@@ -85,6 +87,9 @@ internal fun palmTooltip(action: PalmAction, workspace: WorkspaceFile, latched: 
             if (workspace.gazeToFocus) "Gaze to magnify on" else "Gaze to magnify off"
         PalmAction.AIM_MAGNIFY ->
             if (workspace.aimToMagnify) "Aim to magnify on" else "Aim to magnify off"
+        PalmAction.MAGNIFY_FOCUSED ->
+            if (workspace.magnifyFocused) "Magnify focused window on"
+            else "Magnify focused window off"
         PalmAction.MAGNIFIER -> if (workspace.magnifyWindow) "Magnifier on" else "Magnifier off"
         PalmAction.MOUSE_SPACES ->
             if (workspace.cursorRemap) "Mouse spaces connected" else "Mouse spaces separate"

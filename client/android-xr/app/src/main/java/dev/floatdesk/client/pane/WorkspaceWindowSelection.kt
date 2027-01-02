@@ -187,9 +187,11 @@ internal class WorkspaceWindowSelection(private val connection: DeskConnection) 
                 toolbarEngaged ||
                 monitorGrab ||
                 nativeManipulation
-        focusedWindow.update(focusInfo, pinnedWindows, holdsObject)?.let {
-            followFocus(now, it, magnifierHands)
-        }
+        if (workspace.magnifyFocused)
+            focusedWindow.update(focusInfo, pinnedWindows, holdsObject)?.let {
+                followFocus(now, it, magnifierHands)
+            }
+        else focusedWindow.forget()
         val currentMagnifier = inPlaceWindow
         val magnifierChanged =
             currentMagnifier?.let { id -> focusInfo?.windows?.none { it.id == id } ?: true } == true

@@ -374,6 +374,16 @@ private fun DrawScope.drawPalmIcon(action: PalmAction, workspace: WorkspaceFile,
             line(.28f, .5f, .49f, .49f)
             line(.48f, .72f, .49f, .49f)
         }
+        PalmAction.MAGNIFY_FOCUSED -> {
+            // A window with its title bar, under a lens.
+            line(.05f, .1f, .8f, .1f)
+            line(.05f, .22f, .8f, .22f)
+            line(.05f, .06f, .05f, .72f)
+            line(.05f, .72f, .36f, .72f)
+            line(.8f, .06f, .8f, .34f)
+            ring(.6f, .58f, .2f)
+            line(.75f, .73f, .95f, .93f)
+        }
         PalmAction.MAGNIFIER -> {
             ring(.42f, .42f, .3f)
             line(.64f, .64f, .95f, .95f)

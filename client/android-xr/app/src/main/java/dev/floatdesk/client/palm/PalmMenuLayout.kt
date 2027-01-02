@@ -40,6 +40,7 @@ internal enum class PalmAction {
     DONE,
     EDIT,
     AIM_MAGNIFY,
+    MAGNIFY_FOCUSED,
 }
 
 /** The two pages of the palm menu. LAYOUT is shown in layout mode. */
@@ -103,6 +104,7 @@ internal object PalmMenuLayout {
                 "Mode switches",
                 11,
                 3,
+                item(PalmAction.MAGNIFY_FOCUSED, 11, 5),
                 item(PalmAction.GAZE_FOCUS, 13, 5),
                 item(PalmAction.MOUSE_SPACES, 15, 5),
                 item(PalmAction.FOLLOW, 13, 7),

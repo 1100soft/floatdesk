@@ -145,13 +145,3 @@ internal fun openPalm(wrist: FloatArray, tips: List<FloatArray>, span: Float): B
     span in 0.025f..0.15f &&
         tips.size == 4 &&
         tips.count { distance(it, wrist) > span * 1.35f } >= 3
-
-/** Whether all fingertips are close to both the [wrist] and the [palm] centre. */
-internal fun firmFist(
-    wrist: FloatArray,
-    palm: FloatArray,
-    tips: List<FloatArray>,
-    span: Float,
-): Boolean =
-    tips.size == 4 &&
-        tips.all { distance(it, wrist) < span * 1.05f && distance(it, palm) < span * 0.70f }

@@ -15,9 +15,10 @@ internal enum class ViewFinger {
  * where the wearer looks. [panSpeed] and [zoomSpeed] are multiples of the normal speed. Pulling the
  * hand closer zooms in, unless [pushToZoomIn] turns that around. With [zoomWithIndex] an index
  * pinch zooms while it pans. With [ringPinch] a ring pinch does both, also while Hand Mouse uses
- * the other fingers. [gazeCheckPalm] applies the check to the palm that opens the palm menu, and
- * [gazeCheckAim] to what a hand does by aiming alone: moving the free cursor of Hand Mouse, Aim to
- * magnify and the marks of the window menus. Both use the same angle.
+ * the other fingers. [gazeCheckPalm] applies the check to the palm that opens the palm menu,
+ * [gazeCheckFist] to the fist that starts Follow, and [gazeCheckAim] to what a hand does by aiming
+ * alone: moving the free cursor of Hand Mouse, Aim to magnify and the marks of the window menus.
+ * All use the same angle.
  */
 internal data class ViewGestureSettings(
     val gazeCheck: Boolean = true,
@@ -30,6 +31,7 @@ internal data class ViewGestureSettings(
     val gazeCheckPalm: Boolean = true,
     val gazeCheckAim: Boolean = true,
     val ringPinch: Boolean = true,
+    val gazeCheckFist: Boolean = true,
 ) {
     /** These settings with every number inside its range. A saved file may hold anything. */
     fun bounded() =
@@ -46,6 +48,7 @@ internal data class ViewGestureSettings(
             gazeCheckDegrees = gazeCheckDegrees,
             gazeCheckPalm = gazeCheckPalm,
             gazeCheckAim = gazeCheckAim,
+            gazeCheckFist = gazeCheckFist,
         )
 
     /** These settings with the gaze check as it comes, and the gestures as they are. */
@@ -56,6 +59,7 @@ internal data class ViewGestureSettings(
                 gazeCheckDegrees = gazeCheckDegrees,
                 gazeCheckPalm = gazeCheckPalm,
                 gazeCheckAim = gazeCheckAim,
+                gazeCheckFist = gazeCheckFist,
             )
         }
 

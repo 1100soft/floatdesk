@@ -84,6 +84,24 @@ fun main() {
  trackingPlacement.reacquire();pendingSeat="wake"
  for(at in 1100L..1400L step 100)track(at,rolledHead)
  check(seatCount==3 && pendingSeat==null && trackingStore.reasons==listOf("restore layout"))
+ // When the system moves its origin by a little, the layout stays where it was in the view.
+ val seenBefore=viewerInMonitor(trackedWorkspace.layoutOrigin!!.position,rolledHead.position,rolledHead.rotation)
+ val movedHead=Pose(floatArrayOf(.3f,.5f,1.1f),floatArrayOf(-.18301f,.18301f,.68301f,.68301f))
+ check(track(1420,rolledHead));pendingSeat="xr_origin_change"
+ check(track(1440,rolledHead) && seatCount==4 && pendingSeat==null)
+ val unmoved=viewerInMonitor(trackedWorkspace.layoutOrigin!!.position,rolledHead.position,rolledHead.rotation)
+ check((0..2).all{near(unmoved[it],seenBefore[it])})
+ // The same while the wearer looks aside. A new seat would put the layout in front of them.
+ val aside=Pose(rolledHead.position,floatArrayOf(-.12279f,.12279f,.69636f,.69636f))
+ for(at in 1500L..1900L step 100)track(at,aside)
+ val sideView=viewerInMonitor(trackedWorkspace.layoutOrigin!!.position,aside.position,aside.rotation)
+ pendingSeat="xr_origin_change"
+ for(at in 2000L..2400L step 100)track(at,movedHead)
+ val kept=viewerInMonitor(trackedWorkspace.layoutOrigin!!.position,movedHead.position,movedHead.rotation)
+ check(pendingSeat==null && (0..2).all{kotlin.math.abs(kept[it]-sideView[it])<.001f}){"${kept.toList()} ${sideView.toList()}"}
+ check(!near(sideView[0],seenBefore[0]))
+ trackingPlacement.reacquire();pendingSeat="wake"
+ for(at in 3000L..3400L step 100)track(at,rolledHead)
  check(trackedWorkspace.workspaceSeat(2f)!!.rotation.indices.all{near(trackedWorkspace.workspaceSeat(2f)!!.rotation[it],rolledHead.rotation[it])})
  val migrated=migrationInput.toLayoutRecords()
  val migratedScreen=migrated.desktops.getValue("Desk").single().resolve(migrated.seat,.9f,1.2f)

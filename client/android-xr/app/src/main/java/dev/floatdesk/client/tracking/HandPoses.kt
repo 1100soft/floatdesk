@@ -11,8 +11,9 @@ import androidx.xr.runtime.math.Quaternion
 import androidx.xr.runtime.math.Vector3
 import dev.floatdesk.client.geometry.distance
 import dev.floatdesk.client.geometry.dot
+import dev.floatdesk.client.input.FistShape
+import dev.floatdesk.client.input.fistShape
 import dev.floatdesk.client.palm.PalmPanelState
-import dev.floatdesk.client.palm.firmFist
 import dev.floatdesk.client.palm.openPalm
 import dev.floatdesk.client.palm.palmNormal
 import dev.floatdesk.client.surface.distance
@@ -81,22 +82,15 @@ internal fun palmControls(
     return PalmPanelState(side, androidx.xr.runtime.math.Pose(position, rotation).toWorkspacePose())
 }
 
-/** The shape of a hand. Both are false for a hand that is half open. */
-internal data class HandRead(
-    val fist: Boolean,
-    val open: Boolean,
-)
-
-/** The shape of the hand, or null if it is not tracked well enough to tell. */
+/** How far the hand is closed, or null if it is not tracked well enough to tell. */
 internal fun readHand(
     state: Hand.State,
     joints: Map<HandJointType, androidx.xr.runtime.math.Pose> = state.handJoints,
-): HandRead? {
+): FistShape? {
     if (state.trackingState != TrackingState.TRACKING) return null
     val palmPose = joints[HandJointType.PALM] ?: return null
     val wrist = joints[HandJointType.WRIST]?.translation ?: return null
     val palm = palmPose.translation
-    val middle = joints[HandJointType.MIDDLE_TIP]?.translation ?: return null
     val knuckle = joints[HandJointType.MIDDLE_PROXIMAL]?.translation ?: return null
     val span = distance(wrist, knuckle)
     if (span < 0.025f || span > 0.15f) return null
@@ -111,7 +105,5 @@ internal fun readHand(
     if (tips.size < 4) return null
     val reach = tips.map { distance(it, palm) }.average().toFloat()
     if (reach < 0.01f) return null
-    val fist = firmFist(wrist.toArray(), palm.toArray(), tips.map { it.toArray() }, span)
-    val open = tips.count { distance(it, wrist) > span * 1.65f } >= 3
-    return HandRead(fist, open)
+    return fistShape(wrist.toArray(), palm.toArray(), tips.map { it.toArray() }, span)
 }

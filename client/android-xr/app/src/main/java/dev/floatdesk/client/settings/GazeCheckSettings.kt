@@ -20,7 +20,9 @@ internal fun GazeCheckSettings(
     SettingNote("Moving the mouse cursor, Aim to magnify and the window menu marks.")
     SettingSwitch("Palm menu", value.gazeCheckPalm) { onChange(value.copy(gazeCheckPalm = it)) }
     SettingNote("Opens only while you look near your palm.")
-    if (value.gazeCheck || value.gazeCheckPalm || value.gazeCheckAim)
+    SettingSwitch("Fist", value.gazeCheckFist) { onChange(value.copy(gazeCheckFist = it)) }
+    SettingNote("Follow starts only while you look near your fist.")
+    if (value.run { gazeCheck || gazeCheckAim || gazeCheckPalm || gazeCheckFist })
         SettingSlider(
             value.gazeCheckDegrees,
             ViewGestureSettings.GazeCheckRange,

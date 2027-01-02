@@ -150,7 +150,6 @@ internal fun CancelGesturesOnOriginChange(state: WorkspaceRuntimeState, session:
             if (state.pendingOriginSeat == null) state.pendingOriginSeat = "xr_origin_change"
             state.cancelGrabs()
             state.input.manipulating = false
-            state.follow.suppressFist = true
             state.follow.generation += 1
         }
         session?.scene?.activitySpace?.addOriginChangedListener(listener)

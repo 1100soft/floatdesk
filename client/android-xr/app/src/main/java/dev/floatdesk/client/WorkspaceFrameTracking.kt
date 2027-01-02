@@ -229,14 +229,13 @@ internal class WorkspaceFrameTracking(
                 state.cancelGrabs()
             },
             onSeated = {
+                if (state.pendingOriginSeat in listOf("launch", "wake")) follow.settle()
                 state.pendingOriginSeat = null
                 state.input.originInteraction.clear()
                 state.input.originInteraction.pendingDownAt = null
                 state.cancelGrabs()
                 state.input.pointerControl.clear()
                 state.input.manipulating = false
-                state.follow.holdingFist = false
-                state.follow.suppressFist = true
                 follow.release()
                 state.windowSelection.dismiss(handTracking.nowMs)
                 state.windowSelection.inPlaceWindow = null

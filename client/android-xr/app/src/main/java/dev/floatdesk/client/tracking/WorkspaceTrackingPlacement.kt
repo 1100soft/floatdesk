@@ -55,13 +55,27 @@ internal class WorkspaceTrackingPlacement(private val store: WorkspaceStore) {
             onRecovered()
             Log.w("Floatdesk", "Recovered invalid desktop placement")
         }
-        val priorViewer = recovery.update(now, true, reference.position, reference.rotation, units)
+        // A system that moves its origin has not moved the wearer. Whatever the distance, the
+        // layout
+        // keeps its place in the view.
+        val lastViewer = recovery.last
+        val jumpedFrom =
+            recovery.update(
+                now,
+                true,
+                reference.position,
+                reference.rotation,
+                units,
+                guard.onlyPaused,
+            )
+        val priorViewer = if (pendingSeat() == "xr_origin_change") lastViewer else jumpedFrom
         val trigger = pendingSeat() ?: if (priorViewer != null) "tracking_loss" else null
         if (trigger != null && !workspace().layouts[workspace().activeLayout].isNullOrEmpty()) {
             val oldUnits = workspace().referenceUnitsPerMeter ?: units
             val before = workspace().layoutOrigin
+            val kept = priorViewer != null && trigger != "wake" && trigger != "launch"
             val seated =
-                if (priorViewer != null && trigger != "wake" && trigger != "launch")
+                if (priorViewer != null && kept)
                     workspace()
                         .recoverOrigin(
                             Pose(priorViewer.first, priorViewer.second),
@@ -80,7 +94,7 @@ internal class WorkspaceTrackingPlacement(private val store: WorkspaceStore) {
             val after = workspace().layoutOrigin
             Log.i(
                 "FloatdeskLayout",
-                "op=seat_origin trigger=$trigger " +
+                "op=seat_origin trigger=$trigger kept=$kept " +
                     "before=${before?.position?.contentToString()}/${before?.rotation?.contentToString()} " +
                     "after=${after?.position?.contentToString()}/${after?.rotation?.contentToString()}",
             )

@@ -188,7 +188,7 @@ callbacks.
 | `WorkspaceFrameTracking.kt` | Head, eyes and hands in desk space, and seating the origin |
 | `WorkspaceFramePointers.kt` | What hands and gaze point at, whether they agree, window selection, contacts on the desktop reference |
 | `WorkspaceFrameOverlays.kt` | Ink in the video, two-hand guides, aiming beams |
-| `WorkspaceFrameFollow.kt` | Fist recognition and the lock between head and layout |
+| `WorkspaceFrameFollow.kt` | When the layout follows the head: latched, by a fist, or after a seat until the head rests; and the lock between them |
 | `WorkspaceFrameView.kt` | Panning and zooming the first desktop with the held view gesture, and restoring it |
 | `WorkspacePalmActions.kt` | What each palm button does, and the saved palm layouts |
 | `WorkspaceRuntimePanes.kt` | Composition of magnifiers, the reference, panels, companions and the toolbar |
@@ -293,9 +293,10 @@ origin-relative records and history snapshots. `WorkspaceStore.kt` owns persiste
 - `ViewGestures.kt` recognizes the pinches that pan and zoom, and `ViewGestureSettings.kt` holds their settings.
   `WorkspaceFile.viewFingers` says which fingers may, and `PinchPolicy.kt` when a ring finger near the thumb is a pinch.
   `GazeCheck.kt` decides for them and for Hand Mouse whether a pinch aims near enough to the gaze to start, for the free
-  mouse cursor, Aim to magnify and the menu marks whether a hand does, and for the palm menu whether the wearer looks near
-  the palm.
+  mouse cursor, Aim to magnify and the menu marks whether a hand does, and for the palm menu and the fist whether the
+  wearer looks near that hand.
   `palm/PalmOpening.kt` decides when the menu has to ask.
+- `FistGesture.kt` reads the shape of a fist and decides when one is held.
 - `WorkspaceInputGate.kt` arbitrates access to gesture paths. `WorkspaceAimRays.kt`, `HandMouseAim.kt`,
   `PointerControl.kt`, `WorkspacePointerRouting.kt` and `MouseDragBeam.kt` resolve and display pointer contacts.
   `HandMouseAim.kt` aims by the native ray before, during and after a pinch. A drag moves the pressed point by the
@@ -307,7 +308,8 @@ origin-relative records and history snapshots. `WorkspaceStore.kt` owns persiste
   `HandJointSnapshot.kt` samples joints, `HandPoses.kt` derives controls, and `HandTrackingQuality.kt` filters
   unreliable samples. `EyeTrackingLifecycle.kt` owns eye acquisition policy.
   `TrackingGuard.kt` and `GestureFrameConversion.kt` guard tracked frames, and
-  `WorkspaceTrackingPlacement.kt` updates the live tracking placement.
+  `WorkspaceTrackingPlacement.kt` updates the live tracking placement. `HeadSettling.kt` tells when the head rests after
+  a start or a wake.
 
 ### Settings and diagnostics helpers
 
@@ -721,7 +723,8 @@ the client alone decides which way it uses. Do not add a check for USB to a send
 | Add a layout command | `layout/WorkspaceLayoutCommands.kt` |
 | Change pinch recognition | `input/MouseGestures.kt`; distances are in `input/PinchPolicy.kt` |
 | Change panning or zooming | `input/ViewGestures.kt` for the pinches, `desktop/ViewFraming.kt` for the movement |
-| Change how far a pinch, an aiming hand or an open palm may be from the gaze | `input/GazeCheck.kt` |
+| Change how far a pinch, an aiming hand, an open palm or a fist may be from the gaze | `input/GazeCheck.kt` |
+| Change what counts as a fist, or how long it takes | `input/FistGesture.kt` |
 | Change how a double click holds its point | `input/ClickPause.kt`; its time is in `input/MouseGestures.kt` |
 | Change when the renderer's command queue is emptied | `surface/RendererQueue.kt` |
 | Change what counts as a stopped renderer | `surface/RendererCheck.kt` |

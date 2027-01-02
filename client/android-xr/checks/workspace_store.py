@@ -81,8 +81,8 @@ fun main() {
             check(open().load().viewGestures==ViewGestureSettings())
             open().run{save(load().copy(viewGestures=chosen))}
             check(open().load().viewGestures==chosen)
-            edit{it.getJSONObject("view_gestures").put("gaze_check_degrees",500).put("pan_speed_factor","fast").apply{remove("push_to_zoom_in");remove("zoom_with_index");remove("gaze_check_palm");remove("gaze_check_aim");remove("ring_pinch")}}
-            check(open().load().viewGestures==chosen.copy(gazeCheckDegrees=60f,panSpeed=1f,pushToZoomIn=false,zoomWithIndex=false,gazeCheckPalm=true,gazeCheckAim=true,ringPinch=true))
+            edit{it.getJSONObject("view_gestures").put("gaze_check_degrees",500).put("pan_speed_factor","fast").apply{remove("push_to_zoom_in");remove("zoom_with_index");remove("gaze_check_palm");remove("gaze_check_aim");remove("gaze_check_fist");remove("ring_pinch")}}
+            check(open().load().viewGestures==chosen.copy(gazeCheckDegrees=60f,panSpeed=1f,pushToZoomIn=false,zoomWithIndex=false,gazeCheckPalm=true,gazeCheckAim=true,ringPinch=true,gazeCheckFist=true))
         }
 
         // The ring finger has a key of its own, because older versions accept only four distances.

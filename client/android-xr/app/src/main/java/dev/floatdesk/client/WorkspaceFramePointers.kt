@@ -83,6 +83,9 @@ internal const val MouseContact = "MOUSE"
 /** Start of the names of the open palms in the gaze check. The side of the hand follows. */
 private const val PalmContact = "PALM_"
 
+/** Goes before the side in the name of the contact that stands for a fist. */
+private const val FistContact = "FIST_"
+
 /** Resolves pointers for the frame loop. A failed conversion returns null, as in tracking. */
 internal class WorkspaceFramePointers(
     private val session: Session,
@@ -218,10 +221,22 @@ internal class WorkspaceFramePointers(
         measureGaze(frame, mapOf(MouseContact to (contact ?: return)))
     }
 
-    /** Compare where the open palms are, which are [palms] by side, with where the wearer looks. */
-    fun updatePalmGazeCheck(frame: TrackedFrame, palms: Map<String, FloatArray>) {
-        refused.removeAll { it.startsWith(PalmContact) && it.removePrefix(PalmContact) !in palms }
-        measureGaze(frame, palms.mapKeys { (side, _) -> PalmContact + side })
+    /**
+     * Compare where the open [palms] and the [fists] are, both by side, with where the wearer
+     * looks.
+     */
+    fun updateHandGazeCheck(
+        frame: TrackedFrame,
+        palms: Map<String, FloatArray>,
+        fists: Map<String, FloatArray>,
+    ) {
+        val contacts =
+            palms.mapKeys { (side, _) -> PalmContact + side } +
+                fists.mapKeys { (side, _) -> FistContact + side }
+        refused.removeAll {
+            (it.startsWith(PalmContact) || it.startsWith(FistContact)) && it !in contacts
+        }
+        measureGaze(frame, contacts)
     }
 
     private fun measureGaze(frame: TrackedFrame, contacts: Map<String, FloatArray>) {
@@ -253,6 +268,10 @@ internal class WorkspaceFramePointers(
      */
     fun gazeAllowsPalm(side: String): Boolean =
         gazeAllowsNow(PalmContact + side, "palm", state.workspace.viewGestures.gazeCheckPalm)
+
+    /** Whether the fist on this [side] is close enough to the gaze to start Follow. */
+    fun gazeAllowsFist(side: String): Boolean =
+        gazeAllowsNow(FistContact + side, "fist", state.workspace.viewGestures.gazeCheckFist)
 
     /**
      * Whether the hand on this [side] may move the cursor or bring something up by aiming alone in

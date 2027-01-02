@@ -60,8 +60,8 @@ any package. `run_check` joins them with the check's substitutes and its `main`,
 | | `renderer_check` | Asking the renderer before shapes and for a while after creations: healthy, stopped and unfamiliar answers, a late renderer, the journal line, measured time |
 | | `guide_renderer` | Grab outlines as one instance per model, layout marker and axes: gated allocation, visibility, journal lines, teardown |
 | | `gltf_lifecycle` | One instance for each touch model, and reuse of touch layers by later panes, after failures and after a cancelled load |
-| Workspace | `workspace_store` | JSON recovery, legacy migration, archive contents, history and slot isolation, failed writes and retries |
-| | `workspace_regressions` | Desktop framing, depth policy, origin transforms, saved layouts, cutouts and tracking recovery |
+| Workspace | `workspace_store` | JSON recovery, legacy migration, archive contents, history and slot isolation, the place in the room, failed writes and retries |
+| | `workspace_regressions` | Desktop framing, depth policy, origin transforms, saved layouts, cutouts, tracking recovery, and the place after a restart or a wake |
 | | `screen_arrangement`, `monitor_management` | Snapping in the arrangement editor; display messages and layout reconciliation |
 | Network and video | `rtp`, `annex_b` | Packet reordering and reassembly; keyframe detection |
 | | `decoder_recovery` | Release and delayed replacement of failed codecs, over loopback; the end of a failed window stream; the frame size that it names |

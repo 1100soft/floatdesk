@@ -18,13 +18,14 @@ private const val MaxHistoryEntries = 40
 /**
  * Loads and saves the workspace file, its undo history and the three layout slots.
  *
- * The files live beside each other: `workspace.json`, `layout-history.json` and
- * `saved-layouts.json`. `MainActivity` creates one store and the client keeps the loaded
+ * The files live beside each other: `workspace.json`, `layout-history.json`, `saved-layouts.json`
+ * and `room-origin.json`. `MainActivity` creates one store and the client keeps the loaded
  * [WorkspaceFile] in Compose state, calling back here after each edit. Every method takes the same
  * lock and may be called from any thread, although all current callers use the main thread.
  *
- * Only authored placement is saved, relative to the origin frame. No method throws for a damaged
- * file or a failed write.
+ * Only authored placement is saved, relative to the origin frame. Where the origin is in the room
+ * is kept apart from it, in a file that may be lost. No method throws for a damaged file or a
+ * failed write.
  */
 internal class WorkspaceStore(private val file: File) {
     private val lock = Any()
@@ -59,6 +60,8 @@ internal class WorkspaceStore(private val file: File) {
             historyLoaded = true
         }
     }
+
+    private val roomFile = File(file.parentFile, "room-origin.json")
 
     private val savedLayoutsFile = File(file.parentFile, "saved-layouts.json")
     private var savedLayouts = JSONObject()
@@ -199,6 +202,31 @@ internal class WorkspaceStore(private val file: File) {
             archiveBeforeWrite -= source
         }
     }
+
+    /** Where the layout was in the room when the app last ran, or null. */
+    fun loadRoomPlacement(): RoomPlacement? =
+        attempt("reading ${roomFile.name}", null) {
+            if (!roomFile.exists()) return@attempt null
+            val json = JSONObject(roomFile.readText())
+            val numbers = json.getJSONArray("origin")
+            val origin = FloatArray(7) { numbers.getDouble(it).toFloat() }
+            RoomPlacement(
+                Pose(origin.copyOfRange(0, 3), origin.copyOfRange(3, 7)),
+                RoomClock(json.getLong("elapsed_ms"), json.getLong("booted_at_ms")),
+            )
+        }
+
+    fun saveRoomPlacement(place: RoomPlacement): Unit =
+        attempt("saving ${roomFile.name}", Unit) {
+            val origin = place.origin.position.toList() + place.origin.rotation.toList()
+            write(
+                roomFile,
+                JSONObject()
+                    .put("origin", JSONArray(origin))
+                    .put("elapsed_ms", place.clock.elapsed)
+                    .put("booted_at_ms", place.clock.bootedAt),
+            )
+        }
 
     fun layoutPreviews(): List<FloatArray?> =
         synchronized(lock) {

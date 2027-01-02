@@ -67,10 +67,13 @@ The wearer may sit, recline, lie on their back or side, and may change position 
 - Depth is a fraction of the viewing-distance range, spaced in diopters. Lateral position and size are divided by the
   object's layer distance from the eye. Changing the nearest or farthest distance redistributes objects over the new
   range and keeps their direction and apparent size. The palm menu stays at 0.40 m.
-- On cold start and on every wake, the saved seat puts the layout in front of the wearer. It goes along with the head until
-  the head has rested for half a second, for 2.5 seconds at most, or until a hand pinches. After a sudden tracking
-  discontinuity during use, and whenever the system moves its origin, the layout keeps its position relative to the last
-  reliable head pose. All use the head's full orientation, roll included.
+- On cold start and on every wake, the layout is where it was in the room, if the wearer was away for at most five minutes,
+  is still in the seat (within 0.4 m) and has the layout in front (within 45°). Closing and opening the app with the head
+  still moves nothing, also after Follow had placed the layout.
+- Otherwise a start or a wake puts the layout straight ahead and level, exactly where **Reset desktop** would. It then goes
+  along with the head until the head has rested for half a second, for 2.5 seconds at most, or until a hand pinches.
+- After a sudden tracking discontinuity during use, and whenever the system moves its origin, the layout keeps its position
+  relative to the last reliable head pose. All of these use the head's full orientation, roll included.
 - A turn of the head during a pause of the app itself never turns the layout.
 - **Reset desktop** moves the seat to the wearer and rotates the whole arrangement about that point until the origin is
   straight ahead and level. Authored sizes, radial distances and the arrangement are preserved, and temporary focus is cleared.

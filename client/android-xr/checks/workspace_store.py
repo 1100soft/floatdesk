@@ -28,6 +28,7 @@ code = (
         "WorkspaceJson.kt",
         "WorkspaceMigration.kt",
         "WorkspaceStore.kt",
+        "RoomPlacement.kt",
     )
     + r'''
 import java.io.File
@@ -285,6 +286,16 @@ fun main() {
             check(loaded.magnifyFocused) // A file from before the switch keeps following.
             val store=open();store.save(store.load().copy(magnifyFocused=false))
             check(!open().load().magnifyFocused)
+        }
+        // The place in the room is kept beside the workspace, and may be lost.
+        Desk(root,"room").run {
+            check(open().loadRoomPlacement()==null)
+            val place=RoomPlacement(Pose(floatArrayOf(.1f,-.2f,-3f),floatArrayOf(0f,.6f,0f,.8f)),RoomClock(5_000_000_000,1_767_000_000_000))
+            open().saveRoomPlacement(place)
+            check(open().loadRoomPlacement()!!.run{origin.nearlyAt(place.origin) && clock==place.clock})
+            sameAs(intact,open().load())
+            File(folder,"room-origin.json").writeText("{\"origin\":[1,2]}")
+            check(open().loadRoomPlacement()==null)
         }
         // A saved focus crop is replaced by the authored desktop from history.
         Desk(root,"focused").run {

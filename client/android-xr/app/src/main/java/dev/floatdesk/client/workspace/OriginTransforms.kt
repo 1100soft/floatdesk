@@ -128,7 +128,11 @@ internal fun WorkspaceFile.recoverOrigin(
  * Center the origin's sightline by rotating the entire arrangement about its seat. An origin that
  * is level for the seat ends up level for the viewer.
  */
-internal fun WorkspaceFile.resetDesktopAroundSeat(viewer: Pose, units: Float): WorkspaceFile {
+internal fun WorkspaceFile.resetDesktopAroundSeat(
+    viewer: Pose,
+    units: Float,
+    priorUnits: Float = units,
+): WorkspaceFile {
     if (!units.isFinite() || units <= 0f) return this
     val seat = localSeat(units)
     val originInSeat = viewerInMonitor(FloatArray(3), seat.position, seat.rotation)
@@ -136,7 +140,7 @@ internal fun WorkspaceFile.resetDesktopAroundSeat(viewer: Pose, units: Float): W
     return seatOrigin(
         viewer.copy(rotation = composeLayoutRotation(viewer.rotation, sweep)),
         units,
-        units,
+        priorUnits,
     )
 }
 

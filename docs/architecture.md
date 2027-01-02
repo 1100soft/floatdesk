@@ -282,6 +282,7 @@ origin-relative records and history snapshots. `WorkspaceStore.kt` owns persiste
 
 - `ViewLayers.kt` owns viewing distances, diopter spacing, desktop depth and redistribution over a changed range.
   `OriginTransforms.kt` converts poses, seats, levels or recovers the origin, and rebases supporting records.
+  `RoomPlacement.kt` converts the origin to the room and decides whether the layout may return to its place there.
   `WorkspacePlacement.kt` fits, focuses, restores and validates the desktop framing.
 - `PinchPolicy.kt` provides shared contact thresholds. `PinchFrameBuffer.kt` preserves sampled edges across UI
   ticks, and `MouseGestures.kt` processes contacts, blocked input, held gestures, scroll and release in order.
@@ -308,8 +309,8 @@ origin-relative records and history snapshots. `WorkspaceStore.kt` owns persiste
   `HandJointSnapshot.kt` samples joints, `HandPoses.kt` derives controls, and `HandTrackingQuality.kt` filters
   unreliable samples. `EyeTrackingLifecycle.kt` owns eye acquisition policy.
   `TrackingGuard.kt` and `GestureFrameConversion.kt` guard tracked frames, and
-  `WorkspaceTrackingPlacement.kt` updates the live tracking placement. `HeadSettling.kt` tells when the head rests after
-  a start or a wake.
+  `WorkspaceTrackingPlacement.kt` updates the live tracking placement and remembers its place in the room.
+  `HeadSettling.kt` tells when the head rests after a start or a wake.
 
 ### Settings and diagnostics helpers
 
@@ -417,6 +418,7 @@ it with a copy on each change, and saves it through `WorkspaceStore`.
 | --- | --- | --- |
 | Headset, app files | `workspace.json` | Settings, layout records and seat |
 | | `layout-history.json`, `saved-layouts.json` | Undo history, and saved slots |
+| | `room-origin.json` | Where the origin was in the room, and when. Used for five minutes, and may be lost. |
 | | `wake-history.log`, `connection-events.log` | Bounded event logs |
 | Host, `$XDG_STATE_HOME/floatdesk` | `x11-screen.json` | The screen size to restore after `serve --monitors` |
 | | `virtual-screens.json` | The arrangement saved by "Disable virtual screens" |
@@ -425,7 +427,9 @@ Rules for saved data:
 
 - A layout record holds a pose and a size relative to the origin. Depth is a fraction of the viewing-distance range.
 - Only layout edits write records. The origin's place in the world, facing, focus framing, fitting and follow are computed
-  and never saved.
+  and never part of the workspace, its history or a slot. The one exception is `room-origin.json`, which only a start or
+  a wake reads, and only to leave the layout where it was. It holds room coordinates (perception space), because the
+  activity's space gets a new origin at every start.
 - `WorkspaceJson.kt` decodes settings and legacy placement fields. `WorkspaceMigration.kt` resolves schema 1 into
   origin coordinates and schema 2 from layout records, including the legacy first-screen origin when records are absent.
   A damaged monitor row is dropped, invalid numeric fields take their defaults, and damaged layout records recover
